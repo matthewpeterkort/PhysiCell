@@ -1,4 +1,3 @@
-#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "io/input/protobuf_config.h"
 
@@ -15,14 +14,14 @@ namespace PhysiCell::chemistry_input
 {
 Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
 {
-    node.check_keys(model_fields::ProteinSynthesis, "protein synthesis");
+    node.check_record("ProteinSynthesis", "protein synthesis");
     Protein_Synthesis_Config result;
     result.size_basis = node.get("size_basis").as_string("total");
     if (result.size_basis != "total" && result.size_basis != "solid")
         throw std::invalid_argument("protein_synthesis.size_basis must be total or solid");
     for (const auto item : node.require("proteins").items())
     {
-        item.check_keys(model_fields::ProteinProduction, "protein production");
+        item.check_record("ProteinProduction", "protein production");
         Protein_Production_Config protein;
         protein.name = name(item, "name");
         item.require("synthesis_fmol_per_min");
@@ -84,7 +83,7 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
     std::set<std::string> grouped_targets, group_names;
     for (const auto group : node.get("expression_capacities").items())
     {
-        group.check_keys(model_fields::ExpressionCapacity, "expression capacity");
+        group.check_record("ExpressionCapacity", "expression capacity");
         Expression_Capacity_Config capacity;
         capacity.name = name(group, "name");
         group.require("log_sigma");
@@ -118,7 +117,7 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
         throw std::invalid_argument("Protein synthesis requires positive reference volume and distinct energy pools");
     if (const auto growth = node.get("solid_growth"))
     {
-        growth.check_keys(model_fields::SolidGrowth, "solid growth");
+        growth.check_record("SolidGrowth", "solid growth");
         Solid_Growth_Config solid;
         for (const auto protein : growth.require("proteins").items())
         {

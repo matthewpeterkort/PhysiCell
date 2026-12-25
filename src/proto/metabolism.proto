@@ -1,0 +1,242 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/options.proto";
+
+message MichaelisMentenList {
+  option (sequence) = true;
+  repeated MichaelisMenten values = 1;
+}
+
+message Metabolism {
+  option (schema) = "metabolism";
+  option (definition) = "Metabolism";
+  MichaelisMentenList uptake = 1;
+  repeated MembraneExchange membrane = 2;
+  Glycolysis glycolysis = 3 [(nullable) = true];
+  repeated Conversion conversions = 4;
+  ATPAccounting atp = 5 [(nullable) = true];
+  Biosynthesis biosynthesis = 6 [(nullable) = true];
+  Oxidation oxidation = 7 [(nullable) = true];
+  CarbonEntry carbon_entry = 8 [(nullable) = true];
+  optional bool share_voxel_response = 9;
+  optional bool support_footprint = 10;
+  YamlFields yaml_fields = 1000;
+}
+
+message MichaelisMenten {
+  option (section) = "uptake";
+  option (schema) = "metabolism";
+  option (definition) = "MichaelisMenten";
+  optional string substrate = 1;
+  optional double max_rate = 2;
+  optional double half_saturation = 3;
+  optional double hypoxic_uptake_factor = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message MembraneExchange {
+  option (section) = "membrane";
+  option (schema) = "metabolism";
+  option (definition) = "MembraneExchange";
+  optional string substrate = 1;
+  optional double kin = 2;
+  optional double kout = 3;
+  optional double initial_concentration = 4;
+  optional double lysis_release_fraction = 5;
+  optional double ingestion_transfer_fraction = 6;
+  optional bool transport_only = 7;
+  ReversibleCarrier carrier = 8 [(nullable) = true];
+  map<string, ReversibleCarrier> carriers = 9;
+  YamlFields yaml_fields = 1000;
+}
+
+message ReversibleCarrier {
+  option (schema) = "metabolism";
+  option (definition) = "ReversibleCarrier";
+  optional double capacity_fmol_per_min = 1;
+  optional double half_mM = 2;
+  optional string competitor = 3;
+  optional double competitor_half_mM = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message Glycolysis {
+  option (section) = "glycolysis";
+  option (schema) = "metabolism";
+  option (definition) = "Glycolysis";
+  optional string glucose = 1;
+  optional string lactate = 2;
+  optional double lactate_per_glucose = 3;
+  optional double hypoxic_lactate_per_glucose = 4;
+  optional string acid = 5;
+  optional double acid_per_lactate = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message Conversion {
+  option (section) = "conversion";
+  option (schema) = "metabolism";
+  option (definition) = "Conversion";
+  optional string substrate = 1;
+  optional string product = 2;
+  optional double yield_per_uptake = 3;
+  optional double hypoxic_yield_per_uptake = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message ATPAccounting {
+  option (section) = "ATP";
+  option (schema) = "metabolism";
+  option (definition) = "ATPAccounting";
+  optional string oxygen = 1;
+  optional string lactate = 2;
+  optional double p_to_o2 = 3;
+  optional double leak_weight = 4;
+  optional double atp_linked_fraction = 5;
+  optional double leak_fraction = 6;
+  optional double glycolytic_atp_per_lactate = 7;
+  ATPCoupling coupling = 8 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message ATPCoupling {
+  option (schema) = "metabolism";
+  option (definition) = "ATPCoupling";
+  optional string energy_pool = 1;
+  optional string spent_energy_pool = 2;
+  optional double maintenance_fmol_per_min = 3;
+  optional double reference_volume_um3 = 4;
+  optional double max_recharges_per_carrier_per_min = 5;
+  enum SizeBasis {
+    SIZE_BASIS_UNSPECIFIED = 0;
+    SIZE_BASIS_TOTAL = 1;
+    SIZE_BASIS_SOLID = 2;
+  }
+  optional SizeBasis size_basis = 6;
+  optional double maintenance_memory_min = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message Biosynthesis {
+  option (schema) = "metabolism";
+  option (definition) = "Biosynthesis";
+  repeated BiomassStoichiometry stoichiometry = 1;
+  repeated MaintenanceDemand maintenance = 2;
+  optional double requested_biomass_rate = 3;
+  optional double volume_per_biomass_fmol = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message BiomassStoichiometry {
+  option (schema) = "metabolism";
+  option (definition) = "BiomassStoichiometry";
+  optional string substrate = 1;
+  optional double coefficient = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message MaintenanceDemand {
+  option (schema) = "metabolism";
+  option (definition) = "MaintenanceDemand";
+  optional string substrate = 1;
+  optional double rate = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message Oxidation {
+  option (schema) = "metabolism";
+  option (definition) = "Oxidation";
+  optional string substrate = 1;
+  optional string oxygen = 2;
+  optional string product = 3;
+  optional double oxygen_per_substrate = 4;
+  optional double product_per_substrate = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message CarbonEntry {
+  option (schema) = "metabolism";
+  option (definition) = "CarbonEntry";
+  repeated CarbonSpecies species = 1;
+  repeated CarbonReaction reactions = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message CarbonSpecies {
+  option (schema) = "metabolism";
+  option (definition) = "CarbonSpecies";
+  optional string substrate = 1;
+  optional int64 carbon_atoms = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message CarbonReaction {
+  option (schema) = "metabolism";
+  option (definition) = "CarbonReaction";
+  optional string name = 1;
+  repeated CarbonTerm inputs = 2;
+  repeated CarbonTerm outputs = 3;
+  optional double requested_rate = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message CarbonTerm {
+  option (schema) = "metabolism";
+  option (definition) = "CarbonTerm";
+  optional string substrate = 1;
+  optional double coefficient = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message GrowthControl {
+  option (schema) = "metabolism";
+  option (definition) = "GrowthControl";
+  MinimumSupply nutrient = 1 [(nullable) = true];
+  PressureInhibition crowding = 2 [(nullable) = true];
+  MinimumBiomass biomass = 3 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message MinimumSupply {
+  option (schema) = "metabolism";
+  option (definition) = "MinimumSupply";
+  optional string substrate = 1;
+  optional double half_response = 2;
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_CONCENTRATION = 1;
+    SOURCE_UPTAKE = 2;
+  }
+  optional Source source = 3;
+  optional double power = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message PressureInhibition {
+  option (schema) = "metabolism";
+  option (definition) = "PressureInhibition";
+  optional double half_response = 1;
+  optional double power = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message MinimumBiomass {
+  option (schema) = "metabolism";
+  option (definition) = "MinimumBiomass";
+  optional double half_response = 1;
+  optional double power = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message HypoxiaResponse {
+  option (schema) = "metabolism";
+  option (definition) = "HypoxiaResponse";
+  optional string oxygen = 1;
+  optional double threshold = 2;
+  optional double induction_time = 3;
+  optional double recovery_time = 4;
+  optional double initial = 5;
+  YamlFields yaml_fields = 1000;
+}

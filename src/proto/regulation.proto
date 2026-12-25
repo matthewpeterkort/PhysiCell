@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/options.proto";
+
+message ReactionRegulator {
+  option (schema) = "chemistry";
+  option (definition) = "ReactionRegulator";
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_SPECIES = 1;
+    SOURCE_SUBSTRATE = 2;
+    SOURCE_PRESSURE = 3;
+    SOURCE_REPLICATION_STRESS = 4;
+    SOURCE_DNA_DAMAGE = 5;
+    SOURCE_LESION = 6;
+    SOURCE_STALLED_FORKS = 7;
+    SOURCE_INHERITED_LOCI = 8;
+    SOURCE_MEMBRANE_CONTACTS = 9;
+    SOURCE_MAINTENANCE_SHORTFALL = 10;
+    SOURCE_BASAL_TRACTION = 11;
+    SOURCE_UNATTACHED_UNITS = 12;
+    SOURCE_CHROMOSOME_IMBALANCE = 13;
+    SOURCE_MISSEGREGATED_UNITS = 14;
+  }
+  optional Source source = 1;
+  optional string name = 2;
+  enum Effect {
+    EFFECT_UNSPECIFIED = 0;
+    EFFECT_ACTIVATE = 1;
+    EFFECT_INHIBIT = 2;
+  }
+  optional Effect effect = 3;
+  optional double half = 4;
+  optional string units = 5;
+  optional double hill = 6;
+  YamlFields yaml_fields = 1000;
+}

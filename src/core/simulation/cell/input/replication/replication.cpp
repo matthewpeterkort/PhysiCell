@@ -1,4 +1,3 @@
-#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
@@ -9,7 +8,7 @@ namespace PhysiCell::chemistry_input
 {
 Replication_Config read_replication(Config_Node node)
 {
-    node.check_keys(model_fields::Replication, "replication");
+    node.check_record("Replication", "replication");
     Replication_Config result;
     result.phase = integer(node, "phase", 0, 255);
     result.exit_phase = integer(node, "exit_phase", 0, 255);

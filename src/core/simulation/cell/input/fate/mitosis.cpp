@@ -1,4 +1,3 @@
-#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
@@ -9,7 +8,7 @@ namespace PhysiCell::chemistry_input
 {
 Mitotic_Progression_Config read_mitosis(Config_Node item)
 {
-    item.check_keys(model_fields::Mitosis, "mitosis");
+    item.check_record("Mitosis", "mitosis");
     Mitotic_Progression_Config result;
     item.require("phase");
     result.phase = integer(item, "phase", 0, 255);
@@ -34,7 +33,7 @@ Mitotic_Progression_Config read_mitosis(Config_Node item)
     result.failure_regulators = read_regulators(item.get("failure_regulators"));
     if (const auto slip = item.get("slippage"))
     {
-        slip.check_keys(model_fields::MitoticSlippage, "mitotic slippage");
+        slip.check_record("MitoticSlippage", "mitotic slippage");
         result.cyclin = name(slip, "cyclin");
         result.slip_below_mM = required_rate(slip, "below_mM");
         if (result.slip_below_mM == 0)

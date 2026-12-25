@@ -1,4 +1,3 @@
-#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
@@ -8,7 +7,7 @@ namespace PhysiCell::chemistry_input
 {
 Molecular_Checkpoint_Config read_checkpoint(Config_Node node)
 {
-    node.check_keys(model_fields::MolecularCheckpoint, "molecular checkpoint");
+    node.check_record("MolecularCheckpoint", "molecular checkpoint");
     const auto mode = name(node, "mode");
     node.require("phase");
     node.require("next_phase");

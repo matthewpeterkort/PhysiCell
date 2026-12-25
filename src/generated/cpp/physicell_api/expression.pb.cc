@@ -35,9 +35,19 @@ namespace _fl = ::google::protobuf::internal::field_layout;
 namespace {
 PROTOBUF_CONSTINIT ::google::protobuf::internal::ReflectionData
     file_reflection_data[] = {
+        // ::physicell::config::v1::ProteinProductionList
+        {&::_pbi::kDescriptorMethods, &::descriptor_table_physicell_5fapi_2fexpression_2eproto, /* tracker*/ nullptr,},
+        // ::physicell::config::v1::ProteinSynthesis
+        {&::_pbi::kDescriptorMethods, &::descriptor_table_physicell_5fapi_2fexpression_2eproto, /* tracker*/ nullptr,},
+        // ::physicell::config::v1::ProteinProduction
+        {&::_pbi::kDescriptorMethods, &::descriptor_table_physicell_5fapi_2fexpression_2eproto, /* tracker*/ nullptr,},
         // ::physicell::config::v1::TranslationActivity
         {&::_pbi::kDescriptorMethods, &::descriptor_table_physicell_5fapi_2fexpression_2eproto, /* tracker*/ nullptr,},
         // ::physicell::config::v1::CountedProtein
+        {&::_pbi::kDescriptorMethods, &::descriptor_table_physicell_5fapi_2fexpression_2eproto, /* tracker*/ nullptr,},
+        // ::physicell::config::v1::SolidGrowth
+        {&::_pbi::kDescriptorMethods, &::descriptor_table_physicell_5fapi_2fexpression_2eproto, /* tracker*/ nullptr,},
+        // ::physicell::config::v1::ExpressionCapacity
         {&::_pbi::kDescriptorMethods, &::descriptor_table_physicell_5fapi_2fexpression_2eproto, /* tracker*/ nullptr,},
 };
 }  // namespace
@@ -65,46 +75,59 @@ constexpr TranslationActivity::ParseTableT_ TranslationActivity::_Internal::Gene
     {
       PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_._has_bits_),
       0, // no _extensions_
-      4, 24,  // max_field_number, fast_idx_mask
+      1000, 56,  // max_field_number, fast_idx_mask
       offsetof(ParseTableT_, field_lookup_table),
       4294967280,  // skipmap
       offsetof(ParseTableT_, field_entries),
-      4,  // num_field_entries
-      0,  // num_aux_entries
-      offsetof(ParseTableT_, field_names),  // no aux_entries
+      5,  // num_field_entries
+      1,  // num_aux_entries
+      offsetof(ParseTableT_, aux_entries),
       class_data,
       nullptr,  // post_loop_handler
       ::_pbi::TcParser::MpUnknownFields,  // fallback
     }, {{
-      // optional .physicell.config.v1.TranslationActivity.Daughter daughter = 4;
-      {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(TranslationActivity, _impl_.daughter_), 3>(),
-       {32, 3, 0,
-        PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.daughter_)}},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {::_pbi::TcParser::FastMcS2,
+       {16066, 0, 0,
+        PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.yaml_fields_)}},
       // optional double on_rate_per_min = 1;
       {::_pbi::TcParser::FastF64S1,
-       {9, 0, 0,
+       {9, 1, 0,
         PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.on_rate_per_min_)}},
       // optional double off_rate_per_min = 2;
       {::_pbi::TcParser::FastF64S1,
-       {17, 1, 0,
+       {17, 2, 0,
         PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.off_rate_per_min_)}},
       // optional .physicell.config.v1.TranslationActivity.Initial initial = 3;
-      {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(TranslationActivity, _impl_.initial_), 2>(),
-       {24, 2, 0,
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(TranslationActivity, _impl_.initial_), 3>(),
+       {24, 3, 0,
         PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.initial_)}},
+      // optional .physicell.config.v1.TranslationActivity.Daughter daughter = 4;
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(TranslationActivity, _impl_.daughter_), 4>(),
+       {32, 4, 0,
+        PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.daughter_)}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
     }}, {{
+      1000, 0, 1,
+      65534, 4,
       65535, 65535
     }}, {{
       // optional double on_rate_per_min = 1;
-      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.on_rate_per_min_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.on_rate_per_min_), _Internal::kHasBitsOffset + 1, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
       // optional double off_rate_per_min = 2;
-      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.off_rate_per_min_), _Internal::kHasBitsOffset + 1, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.off_rate_per_min_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
       // optional .physicell.config.v1.TranslationActivity.Initial initial = 3;
-      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.initial_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcOptional | ::_fl::kOpenEnum)},
+      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.initial_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kOpenEnum)},
       // optional .physicell.config.v1.TranslationActivity.Daughter daughter = 4;
-      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.daughter_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kOpenEnum)},
+      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.daughter_), _Internal::kHasBitsOffset + 4, 0, (0 | ::_fl::kFcOptional | ::_fl::kOpenEnum)},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.yaml_fields_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
     }},
-    // no aux_entries
+    {{
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::YamlFields_globals_},
+    }},
     {{
     }},
   };
@@ -114,7 +137,8 @@ constexpr TranslationActivity::ParseTableT_ TranslationActivity::_Internal::Gene
 inline constexpr TranslationActivity::Impl_::Impl_(
     [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
     ::_pbi::ConstantInitialized) noexcept
-      : on_rate_per_min_{0.},
+      : yaml_fields_{nullptr},
+        on_rate_per_min_{0.},
         off_rate_per_min_{0.},
         initial_{static_cast< ::physicell::config::v1::TranslationActivity_Initial >(0)},
         daughter_{static_cast< ::physicell::config::v1::TranslationActivity_Daughter >(0)} {}
@@ -147,7 +171,7 @@ constexpr auto TranslationActivity::_Internal::GenerateClassData() {
       &Clear, &ByteSizeLong, &_InternalSerialize,
 #endif  // PROTOBUF_CUSTOM_VTABLE
       PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_._cached_size_),
-      &file_reflection_data[0],
+      &file_reflection_data[3],
   };
 }
 struct TranslationActivityGlobalsTypeInternal : ::_pbi::MessageGlobalsBase {
@@ -171,6 +195,289 @@ static_assert(PROTOBUF_FIELD_OFFSET(TranslationActivityGlobalsTypeInternal, _def
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 const TranslationActivityGlobalsTypeInternal TranslationActivity_globals_
         PROTOBUF_MESSAGE_GLOBALS_SECTION(.data.rel.ro);
+class SolidGrowth::_Internal {
+ public:
+  using HasBits = decltype(::std::declval<SolidGrowth>()._impl_._has_bits_);
+  static constexpr ::int32_t kHasBitsOffset =
+      8 * PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_._has_bits_);
+
+  static constexpr SolidGrowth::ParseTableT_ GenerateParseTable(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  static constexpr auto GenerateClassData();
+
+  static void* PROTOBUF_NONNULL PlacementNew(const void* PROTOBUF_NONNULL,
+                                      void* PROTOBUF_NONNULL mem,
+                                      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto NewImpl();
+};
+
+constexpr SolidGrowth::ParseTableT_ SolidGrowth::_Internal::GenerateParseTable(const ::_pbi::ClassData* class_data) {
+  return ParseTableT_{
+    {
+      PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_._has_bits_),
+      0, // no _extensions_
+      1000, 24,  // max_field_number, fast_idx_mask
+      offsetof(ParseTableT_, field_lookup_table),
+      4294967288,  // skipmap
+      offsetof(ParseTableT_, field_entries),
+      4,  // num_field_entries
+      2,  // num_aux_entries
+      offsetof(ParseTableT_, aux_entries),
+      class_data,
+      nullptr,  // post_loop_handler
+      ::_pbi::TcParser::MpUnknownFields,  // fallback
+    }, {{
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {::_pbi::TcParser::FastMcS2,
+       {16066, 1, 1,
+        PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.yaml_fields_)}},
+      // .physicell.config.v1.StringList proteins = 1;
+      {::_pbi::TcParser::FastMcS1,
+       {10, 0, 0,
+        PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.proteins_)}},
+      // optional double solid_um3_per_fmol_residue = 2;
+      {::_pbi::TcParser::FastF64S1,
+       {17, 2, 0,
+        PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.solid_um3_per_fmol_residue_)}},
+      // optional double nuclear_fraction = 3;
+      {::_pbi::TcParser::FastF64S1,
+       {25, 3, 0,
+        PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.nuclear_fraction_)}},
+    }}, {{
+      1000, 0, 1,
+      65534, 3,
+      65535, 65535
+    }}, {{
+      // .physicell.config.v1.StringList proteins = 1;
+      {PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.proteins_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // optional double solid_um3_per_fmol_residue = 2;
+      {PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.solid_um3_per_fmol_residue_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional double nuclear_fraction = 3;
+      {PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.nuclear_fraction_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.yaml_fields_), _Internal::kHasBitsOffset + 1, 1, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+    }},
+    {{
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::StringList_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::YamlFields_globals_},
+    }},
+    {{
+    }},
+  };
+}
+
+
+inline constexpr SolidGrowth::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    ::_pbi::ConstantInitialized) noexcept
+      : proteins_{nullptr},
+        yaml_fields_{nullptr},
+        solid_um3_per_fmol_residue_{0.},
+        nuclear_fraction_{0.} {}
+
+template <typename>
+constexpr SolidGrowth::SolidGrowth(::_pbi::ConstantInitialized,
+                       const ::_pbi::ClassData* PROTOBUF_NONNULL class_data)
+    : Super_(
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+          class_data
+#endif  // PROTOBUF_CUSTOM_VTABLE
+          ),
+      _impl_(internal_visibility(), ::_pbi::ConstantInitialized()) {
+}
+inline void* PROTOBUF_NONNULL SolidGrowth::_Internal::PlacementNew(
+    const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena) {
+  return ::new (mem) SolidGrowth(arena);
+}
+constexpr auto SolidGrowth::_Internal::NewImpl() {
+  return ::google::protobuf::internal::MessageCreator::ZeroInit(sizeof(SolidGrowth), alignof(SolidGrowth));
+}
+constexpr auto SolidGrowth::_Internal::GenerateClassData() {
+  return ::google::protobuf::internal::ClassData{
+      nullptr,  // IsInitialized
+      &SolidGrowth::MergeImpl,
+      Super_::GetNewImpl<SolidGrowth>(),
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+      &SolidGrowth::SharedDtor,
+      &Clear, &ByteSizeLong, &_InternalSerialize,
+#endif  // PROTOBUF_CUSTOM_VTABLE
+      PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_._cached_size_),
+      &file_reflection_data[5],
+  };
+}
+struct SolidGrowthGlobalsTypeInternal : ::_pbi::MessageGlobalsBase {
+  constexpr SolidGrowthGlobalsTypeInternal()
+      : MessageGlobalsBase(
+            ::_pbi::PrivateAccess::GenerateClassData<SolidGrowth>()),
+        _default(::_pbi::ConstantInitialized{}, GetClassData()),
+         _table(
+            ::_pbi::PrivateAccess::GenerateParseTable<SolidGrowth>(
+                GetClassData())) {}
+  ~SolidGrowthGlobalsTypeInternal() {}
+  union {
+    alignas(::_pbi::kMaxMessageAlignment) SolidGrowth _default;
+  };
+  decltype(::_pbi::PrivateAccess::GenerateParseTable<SolidGrowth>(
+      ::std::declval<const ::_pbi::ClassData*>())) _table;
+};
+static_assert(PROTOBUF_FIELD_OFFSET(SolidGrowthGlobalsTypeInternal, _default) ==
+              ::_pbi::MessageGlobalsBase::OffsetToDefault());
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 const SolidGrowthGlobalsTypeInternal SolidGrowth_globals_
+        PROTOBUF_MESSAGE_GLOBALS_SECTION(.data.rel.ro);
+class ExpressionCapacity::_Internal {
+ public:
+  using HasBits = decltype(::std::declval<ExpressionCapacity>()._impl_._has_bits_);
+  static constexpr ::int32_t kHasBitsOffset =
+      8 * PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_._has_bits_);
+
+  static constexpr ExpressionCapacity::ParseTableT_ GenerateParseTable(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  static constexpr auto GenerateClassData();
+
+  static void* PROTOBUF_NONNULL PlacementNew(const void* PROTOBUF_NONNULL,
+                                      void* PROTOBUF_NONNULL mem,
+                                      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto NewImpl();
+};
+
+constexpr ExpressionCapacity::ParseTableT_ ExpressionCapacity::_Internal::GenerateParseTable(const ::_pbi::ClassData* class_data) {
+  return ParseTableT_{
+    {
+      PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_._has_bits_),
+      0, // no _extensions_
+      1000, 56,  // max_field_number, fast_idx_mask
+      offsetof(ParseTableT_, field_lookup_table),
+      4294967280,  // skipmap
+      offsetof(ParseTableT_, field_entries),
+      5,  // num_field_entries
+      1,  // num_aux_entries
+      offsetof(ParseTableT_, aux_entries),
+      class_data,
+      nullptr,  // post_loop_handler
+      ::_pbi::TcParser::MpUnknownFields,  // fallback
+    }, {{
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {::_pbi::TcParser::FastMcS2,
+       {16066, 2, 0,
+        PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.yaml_fields_)}},
+      // optional string name = 1;
+      {::_pbi::TcParser::FastUS1,
+       {10, 1, 0,
+        PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.name_)}},
+      // repeated string targets = 2;
+      {::_pbi::TcParser::FastUR1,
+       {18, 0, 0,
+        PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.targets_)}},
+      // optional double log_sigma = 3;
+      {::_pbi::TcParser::FastF64S1,
+       {25, 3, 0,
+        PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.log_sigma_)}},
+      // optional double rho = 4;
+      {::_pbi::TcParser::FastF64S1,
+       {33, 4, 0,
+        PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.rho_)}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+    }}, {{
+      1000, 0, 1,
+      65534, 4,
+      65535, 65535
+    }}, {{
+      // optional string name = 1;
+      {PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.name_), _Internal::kHasBitsOffset + 1, 0, (0 | ::_fl::kFcOptional | ::_fl::kUtf8String | ::_fl::kRepAString)},
+      // repeated string targets = 2;
+      {PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.targets_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcRepeated | ::_fl::kUtf8String | ::_fl::kRepSString)},
+      // optional double log_sigma = 3;
+      {PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.log_sigma_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional double rho = 4;
+      {PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.rho_), _Internal::kHasBitsOffset + 4, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.yaml_fields_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+    }},
+    {{
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::YamlFields_globals_},
+    }},
+    {{
+      "\46\4\7\0\0\0\0\0"
+      "physicell.config.v1.ExpressionCapacity"
+      "name"
+      "targets"
+    }},
+  };
+}
+
+
+inline constexpr ExpressionCapacity::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    ::_pbi::ConstantInitialized) noexcept
+      : targets_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ExpressionCapacity,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.targets_)>()
+         }
+        ,
+        name_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        yaml_fields_{nullptr},
+        log_sigma_{0.},
+        rho_{0.} {}
+
+template <typename>
+constexpr ExpressionCapacity::ExpressionCapacity(::_pbi::ConstantInitialized,
+                       const ::_pbi::ClassData* PROTOBUF_NONNULL class_data)
+    : Super_(
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+          class_data
+#endif  // PROTOBUF_CUSTOM_VTABLE
+          ),
+      _impl_(internal_visibility(), ::_pbi::ConstantInitialized()) {
+}
+inline void* PROTOBUF_NONNULL ExpressionCapacity::_Internal::PlacementNew(
+    const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena) {
+  return ::new (mem) ExpressionCapacity(arena);
+}
+constexpr auto ExpressionCapacity::_Internal::NewImpl() {
+  return ::google::protobuf::internal::MessageCreator::CopyInit(sizeof(ExpressionCapacity), alignof(ExpressionCapacity));
+}
+constexpr auto ExpressionCapacity::_Internal::GenerateClassData() {
+  return ::google::protobuf::internal::ClassData{
+      nullptr,  // IsInitialized
+      &ExpressionCapacity::MergeImpl,
+      Super_::GetNewImpl<ExpressionCapacity>(),
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+      &ExpressionCapacity::SharedDtor,
+      &Clear, &ByteSizeLong, &_InternalSerialize,
+#endif  // PROTOBUF_CUSTOM_VTABLE
+      PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_._cached_size_),
+      &file_reflection_data[6],
+  };
+}
+struct ExpressionCapacityGlobalsTypeInternal : ::_pbi::MessageGlobalsBase {
+  constexpr ExpressionCapacityGlobalsTypeInternal()
+      : MessageGlobalsBase(
+            ::_pbi::PrivateAccess::GenerateClassData<ExpressionCapacity>()),
+        _default(::_pbi::ConstantInitialized{}, GetClassData()),
+         _table(
+            ::_pbi::PrivateAccess::GenerateParseTable<ExpressionCapacity>(
+                GetClassData())) {}
+  ~ExpressionCapacityGlobalsTypeInternal() {}
+  union {
+    alignas(::_pbi::kMaxMessageAlignment) ExpressionCapacity _default;
+  };
+  decltype(::_pbi::PrivateAccess::GenerateParseTable<ExpressionCapacity>(
+      ::std::declval<const ::_pbi::ClassData*>())) _table;
+};
+static_assert(PROTOBUF_FIELD_OFFSET(ExpressionCapacityGlobalsTypeInternal, _default) ==
+              ::_pbi::MessageGlobalsBase::OffsetToDefault());
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 const ExpressionCapacityGlobalsTypeInternal ExpressionCapacity_globals_
+        PROTOBUF_MESSAGE_GLOBALS_SECTION(.data.rel.ro);
 class CountedProtein::_Internal {
  public:
   using HasBits = decltype(::std::declval<CountedProtein>()._impl_._has_bits_);
@@ -192,28 +499,38 @@ constexpr CountedProtein::ParseTableT_ CountedProtein::_Internal::GenerateParseT
     {
       PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_._has_bits_),
       0, // no _extensions_
-      1, 0,  // max_field_number, fast_idx_mask
+      1000, 8,  // max_field_number, fast_idx_mask
       offsetof(ParseTableT_, field_lookup_table),
       4294967294,  // skipmap
       offsetof(ParseTableT_, field_entries),
-      1,  // num_field_entries
-      0,  // num_aux_entries
-      offsetof(ParseTableT_, field_names),  // no aux_entries
+      2,  // num_field_entries
+      1,  // num_aux_entries
+      offsetof(ParseTableT_, aux_entries),
       class_data,
       nullptr,  // post_loop_handler
       ::_pbi::TcParser::MpUnknownFields,  // fallback
     }, {{
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {::_pbi::TcParser::FastMcS2,
+       {16066, 0, 0,
+        PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_.yaml_fields_)}},
       // optional uint32 initial_molecules = 1;
-      {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(CountedProtein, _impl_.initial_molecules_), 0>(),
-       {8, 0, 0,
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(CountedProtein, _impl_.initial_molecules_), 1>(),
+       {8, 1, 0,
         PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_.initial_molecules_)}},
     }}, {{
+      1000, 0, 1,
+      65534, 1,
       65535, 65535
     }}, {{
       // optional uint32 initial_molecules = 1;
-      {PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_.initial_molecules_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt32)},
+      {PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_.initial_molecules_), _Internal::kHasBitsOffset + 1, 0, (0 | ::_fl::kFcOptional | ::_fl::kUInt32)},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_.yaml_fields_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
     }},
-    // no aux_entries
+    {{
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::YamlFields_globals_},
+    }},
     {{
     }},
   };
@@ -223,7 +540,8 @@ constexpr CountedProtein::ParseTableT_ CountedProtein::_Internal::GenerateParseT
 inline constexpr CountedProtein::Impl_::Impl_(
     [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
     ::_pbi::ConstantInitialized) noexcept
-      : initial_molecules_{0u} {}
+      : yaml_fields_{nullptr},
+        initial_molecules_{0u} {}
 
 template <typename>
 constexpr CountedProtein::CountedProtein(::_pbi::ConstantInitialized,
@@ -253,7 +571,7 @@ constexpr auto CountedProtein::_Internal::GenerateClassData() {
       &Clear, &ByteSizeLong, &_InternalSerialize,
 #endif  // PROTOBUF_CUSTOM_VTABLE
       PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_._cached_size_),
-      &file_reflection_data[1],
+      &file_reflection_data[4],
   };
 }
 struct CountedProteinGlobalsTypeInternal : ::_pbi::MessageGlobalsBase {
@@ -277,74 +595,829 @@ static_assert(PROTOBUF_FIELD_OFFSET(CountedProteinGlobalsTypeInternal, _default)
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 const CountedProteinGlobalsTypeInternal CountedProtein_globals_
         PROTOBUF_MESSAGE_GLOBALS_SECTION(.data.rel.ro);
+class ProteinProduction::_Internal {
+ public:
+  using HasBits = decltype(::std::declval<ProteinProduction>()._impl_._has_bits_);
+  static constexpr ::int32_t kHasBitsOffset =
+      8 * PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_._has_bits_);
+
+  static constexpr ProteinProduction::ParseTableT_ GenerateParseTable(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  static constexpr auto GenerateClassData();
+
+  static void* PROTOBUF_NONNULL PlacementNew(const void* PROTOBUF_NONNULL,
+                                      void* PROTOBUF_NONNULL mem,
+                                      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto NewImpl();
+};
+
+constexpr ProteinProduction::ParseTableT_ ProteinProduction::_Internal::GenerateParseTable(const ::_pbi::ClassData* class_data) {
+  return ParseTableT_{
+    {
+      PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_._has_bits_),
+      0, // no _extensions_
+      1000, 248,  // max_field_number, fast_idx_mask
+      offsetof(ParseTableT_, field_lookup_table),
+      4294901760,  // skipmap
+      offsetof(ParseTableT_, field_entries),
+      17,  // num_field_entries
+      5,  // num_aux_entries
+      offsetof(ParseTableT_, aux_entries),
+      class_data,
+      nullptr,  // post_loop_handler
+      ::_pbi::TcParser::MpUnknownFields,  // fallback
+    }, {{
+      {::_pbi::TcParser::MiniParse, {}},
+      // optional string name = 1;
+      {::_pbi::TcParser::FastUS1,
+       {10, 3, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.name_)}},
+      // optional double synthesis_fmol_per_min = 2;
+      {::_pbi::TcParser::FastF64S1,
+       {17, 8, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.synthesis_fmol_per_min_)}},
+      // optional int64 residues_per_protein = 3;
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(ProteinProduction, _impl_.residues_per_protein_), 9>(),
+       {24, 9, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.residues_per_protein_)}},
+      // optional double energy_per_protein = 4;
+      {::_pbi::TcParser::FastF64S1,
+       {33, 10, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.energy_per_protein_)}},
+      // optional double half_life_min = 5;
+      {::_pbi::TcParser::FastF64S1,
+       {41, 11, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.half_life_min_)}},
+      // optional double recycling_fraction = 6;
+      {::_pbi::TcParser::FastF64S1,
+       {49, 12, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.recycling_fraction_)}},
+      // optional int64 priority = 7;
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(ProteinProduction, _impl_.priority_), 13>(),
+       {56, 13, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.priority_)}},
+      // repeated .physicell.config.v1.ReactionRegulator regulators = 8;
+      {::_pbi::TcParser::FastMcR1,
+       {66, 0, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.regulators_)}},
+      // optional int64 phase = 9;
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(ProteinProduction, _impl_.phase_), 14>(),
+       {72, 14, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.phase_)}},
+      // optional int64 generation = 10;
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint64_t, offsetof(ProteinProduction, _impl_.generation_), 15>(),
+       {80, 15, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.generation_)}},
+      // repeated .physicell.config.v1.ReactionRegulator turnover_regulators = 11;
+      {::_pbi::TcParser::FastMcR1,
+       {90, 1, 1,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.turnover_regulators_)}},
+      // optional string immature_pool = 12;
+      {::_pbi::TcParser::FastUS1,
+       {98, 4, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.immature_pool_)}},
+      // optional double maturation_per_min = 13;
+      {::_pbi::TcParser::FastF64S1,
+       {105, 16, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.maturation_per_min_)}},
+      // repeated string degradation_reactions = 14;
+      {::_pbi::TcParser::FastUR1,
+       {114, 2, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.degradation_reactions_)}},
+      // .physicell.config.v1.TranslationActivity translation_activity = 15 [(.physicell.config.v1.nullable) = true];
+      {::_pbi::TcParser::FastMcS1,
+       {122, 5, 2,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.translation_activity_)}},
+      // .physicell.config.v1.CountedProtein counting = 16 [(.physicell.config.v1.nullable) = true];
+      {::_pbi::TcParser::FastMcS2,
+       {386, 6, 3,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.counting_)}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {::_pbi::TcParser::FastMcS2,
+       {16066, 7, 4,
+        PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.yaml_fields_)}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+    }}, {{
+      1000, 0, 1,
+      65534, 16,
+      65535, 65535
+    }}, {{
+      // optional string name = 1;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.name_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kUtf8String | ::_fl::kRepAString)},
+      // optional double synthesis_fmol_per_min = 2;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.synthesis_fmol_per_min_), _Internal::kHasBitsOffset + 8, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional int64 residues_per_protein = 3;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.residues_per_protein_), _Internal::kHasBitsOffset + 9, 0, (0 | ::_fl::kFcOptional | ::_fl::kInt64)},
+      // optional double energy_per_protein = 4;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.energy_per_protein_), _Internal::kHasBitsOffset + 10, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional double half_life_min = 5;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.half_life_min_), _Internal::kHasBitsOffset + 11, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional double recycling_fraction = 6;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.recycling_fraction_), _Internal::kHasBitsOffset + 12, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional int64 priority = 7;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.priority_), _Internal::kHasBitsOffset + 13, 0, (0 | ::_fl::kFcOptional | ::_fl::kInt64)},
+      // repeated .physicell.config.v1.ReactionRegulator regulators = 8;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.regulators_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcRepeated | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // optional int64 phase = 9;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.phase_), _Internal::kHasBitsOffset + 14, 0, (0 | ::_fl::kFcOptional | ::_fl::kInt64)},
+      // optional int64 generation = 10;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.generation_), _Internal::kHasBitsOffset + 15, 0, (0 | ::_fl::kFcOptional | ::_fl::kInt64)},
+      // repeated .physicell.config.v1.ReactionRegulator turnover_regulators = 11;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.turnover_regulators_), _Internal::kHasBitsOffset + 1, 1, (0 | ::_fl::kFcRepeated | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // optional string immature_pool = 12;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.immature_pool_), _Internal::kHasBitsOffset + 4, 0, (0 | ::_fl::kFcOptional | ::_fl::kUtf8String | ::_fl::kRepAString)},
+      // optional double maturation_per_min = 13;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.maturation_per_min_), _Internal::kHasBitsOffset + 16, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // repeated string degradation_reactions = 14;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.degradation_reactions_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcRepeated | ::_fl::kUtf8String | ::_fl::kRepSString)},
+      // .physicell.config.v1.TranslationActivity translation_activity = 15 [(.physicell.config.v1.nullable) = true];
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.translation_activity_), _Internal::kHasBitsOffset + 5, 2, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // .physicell.config.v1.CountedProtein counting = 16 [(.physicell.config.v1.nullable) = true];
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.counting_), _Internal::kHasBitsOffset + 6, 3, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.yaml_fields_), _Internal::kHasBitsOffset + 7, 4, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+    }},
+    {{
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::ReactionRegulator_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::ReactionRegulator_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::TranslationActivity_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::CountedProtein_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::YamlFields_globals_},
+    }},
+    {{
+      "\45\4\0\0\0\0\0\0\0\0\0\0\15\0\25\0\0\0\0\0\0\0\0\0"
+      "physicell.config.v1.ProteinProduction"
+      "name"
+      "immature_pool"
+      "degradation_reactions"
+    }},
+  };
+}
+
+
+inline constexpr ProteinProduction::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    ::_pbi::ConstantInitialized) noexcept
+      : regulators_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProduction,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.regulators_)>()
+         }
+        ,
+        turnover_regulators_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProduction,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.turnover_regulators_)>()
+         }
+        ,
+        degradation_reactions_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProduction,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.degradation_reactions_)>()
+         }
+        ,
+        name_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        immature_pool_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        translation_activity_{nullptr},
+        counting_{nullptr},
+        yaml_fields_{nullptr},
+        synthesis_fmol_per_min_{0.},
+        residues_per_protein_{::int64_t{0}},
+        energy_per_protein_{0.},
+        half_life_min_{0.},
+        recycling_fraction_{0.},
+        priority_{::int64_t{0}},
+        phase_{::int64_t{0}},
+        generation_{::int64_t{0}},
+        maturation_per_min_{0.} {}
+
+template <typename>
+constexpr ProteinProduction::ProteinProduction(::_pbi::ConstantInitialized,
+                       const ::_pbi::ClassData* PROTOBUF_NONNULL class_data)
+    : Super_(
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+          class_data
+#endif  // PROTOBUF_CUSTOM_VTABLE
+          ),
+      _impl_(internal_visibility(), ::_pbi::ConstantInitialized()) {
+}
+inline void* PROTOBUF_NONNULL ProteinProduction::_Internal::PlacementNew(
+    const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena) {
+  return ::new (mem) ProteinProduction(arena);
+}
+constexpr auto ProteinProduction::_Internal::NewImpl() {
+  return ::google::protobuf::internal::MessageCreator::CopyInit(sizeof(ProteinProduction), alignof(ProteinProduction));
+}
+constexpr auto ProteinProduction::_Internal::GenerateClassData() {
+  return ::google::protobuf::internal::ClassData{
+      nullptr,  // IsInitialized
+      &ProteinProduction::MergeImpl,
+      Super_::GetNewImpl<ProteinProduction>(),
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+      &ProteinProduction::SharedDtor,
+      &Clear, &ByteSizeLong, &_InternalSerialize,
+#endif  // PROTOBUF_CUSTOM_VTABLE
+      PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_._cached_size_),
+      &file_reflection_data[2],
+  };
+}
+struct ProteinProductionGlobalsTypeInternal : ::_pbi::MessageGlobalsBase {
+  constexpr ProteinProductionGlobalsTypeInternal()
+      : MessageGlobalsBase(
+            ::_pbi::PrivateAccess::GenerateClassData<ProteinProduction>()),
+        _default(::_pbi::ConstantInitialized{}, GetClassData()),
+         _table(
+            ::_pbi::PrivateAccess::GenerateParseTable<ProteinProduction>(
+                GetClassData())) {}
+  ~ProteinProductionGlobalsTypeInternal() {}
+  union {
+    alignas(::_pbi::kMaxMessageAlignment) ProteinProduction _default;
+  };
+  decltype(::_pbi::PrivateAccess::GenerateParseTable<ProteinProduction>(
+      ::std::declval<const ::_pbi::ClassData*>())) _table;
+};
+static_assert(PROTOBUF_FIELD_OFFSET(ProteinProductionGlobalsTypeInternal, _default) ==
+              ::_pbi::MessageGlobalsBase::OffsetToDefault());
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 const ProteinProductionGlobalsTypeInternal ProteinProduction_globals_
+        PROTOBUF_MESSAGE_GLOBALS_SECTION(.data.rel.ro);
+class ProteinProductionList::_Internal {
+ public:
+  using HasBits = decltype(::std::declval<ProteinProductionList>()._impl_._has_bits_);
+  static constexpr ::int32_t kHasBitsOffset =
+      8 * PROTOBUF_FIELD_OFFSET(ProteinProductionList, _impl_._has_bits_);
+
+  static constexpr ProteinProductionList::ParseTableT_ GenerateParseTable(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  static constexpr auto GenerateClassData();
+
+  static void* PROTOBUF_NONNULL PlacementNew(const void* PROTOBUF_NONNULL,
+                                      void* PROTOBUF_NONNULL mem,
+                                      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto NewImpl();
+};
+
+constexpr ProteinProductionList::ParseTableT_ ProteinProductionList::_Internal::GenerateParseTable(const ::_pbi::ClassData* class_data) {
+  return ParseTableT_{
+    {
+      PROTOBUF_FIELD_OFFSET(ProteinProductionList, _impl_._has_bits_),
+      0, // no _extensions_
+      1, 0,  // max_field_number, fast_idx_mask
+      offsetof(ParseTableT_, field_lookup_table),
+      4294967294,  // skipmap
+      offsetof(ParseTableT_, field_entries),
+      1,  // num_field_entries
+      1,  // num_aux_entries
+      offsetof(ParseTableT_, aux_entries),
+      class_data,
+      nullptr,  // post_loop_handler
+      ::_pbi::TcParser::MpUnknownFields,  // fallback
+    }, {{
+      // repeated .physicell.config.v1.ProteinProduction values = 1;
+      {::_pbi::TcParser::FastMcR1,
+       {10, 0, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinProductionList, _impl_.values_)}},
+    }}, {{
+      65535, 65535
+    }}, {{
+      // repeated .physicell.config.v1.ProteinProduction values = 1;
+      {PROTOBUF_FIELD_OFFSET(ProteinProductionList, _impl_.values_), _Internal::kHasBitsOffset + 0, 0, (0 | ::_fl::kFcRepeated | ::_fl::kMessage | ::_fl::kTvClassData)},
+    }},
+    {{
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::ProteinProduction_globals_},
+    }},
+    {{
+    }},
+  };
+}
+
+
+inline constexpr ProteinProductionList::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    ::_pbi::ConstantInitialized) noexcept
+      : values_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProductionList,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProductionList, _impl_.values_)>()
+         }
+     {}
+
+template <typename>
+constexpr ProteinProductionList::ProteinProductionList(::_pbi::ConstantInitialized,
+                       const ::_pbi::ClassData* PROTOBUF_NONNULL class_data)
+    : Super_(
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+          class_data
+#endif  // PROTOBUF_CUSTOM_VTABLE
+          ),
+      _impl_(internal_visibility(), ::_pbi::ConstantInitialized()) {
+}
+inline void* PROTOBUF_NONNULL ProteinProductionList::_Internal::PlacementNew(
+    const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena) {
+  return ::new (mem) ProteinProductionList(arena);
+}
+constexpr auto ProteinProductionList::_Internal::NewImpl() {
+  return ::google::protobuf::internal::MessageCreator::CopyInit(sizeof(ProteinProductionList), alignof(ProteinProductionList));
+}
+constexpr auto ProteinProductionList::_Internal::GenerateClassData() {
+  return ::google::protobuf::internal::ClassData{
+      nullptr,  // IsInitialized
+      &ProteinProductionList::MergeImpl,
+      Super_::GetNewImpl<ProteinProductionList>(),
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+      &ProteinProductionList::SharedDtor,
+      &Clear, &ByteSizeLong, &_InternalSerialize,
+#endif  // PROTOBUF_CUSTOM_VTABLE
+      PROTOBUF_FIELD_OFFSET(ProteinProductionList, _impl_._cached_size_),
+      &file_reflection_data[0],
+  };
+}
+struct ProteinProductionListGlobalsTypeInternal : ::_pbi::MessageGlobalsBase {
+  constexpr ProteinProductionListGlobalsTypeInternal()
+      : MessageGlobalsBase(
+            ::_pbi::PrivateAccess::GenerateClassData<ProteinProductionList>()),
+        _default(::_pbi::ConstantInitialized{}, GetClassData()),
+         _table(
+            ::_pbi::PrivateAccess::GenerateParseTable<ProteinProductionList>(
+                GetClassData())) {}
+  ~ProteinProductionListGlobalsTypeInternal() {}
+  union {
+    alignas(::_pbi::kMaxMessageAlignment) ProteinProductionList _default;
+  };
+  decltype(::_pbi::PrivateAccess::GenerateParseTable<ProteinProductionList>(
+      ::std::declval<const ::_pbi::ClassData*>())) _table;
+};
+static_assert(PROTOBUF_FIELD_OFFSET(ProteinProductionListGlobalsTypeInternal, _default) ==
+              ::_pbi::MessageGlobalsBase::OffsetToDefault());
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 const ProteinProductionListGlobalsTypeInternal ProteinProductionList_globals_
+        PROTOBUF_MESSAGE_GLOBALS_SECTION(.data.rel.ro);
+class ProteinSynthesis::_Internal {
+ public:
+  using HasBits = decltype(::std::declval<ProteinSynthesis>()._impl_._has_bits_);
+  static constexpr ::int32_t kHasBitsOffset =
+      8 * PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_._has_bits_);
+
+  static constexpr ProteinSynthesis::ParseTableT_ GenerateParseTable(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  static constexpr auto GenerateClassData();
+
+  static void* PROTOBUF_NONNULL PlacementNew(const void* PROTOBUF_NONNULL,
+                                      void* PROTOBUF_NONNULL mem,
+                                      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto NewImpl();
+};
+
+constexpr ProteinSynthesis::ParseTableT_ ProteinSynthesis::_Internal::GenerateParseTable(const ::_pbi::ClassData* class_data) {
+  return ParseTableT_{
+    {
+      PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_._has_bits_),
+      0, // no _extensions_
+      1000, 120,  // max_field_number, fast_idx_mask
+      offsetof(ParseTableT_, field_lookup_table),
+      4294966272,  // skipmap
+      offsetof(ParseTableT_, field_entries),
+      11,  // num_field_entries
+      5,  // num_aux_entries
+      offsetof(ParseTableT_, aux_entries),
+      class_data,
+      nullptr,  // post_loop_handler
+      ::_pbi::TcParser::MpUnknownFields,  // fallback
+    }, {{
+      {::_pbi::TcParser::MiniParse, {}},
+      // optional double reference_volume_um3 = 1;
+      {::_pbi::TcParser::FastF64S1,
+       {9, 8, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.reference_volume_um3_)}},
+      // optional double capacity_fmol_residues_per_min = 2;
+      {::_pbi::TcParser::FastF64S1,
+       {17, 9, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.capacity_fmol_residues_per_min_)}},
+      // optional string amino_acid_pool = 3;
+      {::_pbi::TcParser::FastUS1,
+       {26, 2, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.amino_acid_pool_)}},
+      // optional string energy_pool = 4;
+      {::_pbi::TcParser::FastUS1,
+       {34, 3, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.energy_pool_)}},
+      // optional string spent_energy_pool = 5;
+      {::_pbi::TcParser::FastUS1,
+       {42, 4, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.spent_energy_pool_)}},
+      // .physicell.config.v1.ProteinProductionList proteins = 6;
+      {::_pbi::TcParser::FastMcS1,
+       {50, 5, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.proteins_)}},
+      // optional .physicell.config.v1.ProteinSynthesis.SizeBasis size_basis = 7;
+      {::_pbi::TcParser::SingularVarintNoZag1<::uint32_t, offsetof(ProteinSynthesis, _impl_.size_basis_), 10>(),
+       {56, 10, 0,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.size_basis_)}},
+      // repeated .physicell.config.v1.ReactionRegulator capacity_regulators = 8;
+      {::_pbi::TcParser::FastMcR1,
+       {66, 0, 1,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.capacity_regulators_)}},
+      // .physicell.config.v1.SolidGrowth solid_growth = 9 [(.physicell.config.v1.nullable) = true];
+      {::_pbi::TcParser::FastMcS1,
+       {74, 6, 2,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.solid_growth_)}},
+      // repeated .physicell.config.v1.ExpressionCapacity expression_capacities = 10;
+      {::_pbi::TcParser::FastMcR1,
+       {82, 1, 3,
+        PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.expression_capacities_)}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+      {::_pbi::TcParser::MiniParse, {}},
+    }}, {{
+      1000, 0, 1,
+      65534, 10,
+      65535, 65535
+    }}, {{
+      // optional double reference_volume_um3 = 1;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.reference_volume_um3_), _Internal::kHasBitsOffset + 8, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional double capacity_fmol_residues_per_min = 2;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.capacity_fmol_residues_per_min_), _Internal::kHasBitsOffset + 9, 0, (0 | ::_fl::kFcOptional | ::_fl::kDouble)},
+      // optional string amino_acid_pool = 3;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.amino_acid_pool_), _Internal::kHasBitsOffset + 2, 0, (0 | ::_fl::kFcOptional | ::_fl::kUtf8String | ::_fl::kRepAString)},
+      // optional string energy_pool = 4;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.energy_pool_), _Internal::kHasBitsOffset + 3, 0, (0 | ::_fl::kFcOptional | ::_fl::kUtf8String | ::_fl::kRepAString)},
+      // optional string spent_energy_pool = 5;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.spent_energy_pool_), _Internal::kHasBitsOffset + 4, 0, (0 | ::_fl::kFcOptional | ::_fl::kUtf8String | ::_fl::kRepAString)},
+      // .physicell.config.v1.ProteinProductionList proteins = 6;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.proteins_), _Internal::kHasBitsOffset + 5, 0, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // optional .physicell.config.v1.ProteinSynthesis.SizeBasis size_basis = 7;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.size_basis_), _Internal::kHasBitsOffset + 10, 0, (0 | ::_fl::kFcOptional | ::_fl::kOpenEnum)},
+      // repeated .physicell.config.v1.ReactionRegulator capacity_regulators = 8;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.capacity_regulators_), _Internal::kHasBitsOffset + 0, 1, (0 | ::_fl::kFcRepeated | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // .physicell.config.v1.SolidGrowth solid_growth = 9 [(.physicell.config.v1.nullable) = true];
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.solid_growth_), _Internal::kHasBitsOffset + 6, 2, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // repeated .physicell.config.v1.ExpressionCapacity expression_capacities = 10;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.expression_capacities_), _Internal::kHasBitsOffset + 1, 3, (0 | ::_fl::kFcRepeated | ::_fl::kMessage | ::_fl::kTvClassData)},
+      // .physicell.config.v1.YamlFields yaml_fields = 1000;
+      {PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.yaml_fields_), _Internal::kHasBitsOffset + 7, 4, (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvClassData)},
+    }},
+    {{
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::ProteinProductionList_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::ReactionRegulator_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::SolidGrowth_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::ExpressionCapacity_globals_},
+        {::_pbi::FieldAuxClassData(), &::physicell::config::v1::YamlFields_globals_},
+    }},
+    {{
+      "\44\0\0\17\13\21\0\0\0\0\0\0\0\0\0\0"
+      "physicell.config.v1.ProteinSynthesis"
+      "amino_acid_pool"
+      "energy_pool"
+      "spent_energy_pool"
+    }},
+  };
+}
+
+
+inline constexpr ProteinSynthesis::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    ::_pbi::ConstantInitialized) noexcept
+      : capacity_regulators_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinSynthesis,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.capacity_regulators_)>()
+         }
+        ,
+        expression_capacities_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinSynthesis,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.expression_capacities_)>()
+         }
+        ,
+        amino_acid_pool_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        energy_pool_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        spent_energy_pool_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        proteins_{nullptr},
+        solid_growth_{nullptr},
+        yaml_fields_{nullptr},
+        reference_volume_um3_{0.},
+        capacity_fmol_residues_per_min_{0.},
+        size_basis_{static_cast< ::physicell::config::v1::ProteinSynthesis_SizeBasis >(0)} {}
+
+template <typename>
+constexpr ProteinSynthesis::ProteinSynthesis(::_pbi::ConstantInitialized,
+                       const ::_pbi::ClassData* PROTOBUF_NONNULL class_data)
+    : Super_(
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+          class_data
+#endif  // PROTOBUF_CUSTOM_VTABLE
+          ),
+      _impl_(internal_visibility(), ::_pbi::ConstantInitialized()) {
+}
+inline void* PROTOBUF_NONNULL ProteinSynthesis::_Internal::PlacementNew(
+    const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena) {
+  return ::new (mem) ProteinSynthesis(arena);
+}
+constexpr auto ProteinSynthesis::_Internal::NewImpl() {
+  return ::google::protobuf::internal::MessageCreator::CopyInit(sizeof(ProteinSynthesis), alignof(ProteinSynthesis));
+}
+constexpr auto ProteinSynthesis::_Internal::GenerateClassData() {
+  return ::google::protobuf::internal::ClassData{
+      nullptr,  // IsInitialized
+      &ProteinSynthesis::MergeImpl,
+      Super_::GetNewImpl<ProteinSynthesis>(),
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+      &ProteinSynthesis::SharedDtor,
+      &Clear, &ByteSizeLong, &_InternalSerialize,
+#endif  // PROTOBUF_CUSTOM_VTABLE
+      PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_._cached_size_),
+      &file_reflection_data[1],
+  };
+}
+struct ProteinSynthesisGlobalsTypeInternal : ::_pbi::MessageGlobalsBase {
+  constexpr ProteinSynthesisGlobalsTypeInternal()
+      : MessageGlobalsBase(
+            ::_pbi::PrivateAccess::GenerateClassData<ProteinSynthesis>()),
+        _default(::_pbi::ConstantInitialized{}, GetClassData()),
+         _table(
+            ::_pbi::PrivateAccess::GenerateParseTable<ProteinSynthesis>(
+                GetClassData())) {}
+  ~ProteinSynthesisGlobalsTypeInternal() {}
+  union {
+    alignas(::_pbi::kMaxMessageAlignment) ProteinSynthesis _default;
+  };
+  decltype(::_pbi::PrivateAccess::GenerateParseTable<ProteinSynthesis>(
+      ::std::declval<const ::_pbi::ClassData*>())) _table;
+};
+static_assert(PROTOBUF_FIELD_OFFSET(ProteinSynthesisGlobalsTypeInternal, _default) ==
+              ::_pbi::MessageGlobalsBase::OffsetToDefault());
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 const ProteinSynthesisGlobalsTypeInternal ProteinSynthesis_globals_
+        PROTOBUF_MESSAGE_GLOBALS_SECTION(.data.rel.ro);
 }  // namespace v1
 }  // namespace config
 }  // namespace physicell
 static const ::_pb::EnumDescriptor* PROTOBUF_NONNULL
-    file_level_enum_descriptors_physicell_5fapi_2fexpression_2eproto[2];
+    file_level_enum_descriptors_physicell_5fapi_2fexpression_2eproto[3];
 static constexpr const ::_pb::ServiceDescriptor* PROTOBUF_NONNULL* PROTOBUF_NULLABLE
     file_level_service_descriptors_physicell_5fapi_2fexpression_2eproto = nullptr;
 const ::uint32_t
     TableStruct_physicell_5fapi_2fexpression_2eproto::offsets[] ABSL_ATTRIBUTE_SECTION_VARIABLE(
         protodesc_cold) = {
         0x081, // bitmap
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProductionList, _impl_._has_bits_),
+        4, // hasbit index offset
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProductionList, _impl_.values_),
+        0,
+        0x081, // bitmap
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_._has_bits_),
+        14, // hasbit index offset
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.reference_volume_um3_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.capacity_fmol_residues_per_min_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.amino_acid_pool_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.energy_pool_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.spent_energy_pool_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.proteins_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.size_basis_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.capacity_regulators_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.solid_growth_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.expression_capacities_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.yaml_fields_),
+        8,
+        9,
+        2,
+        3,
+        4,
+        5,
+        10,
+        0,
+        6,
+        1,
+        7,
+        0x081, // bitmap
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_._has_bits_),
+        20, // hasbit index offset
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.name_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.synthesis_fmol_per_min_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.residues_per_protein_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.energy_per_protein_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.half_life_min_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.recycling_fraction_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.priority_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.regulators_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.phase_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.generation_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.turnover_regulators_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.immature_pool_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.maturation_per_min_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.degradation_reactions_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.translation_activity_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.counting_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.yaml_fields_),
+        3,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        0,
+        14,
+        15,
+        1,
+        4,
+        16,
+        2,
+        5,
+        6,
+        7,
+        0x081, // bitmap
         PROTOBUF_FIELD_OFFSET(::physicell::config::v1::TranslationActivity, _impl_._has_bits_),
-        7, // hasbit index offset
+        8, // hasbit index offset
         PROTOBUF_FIELD_OFFSET(::physicell::config::v1::TranslationActivity, _impl_.on_rate_per_min_),
         PROTOBUF_FIELD_OFFSET(::physicell::config::v1::TranslationActivity, _impl_.off_rate_per_min_),
         PROTOBUF_FIELD_OFFSET(::physicell::config::v1::TranslationActivity, _impl_.initial_),
         PROTOBUF_FIELD_OFFSET(::physicell::config::v1::TranslationActivity, _impl_.daughter_),
-        0,
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::TranslationActivity, _impl_.yaml_fields_),
         1,
         2,
         3,
+        4,
+        0,
         0x081, // bitmap
         PROTOBUF_FIELD_OFFSET(::physicell::config::v1::CountedProtein, _impl_._has_bits_),
-        4, // hasbit index offset
+        5, // hasbit index offset
         PROTOBUF_FIELD_OFFSET(::physicell::config::v1::CountedProtein, _impl_.initial_molecules_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::CountedProtein, _impl_.yaml_fields_),
+        1,
         0,
+        0x081, // bitmap
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::SolidGrowth, _impl_._has_bits_),
+        7, // hasbit index offset
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::SolidGrowth, _impl_.proteins_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::SolidGrowth, _impl_.solid_um3_per_fmol_residue_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::SolidGrowth, _impl_.nuclear_fraction_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::SolidGrowth, _impl_.yaml_fields_),
+        0,
+        2,
+        3,
+        1,
+        0x081, // bitmap
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_._has_bits_),
+        8, // hasbit index offset
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.name_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.targets_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.log_sigma_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.rho_),
+        PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.yaml_fields_),
+        1,
+        0,
+        3,
+        4,
+        2,
 };
 
 static const ::_pbi::MigrationSchema
     schemas[] ABSL_ATTRIBUTE_SECTION_VARIABLE(protodesc_cold) = {
-        {0, sizeof(::physicell::config::v1::TranslationActivity)},
-        {11, sizeof(::physicell::config::v1::CountedProtein)},
+        {0, sizeof(::physicell::config::v1::ProteinProductionList)},
+        {5, sizeof(::physicell::config::v1::ProteinSynthesis)},
+        {30, sizeof(::physicell::config::v1::ProteinProduction)},
+        {67, sizeof(::physicell::config::v1::TranslationActivity)},
+        {80, sizeof(::physicell::config::v1::CountedProtein)},
+        {87, sizeof(::physicell::config::v1::SolidGrowth)},
+        {98, sizeof(::physicell::config::v1::ExpressionCapacity)},
 };
 static const ::_pbi::MessageGlobalsBase* PROTOBUF_NONNULL const
     file_message_globals[] = {
+        &::physicell::config::v1::ProteinProductionList_globals_,
+        &::physicell::config::v1::ProteinSynthesis_globals_,
+        &::physicell::config::v1::ProteinProduction_globals_,
         &::physicell::config::v1::TranslationActivity_globals_,
         &::physicell::config::v1::CountedProtein_globals_,
+        &::physicell::config::v1::SolidGrowth_globals_,
+        &::physicell::config::v1::ExpressionCapacity_globals_,
 };
 const char descriptor_table_protodef_physicell_5fapi_2fexpression_2eproto[] ABSL_ATTRIBUTE_SECTION_VARIABLE(
     protodesc_cold) = {
     "\n\036physicell_api/expression.proto\022\023physic"
-    "ell.config.v1\"\330\003\n\023TranslationActivity\022\034\n"
-    "\017on_rate_per_min\030\001 \001(\001H\000\210\001\001\022\035\n\020off_rate_"
-    "per_min\030\002 \001(\001H\001\210\001\001\022F\n\007initial\030\003 \001(\01620.ph"
-    "ysicell.config.v1.TranslationActivity.In"
-    "itialH\002\210\001\001\022H\n\010daughter\030\004 \001(\01621.physicell"
-    ".config.v1.TranslationActivity.DaughterH"
-    "\003\210\001\001\"[\n\007Initial\022\027\n\023INITIAL_UNSPECIFIED\020\000"
-    "\022\016\n\nINITIAL_ON\020\001\022\017\n\013INITIAL_OFF\020\002\022\026\n\022INI"
-    "TIAL_STATIONARY\020\003\"S\n\010Daughter\022\030\n\024DAUGHTE"
-    "R_UNSPECIFIED\020\000\022\024\n\020DAUGHTER_INHERIT\020\001\022\027\n"
-    "\023DAUGHTER_STATIONARY\020\002B\022\n\020_on_rate_per_m"
-    "inB\023\n\021_off_rate_per_minB\n\n\010_initialB\013\n\t_"
-    "daughter\"F\n\016CountedProtein\022\036\n\021initial_mo"
-    "lecules\030\001 \001(\rH\000\210\001\001B\024\n\022_initial_molecules"
-    "b\006proto3"
+    "ell.config.v1\032\033physicell_api/options.pro"
+    "to\032\036physicell_api/regulation.proto\"U\n\025Pr"
+    "oteinProductionList\0226\n\006values\030\001 \003(\0132&.ph"
+    "ysicell.config.v1.ProteinProduction:\004\230\265\030"
+    "\001\"\302\006\n\020ProteinSynthesis\022!\n\024reference_volu"
+    "me_um3\030\001 \001(\001H\000\210\001\001\022+\n\036capacity_fmol_resid"
+    "ues_per_min\030\002 \001(\001H\001\210\001\001\022\034\n\017amino_acid_poo"
+    "l\030\003 \001(\tH\002\210\001\001\022\030\n\013energy_pool\030\004 \001(\tH\003\210\001\001\022\036"
+    "\n\021spent_energy_pool\030\005 \001(\tH\004\210\001\001\022<\n\010protei"
+    "ns\030\006 \001(\0132*.physicell.config.v1.ProteinPr"
+    "oductionList\022H\n\nsize_basis\030\007 \001(\0162/.physi"
+    "cell.config.v1.ProteinSynthesis.SizeBasi"
+    "sH\005\210\001\001\022C\n\023capacity_regulators\030\010 \003(\0132&.ph"
+    "ysicell.config.v1.ReactionRegulator\022<\n\014s"
+    "olid_growth\030\t \001(\0132 .physicell.config.v1."
+    "SolidGrowthB\004\210\265\030\001\022F\n\025expression_capaciti"
+    "es\030\n \003(\0132\'.physicell.config.v1.Expressio"
+    "nCapacity\0225\n\013yaml_fields\030\350\007 \001(\0132\037.physic"
+    "ell.config.v1.YamlFields\"S\n\tSizeBasis\022\032\n"
+    "\026SIZE_BASIS_UNSPECIFIED\020\000\022\024\n\020SIZE_BASIS_"
+    "TOTAL\020\001\022\024\n\020SIZE_BASIS_SOLID\020\002:\"\212\265\030\nexpre"
+    "ssion\222\265\030\020ProteinSynthesisB\027\n\025_reference_"
+    "volume_um3B!\n\037_capacity_fmol_residues_pe"
+    "r_minB\022\n\020_amino_acid_poolB\016\n\014_energy_poo"
+    "lB\024\n\022_spent_energy_poolB\r\n\013_size_basis\"\240"
+    "\007\n\021ProteinProduction\022\021\n\004name\030\001 \001(\tH\000\210\001\001\022"
+    "#\n\026synthesis_fmol_per_min\030\002 \001(\001H\001\210\001\001\022!\n\024"
+    "residues_per_protein\030\003 \001(\003H\002\210\001\001\022\037\n\022energ"
+    "y_per_protein\030\004 \001(\001H\003\210\001\001\022\032\n\rhalf_life_mi"
+    "n\030\005 \001(\001H\004\210\001\001\022\037\n\022recycling_fraction\030\006 \001(\001"
+    "H\005\210\001\001\022\025\n\010priority\030\007 \001(\003H\006\210\001\001\022:\n\nregulato"
+    "rs\030\010 \003(\0132&.physicell.config.v1.ReactionR"
+    "egulator\022\022\n\005phase\030\t \001(\003H\007\210\001\001\022\027\n\ngenerati"
+    "on\030\n \001(\003H\010\210\001\001\022C\n\023turnover_regulators\030\013 \003"
+    "(\0132&.physicell.config.v1.ReactionRegulat"
+    "or\022\032\n\rimmature_pool\030\014 \001(\tH\t\210\001\001\022\037\n\022matura"
+    "tion_per_min\030\r \001(\001H\n\210\001\001\022\035\n\025degradation_r"
+    "eactions\030\016 \003(\t\022L\n\024translation_activity\030\017"
+    " \001(\0132(.physicell.config.v1.TranslationAc"
+    "tivityB\004\210\265\030\001\022;\n\010counting\030\020 \001(\0132#.physice"
+    "ll.config.v1.CountedProteinB\004\210\265\030\001\0225\n\013yam"
+    "l_fields\030\350\007 \001(\0132\037.physicell.config.v1.Ya"
+    "mlFields:#\212\265\030\nexpression\222\265\030\021ProteinProdu"
+    "ctionB\007\n\005_nameB\031\n\027_synthesis_fmol_per_mi"
+    "nB\027\n\025_residues_per_proteinB\025\n\023_energy_pe"
+    "r_proteinB\020\n\016_half_life_minB\025\n\023_recyclin"
+    "g_fractionB\013\n\t_priorityB\010\n\006_phaseB\r\n\013_ge"
+    "nerationB\020\n\016_immature_poolB\025\n\023_maturatio"
+    "n_per_min\"\316\004\n\023TranslationActivity\022\034\n\017on_"
+    "rate_per_min\030\001 \001(\001H\000\210\001\001\022\035\n\020off_rate_per_"
+    "min\030\002 \001(\001H\001\210\001\001\022F\n\007initial\030\003 \001(\01620.physic"
+    "ell.config.v1.TranslationActivity.Initia"
+    "lH\002\210\001\001\022H\n\010daughter\030\004 \001(\01621.physicell.con"
+    "fig.v1.TranslationActivity.DaughterH\003\210\001\001"
+    "\0225\n\013yaml_fields\030\350\007 \001(\0132\037.physicell.confi"
+    "g.v1.YamlFields\"[\n\007Initial\022\027\n\023INITIAL_UN"
+    "SPECIFIED\020\000\022\016\n\nINITIAL_ON\020\001\022\017\n\013INITIAL_O"
+    "FF\020\002\022\026\n\022INITIAL_STATIONARY\020\003\"S\n\010Daughter"
+    "\022\030\n\024DAUGHTER_UNSPECIFIED\020\000\022\024\n\020DAUGHTER_I"
+    "NHERIT\020\001\022\027\n\023DAUGHTER_STATIONARY\020\002:=\212\265\030\ne"
+    "xpression\222\265\030\023TranslationActivity\252\265\030\024tran"
+    "slation activityB\022\n\020_on_rate_per_minB\023\n\021"
+    "_off_rate_per_minB\n\n\010_initialB\013\n\t_daught"
+    "er\"\262\001\n\016CountedProtein\022\036\n\021initial_molecul"
+    "es\030\001 \001(\rH\000\210\001\001\0225\n\013yaml_fields\030\350\007 \001(\0132\037.ph"
+    "ysicell.config.v1.YamlFields:3\212\265\030\nexpres"
+    "sion\222\265\030\016CountedProtein\252\265\030\017counted protei"
+    "nB\024\n\022_initial_molecules\"\222\002\n\013SolidGrowth\022"
+    "1\n\010proteins\030\001 \001(\0132\037.physicell.config.v1."
+    "StringList\022\'\n\032solid_um3_per_fmol_residue"
+    "\030\002 \001(\001H\000\210\001\001\022\035\n\020nuclear_fraction\030\003 \001(\001H\001\210"
+    "\001\001\0225\n\013yaml_fields\030\350\007 \001(\0132\037.physicell.con"
+    "fig.v1.YamlFields:\035\212\265\030\nexpression\222\265\030\013Sol"
+    "idGrowthB\035\n\033_solid_um3_per_fmol_residueB"
+    "\023\n\021_nuclear_fraction\"\336\001\n\022ExpressionCapac"
+    "ity\022\021\n\004name\030\001 \001(\tH\000\210\001\001\022\017\n\007targets\030\002 \003(\t\022"
+    "\026\n\tlog_sigma\030\003 \001(\001H\001\210\001\001\022\020\n\003rho\030\004 \001(\001H\002\210\001"
+    "\001\0225\n\013yaml_fields\030\350\007 \001(\0132\037.physicell.conf"
+    "ig.v1.YamlFields:$\212\265\030\nexpression\222\265\030\022Expr"
+    "essionCapacityB\007\n\005_nameB\014\n\n_log_sigmaB\006\n"
+    "\004_rhob\006proto3"
+};
+static const ::_pbi::DescriptorTable* PROTOBUF_NONNULL const
+    descriptor_table_physicell_5fapi_2fexpression_2eproto_deps[2] = {
+        &::descriptor_table_physicell_5fapi_2foptions_2eproto,
+        &::descriptor_table_physicell_5fapi_2fregulation_2eproto,
 };
 static ::absl::once_flag descriptor_table_physicell_5fapi_2fexpression_2eproto_once;
 PROTOBUF_CONSTINIT const ::_pbi::DescriptorTable descriptor_table_physicell_5fapi_2fexpression_2eproto = {
     false,
     false,
-    608,
+    3253,
     descriptor_table_protodef_physicell_5fapi_2fexpression_2eproto,
     "physicell_api/expression.proto",
     &descriptor_table_physicell_5fapi_2fexpression_2eproto_once,
-    nullptr,
-    0,
+    descriptor_table_physicell_5fapi_2fexpression_2eproto_deps,
     2,
+    7,
     schemas,
     file_message_globals,
     TableStruct_physicell_5fapi_2fexpression_2eproto::offsets,
@@ -355,21 +1428,1294 @@ namespace physicell {
 namespace config {
 namespace v1 {
 [[nodiscard]] const ::google::protobuf::EnumDescriptor* PROTOBUF_NONNULL
-TranslationActivity_Initial_descriptor() {
+ProteinSynthesis_SizeBasis_descriptor() {
   ::google::protobuf::internal::AssignDescriptors(&descriptor_table_physicell_5fapi_2fexpression_2eproto);
   return file_level_enum_descriptors_physicell_5fapi_2fexpression_2eproto[0];
+}
+PROTOBUF_CONSTINIT const uint32_t ProteinSynthesis_SizeBasis_internal_data_[] = {
+    196608u, 0u, };
+[[nodiscard]] const ::google::protobuf::EnumDescriptor* PROTOBUF_NONNULL
+TranslationActivity_Initial_descriptor() {
+  ::google::protobuf::internal::AssignDescriptors(&descriptor_table_physicell_5fapi_2fexpression_2eproto);
+  return file_level_enum_descriptors_physicell_5fapi_2fexpression_2eproto[1];
 }
 PROTOBUF_CONSTINIT const uint32_t TranslationActivity_Initial_internal_data_[] = {
     262144u, 0u, };
 [[nodiscard]] const ::google::protobuf::EnumDescriptor* PROTOBUF_NONNULL
 TranslationActivity_Daughter_descriptor() {
   ::google::protobuf::internal::AssignDescriptors(&descriptor_table_physicell_5fapi_2fexpression_2eproto);
-  return file_level_enum_descriptors_physicell_5fapi_2fexpression_2eproto[1];
+  return file_level_enum_descriptors_physicell_5fapi_2fexpression_2eproto[2];
 }
 PROTOBUF_CONSTINIT const uint32_t TranslationActivity_Daughter_internal_data_[] = {
     196608u, 0u, };
 // ===================================================================
 
+ProteinProductionList::ProteinProductionList(::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ProteinProductionList_globals_.class_data) {
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:physicell.config.v1.ProteinProductionList)
+}
+PROTOBUF_NDEBUG_INLINE ProteinProductionList::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+    [[maybe_unused]] const ::physicell::config::v1::ProteinProductionList& from_msg)
+      : _has_bits_{from._has_bits_},
+        values_ {
+          visibility, ::_pbi::InternalMetadataOffset::Build<
+              ::physicell::config::v1::ProteinProductionList,
+              PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProductionList, _impl_.values_)>()
+          , arena, from.values_
+        }
+     {}
+
+ProteinProductionList::ProteinProductionList(
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena,
+    const ProteinProductionList& from)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ProteinProductionList_globals_.class_data) {
+
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  ProteinProductionList& this_ [[maybe_unused]] = *this;
+  _internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_, from);
+
+  // @@protoc_insertion_point(copy_constructor:physicell.config.v1.ProteinProductionList)
+}
+PROTOBUF_NDEBUG_INLINE ProteinProductionList::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+      : values_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProductionList,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProductionList, _impl_.values_)>()
+         }
+     {}
+
+inline void ProteinProductionList::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+}
+ProteinProductionList::~ProteinProductionList() {
+  // @@protoc_insertion_point(destructor:physicell.config.v1.ProteinProductionList)
+  SharedDtor(*this);
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE void ProteinProductionList::SharedDtor(
+    MessageLite& self) {
+  ProteinProductionList& this_ = static_cast<ProteinProductionList&>(self);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  this_._internal_metadata_.Delete<::google::protobuf::UnknownFieldSet>();
+  ABSL_DCHECK(!::_pbi::HasArena(this_));
+  this_._impl_.~Impl_();
+}
+
+PROTOBUF_ATTRIBUTE_WEAK const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+ProteinProductionList::GetClassData() const {
+  ::google::protobuf::internal::PrefetchToLocalCache(&ProteinProductionList_globals_);
+  ::google::protobuf::internal::PrefetchToLocalCache(
+      ::google::protobuf::internal::MessageGlobalsBase::ToParseTableBase(&ProteinProductionList_globals_));
+  return &ProteinProductionList_globals_.class_data;
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+void ProteinProductionList::Clear(MessageLite& base) {
+  ProteinProductionList& this_ = static_cast<ProteinProductionList&>(base);
+
+  // @@protoc_insertion_point(message_clear_start:physicell.config.v1.ProteinProductionList)
+  ::google::protobuf::internal::TSanWrite(&this_._impl_);
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+    this_._impl_.values_.Clear();
+  }
+  this_._impl_._has_bits_.Clear();
+  this_._internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+PROTOBUF_NOINLINE void ProteinProductionList::Clear() { Clear(*this); }
+#endif  // PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::uint8_t* PROTOBUF_NULLABLE ProteinProductionList::_InternalSerialize(
+    const ::google::protobuf::MessageLite& base, ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) {
+  const ProteinProductionList& this_ = static_cast<const ProteinProductionList&>(base);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  // @@protoc_insertion_point(serialize_to_array_start:physicell.config.v1.ProteinProductionList)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  // repeated .physicell.config.v1.ProteinProduction values = 1;
+  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+    for (const auto& sub : this_._impl_.values_) {
+      target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+          1, sub, sub.GetCachedSize(), target, stream);
+    }
+  }
+
+  if (ABSL_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
+    target =
+        ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
+            this_._internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:physicell.config.v1.ProteinProductionList)
+  return target;
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::uint8_t* PROTOBUF_NULLABLE ProteinProductionList::_InternalSerialize(
+    ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+  return _InternalSerialize(*this, target, stream);
+}
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::size_t ProteinProductionList::ByteSizeLong(const MessageLite& base) {
+  const ProteinProductionList& this_ = static_cast<const ProteinProductionList&>(base);
+  // @@protoc_insertion_point(message_byte_size_start:physicell.config.v1.ProteinProductionList)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  ::_pbi::Prefetch5LinesFrom7Lines(&this_);
+   {
+    // repeated .physicell.config.v1.ProteinProduction values = 1;
+    cached_has_bits = this_._impl_._has_bits_[0];
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      total_size += 1UL * this_._internal_values_size();
+      for (const auto& msg : this_._internal_values()) {
+        total_size += ::google::protobuf::internal::WireFormatLite::MessageSize(msg);
+      }
+    }
+  }
+  return this_.MaybeComputeUnknownFieldsSize(total_size,
+                                             &this_._impl_._cached_size_);
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::size_t ProteinProductionList::ByteSizeLong() const { return ByteSizeLong(*this); }
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+void ProteinProductionList::MergeImpl(::google::protobuf::MessageLite& to_msg,
+                      const ::google::protobuf::MessageLite& from_msg) {
+  ProteinProductionList& this_ = static_cast<ProteinProductionList&>(to_msg);
+  auto& from = static_cast<const ProteinProductionList&>(from_msg);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    from.CheckHasBitConsistency();
+  }
+  ::google::protobuf::Arena* arena = this_.GetArena();
+  // @@protoc_insertion_point(class_specific_merge_from_start:physicell.config.v1.ProteinProductionList)
+  ABSL_DCHECK_NE(&from, &this_);
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = from._impl_._has_bits_[0];
+  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+    this_._internal_mutable_values()->InternalMergeFromWithArena(
+        ::google::protobuf::MessageLite::internal_visibility(), arena,
+        from._internal_values());
+  }
+  this_._impl_._has_bits_[0] |= cached_has_bits;
+  this_._internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+}
+
+void ProteinProductionList::CopyFrom(const ProteinProductionList& from) {
+  // @@protoc_insertion_point(class_specific_copy_from_start:physicell.config.v1.ProteinProductionList)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+
+void ProteinProductionList::InternalSwap(ProteinProductionList* PROTOBUF_RESTRICT PROTOBUF_NONNULL other) {
+  using ::std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
+  _impl_.values_.InternalSwap(&other->_impl_.values_);
+}
+
+::google::protobuf::Metadata ProteinProductionList::GetMetadata() const {
+  return Super_::GetMetadataImpl(ProteinProductionList_globals_.class_data);
+}
+// ===================================================================
+
+void ProteinSynthesis::clear_capacity_regulators() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.capacity_regulators_.Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+void ProteinSynthesis::clear_yaml_fields() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.yaml_fields_ != nullptr) _impl_.yaml_fields_->Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000080U);
+}
+ProteinSynthesis::ProteinSynthesis(::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ProteinSynthesis_globals_.class_data) {
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:physicell.config.v1.ProteinSynthesis)
+}
+PROTOBUF_NDEBUG_INLINE ProteinSynthesis::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+    [[maybe_unused]] const ::physicell::config::v1::ProteinSynthesis& from_msg)
+      : _has_bits_{from._has_bits_},
+        capacity_regulators_ {
+          visibility, ::_pbi::InternalMetadataOffset::Build<
+              ::physicell::config::v1::ProteinSynthesis,
+              PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.capacity_regulators_)>()
+          , arena, from.capacity_regulators_
+        }
+        ,
+        expression_capacities_ {
+          visibility, ::_pbi::InternalMetadataOffset::Build<
+              ::physicell::config::v1::ProteinSynthesis,
+              PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.expression_capacities_)>()
+          , arena, from.expression_capacities_
+        }
+        ,
+        amino_acid_pool_(arena, from.amino_acid_pool_),
+        energy_pool_(arena, from.energy_pool_),
+        spent_energy_pool_(arena, from.spent_energy_pool_) {}
+
+ProteinSynthesis::ProteinSynthesis(
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena,
+    const ProteinSynthesis& from)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ProteinSynthesis_globals_.class_data) {
+
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  ProteinSynthesis& this_ [[maybe_unused]] = *this;
+  _internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_, from);
+  ::uint32_t cached_has_bits = _impl_._has_bits_[0];
+  _impl_.proteins_ = (CheckHasBit(cached_has_bits, 0x00000020U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.proteins_)
+                 : nullptr;
+  _impl_.solid_growth_ = (CheckHasBit(cached_has_bits, 0x00000040U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.solid_growth_)
+                 : nullptr;
+  _impl_.yaml_fields_ = (CheckHasBit(cached_has_bits, 0x00000080U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.yaml_fields_)
+                 : nullptr;
+  ::memcpy(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, reference_volume_um3_),
+           reinterpret_cast<const char*>(&from._impl_) +
+               offsetof(Impl_, reference_volume_um3_),
+           offsetof(Impl_, size_basis_) -
+               offsetof(Impl_, reference_volume_um3_) +
+               sizeof(Impl_::size_basis_));
+
+  // @@protoc_insertion_point(copy_constructor:physicell.config.v1.ProteinSynthesis)
+}
+PROTOBUF_NDEBUG_INLINE ProteinSynthesis::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+      : capacity_regulators_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinSynthesis,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.capacity_regulators_)>()
+         }
+        ,
+        expression_capacities_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinSynthesis,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinSynthesis, _impl_.expression_capacities_)>()
+         }
+        ,
+        amino_acid_pool_(arena),
+        energy_pool_(arena),
+        spent_energy_pool_(arena) {}
+
+inline void ProteinSynthesis::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+  ::memset(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, proteins_),
+           0,
+           offsetof(Impl_, size_basis_) -
+               offsetof(Impl_, proteins_) +
+               sizeof(Impl_::size_basis_));
+}
+ProteinSynthesis::~ProteinSynthesis() {
+  // @@protoc_insertion_point(destructor:physicell.config.v1.ProteinSynthesis)
+  SharedDtor(*this);
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE void ProteinSynthesis::SharedDtor(
+    MessageLite& self) {
+  ProteinSynthesis& this_ = static_cast<ProteinSynthesis&>(self);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  this_._internal_metadata_.Delete<::google::protobuf::UnknownFieldSet>();
+  ABSL_DCHECK(!::_pbi::HasArena(this_));
+  this_._impl_.amino_acid_pool_.Destroy();
+  this_._impl_.energy_pool_.Destroy();
+  this_._impl_.spent_energy_pool_.Destroy();
+  delete this_._impl_.proteins_;
+  delete this_._impl_.solid_growth_;
+  delete this_._impl_.yaml_fields_;
+  this_._impl_.~Impl_();
+}
+
+PROTOBUF_ATTRIBUTE_WEAK const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+ProteinSynthesis::GetClassData() const {
+  ::google::protobuf::internal::PrefetchToLocalCache(&ProteinSynthesis_globals_);
+  ::google::protobuf::internal::PrefetchToLocalCache(
+      ::google::protobuf::internal::MessageGlobalsBase::ToParseTableBase(&ProteinSynthesis_globals_));
+  return &ProteinSynthesis_globals_.class_data;
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+void ProteinSynthesis::Clear(MessageLite& base) {
+  ProteinSynthesis& this_ = static_cast<ProteinSynthesis&>(base);
+
+  // @@protoc_insertion_point(message_clear_start:physicell.config.v1.ProteinSynthesis)
+  ::google::protobuf::internal::TSanWrite(&this_._impl_);
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0x000000ffU)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      this_._impl_.capacity_regulators_.Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      this_._impl_.expression_capacities_.Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      this_._impl_.amino_acid_pool_.ClearNonDefaultToEmpty();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      this_._impl_.energy_pool_.ClearNonDefaultToEmpty();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      this_._impl_.spent_energy_pool_.ClearNonDefaultToEmpty();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      ABSL_DCHECK(this_._impl_.proteins_ != nullptr);
+      this_._impl_.proteins_->Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      ABSL_DCHECK(this_._impl_.solid_growth_ != nullptr);
+      this_._impl_.solid_growth_->Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      ABSL_DCHECK(this_._impl_.yaml_fields_ != nullptr);
+      this_._impl_.yaml_fields_->Clear();
+    }
+  }
+  if (BatchCheckHasBit(cached_has_bits, 0x00000700U)) {
+    ::memset(&this_._impl_.reference_volume_um3_, 0,
+             static_cast<::size_t>(
+                 reinterpret_cast<char*>(&this_._impl_.size_basis_) -
+                 reinterpret_cast<char*>(&this_._impl_.reference_volume_um3_)) +
+                 sizeof(_impl_.size_basis_));
+  }
+  this_._impl_._has_bits_.Clear();
+  this_._internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+PROTOBUF_NOINLINE void ProteinSynthesis::Clear() { Clear(*this); }
+#endif  // PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::uint8_t* PROTOBUF_NULLABLE ProteinSynthesis::_InternalSerialize(
+    const ::google::protobuf::MessageLite& base, ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) {
+  const ProteinSynthesis& this_ = static_cast<const ProteinSynthesis&>(base);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  // @@protoc_insertion_point(serialize_to_array_start:physicell.config.v1.ProteinSynthesis)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    // optional double reference_volume_um3 = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000100U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          1, this_._internal_reference_volume_um3(), target);
+    }
+
+    // optional double capacity_fmol_residues_per_min = 2;
+    if (CheckHasBit(cached_has_bits, 0x00000200U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          2, this_._internal_capacity_fmol_residues_per_min(), target);
+    }
+
+    // optional string amino_acid_pool = 3;
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      const ::std::string& _s = this_._internal_amino_acid_pool();
+      ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+          _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ProteinSynthesis.amino_acid_pool");
+      target = stream->WriteStringMaybeAliased(3, _s, target);
+    }
+
+    // optional string energy_pool = 4;
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      const ::std::string& _s = this_._internal_energy_pool();
+      ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+          _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ProteinSynthesis.energy_pool");
+      target = stream->WriteStringMaybeAliased(4, _s, target);
+    }
+
+    // optional string spent_energy_pool = 5;
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      const ::std::string& _s = this_._internal_spent_energy_pool();
+      ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+          _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ProteinSynthesis.spent_energy_pool");
+      target = stream->WriteStringMaybeAliased(5, _s, target);
+    }
+
+    // .physicell.config.v1.ProteinProductionList proteins = 6;
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      {
+        auto* sub = this_._impl_.proteins_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            6, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+    // optional .physicell.config.v1.ProteinSynthesis.SizeBasis size_basis = 7;
+    if (CheckHasBit(cached_has_bits, 0x00000400U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteEnumToArray(
+          7, this_._internal_size_basis(), target);
+    }
+
+    // repeated .physicell.config.v1.ReactionRegulator capacity_regulators = 8;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      for (const auto& sub : this_._impl_.capacity_regulators_) {
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            8, sub, sub.GetCachedSize(), target, stream);
+      }
+    }
+
+    // .physicell.config.v1.SolidGrowth solid_growth = 9 [(.physicell.config.v1.nullable) = true];
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      {
+        auto* sub = this_._impl_.solid_growth_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            9, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+    // repeated .physicell.config.v1.ExpressionCapacity expression_capacities = 10;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      for (const auto& sub : this_._impl_.expression_capacities_) {
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            10, sub, sub.GetCachedSize(), target, stream);
+      }
+    }
+
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      {
+        auto* sub = this_._impl_.yaml_fields_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            1000, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+  }
+  if (ABSL_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
+    target =
+        ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
+            this_._internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:physicell.config.v1.ProteinSynthesis)
+  return target;
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::uint8_t* PROTOBUF_NULLABLE ProteinSynthesis::_InternalSerialize(
+    ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+  return _InternalSerialize(*this, target, stream);
+}
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::size_t ProteinSynthesis::ByteSizeLong(const MessageLite& base) {
+  const ProteinSynthesis& this_ = static_cast<const ProteinSynthesis&>(base);
+  // @@protoc_insertion_point(message_byte_size_start:physicell.config.v1.ProteinSynthesis)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  ::_pbi::Prefetch5LinesFrom7Lines(&this_);
+  cached_has_bits = this_._impl_._has_bits_[0];
+  total_size += ::absl::popcount(0x00000300U & cached_has_bits) * 9;
+  if (BatchCheckHasBit(cached_has_bits, 0x000004ffU)) {
+    // repeated .physicell.config.v1.ReactionRegulator capacity_regulators = 8;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      total_size += 1UL * this_._internal_capacity_regulators_size();
+      for (const auto& msg : this_._internal_capacity_regulators()) {
+        total_size += ::google::protobuf::internal::WireFormatLite::MessageSize(msg);
+      }
+    }
+    // repeated .physicell.config.v1.ExpressionCapacity expression_capacities = 10;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      total_size += 1UL * this_._internal_expression_capacities_size();
+      for (const auto& msg : this_._internal_expression_capacities()) {
+        total_size += ::google::protobuf::internal::WireFormatLite::MessageSize(msg);
+      }
+    }
+    // optional string amino_acid_pool = 3;
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                      this_._internal_amino_acid_pool());
+    }
+    // optional string energy_pool = 4;
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                      this_._internal_energy_pool());
+    }
+    // optional string spent_energy_pool = 5;
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                      this_._internal_spent_energy_pool());
+    }
+    // .physicell.config.v1.ProteinProductionList proteins = 6;
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      total_size +=
+          1 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.proteins_);
+    }
+    // .physicell.config.v1.SolidGrowth solid_growth = 9 [(.physicell.config.v1.nullable) = true];
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      total_size +=
+          1 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.solid_growth_);
+    }
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.yaml_fields_);
+    }
+    // optional .physicell.config.v1.ProteinSynthesis.SizeBasis size_basis = 7;
+    if (CheckHasBit(cached_has_bits, 0x00000400U)) {
+      total_size += 1 +
+                    ::_pbi::WireFormatLite::EnumSize(this_._internal_size_basis());
+    }
+  }
+  return this_.MaybeComputeUnknownFieldsSize(total_size,
+                                             &this_._impl_._cached_size_);
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::size_t ProteinSynthesis::ByteSizeLong() const { return ByteSizeLong(*this); }
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+void ProteinSynthesis::MergeImpl(::google::protobuf::MessageLite& to_msg,
+                      const ::google::protobuf::MessageLite& from_msg) {
+  ProteinSynthesis& this_ = static_cast<ProteinSynthesis&>(to_msg);
+  auto& from = static_cast<const ProteinSynthesis&>(from_msg);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    from.CheckHasBitConsistency();
+  }
+  ::google::protobuf::Arena* arena = this_.GetArena();
+  // @@protoc_insertion_point(class_specific_merge_from_start:physicell.config.v1.ProteinSynthesis)
+  ABSL_DCHECK_NE(&from, &this_);
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = from._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      this_._internal_mutable_capacity_regulators()->InternalMergeFromWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), arena,
+          from._internal_capacity_regulators());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      this_._internal_mutable_expression_capacities()->InternalMergeFromWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), arena,
+          from._internal_expression_capacities());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      this_._internal_set_amino_acid_pool(from._internal_amino_acid_pool());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      this_._internal_set_energy_pool(from._internal_energy_pool());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      this_._internal_set_spent_energy_pool(from._internal_spent_energy_pool());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      ABSL_DCHECK(from._impl_.proteins_ != nullptr);
+      {
+        auto*& sub = this_._impl_.proteins_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.proteins_);
+        } else {
+          sub->MergeFrom(*from._impl_.proteins_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      ABSL_DCHECK(from._impl_.solid_growth_ != nullptr);
+      {
+        auto*& sub = this_._impl_.solid_growth_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.solid_growth_);
+        } else {
+          sub->MergeFrom(*from._impl_.solid_growth_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      ABSL_DCHECK(from._impl_.yaml_fields_ != nullptr);
+      {
+        auto*& sub = this_._impl_.yaml_fields_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.yaml_fields_);
+        } else {
+          sub->MergeFrom(*from._impl_.yaml_fields_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000100U)) {
+      this_._impl_.reference_volume_um3_ = from._impl_.reference_volume_um3_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000200U)) {
+      this_._impl_.capacity_fmol_residues_per_min_ = from._impl_.capacity_fmol_residues_per_min_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000400U)) {
+      this_._impl_.size_basis_ = from._impl_.size_basis_;
+    }
+  }
+  this_._impl_._has_bits_[0] |= cached_has_bits;
+  this_._internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+}
+
+void ProteinSynthesis::CopyFrom(const ProteinSynthesis& from) {
+  // @@protoc_insertion_point(class_specific_copy_from_start:physicell.config.v1.ProteinSynthesis)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+
+void ProteinSynthesis::InternalSwap(ProteinSynthesis* PROTOBUF_RESTRICT PROTOBUF_NONNULL other) {
+  using ::std::swap;
+  auto* arena = GetArena();
+  ABSL_DCHECK_EQ(arena, other->GetArena());
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
+  _impl_.capacity_regulators_.InternalSwap(&other->_impl_.capacity_regulators_);
+  _impl_.expression_capacities_.InternalSwap(&other->_impl_.expression_capacities_);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.amino_acid_pool_, &other->_impl_.amino_acid_pool_, arena);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.energy_pool_, &other->_impl_.energy_pool_, arena);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.spent_energy_pool_, &other->_impl_.spent_energy_pool_, arena);
+  ::google::protobuf::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.size_basis_)
+      + sizeof(ProteinSynthesis::_impl_.size_basis_)
+      - PROTOBUF_FIELD_OFFSET(ProteinSynthesis, _impl_.proteins_)>(
+          reinterpret_cast<char*>(&_impl_.proteins_),
+          reinterpret_cast<char*>(&other->_impl_.proteins_));
+}
+
+::google::protobuf::Metadata ProteinSynthesis::GetMetadata() const {
+  return Super_::GetMetadataImpl(ProteinSynthesis_globals_.class_data);
+}
+// ===================================================================
+
+void ProteinProduction::clear_regulators() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.regulators_.Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+void ProteinProduction::clear_turnover_regulators() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.turnover_regulators_.Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+}
+void ProteinProduction::clear_yaml_fields() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.yaml_fields_ != nullptr) _impl_.yaml_fields_->Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000080U);
+}
+ProteinProduction::ProteinProduction(::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ProteinProduction_globals_.class_data) {
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:physicell.config.v1.ProteinProduction)
+}
+PROTOBUF_NDEBUG_INLINE ProteinProduction::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+    [[maybe_unused]] const ::physicell::config::v1::ProteinProduction& from_msg)
+      : _has_bits_{from._has_bits_},
+        regulators_ {
+          visibility, ::_pbi::InternalMetadataOffset::Build<
+              ::physicell::config::v1::ProteinProduction,
+              PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.regulators_)>()
+          , arena, from.regulators_
+        }
+        ,
+        turnover_regulators_ {
+          visibility, ::_pbi::InternalMetadataOffset::Build<
+              ::physicell::config::v1::ProteinProduction,
+              PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.turnover_regulators_)>()
+          , arena, from.turnover_regulators_
+        }
+        ,
+        degradation_reactions_ {
+          visibility, ::_pbi::InternalMetadataOffset::Build<
+              ::physicell::config::v1::ProteinProduction,
+              PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.degradation_reactions_)>()
+          , arena, from.degradation_reactions_
+        }
+        ,
+        name_(arena, from.name_),
+        immature_pool_(arena, from.immature_pool_) {}
+
+ProteinProduction::ProteinProduction(
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena,
+    const ProteinProduction& from)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ProteinProduction_globals_.class_data) {
+
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  ProteinProduction& this_ [[maybe_unused]] = *this;
+  _internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_, from);
+  ::uint32_t cached_has_bits = _impl_._has_bits_[0];
+  _impl_.translation_activity_ = (CheckHasBit(cached_has_bits, 0x00000020U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.translation_activity_)
+                 : nullptr;
+  _impl_.counting_ = (CheckHasBit(cached_has_bits, 0x00000040U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.counting_)
+                 : nullptr;
+  _impl_.yaml_fields_ = (CheckHasBit(cached_has_bits, 0x00000080U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.yaml_fields_)
+                 : nullptr;
+  ::memcpy(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, synthesis_fmol_per_min_),
+           reinterpret_cast<const char*>(&from._impl_) +
+               offsetof(Impl_, synthesis_fmol_per_min_),
+           offsetof(Impl_, maturation_per_min_) -
+               offsetof(Impl_, synthesis_fmol_per_min_) +
+               sizeof(Impl_::maturation_per_min_));
+
+  // @@protoc_insertion_point(copy_constructor:physicell.config.v1.ProteinProduction)
+}
+PROTOBUF_NDEBUG_INLINE ProteinProduction::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+      : regulators_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProduction,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.regulators_)>()
+         }
+        ,
+        turnover_regulators_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProduction,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.turnover_regulators_)>()
+         }
+        ,
+        degradation_reactions_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ProteinProduction,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ProteinProduction, _impl_.degradation_reactions_)>()
+         }
+        ,
+        name_(arena),
+        immature_pool_(arena) {}
+
+inline void ProteinProduction::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+  ::memset(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, translation_activity_),
+           0,
+           offsetof(Impl_, maturation_per_min_) -
+               offsetof(Impl_, translation_activity_) +
+               sizeof(Impl_::maturation_per_min_));
+}
+ProteinProduction::~ProteinProduction() {
+  // @@protoc_insertion_point(destructor:physicell.config.v1.ProteinProduction)
+  SharedDtor(*this);
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE void ProteinProduction::SharedDtor(
+    MessageLite& self) {
+  ProteinProduction& this_ = static_cast<ProteinProduction&>(self);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  this_._internal_metadata_.Delete<::google::protobuf::UnknownFieldSet>();
+  ABSL_DCHECK(!::_pbi::HasArena(this_));
+  this_._impl_.name_.Destroy();
+  this_._impl_.immature_pool_.Destroy();
+  delete this_._impl_.translation_activity_;
+  delete this_._impl_.counting_;
+  delete this_._impl_.yaml_fields_;
+  this_._impl_.~Impl_();
+}
+
+PROTOBUF_ATTRIBUTE_WEAK const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+ProteinProduction::GetClassData() const {
+  ::google::protobuf::internal::PrefetchToLocalCache(&ProteinProduction_globals_);
+  ::google::protobuf::internal::PrefetchToLocalCache(
+      ::google::protobuf::internal::MessageGlobalsBase::ToParseTableBase(&ProteinProduction_globals_));
+  return &ProteinProduction_globals_.class_data;
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+void ProteinProduction::Clear(MessageLite& base) {
+  ProteinProduction& this_ = static_cast<ProteinProduction&>(base);
+
+  // @@protoc_insertion_point(message_clear_start:physicell.config.v1.ProteinProduction)
+  ::google::protobuf::internal::TSanWrite(&this_._impl_);
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0x000000ffU)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      this_._impl_.regulators_.Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      this_._impl_.turnover_regulators_.Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      this_._impl_.degradation_reactions_.Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      this_._impl_.name_.ClearNonDefaultToEmpty();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      this_._impl_.immature_pool_.ClearNonDefaultToEmpty();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      ABSL_DCHECK(this_._impl_.translation_activity_ != nullptr);
+      this_._impl_.translation_activity_->Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      ABSL_DCHECK(this_._impl_.counting_ != nullptr);
+      this_._impl_.counting_->Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      ABSL_DCHECK(this_._impl_.yaml_fields_ != nullptr);
+      this_._impl_.yaml_fields_->Clear();
+    }
+  }
+  if (BatchCheckHasBit(cached_has_bits, 0x0001ff00U)) {
+    ::memset(&this_._impl_.synthesis_fmol_per_min_, 0,
+             static_cast<::size_t>(
+                 reinterpret_cast<char*>(&this_._impl_.maturation_per_min_) -
+                 reinterpret_cast<char*>(&this_._impl_.synthesis_fmol_per_min_)) +
+                 sizeof(_impl_.maturation_per_min_));
+  }
+  this_._impl_._has_bits_.Clear();
+  this_._internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+PROTOBUF_NOINLINE void ProteinProduction::Clear() { Clear(*this); }
+#endif  // PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::uint8_t* PROTOBUF_NULLABLE ProteinProduction::_InternalSerialize(
+    const ::google::protobuf::MessageLite& base, ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) {
+  const ProteinProduction& this_ = static_cast<const ProteinProduction&>(base);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  // @@protoc_insertion_point(serialize_to_array_start:physicell.config.v1.ProteinProduction)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    // optional string name = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      const ::std::string& _s = this_._internal_name();
+      ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+          _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ProteinProduction.name");
+      target = stream->WriteStringMaybeAliased(1, _s, target);
+    }
+
+    // optional double synthesis_fmol_per_min = 2;
+    if (CheckHasBit(cached_has_bits, 0x00000100U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          2, this_._internal_synthesis_fmol_per_min(), target);
+    }
+
+    // optional int64 residues_per_protein = 3;
+    if (CheckHasBit(cached_has_bits, 0x00000200U)) {
+      target =
+          ::google::protobuf::internal::WireFormatLite::WriteInt64ToArrayWithField<3>(
+              stream, this_._internal_residues_per_protein(), target);
+    }
+
+    // optional double energy_per_protein = 4;
+    if (CheckHasBit(cached_has_bits, 0x00000400U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          4, this_._internal_energy_per_protein(), target);
+    }
+
+    // optional double half_life_min = 5;
+    if (CheckHasBit(cached_has_bits, 0x00000800U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          5, this_._internal_half_life_min(), target);
+    }
+
+    // optional double recycling_fraction = 6;
+    if (CheckHasBit(cached_has_bits, 0x00001000U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          6, this_._internal_recycling_fraction(), target);
+    }
+
+    // optional int64 priority = 7;
+    if (CheckHasBit(cached_has_bits, 0x00002000U)) {
+      target =
+          ::google::protobuf::internal::WireFormatLite::WriteInt64ToArrayWithField<7>(
+              stream, this_._internal_priority(), target);
+    }
+
+    // repeated .physicell.config.v1.ReactionRegulator regulators = 8;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      for (const auto& sub : this_._impl_.regulators_) {
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            8, sub, sub.GetCachedSize(), target, stream);
+      }
+    }
+
+    // optional int64 phase = 9;
+    if (CheckHasBit(cached_has_bits, 0x00004000U)) {
+      target =
+          ::google::protobuf::internal::WireFormatLite::WriteInt64ToArrayWithField<9>(
+              stream, this_._internal_phase(), target);
+    }
+
+    // optional int64 generation = 10;
+    if (CheckHasBit(cached_has_bits, 0x00008000U)) {
+      target =
+          ::google::protobuf::internal::WireFormatLite::WriteInt64ToArrayWithField<10>(
+              stream, this_._internal_generation(), target);
+    }
+
+    // repeated .physicell.config.v1.ReactionRegulator turnover_regulators = 11;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      for (const auto& sub : this_._impl_.turnover_regulators_) {
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            11, sub, sub.GetCachedSize(), target, stream);
+      }
+    }
+
+    // optional string immature_pool = 12;
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      const ::std::string& _s = this_._internal_immature_pool();
+      ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+          _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ProteinProduction.immature_pool");
+      target = stream->WriteStringMaybeAliased(12, _s, target);
+    }
+
+    // optional double maturation_per_min = 13;
+    if (CheckHasBit(cached_has_bits, 0x00010000U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          13, this_._internal_maturation_per_min(), target);
+    }
+
+    // repeated string degradation_reactions = 14;
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      for (const auto& s : this_._impl_.degradation_reactions_) {
+        ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+            s.data(), static_cast<int>(s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ProteinProduction.degradation_reactions");
+        target = stream->WriteString(14, s, target);
+      }
+    }
+
+    // .physicell.config.v1.TranslationActivity translation_activity = 15 [(.physicell.config.v1.nullable) = true];
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      {
+        auto* sub = this_._impl_.translation_activity_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            15, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+    // .physicell.config.v1.CountedProtein counting = 16 [(.physicell.config.v1.nullable) = true];
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      {
+        auto* sub = this_._impl_.counting_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            16, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      {
+        auto* sub = this_._impl_.yaml_fields_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            1000, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+  }
+  if (ABSL_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
+    target =
+        ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
+            this_._internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:physicell.config.v1.ProteinProduction)
+  return target;
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::uint8_t* PROTOBUF_NULLABLE ProteinProduction::_InternalSerialize(
+    ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+  return _InternalSerialize(*this, target, stream);
+}
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::size_t ProteinProduction::ByteSizeLong(const MessageLite& base) {
+  const ProteinProduction& this_ = static_cast<const ProteinProduction&>(base);
+  // @@protoc_insertion_point(message_byte_size_start:physicell.config.v1.ProteinProduction)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  ::_pbi::Prefetch5LinesFrom7Lines(&this_);
+  cached_has_bits = this_._impl_._has_bits_[0];
+  total_size += ::absl::popcount(0x00011d00U & cached_has_bits) * 9;
+  if (BatchCheckHasBit(cached_has_bits, 0x0000e2ffU)) {
+    // repeated .physicell.config.v1.ReactionRegulator regulators = 8;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      total_size += 1UL * this_._internal_regulators_size();
+      for (const auto& msg : this_._internal_regulators()) {
+        total_size += ::google::protobuf::internal::WireFormatLite::MessageSize(msg);
+      }
+    }
+    // repeated .physicell.config.v1.ReactionRegulator turnover_regulators = 11;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      total_size += 1UL * this_._internal_turnover_regulators_size();
+      for (const auto& msg : this_._internal_turnover_regulators()) {
+        total_size += ::google::protobuf::internal::WireFormatLite::MessageSize(msg);
+      }
+    }
+    // repeated string degradation_reactions = 14;
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      if (const ::google::protobuf::RepeatedPtrField<::std::string>& f = this_._impl_.degradation_reactions_;
+          !f.empty()) {
+        total_size += 1 * ::google::protobuf::internal::FromIntSize(f.size());
+        for (const auto& v : f) {
+          total_size += ::google::protobuf::internal::WireFormatLite::StringSize(v);
+        }
+      }
+    }
+    // optional string name = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                      this_._internal_name());
+    }
+    // optional string immature_pool = 12;
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                      this_._internal_immature_pool());
+    }
+    // .physicell.config.v1.TranslationActivity translation_activity = 15 [(.physicell.config.v1.nullable) = true];
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      total_size +=
+          1 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.translation_activity_);
+    }
+    // .physicell.config.v1.CountedProtein counting = 16 [(.physicell.config.v1.nullable) = true];
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.counting_);
+    }
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.yaml_fields_);
+    }
+    // optional int64 residues_per_protein = 3;
+    if (CheckHasBit(cached_has_bits, 0x00000200U)) {
+      total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
+          this_._internal_residues_per_protein());
+    }
+    // optional int64 priority = 7;
+    if (CheckHasBit(cached_has_bits, 0x00002000U)) {
+      total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
+          this_._internal_priority());
+    }
+    // optional int64 phase = 9;
+    if (CheckHasBit(cached_has_bits, 0x00004000U)) {
+      total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
+          this_._internal_phase());
+    }
+    // optional int64 generation = 10;
+    if (CheckHasBit(cached_has_bits, 0x00008000U)) {
+      total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
+          this_._internal_generation());
+    }
+  }
+  return this_.MaybeComputeUnknownFieldsSize(total_size,
+                                             &this_._impl_._cached_size_);
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::size_t ProteinProduction::ByteSizeLong() const { return ByteSizeLong(*this); }
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+void ProteinProduction::MergeImpl(::google::protobuf::MessageLite& to_msg,
+                      const ::google::protobuf::MessageLite& from_msg) {
+  ProteinProduction& this_ = static_cast<ProteinProduction&>(to_msg);
+  auto& from = static_cast<const ProteinProduction&>(from_msg);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    from.CheckHasBitConsistency();
+  }
+  ::google::protobuf::Arena* arena = this_.GetArena();
+  // @@protoc_insertion_point(class_specific_merge_from_start:physicell.config.v1.ProteinProduction)
+  ABSL_DCHECK_NE(&from, &this_);
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = from._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      this_._internal_mutable_regulators()->InternalMergeFromWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), arena,
+          from._internal_regulators());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      this_._internal_mutable_turnover_regulators()->InternalMergeFromWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), arena,
+          from._internal_turnover_regulators());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      this_._internal_mutable_degradation_reactions()->InternalMergeFromWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), arena,
+          from._internal_degradation_reactions());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      this_._internal_set_name(from._internal_name());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      this_._internal_set_immature_pool(from._internal_immature_pool());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000020U)) {
+      ABSL_DCHECK(from._impl_.translation_activity_ != nullptr);
+      {
+        auto*& sub = this_._impl_.translation_activity_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.translation_activity_);
+        } else {
+          sub->MergeFrom(*from._impl_.translation_activity_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000040U)) {
+      ABSL_DCHECK(from._impl_.counting_ != nullptr);
+      {
+        auto*& sub = this_._impl_.counting_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.counting_);
+        } else {
+          sub->MergeFrom(*from._impl_.counting_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000080U)) {
+      ABSL_DCHECK(from._impl_.yaml_fields_ != nullptr);
+      {
+        auto*& sub = this_._impl_.yaml_fields_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.yaml_fields_);
+        } else {
+          sub->MergeFrom(*from._impl_.yaml_fields_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000100U)) {
+      this_._impl_.synthesis_fmol_per_min_ = from._impl_.synthesis_fmol_per_min_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000200U)) {
+      this_._impl_.residues_per_protein_ = from._impl_.residues_per_protein_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000400U)) {
+      this_._impl_.energy_per_protein_ = from._impl_.energy_per_protein_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000800U)) {
+      this_._impl_.half_life_min_ = from._impl_.half_life_min_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00001000U)) {
+      this_._impl_.recycling_fraction_ = from._impl_.recycling_fraction_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00002000U)) {
+      this_._impl_.priority_ = from._impl_.priority_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00004000U)) {
+      this_._impl_.phase_ = from._impl_.phase_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00008000U)) {
+      this_._impl_.generation_ = from._impl_.generation_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00010000U)) {
+      this_._impl_.maturation_per_min_ = from._impl_.maturation_per_min_;
+    }
+  }
+  this_._impl_._has_bits_[0] |= cached_has_bits;
+  this_._internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+}
+
+void ProteinProduction::CopyFrom(const ProteinProduction& from) {
+  // @@protoc_insertion_point(class_specific_copy_from_start:physicell.config.v1.ProteinProduction)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+
+void ProteinProduction::InternalSwap(ProteinProduction* PROTOBUF_RESTRICT PROTOBUF_NONNULL other) {
+  using ::std::swap;
+  auto* arena = GetArena();
+  ABSL_DCHECK_EQ(arena, other->GetArena());
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
+  _impl_.regulators_.InternalSwap(&other->_impl_.regulators_);
+  _impl_.turnover_regulators_.InternalSwap(&other->_impl_.turnover_regulators_);
+  _impl_.degradation_reactions_.InternalSwap(&other->_impl_.degradation_reactions_);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.name_, &other->_impl_.name_, arena);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.immature_pool_, &other->_impl_.immature_pool_, arena);
+  ::google::protobuf::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.maturation_per_min_)
+      + sizeof(ProteinProduction::_impl_.maturation_per_min_)
+      - PROTOBUF_FIELD_OFFSET(ProteinProduction, _impl_.translation_activity_)>(
+          reinterpret_cast<char*>(&_impl_.translation_activity_),
+          reinterpret_cast<char*>(&other->_impl_.translation_activity_));
+}
+
+::google::protobuf::Metadata ProteinProduction::GetMetadata() const {
+  return Super_::GetMetadataImpl(ProteinProduction_globals_.class_data);
+}
+// ===================================================================
+
+void TranslationActivity::clear_yaml_fields() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.yaml_fields_ != nullptr) _impl_.yaml_fields_->Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
 TranslationActivity::TranslationActivity(::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
 #if defined(PROTOBUF_CUSTOM_VTABLE)
     : Super_(arena, &TranslationActivity_globals_.class_data) {
@@ -379,16 +2725,38 @@ TranslationActivity::TranslationActivity(::google::protobuf::Arena* PROTOBUF_NUL
   SharedCtor(arena);
   // @@protoc_insertion_point(arena_constructor:physicell.config.v1.TranslationActivity)
 }
+PROTOBUF_NDEBUG_INLINE TranslationActivity::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+    [[maybe_unused]] const ::physicell::config::v1::TranslationActivity& from_msg)
+      : _has_bits_{from._has_bits_} {}
+
 TranslationActivity::TranslationActivity(
-    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const TranslationActivity& from)
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena,
+    const TranslationActivity& from)
 #if defined(PROTOBUF_CUSTOM_VTABLE)
-    : Super_(arena, &TranslationActivity_globals_.class_data),
+    : Super_(arena, &TranslationActivity_globals_.class_data) {
+
 #else   // PROTOBUF_CUSTOM_VTABLE
-    : Super_(arena),
+    : Super_(arena) {
 #endif  // PROTOBUF_CUSTOM_VTABLE
-      _impl_(from._impl_) {
+  TranslationActivity& this_ [[maybe_unused]] = *this;
   _internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
       from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_, from);
+  ::uint32_t cached_has_bits = _impl_._has_bits_[0];
+  _impl_.yaml_fields_ = (CheckHasBit(cached_has_bits, 0x00000001U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.yaml_fields_)
+                 : nullptr;
+  ::memcpy(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, on_rate_per_min_),
+           reinterpret_cast<const char*>(&from._impl_) +
+               offsetof(Impl_, on_rate_per_min_),
+           offsetof(Impl_, daughter_) -
+               offsetof(Impl_, on_rate_per_min_) +
+               sizeof(Impl_::daughter_));
+
+  // @@protoc_insertion_point(copy_constructor:physicell.config.v1.TranslationActivity)
 }
 PROTOBUF_NDEBUG_INLINE TranslationActivity::Impl_::Impl_(
     [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
@@ -398,10 +2766,10 @@ PROTOBUF_NDEBUG_INLINE TranslationActivity::Impl_::Impl_(
 inline void TranslationActivity::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
   new (&_impl_) Impl_(internal_visibility(), arena);
   ::memset(reinterpret_cast<char*>(&_impl_) +
-               offsetof(Impl_, on_rate_per_min_),
+               offsetof(Impl_, yaml_fields_),
            0,
            offsetof(Impl_, daughter_) -
-               offsetof(Impl_, on_rate_per_min_) +
+               offsetof(Impl_, yaml_fields_) +
                sizeof(Impl_::daughter_));
 }
 TranslationActivity::~TranslationActivity() {
@@ -416,6 +2784,7 @@ PROTOBUF_NO_CUSTOM_VTABLE_INLINE void TranslationActivity::SharedDtor(
   }
   this_._internal_metadata_.Delete<::google::protobuf::UnknownFieldSet>();
   ABSL_DCHECK(!::_pbi::HasArena(this_));
+  delete this_._impl_.yaml_fields_;
   this_._impl_.~Impl_();
 }
 
@@ -435,7 +2804,11 @@ void TranslationActivity::Clear(MessageLite& base) {
   ::uint32_t cached_has_bits [[maybe_unused]] = 0;
 
   cached_has_bits = this_._impl_._has_bits_[0];
-  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+    ABSL_DCHECK(this_._impl_.yaml_fields_ != nullptr);
+    this_._impl_.yaml_fields_->Clear();
+  }
+  if (BatchCheckHasBit(cached_has_bits, 0x0000001eU)) {
     ::memset(&this_._impl_.on_rate_per_min_, 0,
              static_cast<::size_t>(
                  reinterpret_cast<char*>(&this_._impl_.daughter_) -
@@ -464,31 +2837,40 @@ PROTOBUF_NO_CUSTOM_VTABLE_INLINE
   cached_has_bits = this_._impl_._has_bits_[0];
   if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
     // optional double on_rate_per_min = 1;
-    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
       target = stream->EnsureSpace(target);
       target = ::_pbi::WireFormatLite::WriteDoubleToArray(
           1, this_._internal_on_rate_per_min(), target);
     }
 
     // optional double off_rate_per_min = 2;
-    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
       target = stream->EnsureSpace(target);
       target = ::_pbi::WireFormatLite::WriteDoubleToArray(
           2, this_._internal_off_rate_per_min(), target);
     }
 
     // optional .physicell.config.v1.TranslationActivity.Initial initial = 3;
-    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
       target = stream->EnsureSpace(target);
       target = ::_pbi::WireFormatLite::WriteEnumToArray(
           3, this_._internal_initial(), target);
     }
 
     // optional .physicell.config.v1.TranslationActivity.Daughter daughter = 4;
-    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
       target = stream->EnsureSpace(target);
       target = ::_pbi::WireFormatLite::WriteEnumToArray(
           4, this_._internal_daughter(), target);
+    }
+
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      {
+        auto* sub = this_._impl_.yaml_fields_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            1000, *sub, sub->GetCachedSize(), target, stream);
+      }
     }
 
   }
@@ -518,15 +2900,20 @@ PROTOBUF_NO_CUSTOM_VTABLE_INLINE
 
   ::_pbi::Prefetch5LinesFrom7Lines(&this_);
   cached_has_bits = this_._impl_._has_bits_[0];
-  total_size += ::absl::popcount(0x00000003U & cached_has_bits) * 9;
-  if (BatchCheckHasBit(cached_has_bits, 0x0000000cU)) {
+  total_size += ::absl::popcount(0x00000006U & cached_has_bits) * 9;
+  if (BatchCheckHasBit(cached_has_bits, 0x00000019U)) {
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.yaml_fields_);
+    }
     // optional .physicell.config.v1.TranslationActivity.Initial initial = 3;
-    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
       total_size += 1 +
                     ::_pbi::WireFormatLite::EnumSize(this_._internal_initial());
     }
     // optional .physicell.config.v1.TranslationActivity.Daughter daughter = 4;
-    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
       total_size += 1 +
                     ::_pbi::WireFormatLite::EnumSize(this_._internal_daughter());
     }
@@ -545,6 +2932,7 @@ void TranslationActivity::MergeImpl(::google::protobuf::MessageLite& to_msg,
   if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
     from.CheckHasBitConsistency();
   }
+  ::google::protobuf::Arena* arena = this_.GetArena();
   // @@protoc_insertion_point(class_specific_merge_from_start:physicell.config.v1.TranslationActivity)
   ABSL_DCHECK_NE(&from, &this_);
   ::uint32_t cached_has_bits = 0;
@@ -553,15 +2941,26 @@ void TranslationActivity::MergeImpl(::google::protobuf::MessageLite& to_msg,
   cached_has_bits = from._impl_._has_bits_[0];
   if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
     if (CheckHasBit(cached_has_bits, 0x00000001U)) {
-      this_._impl_.on_rate_per_min_ = from._impl_.on_rate_per_min_;
+      ABSL_DCHECK(from._impl_.yaml_fields_ != nullptr);
+      {
+        auto*& sub = this_._impl_.yaml_fields_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.yaml_fields_);
+        } else {
+          sub->MergeFrom(*from._impl_.yaml_fields_);
+        }
+      }
     }
     if (CheckHasBit(cached_has_bits, 0x00000002U)) {
-      this_._impl_.off_rate_per_min_ = from._impl_.off_rate_per_min_;
+      this_._impl_.on_rate_per_min_ = from._impl_.on_rate_per_min_;
     }
     if (CheckHasBit(cached_has_bits, 0x00000004U)) {
-      this_._impl_.initial_ = from._impl_.initial_;
+      this_._impl_.off_rate_per_min_ = from._impl_.off_rate_per_min_;
     }
     if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      this_._impl_.initial_ = from._impl_.initial_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
       this_._impl_.daughter_ = from._impl_.daughter_;
     }
   }
@@ -585,9 +2984,9 @@ void TranslationActivity::InternalSwap(TranslationActivity* PROTOBUF_RESTRICT PR
   ::google::protobuf::internal::memswap<
       PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.daughter_)
       + sizeof(TranslationActivity::_impl_.daughter_)
-      - PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.on_rate_per_min_)>(
-          reinterpret_cast<char*>(&_impl_.on_rate_per_min_),
-          reinterpret_cast<char*>(&other->_impl_.on_rate_per_min_));
+      - PROTOBUF_FIELD_OFFSET(TranslationActivity, _impl_.yaml_fields_)>(
+          reinterpret_cast<char*>(&_impl_.yaml_fields_),
+          reinterpret_cast<char*>(&other->_impl_.yaml_fields_));
 }
 
 ::google::protobuf::Metadata TranslationActivity::GetMetadata() const {
@@ -595,6 +2994,11 @@ void TranslationActivity::InternalSwap(TranslationActivity* PROTOBUF_RESTRICT PR
 }
 // ===================================================================
 
+void CountedProtein::clear_yaml_fields() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.yaml_fields_ != nullptr) _impl_.yaml_fields_->Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
 CountedProtein::CountedProtein(::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
 #if defined(PROTOBUF_CUSTOM_VTABLE)
     : Super_(arena, &CountedProtein_globals_.class_data) {
@@ -604,16 +3008,32 @@ CountedProtein::CountedProtein(::google::protobuf::Arena* PROTOBUF_NULLABLE aren
   SharedCtor(arena);
   // @@protoc_insertion_point(arena_constructor:physicell.config.v1.CountedProtein)
 }
+PROTOBUF_NDEBUG_INLINE CountedProtein::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+    [[maybe_unused]] const ::physicell::config::v1::CountedProtein& from_msg)
+      : _has_bits_{from._has_bits_} {}
+
 CountedProtein::CountedProtein(
-    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const CountedProtein& from)
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena,
+    const CountedProtein& from)
 #if defined(PROTOBUF_CUSTOM_VTABLE)
-    : Super_(arena, &CountedProtein_globals_.class_data),
+    : Super_(arena, &CountedProtein_globals_.class_data) {
+
 #else   // PROTOBUF_CUSTOM_VTABLE
-    : Super_(arena),
+    : Super_(arena) {
 #endif  // PROTOBUF_CUSTOM_VTABLE
-      _impl_(from._impl_) {
+  CountedProtein& this_ [[maybe_unused]] = *this;
   _internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
       from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_, from);
+  ::uint32_t cached_has_bits = _impl_._has_bits_[0];
+  _impl_.yaml_fields_ = (CheckHasBit(cached_has_bits, 0x00000001U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.yaml_fields_)
+                 : nullptr;
+  _impl_.initial_molecules_ = from._impl_.initial_molecules_;
+
+  // @@protoc_insertion_point(copy_constructor:physicell.config.v1.CountedProtein)
 }
 PROTOBUF_NDEBUG_INLINE CountedProtein::Impl_::Impl_(
     [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
@@ -622,7 +3042,12 @@ PROTOBUF_NDEBUG_INLINE CountedProtein::Impl_::Impl_(
 
 inline void CountedProtein::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
   new (&_impl_) Impl_(internal_visibility(), arena);
-  _impl_.initial_molecules_ = {};
+  ::memset(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, yaml_fields_),
+           0,
+           offsetof(Impl_, initial_molecules_) -
+               offsetof(Impl_, yaml_fields_) +
+               sizeof(Impl_::initial_molecules_));
 }
 CountedProtein::~CountedProtein() {
   // @@protoc_insertion_point(destructor:physicell.config.v1.CountedProtein)
@@ -636,6 +3061,7 @@ PROTOBUF_NO_CUSTOM_VTABLE_INLINE void CountedProtein::SharedDtor(
   }
   this_._internal_metadata_.Delete<::google::protobuf::UnknownFieldSet>();
   ABSL_DCHECK(!::_pbi::HasArena(this_));
+  delete this_._impl_.yaml_fields_;
   this_._impl_.~Impl_();
 }
 
@@ -654,6 +3080,11 @@ void CountedProtein::Clear(MessageLite& base) {
   ::google::protobuf::internal::TSanWrite(&this_._impl_);
   ::uint32_t cached_has_bits [[maybe_unused]] = 0;
 
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+    ABSL_DCHECK(this_._impl_.yaml_fields_ != nullptr);
+    this_._impl_.yaml_fields_->Clear();
+  }
   this_._impl_.initial_molecules_ = 0u;
   this_._impl_._has_bits_.Clear();
   this_._internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
@@ -675,13 +3106,24 @@ PROTOBUF_NO_CUSTOM_VTABLE_INLINE
   (void)cached_has_bits;
 
   cached_has_bits = this_._impl_._has_bits_[0];
-  // optional uint32 initial_molecules = 1;
-  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
-    target = stream->EnsureSpace(target);
-    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(
-        1, this_._internal_initial_molecules(), target);
-  }
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    // optional uint32 initial_molecules = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteUInt32ToArray(
+          1, this_._internal_initial_molecules(), target);
+    }
 
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      {
+        auto* sub = this_._impl_.yaml_fields_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            1000, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+  }
   if (ABSL_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
     target =
         ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
@@ -706,10 +3148,16 @@ PROTOBUF_NO_CUSTOM_VTABLE_INLINE
 
   ::uint32_t cached_has_bits [[maybe_unused]] = 0;
 
-   {
-    // optional uint32 initial_molecules = 1;
-    cached_has_bits = this_._impl_._has_bits_[0];
+  ::_pbi::Prefetch5LinesFrom7Lines(&this_);
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
     if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.yaml_fields_);
+    }
+    // optional uint32 initial_molecules = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
       total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(
           this_._internal_initial_molecules());
     }
@@ -728,14 +3176,28 @@ void CountedProtein::MergeImpl(::google::protobuf::MessageLite& to_msg,
   if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
     from.CheckHasBitConsistency();
   }
+  ::google::protobuf::Arena* arena = this_.GetArena();
   // @@protoc_insertion_point(class_specific_merge_from_start:physicell.config.v1.CountedProtein)
   ABSL_DCHECK_NE(&from, &this_);
   ::uint32_t cached_has_bits = 0;
   (void)cached_has_bits;
 
   cached_has_bits = from._impl_._has_bits_[0];
-  if (CheckHasBit(cached_has_bits, 0x00000001U)) {
-    this_._impl_.initial_molecules_ = from._impl_.initial_molecules_;
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      ABSL_DCHECK(from._impl_.yaml_fields_ != nullptr);
+      {
+        auto*& sub = this_._impl_.yaml_fields_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.yaml_fields_);
+        } else {
+          sub->MergeFrom(*from._impl_.yaml_fields_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      this_._impl_.initial_molecules_ = from._impl_.initial_molecules_;
+    }
   }
   this_._impl_._has_bits_[0] |= cached_has_bits;
   this_._internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
@@ -754,11 +3216,628 @@ void CountedProtein::InternalSwap(CountedProtein* PROTOBUF_RESTRICT PROTOBUF_NON
   using ::std::swap;
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
   swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
-  swap(_impl_.initial_molecules_, other->_impl_.initial_molecules_);
+  ::google::protobuf::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_.initial_molecules_)
+      + sizeof(CountedProtein::_impl_.initial_molecules_)
+      - PROTOBUF_FIELD_OFFSET(CountedProtein, _impl_.yaml_fields_)>(
+          reinterpret_cast<char*>(&_impl_.yaml_fields_),
+          reinterpret_cast<char*>(&other->_impl_.yaml_fields_));
 }
 
 ::google::protobuf::Metadata CountedProtein::GetMetadata() const {
   return Super_::GetMetadataImpl(CountedProtein_globals_.class_data);
+}
+// ===================================================================
+
+void SolidGrowth::clear_proteins() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.proteins_ != nullptr) _impl_.proteins_->Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+void SolidGrowth::clear_yaml_fields() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.yaml_fields_ != nullptr) _impl_.yaml_fields_->Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+}
+SolidGrowth::SolidGrowth(::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &SolidGrowth_globals_.class_data) {
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:physicell.config.v1.SolidGrowth)
+}
+PROTOBUF_NDEBUG_INLINE SolidGrowth::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+    [[maybe_unused]] const ::physicell::config::v1::SolidGrowth& from_msg)
+      : _has_bits_{from._has_bits_} {}
+
+SolidGrowth::SolidGrowth(
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena,
+    const SolidGrowth& from)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &SolidGrowth_globals_.class_data) {
+
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  SolidGrowth& this_ [[maybe_unused]] = *this;
+  _internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_, from);
+  ::uint32_t cached_has_bits = _impl_._has_bits_[0];
+  _impl_.proteins_ = (CheckHasBit(cached_has_bits, 0x00000001U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.proteins_)
+                 : nullptr;
+  _impl_.yaml_fields_ = (CheckHasBit(cached_has_bits, 0x00000002U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.yaml_fields_)
+                 : nullptr;
+  ::memcpy(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, solid_um3_per_fmol_residue_),
+           reinterpret_cast<const char*>(&from._impl_) +
+               offsetof(Impl_, solid_um3_per_fmol_residue_),
+           offsetof(Impl_, nuclear_fraction_) -
+               offsetof(Impl_, solid_um3_per_fmol_residue_) +
+               sizeof(Impl_::nuclear_fraction_));
+
+  // @@protoc_insertion_point(copy_constructor:physicell.config.v1.SolidGrowth)
+}
+PROTOBUF_NDEBUG_INLINE SolidGrowth::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+     {}
+
+inline void SolidGrowth::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+  ::memset(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, proteins_),
+           0,
+           offsetof(Impl_, nuclear_fraction_) -
+               offsetof(Impl_, proteins_) +
+               sizeof(Impl_::nuclear_fraction_));
+}
+SolidGrowth::~SolidGrowth() {
+  // @@protoc_insertion_point(destructor:physicell.config.v1.SolidGrowth)
+  SharedDtor(*this);
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE void SolidGrowth::SharedDtor(
+    MessageLite& self) {
+  SolidGrowth& this_ = static_cast<SolidGrowth&>(self);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  this_._internal_metadata_.Delete<::google::protobuf::UnknownFieldSet>();
+  ABSL_DCHECK(!::_pbi::HasArena(this_));
+  delete this_._impl_.proteins_;
+  delete this_._impl_.yaml_fields_;
+  this_._impl_.~Impl_();
+}
+
+PROTOBUF_ATTRIBUTE_WEAK const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+SolidGrowth::GetClassData() const {
+  ::google::protobuf::internal::PrefetchToLocalCache(&SolidGrowth_globals_);
+  ::google::protobuf::internal::PrefetchToLocalCache(
+      ::google::protobuf::internal::MessageGlobalsBase::ToParseTableBase(&SolidGrowth_globals_));
+  return &SolidGrowth_globals_.class_data;
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+void SolidGrowth::Clear(MessageLite& base) {
+  SolidGrowth& this_ = static_cast<SolidGrowth&>(base);
+
+  // @@protoc_insertion_point(message_clear_start:physicell.config.v1.SolidGrowth)
+  ::google::protobuf::internal::TSanWrite(&this_._impl_);
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0x00000003U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      ABSL_DCHECK(this_._impl_.proteins_ != nullptr);
+      this_._impl_.proteins_->Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      ABSL_DCHECK(this_._impl_.yaml_fields_ != nullptr);
+      this_._impl_.yaml_fields_->Clear();
+    }
+  }
+  if (BatchCheckHasBit(cached_has_bits, 0x0000000cU)) {
+    ::memset(&this_._impl_.solid_um3_per_fmol_residue_, 0,
+             static_cast<::size_t>(
+                 reinterpret_cast<char*>(&this_._impl_.nuclear_fraction_) -
+                 reinterpret_cast<char*>(&this_._impl_.solid_um3_per_fmol_residue_)) +
+                 sizeof(_impl_.nuclear_fraction_));
+  }
+  this_._impl_._has_bits_.Clear();
+  this_._internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+PROTOBUF_NOINLINE void SolidGrowth::Clear() { Clear(*this); }
+#endif  // PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::uint8_t* PROTOBUF_NULLABLE SolidGrowth::_InternalSerialize(
+    const ::google::protobuf::MessageLite& base, ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) {
+  const SolidGrowth& this_ = static_cast<const SolidGrowth&>(base);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  // @@protoc_insertion_point(serialize_to_array_start:physicell.config.v1.SolidGrowth)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    // .physicell.config.v1.StringList proteins = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      {
+        auto* sub = this_._impl_.proteins_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            1, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+    // optional double solid_um3_per_fmol_residue = 2;
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          2, this_._internal_solid_um3_per_fmol_residue(), target);
+    }
+
+    // optional double nuclear_fraction = 3;
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          3, this_._internal_nuclear_fraction(), target);
+    }
+
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      {
+        auto* sub = this_._impl_.yaml_fields_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            1000, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+  }
+  if (ABSL_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
+    target =
+        ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
+            this_._internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:physicell.config.v1.SolidGrowth)
+  return target;
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::uint8_t* PROTOBUF_NULLABLE SolidGrowth::_InternalSerialize(
+    ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+  return _InternalSerialize(*this, target, stream);
+}
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::size_t SolidGrowth::ByteSizeLong(const MessageLite& base) {
+  const SolidGrowth& this_ = static_cast<const SolidGrowth&>(base);
+  // @@protoc_insertion_point(message_byte_size_start:physicell.config.v1.SolidGrowth)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  ::_pbi::Prefetch5LinesFrom7Lines(&this_);
+  cached_has_bits = this_._impl_._has_bits_[0];
+  total_size += ::absl::popcount(0x0000000cU & cached_has_bits) * 9;
+  if (BatchCheckHasBit(cached_has_bits, 0x00000003U)) {
+    // .physicell.config.v1.StringList proteins = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      total_size +=
+          1 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.proteins_);
+    }
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.yaml_fields_);
+    }
+  }
+  return this_.MaybeComputeUnknownFieldsSize(total_size,
+                                             &this_._impl_._cached_size_);
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::size_t SolidGrowth::ByteSizeLong() const { return ByteSizeLong(*this); }
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+void SolidGrowth::MergeImpl(::google::protobuf::MessageLite& to_msg,
+                      const ::google::protobuf::MessageLite& from_msg) {
+  SolidGrowth& this_ = static_cast<SolidGrowth&>(to_msg);
+  auto& from = static_cast<const SolidGrowth&>(from_msg);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    from.CheckHasBitConsistency();
+  }
+  ::google::protobuf::Arena* arena = this_.GetArena();
+  // @@protoc_insertion_point(class_specific_merge_from_start:physicell.config.v1.SolidGrowth)
+  ABSL_DCHECK_NE(&from, &this_);
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = from._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      ABSL_DCHECK(from._impl_.proteins_ != nullptr);
+      {
+        auto*& sub = this_._impl_.proteins_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.proteins_);
+        } else {
+          sub->MergeFrom(*from._impl_.proteins_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      ABSL_DCHECK(from._impl_.yaml_fields_ != nullptr);
+      {
+        auto*& sub = this_._impl_.yaml_fields_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.yaml_fields_);
+        } else {
+          sub->MergeFrom(*from._impl_.yaml_fields_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      this_._impl_.solid_um3_per_fmol_residue_ = from._impl_.solid_um3_per_fmol_residue_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      this_._impl_.nuclear_fraction_ = from._impl_.nuclear_fraction_;
+    }
+  }
+  this_._impl_._has_bits_[0] |= cached_has_bits;
+  this_._internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+}
+
+void SolidGrowth::CopyFrom(const SolidGrowth& from) {
+  // @@protoc_insertion_point(class_specific_copy_from_start:physicell.config.v1.SolidGrowth)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+
+void SolidGrowth::InternalSwap(SolidGrowth* PROTOBUF_RESTRICT PROTOBUF_NONNULL other) {
+  using ::std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
+  ::google::protobuf::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.nuclear_fraction_)
+      + sizeof(SolidGrowth::_impl_.nuclear_fraction_)
+      - PROTOBUF_FIELD_OFFSET(SolidGrowth, _impl_.proteins_)>(
+          reinterpret_cast<char*>(&_impl_.proteins_),
+          reinterpret_cast<char*>(&other->_impl_.proteins_));
+}
+
+::google::protobuf::Metadata SolidGrowth::GetMetadata() const {
+  return Super_::GetMetadataImpl(SolidGrowth_globals_.class_data);
+}
+// ===================================================================
+
+void ExpressionCapacity::clear_yaml_fields() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (_impl_.yaml_fields_ != nullptr) _impl_.yaml_fields_->Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+}
+ExpressionCapacity::ExpressionCapacity(::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ExpressionCapacity_globals_.class_data) {
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:physicell.config.v1.ExpressionCapacity)
+}
+PROTOBUF_NDEBUG_INLINE ExpressionCapacity::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+    [[maybe_unused]] const ::physicell::config::v1::ExpressionCapacity& from_msg)
+      : _has_bits_{from._has_bits_},
+        targets_ {
+          visibility, ::_pbi::InternalMetadataOffset::Build<
+              ::physicell::config::v1::ExpressionCapacity,
+              PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.targets_)>()
+          , arena, from.targets_
+        }
+        ,
+        name_(arena, from.name_) {}
+
+ExpressionCapacity::ExpressionCapacity(
+    ::google::protobuf::Arena* PROTOBUF_NULLABLE arena,
+    const ExpressionCapacity& from)
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+    : Super_(arena, &ExpressionCapacity_globals_.class_data) {
+
+#else   // PROTOBUF_CUSTOM_VTABLE
+    : Super_(arena) {
+#endif  // PROTOBUF_CUSTOM_VTABLE
+  ExpressionCapacity& this_ [[maybe_unused]] = *this;
+  _internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_, from);
+  ::uint32_t cached_has_bits = _impl_._has_bits_[0];
+  _impl_.yaml_fields_ = (CheckHasBit(cached_has_bits, 0x00000004U))
+                 ? Super_::CopyConstruct(arena, *from._impl_.yaml_fields_)
+                 : nullptr;
+  ::memcpy(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, log_sigma_),
+           reinterpret_cast<const char*>(&from._impl_) +
+               offsetof(Impl_, log_sigma_),
+           offsetof(Impl_, rho_) -
+               offsetof(Impl_, log_sigma_) +
+               sizeof(Impl_::rho_));
+
+  // @@protoc_insertion_point(copy_constructor:physicell.config.v1.ExpressionCapacity)
+}
+PROTOBUF_NDEBUG_INLINE ExpressionCapacity::Impl_::Impl_(
+    [[maybe_unused]] ::google::protobuf::internal::InternalVisibility visibility,
+    [[maybe_unused]] ::google::protobuf::Arena* PROTOBUF_NULLABLE arena)
+      : targets_ { visibility, ::_pbi::InternalMetadataOffset::Build<
+            ::physicell::config::v1::ExpressionCapacity,
+            PROTOBUF_FIELD_OFFSET(::physicell::config::v1::ExpressionCapacity, _impl_.targets_)>()
+         }
+        ,
+        name_(arena) {}
+
+inline void ExpressionCapacity::SharedCtor(::_pb::Arena* PROTOBUF_NULLABLE arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+  ::memset(reinterpret_cast<char*>(&_impl_) +
+               offsetof(Impl_, yaml_fields_),
+           0,
+           offsetof(Impl_, rho_) -
+               offsetof(Impl_, yaml_fields_) +
+               sizeof(Impl_::rho_));
+}
+ExpressionCapacity::~ExpressionCapacity() {
+  // @@protoc_insertion_point(destructor:physicell.config.v1.ExpressionCapacity)
+  SharedDtor(*this);
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE void ExpressionCapacity::SharedDtor(
+    MessageLite& self) {
+  ExpressionCapacity& this_ = static_cast<ExpressionCapacity&>(self);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  this_._internal_metadata_.Delete<::google::protobuf::UnknownFieldSet>();
+  ABSL_DCHECK(!::_pbi::HasArena(this_));
+  this_._impl_.name_.Destroy();
+  delete this_._impl_.yaml_fields_;
+  this_._impl_.~Impl_();
+}
+
+PROTOBUF_ATTRIBUTE_WEAK const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+ExpressionCapacity::GetClassData() const {
+  ::google::protobuf::internal::PrefetchToLocalCache(&ExpressionCapacity_globals_);
+  ::google::protobuf::internal::PrefetchToLocalCache(
+      ::google::protobuf::internal::MessageGlobalsBase::ToParseTableBase(&ExpressionCapacity_globals_));
+  return &ExpressionCapacity_globals_.class_data;
+}
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+void ExpressionCapacity::Clear(MessageLite& base) {
+  ExpressionCapacity& this_ = static_cast<ExpressionCapacity&>(base);
+
+  // @@protoc_insertion_point(message_clear_start:physicell.config.v1.ExpressionCapacity)
+  ::google::protobuf::internal::TSanWrite(&this_._impl_);
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0x00000007U)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      this_._impl_.targets_.Clear();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      this_._impl_.name_.ClearNonDefaultToEmpty();
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      ABSL_DCHECK(this_._impl_.yaml_fields_ != nullptr);
+      this_._impl_.yaml_fields_->Clear();
+    }
+  }
+  if (BatchCheckHasBit(cached_has_bits, 0x00000018U)) {
+    ::memset(&this_._impl_.log_sigma_, 0,
+             static_cast<::size_t>(
+                 reinterpret_cast<char*>(&this_._impl_.rho_) -
+                 reinterpret_cast<char*>(&this_._impl_.log_sigma_)) +
+                 sizeof(_impl_.rho_));
+  }
+  this_._impl_._has_bits_.Clear();
+  this_._internal_metadata_.Clear<::google::protobuf::UnknownFieldSet>();
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+PROTOBUF_NOINLINE void ExpressionCapacity::Clear() { Clear(*this); }
+#endif  // PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::uint8_t* PROTOBUF_NULLABLE ExpressionCapacity::_InternalSerialize(
+    const ::google::protobuf::MessageLite& base, ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) {
+  const ExpressionCapacity& this_ = static_cast<const ExpressionCapacity&>(base);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    this_.CheckHasBitConsistency();
+  }
+  // @@protoc_insertion_point(serialize_to_array_start:physicell.config.v1.ExpressionCapacity)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = this_._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    // optional string name = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      const ::std::string& _s = this_._internal_name();
+      ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+          _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ExpressionCapacity.name");
+      target = stream->WriteStringMaybeAliased(1, _s, target);
+    }
+
+    // repeated string targets = 2;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      for (const auto& s : this_._impl_.targets_) {
+        ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+            s.data(), static_cast<int>(s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "physicell.config.v1.ExpressionCapacity.targets");
+        target = stream->WriteString(2, s, target);
+      }
+    }
+
+    // optional double log_sigma = 3;
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          3, this_._internal_log_sigma(), target);
+    }
+
+    // optional double rho = 4;
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      target = stream->EnsureSpace(target);
+      target = ::_pbi::WireFormatLite::WriteDoubleToArray(
+          4, this_._internal_rho(), target);
+    }
+
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      {
+        auto* sub = this_._impl_.yaml_fields_;
+        target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            1000, *sub, sub->GetCachedSize(), target, stream);
+      }
+    }
+
+  }
+  if (ABSL_PREDICT_FALSE(this_._internal_metadata_.have_unknown_fields())) {
+    target =
+        ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
+            this_._internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:physicell.config.v1.ExpressionCapacity)
+  return target;
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::uint8_t* PROTOBUF_NULLABLE ExpressionCapacity::_InternalSerialize(
+    ::uint8_t* PROTOBUF_NULLABLE target,
+    ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+  return _InternalSerialize(*this, target, stream);
+}
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+PROTOBUF_NO_CUSTOM_VTABLE_INLINE
+::size_t ExpressionCapacity::ByteSizeLong(const MessageLite& base) {
+  const ExpressionCapacity& this_ = static_cast<const ExpressionCapacity&>(base);
+  // @@protoc_insertion_point(message_byte_size_start:physicell.config.v1.ExpressionCapacity)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits [[maybe_unused]] = 0;
+
+  ::_pbi::Prefetch5LinesFrom7Lines(&this_);
+  cached_has_bits = this_._impl_._has_bits_[0];
+  total_size += ::absl::popcount(0x00000018U & cached_has_bits) * 9;
+  if (BatchCheckHasBit(cached_has_bits, 0x00000007U)) {
+    // repeated string targets = 2;
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      if (const ::google::protobuf::RepeatedPtrField<::std::string>& f = this_._impl_.targets_;
+          !f.empty()) {
+        total_size += 1 * ::google::protobuf::internal::FromIntSize(f.size());
+        for (const auto& v : f) {
+          total_size += ::google::protobuf::internal::WireFormatLite::StringSize(v);
+        }
+      }
+    }
+    // optional string name = 1;
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                      this_._internal_name());
+    }
+    // .physicell.config.v1.YamlFields yaml_fields = 1000;
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*this_._impl_.yaml_fields_);
+    }
+  }
+  return this_.MaybeComputeUnknownFieldsSize(total_size,
+                                             &this_._impl_._cached_size_);
+}
+#if !defined(PROTOBUF_CUSTOM_VTABLE)
+::size_t ExpressionCapacity::ByteSizeLong() const { return ByteSizeLong(*this); }
+#endif  // !PROTOBUF_CUSTOM_VTABLE
+
+void ExpressionCapacity::MergeImpl(::google::protobuf::MessageLite& to_msg,
+                      const ::google::protobuf::MessageLite& from_msg) {
+  ExpressionCapacity& this_ = static_cast<ExpressionCapacity&>(to_msg);
+  auto& from = static_cast<const ExpressionCapacity&>(from_msg);
+  if constexpr (::_pbi::DebugHardenCheckHasBitConsistency()) {
+    from.CheckHasBitConsistency();
+  }
+  ::google::protobuf::Arena* arena = this_.GetArena();
+  // @@protoc_insertion_point(class_specific_merge_from_start:physicell.config.v1.ExpressionCapacity)
+  ABSL_DCHECK_NE(&from, &this_);
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  cached_has_bits = from._impl_._has_bits_[0];
+  if (BatchCheckHasBit(cached_has_bits, 0xffffffffU)) {
+    if (CheckHasBit(cached_has_bits, 0x00000001U)) {
+      this_._internal_mutable_targets()->InternalMergeFromWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), arena,
+          from._internal_targets());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000002U)) {
+      this_._internal_set_name(from._internal_name());
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000004U)) {
+      ABSL_DCHECK(from._impl_.yaml_fields_ != nullptr);
+      {
+        auto*& sub = this_._impl_.yaml_fields_;
+        if (sub == nullptr) {
+          sub = Super_::CopyConstruct(arena, *from._impl_.yaml_fields_);
+        } else {
+          sub->MergeFrom(*from._impl_.yaml_fields_);
+        }
+      }
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000008U)) {
+      this_._impl_.log_sigma_ = from._impl_.log_sigma_;
+    }
+    if (CheckHasBit(cached_has_bits, 0x00000010U)) {
+      this_._impl_.rho_ = from._impl_.rho_;
+    }
+  }
+  this_._impl_._has_bits_[0] |= cached_has_bits;
+  this_._internal_metadata_.MergeFrom<::google::protobuf::UnknownFieldSet>(
+      from._internal_metadata_);
+}
+
+void ExpressionCapacity::CopyFrom(const ExpressionCapacity& from) {
+  // @@protoc_insertion_point(class_specific_copy_from_start:physicell.config.v1.ExpressionCapacity)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+
+void ExpressionCapacity::InternalSwap(ExpressionCapacity* PROTOBUF_RESTRICT PROTOBUF_NONNULL other) {
+  using ::std::swap;
+  auto* arena = GetArena();
+  ABSL_DCHECK_EQ(arena, other->GetArena());
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
+  _impl_.targets_.InternalSwap(&other->_impl_.targets_);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.name_, &other->_impl_.name_, arena);
+  ::google::protobuf::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.rho_)
+      + sizeof(ExpressionCapacity::_impl_.rho_)
+      - PROTOBUF_FIELD_OFFSET(ExpressionCapacity, _impl_.yaml_fields_)>(
+          reinterpret_cast<char*>(&_impl_.yaml_fields_),
+          reinterpret_cast<char*>(&other->_impl_.yaml_fields_));
+}
+
+::google::protobuf::Metadata ExpressionCapacity::GetMetadata() const {
+  return Super_::GetMetadataImpl(ExpressionCapacity_globals_.class_data);
 }
 // @@protoc_insertion_point(namespace_scope)
 }  // namespace v1

@@ -3,7 +3,7 @@ recursive-include make *.mk
 include src/python/README.md
 include src/python/native/pyproject.toml src/python/native/setup.py
 recursive-include src/core *.cpp *.h
-recursive-include src/proto *.proto README.md
+recursive-include src/proto *.proto editor.json README.md
 recursive-include src/generated *.pb.h *.pb.cc
 recursive-include third_party/protobuf CMakeLists.txt *.cmake *.sh
 include scripts/generate_protobuf.py

@@ -46,7 +46,7 @@ $(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
 
 $(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/$(CORE)/simulation/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/$(CORE)/io/checkpoint/archive.o $(BUILD)/$(CORE)/io/input/yaml_config.o $(HOST_LINK_STAMP)
-	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) $(PROTOBUF_LIBS) -o $@
 
 $(BUILD)/test_matlab: $(BUILD)/$(CORE)/simulation/field/host/matlab.o
 $(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/$(CORE)/io/snapshot/snapshot_ids.o $(HOST_LINK_STAMP)
@@ -67,8 +67,6 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 
 .PHONY: lint check-includes check-boundaries
 lint: check-includes check-protobuf
-	$(PYTHON) scripts/generate_config_fields.py --check
-	$(PYTHON) scripts/generate_config_records.py --check
 	$(PYTHON) -m scripts.check_simulation
 	$(PYTHON) scripts/check_links.py
 	$(PYTHON) -m ruff check src/python scripts tests examples

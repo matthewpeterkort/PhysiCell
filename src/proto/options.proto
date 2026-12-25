@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "google/protobuf/descriptor.proto";
+
+// The editor keeps the original document and definition names for external $refs.
+extend google.protobuf.MessageOptions {
+  string schema = 50001;
+  string definition = 50002;
+  bool sequence = 50003;
+  bool dictionary = 50004;
+  string section = 50005;
+}
+
+extend google.protobuf.FieldOptions {
+  bool nullable = 50001;
+  bool required_input = 50002;
+  string plate_kind = 50003;
+  string native_label = 50004;
+}
+
+// Open metadata and scalar unions, including integers beyond double precision.
+message YamlValue {
+  oneof kind {
+    string text = 1;
+    double number = 2;
+    bool flag = 3;
+    int64 integer = 4;
+    uint64 unsigned_integer = 5;
+    YamlObject object = 6;
+    YamlList list = 7;
+    bool null_value = 8;
+  }
+}
+
+message YamlObject {
+  map<string, YamlValue> fields = 1;
+}
+
+message YamlList {
+  repeated YamlValue values = 1;
+}
+
+// Preserve authoring inputs which cannot be represented by a concrete scalar,
+// and empty collections which otherwise disappear on a binary round trip.
+message YamlFields {
+  repeated string empty = 1;
+  map<string, YamlValue> overrides = 2;
+}
+
+message NumberMap {
+  option (dictionary) = true;
+  map<string, double> values = 1;
+}
+
+message StringList {
+  option (sequence) = true;
+  repeated string values = 1;
+}

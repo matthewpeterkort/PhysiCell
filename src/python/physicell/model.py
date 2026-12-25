@@ -44,6 +44,7 @@ from .fluid import WellFluid, validate_fluid
 from .plate import CellSpreading, FiniteVoronoi, PlateAttachment, PlateSurface, PlateWash, validate_plate
 from .plating import CellPlate
 from .protein import ProteinSynthesis, validate_model_settings
+from .protobuf_config import from_protobuf, to_protobuf
 from .runner import RunResult, _simulate
 
 
@@ -418,6 +419,15 @@ class Model:
         model.validate()
         return model
 
+    def to_protobuf(self):
+        """Snapshot the editable settings as a typed configuration message."""
+        return to_protobuf(self.settings)
+
+    @classmethod
+    def from_protobuf(cls, message, *, input_root=None):
+        """Create an independently editable model from a configuration message."""
+        return cls(settings=from_protobuf(message), input_root=input_root)
+
     def to_yaml(self) -> str:
         """Serialize the model with absolute paths for standalone input files."""
         self.validate()
@@ -469,6 +479,7 @@ class Model:
         validate_plate(self.settings)
         validate_model_settings(self.settings)
         validate_config(self.settings, "model", "modelShape", source="native model")
+        self.to_protobuf()
         if "flux_columns" in self.settings.get("save", {}).get("full_data", {}):
             from .composition.inspection import validate_flux_columns
             validate_flux_columns(self.settings)

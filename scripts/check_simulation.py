@@ -4,7 +4,24 @@ import re
 import sys
 from pathlib import Path
 
-from scripts.generate_config_fields import ROOT, model_records
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def model_records():
+    sys.path.insert(0, str(ROOT / "src/python"))
+    from physicell_api import model_pb2
+
+    pending = [model_pb2.DESCRIPTOR]
+    seen = set()
+    while pending:
+        file = pending.pop()
+        if file.name in seen or not file.name.startswith("physicell_api/"):
+            continue
+        seen.add(file.name)
+        pending.extend(file.dependencies)
+        for message in file.message_types_by_name.values():
+            yield message.name, set(message.fields_by_name) - {"yaml_fields"}
+
 
 MATH = r"(?:sqrt|pow|exp|expm1|log|log1p|sin|cos|tan|fabs|fmin|fmax)"
 
@@ -12,7 +29,7 @@ MATH = r"(?:sqrt|pow|exp|expm1|log|log1p|sin|cos|tan|fabs|fmin|fmax)"
 TOKEN = re.compile(
     r'//[^\n]*|/\*[\s\S]*?\*/|R"(?P<delimiter>\w*)\([\s\S]*?\)(?P=delimiter)"'
     r'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|[{};]'''
-    r'|\b(?P<node>\w+)\s*\.\s*(?:check_keys\s*\(\s*model_fields::(?P<record>\w+)'
+    r'|\b(?P<node>\w+)\s*\.\s*(?:check_record\s*\(\s*"(?P<record>\w+)"'
     r'|(?:get|require)\s*\(\s*"(?P<key>\w+)")'
     r'|\b(?P<device>PC_HOST_DEVICE|KOKKOS_(?:LAMBDA|(?:INLINE_|FORCEINLINE_)?FUNCTION))\b'
     rf'|\b(?P<math>std\s*::\s*{MATH}f?|{MATH}f)\s*\('
@@ -53,7 +70,7 @@ def violations(path: Path, source, records):
         elif record := match["record"]:
             scopes[-1][match["node"]] = record
             if record not in records:
-                reason = f"unknown model_fields::{record}"
+                reason = f"unknown configuration message {record}"
         elif key := match["key"]:
             # Only associate reads on the same receiver in the same lexical block.
             record = scopes[-1].get(match["node"])

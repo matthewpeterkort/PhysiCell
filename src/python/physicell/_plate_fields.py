@@ -1,29 +1,27 @@
-"""Generated from src/python/physicell/schemas/plates-v1.schema.json. Run scripts/generate_config_fields.py to update."""
+"""Native labels and plate keys from the plate message descriptors."""
 
-POSITION_FIELD = "position_um"
-CELL_TYPE_FIELD = "cell_type"
-COORDINATE_COUNT = 3
-NUMBER_PATTERN = "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
-SCALAR_FIELDS = {
-    "phase_index": "phase_index",
-    "phase_elapsed_min": "phase_elapsed",
-    "volume_um3": "volume",
-    "motility_angle_rad": "motility_angle_rad",
-    "plate_area_um2": "plate_area_um2",
-    "plate_traction_pN": "plate_traction_pN",
-    "plate_gap_um": "plate_gap_um",
-    "plate_attached": "plate_attached",
-    "replication_fraction": "replication_fraction",
-    "dna_lesions": "dna_lesions",
-    "chromosome_units": "chromosome_units",
-    "unattached_units": "unattached_units",
-    "merotelic_units": "merotelic_units",
-    "dna_nucleotide_fmol": "dna_nucleotide_fmol",
-    "dna_analog_fmol": "dna_analog_fmol"
-}
-GROUP_FIELDS = {
-    "pools_fmol": "pool_fmol.",
-    "lesions_by_class": "dna_lesions.",
-    "behaviors": ""
-}
+import json
+from importlib.resources import files
+
+from physicell_api import options_pb2, plate_pb2
+
+_fields = plate_pb2.PlateCell.DESCRIPTOR.fields
+
+
+def _kind(field):
+    return field.GetOptions().Extensions[options_pb2.plate_kind]
+
+
+def _labels(kind):
+    return {field.name: field.GetOptions().Extensions[options_pb2.native_label]
+            for field in _fields if _kind(field) == kind}
+
+
+POSITION_FIELD, = (field.name for field in _fields if _kind(field) == "coordinates")
+CELL_TYPE_FIELD, = (field.name for field in _fields if _kind(field) == "cell_type")
+SCALAR_FIELDS = _labels("scalar")
+GROUP_FIELDS = _labels("group")
+_schema = json.loads(files("physicell").joinpath("schemas/plates-v1.schema.json").read_text())["definitions"]
+COORDINATE_COUNT = _schema["cell"]["properties"][POSITION_FIELD]["minItems"]
+NUMBER_PATTERN = _schema["number"]["anyOf"][1]["pattern"]
 NATIVE_PLATE_FIELDS = ("enabled", "defaults", "cells")

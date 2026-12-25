@@ -2,6 +2,9 @@
 #include "io/input/protobuf_config.h"
 #include "simulation/intracellular/input/read.h"
 
+#include "physicell_api/model.pb.h"
+
+#include <google/protobuf/util/message_differencer.h>
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -132,5 +135,117 @@ TEST_F(ExpressionInput, RejectsInvalidSettingsBeforeNarrowing)
     const std::string rates = "translation_activity: {on_rate_per_min: 1, off_rate_per_min: 2, ";
     invalid(rates + "initial: ON, daughter: inherit}", "Invalid translation_activity settings for P");
     invalid(rates + "initial: on, daughter: on}", "Invalid translation_activity settings for P");
+}
+
+namespace config = physicell::config::v1;
+
+class Configuration : public ExpressionInput
+{
+protected:
+    template<class Record>
+    Record round_trip(const std::string& yaml)
+    {
+        std::ofstream(path) << yaml;
+        Record message;
+        read_config_message(Config_File(path).root(), message);
+        Record wire;
+        EXPECT_TRUE(wire.ParseFromString(message.SerializeAsString()));
+        std::ofstream(path) << config_yaml(wire);
+        Record restored;
+        read_config_message(Config_File(path).root(), restored);
+        EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(message, restored));
+        return restored;
+    }
+};
+
+TEST_F(Configuration, ModelsPreserveInheritanceAndPolicies)
+{
+    const auto model = round_trip<config::Model>(R"(
+domain: {use_2D: false}
+save: {full_data: {flux_columns: []}}
+well_fluid:
+  initial_ml: 1.5
+  events: [{time: 0, fresh_mM: {glucose: 2.5}}]
+  chemistry: {inventories: {A: {C: 1}}}
+cell_definitions:
+  - name: parent
+    phenotype:
+      metabolism: {uptake: [{substrate: glucose, max_rate: 1, half_saturation: 2}]}
+      intracellular_chemistry:
+        division_partition: [{shares: [{A: 0.5}, {A: 0.25}]}]
+        replication: {forks: {licensed_origins: 4}}
+        reactions:
+          - name: import
+            products: {A: 1, B: {parameter: weight, units: dimensionless}}
+            rate: {parameter: rate, units: 1/min}
+            regulators: [{source: pressure, effect: inhibit}]
+      protein_synthesis:
+        proteins:
+          - name: A
+            counting: {initial_molecules: 0}
+            translation_activity: {initial: on, daughter: inherit}
+  - {name: inherit, parent_type: parent, phenotype: {}}
+  - {name: clear, parent_type: parent, phenotype: {metabolism: {uptake: []}}}
+  - {name: incomplete, phenotype: {metabolism: {}}}
+)");
+    EXPECT_TRUE(model.domain().has_use_2d());
+    EXPECT_FALSE(model.domain().use_2d());
+    EXPECT_TRUE(model.save().full_data().has_flux_columns());
+    EXPECT_FALSE(model.save().full_data().has_lineage_columns());
+    EXPECT_EQ(model.well_fluid().events(0).fresh_mm().at("glucose"), 2.5);
+    const auto& parent = model.cell_definitions(0).phenotype();
+    EXPECT_FALSE(parent.metabolism().uptake().values(0).has_hypoxic_uptake_factor());
+    const auto& network = parent.intracellular_chemistry();
+    EXPECT_EQ(network.replication().forks().licensed_origins(), 4);
+    EXPECT_EQ(network.reactions(0).regulators(0).effect(), config::ReactionRegulator::EFFECT_INHIBIT);
+    EXPECT_TRUE(network.reactions(0).yaml_fields().overrides().contains("rate"));
+    const auto& protein = parent.protein_synthesis().proteins().values(0);
+    EXPECT_TRUE(protein.counting().has_initial_molecules());
+    EXPECT_EQ(protein.translation_activity().initial(), TranslationActivity::INITIAL_ON);
+    EXPECT_FALSE(model.cell_definitions(1).phenotype().has_metabolism());
+    EXPECT_TRUE(model.cell_definitions(2).phenotype().metabolism().has_uptake());
+    EXPECT_FALSE(model.cell_definitions(3).phenotype().metabolism().has_uptake());
+}
+
+TEST_F(Configuration, NamedPlateAndExplicitClears)
+{
+    const auto plate = round_trip<config::Plate>(
+        "defaults: {cell_type: A}\ncells: [{position_um: [-2, 0, 1], pools_fmol: {B: 0.5}}]");
+    EXPECT_EQ(plate.cells().values(0).pools_fmol().at("B"), 0.5);
+    EXPECT_TRUE(round_trip<config::Plate>("cells: []").has_cells());
+    EXPECT_TRUE(round_trip<config::ProteinSynthesis>("proteins: []").has_proteins());
+    EXPECT_TRUE(round_trip<config::Metabolism>("uptake: []").has_uptake());
+}
+
+TEST_F(Configuration, UnknownFieldsAndInvalidScalars)
+{
+    for (const auto* yaml : {"yaml_fields: {}", "overall: {maxTime: 1}", "well_fluid: {events: [{typo: 2}]}",
+                             "cell_definitions: [{phenotype: {metabolism: {uptake: [{rate: 1}]}}}]",
+                             "cell_definitions: [{phenotype: {intracellular_chemistry: {replication: {forkz: {}}}}}]",
+                             "domain: {dx: nan}", "domain: {dx: 1, dx: 2}"})
+    {
+        SCOPED_TRACE(yaml);
+        EXPECT_THROW(round_trip<config::Model>(yaml), std::invalid_argument);
+    }
+    EXPECT_THROW(round_trip<config::Plate>("cells: [{volume: 2}]"), std::invalid_argument);
+    EXPECT_THROW(round_trip<config::ReactionRegulator>("effect: ACTIVATE"), std::invalid_argument);
+    EXPECT_THROW(round_trip<config::CountedProtein>("initial_molecules: 4294967296"), std::invalid_argument);
+}
+
+TEST_F(Configuration, ExampleAndFixtureModels)
+{
+    for (const auto* directory : {"examples", "tests/fixtures"})
+        for (const auto& file : std::filesystem::recursive_directory_iterator(directory))
+        {
+            if (file.path().extension() != ".yaml") continue;
+            SCOPED_TRACE(file.path().string());
+            const Config_File source(file.path().string());
+            config::Model message;
+            const auto view = read_config_message(source.root(), message);
+            EXPECT_EQ(view.require("cell_definitions").items().size(), message.cell_definitions_size());
+            EXPECT_EQ(view.require("overall").require("max_time").as_double(), message.overall().max_time());
+            const auto restored = round_trip<config::Model>(config_yaml(message));
+            EXPECT_TRUE(google::protobuf::util::MessageDifferencer::Equals(message, restored));
+        }
 }
 }

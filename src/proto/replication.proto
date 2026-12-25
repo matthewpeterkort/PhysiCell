@@ -1,0 +1,237 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/options.proto";
+import "physicell_api/regulation.proto";
+
+message Replication {
+  option (schema) = "chemistry";
+  option (definition) = "Replication";
+  optional int64 phase = 1;
+  optional int64 exit_phase = 2;
+  optional string nucleotide = 3;
+  optional double target_fmol = 4;
+  optional double rate_fmol_per_min = 5;
+  ReplicationForks forks = 6 [(nullable) = true];
+  optional string analog = 7;
+  optional double analog_weight = 8;
+  optional double stress_per_fmol = 9;
+  optional double shortage_stress_per_fmol = 10;
+  optional double repair_per_min = 11;
+  optional double arrest_threshold = 12;
+  optional double recovery_threshold = 13;
+  optional double death_rate_per_stress = 14;
+  optional double initial_progress = 15;
+  optional double initial_stress = 16;
+  YamlFields yaml_fields = 1000;
+}
+
+message ReplicationForks {
+  option (schema) = "chemistry";
+  option (definition) = "ReplicationForks";
+  optional int64 entry_phase = 1;
+  optional int64 licensed_origins = 2;
+  optional double template_bp = 3;
+  optional double nucleotides_per_bp = 4;
+  optional double speed_bp_per_min = 5;
+  optional double stall_per_min = 6;
+  optional double restart_per_min = 7;
+  optional int64 initial_fired_origins = 8;
+  optional string licensing_kinase = 9;
+  optional string early_kinase = 10;
+  optional string late_kinase = 11;
+  optional double phosphorylation_per_mM_min = 12;
+  optional double dephosphorylation_per_min = 13;
+  optional double initial_phosphorylated = 14;
+  optional double early_firing_per_mM_min = 15;
+  optional double late_firing_per_mM_min = 16;
+  optional double stall_per_analog = 17;
+  optional double collapse_per_min = 18;
+  optional double bp_per_collapse = 19;
+  optional double gap_fill_bp_per_min = 20;
+  optional double daughter_fraction = 21;
+  OriginLicensing origin_licensing = 22 [(nullable) = true];
+  repeated ReactionRegulator firing_regulators = 23;
+  optional int64 max_concurrent_forks = 24;
+  map<string, double> additional_nucleotides_per_bp = 25 [(nullable) = true];
+  repeated ReactionRegulator restart_regulators = 26;
+  repeated ReactionRegulator collapse_regulators = 27;
+  ForkRecovery recovery = 28 [(nullable) = true];
+  DormantOrigins dormant_origins = 29 [(nullable) = true];
+  optional double label_at_min = 30;
+  ForkPolymerase polymerase = 31 [(nullable) = true];
+  ForkTolerance tolerance = 32 [(nullable) = true];
+  ForkRepriming repriming = 33 [(nullable) = true];
+  ForkRemodeling remodeling = 34 [(nullable) = true];
+  ForkCleavage cleavage = 35 [(nullable) = true];
+  ForkTermination termination = 36 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message OriginLicensing {
+  option (schema) = "chemistry";
+  option (definition) = "OriginLicensing";
+  optional string free_helicase = 1;
+  optional string loaded_helicase = 2;
+  optional int64 helicases_per_origin = 3;
+  optional int64 minimum_loaded_origins = 4;
+  optional bool limit_loading = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message ForkRecovery {
+  option (schema) = "chemistry";
+  option (definition) = "ForkRecovery";
+  optional double shortage_restart_per_min = 1;
+  optional double shortage_collapse_per_min = 2;
+  optional double analog_repair_per_min = 3;
+  optional double analog_collapse_per_min = 4;
+  optional string excised_analog = 5;
+  repeated ReactionRegulator repair_regulators = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message DormantOrigins {
+  option (schema) = "chemistry";
+  option (definition) = "DormantOrigins";
+  optional string kinase = 1;
+  optional double sites_per_stalled_fork = 2;
+  optional double firing_per_mM_min = 3;
+  repeated ReactionRegulator regulators = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message ForkPolymerase {
+  option (schema) = "chemistry";
+  option (definition) = "ForkPolymerase";
+  optional string enzyme = 1;
+  optional double nucleotide_km_mM = 2;
+  optional double analog_km_mM = 3;
+  optional double nucleotide_kcat_per_min = 4;
+  optional double analog_kcat_per_min = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message ForkTolerance {
+  option (schema) = "chemistry";
+  option (definition) = "ForkTolerance";
+  optional string polymerase = 1;
+  optional string bound_polymerase = 2;
+  optional double recruitment_per_mM_min = 3;
+  optional double release_per_min = 4;
+  optional double tract_bp = 5;
+  optional double speed_bp_per_min = 6;
+  repeated ReactionRegulator regulators = 7;
+  repeated ReactionRegulator extension_regulators = 8;
+  optional double handoff_per_mM_min = 9;
+  YamlFields yaml_fields = 1000;
+}
+
+message ForkRepriming {
+  option (schema) = "chemistry";
+  option (definition) = "ForkRepriming";
+  optional string primase = 1;
+  optional string fill_enzyme = 2;
+  optional double recruitment_per_mM_min = 3;
+  optional double gap_bp = 4;
+  optional double fill_bp_per_min = 5;
+  optional string exit_policy = 6;
+  repeated ReactionRegulator regulators = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message ForkRemodeling {
+  option (schema) = "chemistry";
+  option (definition) = "ForkRemodeling";
+  optional string remodeler = 1;
+  optional string restorer = 2;
+  optional string protector = 3;
+  optional string bound_protector = 4;
+  optional string nuclease = 5;
+  optional string energy_pool = 6;
+  optional string spent_energy_pool = 7;
+  optional double reversal_per_mM_min = 8;
+  optional double restore_per_mM_min = 9;
+  optional double binding_per_mM_min = 10;
+  optional double release_per_min = 11;
+  optional double collapse_per_min = 12;
+  optional double degradation_bp_per_min = 13;
+  optional double accessible_bp = 14;
+  optional double atp_per_reversal = 15;
+  optional double atp_per_restoration = 16;
+  optional double nuclease_turnover_per_min = 17;
+  optional string obstruction = 18;
+  map<string, string> products = 19;
+  repeated ReactionRegulator regulators = 20;
+  YamlFields yaml_fields = 1000;
+}
+
+message ForkCleavage {
+  option (schema) = "chemistry";
+  option (definition) = "ForkCleavage";
+  optional string nuclease = 1;
+  optional double rate_per_mM_min = 2;
+  optional double turnover_per_min = 3;
+  repeated ReactionRegulator regulators = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message ForkTermination {
+  option (schema) = "chemistry";
+  option (definition) = "ForkTermination";
+  optional int64 extension_nt = 1;
+  optional double extension_per_min = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message DNADamage {
+  option (schema) = "chemistry";
+  option (definition) = "DNADamage";
+  optional string lesion_class = 1;
+  optional double lesions_per_collapse = 2;
+  optional double initial_lesions = 3;
+  optional double lesions_per_min = 4;
+  optional double repair_per_min = 5;
+  optional double synthesis_lesions_per_fmol = 6;
+  optional double analog_lesions_per_fmol = 7;
+  optional double shortage_lesions_per_fmol = 8;
+  optional double daughter_fraction = 9;
+  repeated ReactionRegulator induction_regulators = 10;
+  repeated ReactionRegulator repair_regulators = 11;
+  YamlFields yaml_fields = 1000;
+}
+
+message LesionClass {
+  option (schema) = "chemistry";
+  option (definition) = "LesionClass";
+  optional string lesion_class = 1;
+  optional double lesions_per_collapse = 2;
+  optional double initial_lesions = 3;
+  optional double lesions_per_min = 4;
+  optional double repair_per_min = 5;
+  optional double synthesis_lesions_per_fmol = 6;
+  optional double analog_lesions_per_fmol = 7;
+  optional double shortage_lesions_per_fmol = 8;
+  optional double daughter_fraction = 9;
+  repeated ReactionRegulator induction_regulators = 10;
+  repeated ReactionRegulator repair_regulators = 11;
+  optional double lesions_per_cleavage = 12;
+  repeated LesionRepair repair_routes = 13;
+  YamlFields yaml_fields = 1000;
+}
+
+message LesionRepair {
+  option (schema) = "chemistry";
+  option (definition) = "LesionRepair";
+  optional string name = 1;
+  optional string enzyme = 2;
+  optional double rate_per_min = 3;
+  optional double turnover_per_min = 4;
+  optional int64 phase = 5;
+  optional string energy_pool = 6;
+  optional string spent_energy_pool = 7;
+  optional double energy_per_lesion = 8;
+  repeated ReactionRegulator regulators = 9;
+  YamlFields yaml_fields = 1000;
+}

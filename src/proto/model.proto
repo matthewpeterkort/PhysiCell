@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/cell.proto";
+import "physicell_api/options.proto";
+import "physicell_api/plate.proto";
+import "physicell_api/run.proto";
+import "physicell_api/well.proto";
+
+message InitialConditions {
+  option (schema) = "model";
+  option (definition) = "initialConditions";
+  CellPositions cell_positions = 1;
+  YamlFields yaml_fields = 1000;
+}
+
+message UserParameter {
+  optional string type = 1;
+  optional string units = 2;
+  YamlValue value = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message Model {
+  option (section) = "model";
+  option (schema) = "model";
+  option (definition) = "settings";
+  Domain domain = 1;
+  Overall overall = 2;
+  Options options = 3;
+  Save save = 4;
+  Microenvironment microenvironment_setup = 5;
+  InitialConditions initial_conditions = 6;
+  repeated CellDefinition cell_definitions = 7;
+  map<string, UserParameter> user_parameters = 8;
+  BufferModel buffer_model = 9;
+  FiberMatrix matrix = 10;
+  PerfusedVessels vascular_supply = 11;
+  PlateSurface plate_surface = 12;
+  FiniteVoronoi finite_voronoi = 13;
+  repeated Ruleset cell_rules = 14;
+  repeated Insertion cell_insertions = 15;
+  repeated MediumEvent medium_schedule = 16;
+  repeated BoundaryEvent boundary_schedule = 17;
+  repeated PlateWash plate_washes = 18;
+  WellFluid well_fluid = 19;
+  optional bool track_lineage = 20;
+  optional bool track_medium = 21;
+  YamlObject custom_metadata = 22;
+  YamlObject settings = 23;
+  YamlFields yaml_fields = 1000;
+}
+
+message Parameter {
+  option (schema) = "model";
+  option (definition) = "parameter";
+  optional string parameter = 1 [(required_input) = true];
+  optional string units = 2 [(required_input) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message Insertion {
+  option (schema) = "model";
+  option (definition) = "insertion";
+  optional double time = 1 [(required_input) = true];
+  optional string positions = 2;
+  PlateCellList cells = 3;
+  PlateDefaults defaults = 4;
+  YamlFields yaml_fields = 1000;
+}

@@ -2,13 +2,16 @@
 
 #include <cstddef>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 struct yaml_document_s;
+namespace google::protobuf {
+class Message;
+class FieldDescriptor;
+}
 
 namespace PhysiCell {
 
@@ -22,8 +25,8 @@ public:
 
     Config_Node get(std::string_view key) const;
     Config_Node require(std::string_view key) const;
-    void check_keys(std::span<const std::string_view> allowed, std::string_view section,
-                    std::string_view context = {}) const;
+    void check_record(std::string_view record, std::string_view section,
+                      std::string_view context = {}) const;
     std::vector<Config_Node> items() const;
     std::vector<std::pair<std::string, Config_Node>> members() const;
 
@@ -33,11 +36,17 @@ public:
     std::size_t as_size(std::size_t fallback = 0) const;
     bool as_bool(bool fallback = false) const;
 
+    std::string location() const;
+    bool is_mapping() const;
+    bool is_sequence() const;
+    bool is_null() const;
+
 private:
+    friend Config_Node read_config_message(Config_Node, google::protobuf::Message&);
     friend class Config_File;
     Config_Node(yaml_document_s* document, int index) : document_(document), index_(index) {}
-    std::string location() const;
-
+    const google::protobuf::Message* message_ = nullptr;
+    const google::protobuf::FieldDescriptor* field_ = nullptr;
     yaml_document_s* document_ = nullptr;
     int index_ = 0;
 };

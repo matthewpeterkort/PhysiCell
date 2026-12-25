@@ -1,0 +1,241 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/options.proto";
+import "physicell_api/regulation.proto";
+import "physicell_api/replication.proto";
+
+message IntracellularChemistry {
+  option (schema) = "chemistry";
+  option (definition) = "IntracellularChemistry";
+  repeated IntracellularSpecies species = 1;
+  repeated IntracellularReaction reactions = 2;
+  optional int64 substeps = 3;
+  Replication replication = 4 [(nullable) = true];
+  DNADamage dna_damage = 5 [(nullable) = true];
+  repeated LesionClass lesion_classes = 6;
+  MolecularCheckpoint molecular_checkpoint = 7 [(nullable) = true];
+  IntrinsicApoptosis intrinsic_apoptosis = 8 [(nullable) = true];
+  optional bool record_fluxes = 9;
+  repeated DivisionPartition division_partition = 10;
+  repeated ChromatinLocus chromatin = 11;
+  repeated GeneExpression gene_expression = 12;
+  Mitosis mitosis = 13 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message IntracellularSpecies {
+  option (schema) = "chemistry";
+  option (definition) = "IntracellularSpecies";
+  optional string name = 1;
+  optional string substrate = 2;
+  optional double initial_fmol = 3;
+  map<string, double> inventory = 4;
+  enum Compartment {
+    COMPARTMENT_UNSPECIFIED = 0;
+    COMPARTMENT_CELL = 1;
+    COMPARTMENT_NUCLEUS = 2;
+    COMPARTMENT_CYTOPLASM = 3;
+  }
+  optional Compartment compartment = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message IntracellularReaction {
+  option (schema) = "chemistry";
+  option (definition) = "IntracellularReaction";
+  optional string name = 1;
+  map<string, double> reactants = 2;
+  map<string, double> products = 3;
+  enum Law {
+    LAW_UNSPECIFIED = 0;
+    LAW_CONSTANT = 1;
+    LAW_FIRST_ORDER = 2;
+    LAW_SATURATION = 3;
+    LAW_MASS_ACTION = 4;
+    LAW_ENZYME = 5;
+    LAW_PERMEATION = 6;
+  }
+  optional Law law = 4;
+  optional double rate = 5;
+  optional string driver = 6;
+  optional double half_mM = 7;
+  optional string inhibitor = 8;
+  optional string catalyst = 9;
+  optional double inhibition_half_mM = 10;
+  optional double area_um2 = 11;
+  optional bool external = 12;
+  optional int64 phase = 13;
+  optional int64 generation = 14;
+  enum CycleState {
+    CYCLE_STATE_UNSPECIFIED = 0;
+    CYCLE_STATE_QUIESCENT = 1;
+    CYCLE_STATE_CYCLING = 2;
+  }
+  optional CycleState cycle_state = 15;
+  repeated ReactionRegulator regulators = 16;
+  YamlFields yaml_fields = 1000;
+}
+
+message MolecularCheckpoint {
+  option (schema) = "chemistry";
+  option (definition) = "MolecularCheckpoint";
+  optional int64 phase = 1;
+  optional int64 next_phase = 2;
+  optional string activity = 3;
+  optional double pause_mM = 4;
+  optional double resume_mM = 5;
+  optional double commit_mM = 6;
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MODE_MOLECULAR = 1;
+    MODE_GATED_CLOCK = 2;
+  }
+  optional Mode mode = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message IntrinsicApoptosis {
+  option (schema) = "chemistry";
+  option (definition) = "IntrinsicApoptosis";
+  optional string pore = 1;
+  optional string mitochondrial_c = 2;
+  optional string cytosolic_c = 3;
+  optional string apaf = 4;
+  optional string loaded_apaf = 5;
+  optional string pro9 = 6;
+  optional string active9 = 7;
+  optional string pro3 = 8;
+  optional string active3 = 9;
+  optional double mitochondrial_fraction = 10;
+  optional double cytosolic_fraction = 11;
+  optional double conductance_um3_per_pore_min = 12;
+  optional double assembly_per_mM_min = 13;
+  optional double activation9_per_mM_min = 14;
+  optional double activation3_per_mM_min = 15;
+  optional int64 apaf_subunits = 16;
+  optional string cleavage_target = 17;
+  optional double cleavage_per_mM_min = 18;
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MODE_OBSERVE = 1;
+    MODE_LAST_SITE_CLEAVAGE = 2;
+  }
+  optional Mode mode = 19;
+  optional int64 target_sites = 20;
+  enum PoreCounting {
+    PORE_COUNTING_UNSPECIFIED = 0;
+    PORE_COUNTING_CONTINUOUS = 1;
+    PORE_COUNTING_WHOLE = 2;
+    PORE_COUNTING_STOCHASTIC = 3;
+  }
+  optional PoreCounting pore_counting = 21;
+  Caspase9Timer caspase9_timer = 22 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message Caspase9Timer {
+  option (schema) = "chemistry";
+  option (definition) = "Caspase9Timer";
+  optional string released9 = 1;
+  optional double release_per_min = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message DivisionPartition {
+  option (schema) = "chemistry";
+  option (definition) = "DivisionPartition";
+  optional string name = 1;
+  repeated string pools = 2;
+  optional double fraction = 3;
+  repeated NumberMap shares = 4;
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MODE_FIXED_FRACTION = 1;
+    MODE_EMPIRICAL = 2;
+    MODE_BINOMIAL = 3;
+  }
+  optional Mode mode = 5;
+  enum Orientation {
+    ORIENTATION_UNSPECIFIED = 0;
+    ORIENTATION_RANDOM_SISTER = 1;
+  }
+  optional Orientation orientation = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message ChromatinLocus {
+  option (schema) = "chemistry";
+  option (definition) = "ChromatinLocus";
+  optional string name = 1;
+  repeated string transcription = 2;
+  optional double initial_accessible = 3;
+  optional double initial_reversible = 4;
+  optional double initial_persistent = 5;
+  optional double write_per_min = 6;
+  optional double lock_per_min = 7;
+  optional double reopen_per_min = 8;
+  optional double erase_per_min = 9;
+  optional double accessible_output = 10;
+  optional double reversible_output = 11;
+  optional double persistent_output = 12;
+  optional double maintenance = 13;
+  repeated ReactionRegulator writer = 14;
+  repeated ReactionRegulator eraser = 15;
+  YamlFields yaml_fields = 1000;
+}
+
+message GeneExpression {
+  option (schema) = "chemistry";
+  option (definition) = "GeneExpression";
+  optional string transcript = 1;
+  optional string synthesis = 2;
+  optional string decay = 3;
+  optional int64 initial_molecules = 4;
+  optional double on_rate_per_min = 5;
+  optional double off_rate_per_min = 6;
+  enum Initial {
+    INITIAL_UNSPECIFIED = 0;
+    INITIAL_ON = 1;
+    INITIAL_OFF = 2;
+    INITIAL_STATIONARY = 3;
+  }
+  optional Initial initial = 7;
+  enum Daughter {
+    DAUGHTER_UNSPECIFIED = 0;
+    DAUGHTER_INHERIT = 1;
+    DAUGHTER_STATIONARY = 2;
+  }
+  optional Daughter daughter = 8;
+  optional double daughter_fraction = 9;
+  YamlFields yaml_fields = 1000;
+}
+
+message Mitosis {
+  option (schema) = "chemistry";
+  option (definition) = "Mitosis";
+  optional int64 phase = 1;
+  optional int64 reference_units = 2;
+  optional double attachment_per_min = 3;
+  optional double detachment_per_min = 4;
+  optional double merotelic_probability = 5;
+  optional double correction_per_min = 6;
+  optional double nondisjunction_probability = 7;
+  optional double daughter_gain_probability = 8;
+  optional double cytokinesis_failure_probability = 9;
+  repeated ReactionRegulator attachment_regulators = 10;
+  repeated ReactionRegulator merotely_regulators = 11;
+  repeated ReactionRegulator correction_regulators = 12;
+  repeated ReactionRegulator failure_regulators = 13;
+  MitoticSlippage slippage = 14 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message MitoticSlippage {
+  option (schema) = "chemistry";
+  option (definition) = "MitoticSlippage";
+  optional string cyclin = 1;
+  optional double below_mM = 2;
+  YamlFields yaml_fields = 1000;
+}

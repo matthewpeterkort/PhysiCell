@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/options.proto";
+
+message CellPositions {
+  optional bool enabled = 1;
+  PlateDefaults defaults = 2;
+  PlateCellList cells = 3;
+  optional string type = 4;
+  optional string folder = 5;
+  optional string filename = 6;
+  optional string csv_data = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message PlateDefaults {
+  optional string cell_type = 1;
+  YamlFields yaml_fields = 1000;
+}
+
+message PlateCell {
+  option (schema) = "plates";
+  option (definition) = "cell";
+  repeated double position_um = 1 [(required_input) = true, (plate_kind) = "coordinates"];
+  optional string cell_type = 2 [(plate_kind) = "cell_type"];
+  optional double phase_index = 3 [(plate_kind) = "scalar", (native_label) = "phase_index"];
+  optional double phase_elapsed_min = 4 [(plate_kind) = "scalar", (native_label) = "phase_elapsed"];
+  optional double volume_um3 = 5 [(plate_kind) = "scalar", (native_label) = "volume"];
+  optional double motility_angle_rad = 6 [(plate_kind) = "scalar", (native_label) = "motility_angle_rad"];
+  optional double plate_area_um2 = 7 [(plate_kind) = "scalar", (native_label) = "plate_area_um2"];
+  optional double plate_traction_pN = 8 [(plate_kind) = "scalar", (native_label) = "plate_traction_pN"];
+  optional double plate_gap_um = 9 [(plate_kind) = "scalar", (native_label) = "plate_gap_um"];
+  optional double plate_attached = 10 [(plate_kind) = "scalar", (native_label) = "plate_attached"];
+  optional double replication_fraction = 11 [(plate_kind) = "scalar", (native_label) = "replication_fraction"];
+  optional double dna_lesions = 12 [(plate_kind) = "scalar", (native_label) = "dna_lesions"];
+  optional double chromosome_units = 13 [(plate_kind) = "scalar", (native_label) = "chromosome_units"];
+  optional double unattached_units = 14 [(plate_kind) = "scalar", (native_label) = "unattached_units"];
+  optional double merotelic_units = 15 [(plate_kind) = "scalar", (native_label) = "merotelic_units"];
+  optional double dna_nucleotide_fmol = 16 [(plate_kind) = "scalar", (native_label) = "dna_nucleotide_fmol"];
+  optional double dna_analog_fmol = 17 [(plate_kind) = "scalar", (native_label) = "dna_analog_fmol"];
+  map<string, double> pools_fmol = 18 [(plate_kind) = "group", (native_label) = "pool_fmol."];
+  map<string, double> lesions_by_class = 19 [(plate_kind) = "group", (native_label) = "dna_lesions."];
+  map<string, double> behaviors = 20 [(plate_kind) = "group", (native_label) = ""];
+  YamlFields yaml_fields = 1000;
+}
+
+message Plate {
+  option (schema) = "plates";
+  option (definition) = "plate";
+  PlateDefaults defaults = 1;
+  PlateCellList cells = 2 [(required_input) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message FounderField {
+  option (schema) = "plates";
+  option (definition) = "FounderField";
+  optional string unit = 1 [(required_input) = true];
+  optional string evidence = 2 [(required_input) = true];
+  optional double mean = 3;
+  optional double cv = 4;
+  optional double zero_fraction = 5;
+  optional string compartment_volume_um3_column = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message PlateCellList {
+  option (sequence) = true;
+  repeated PlateCell values = 1;
+}

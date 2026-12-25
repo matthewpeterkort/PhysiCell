@@ -1,8 +1,8 @@
 #include "yaml_config.h"
 
 #include <yaml.h>
+#include <google/protobuf/message.h>
 
-#include <algorithm>
 #include <charconv>
 #include <cerrno>
 #include <cmath>
@@ -138,6 +138,25 @@ std::string Config_Node::location() const
     return PhysiCell::location(yaml_document_get_node(document_, index_)->start_mark);
 }
 
+bool Config_Node::is_mapping() const
+{
+    return *this && yaml_document_get_node(document_, index_)->type == YAML_MAPPING_NODE;
+}
+
+bool Config_Node::is_sequence() const
+{
+    return *this && yaml_document_get_node(document_, index_)->type == YAML_SEQUENCE_NODE;
+}
+
+bool Config_Node::is_null() const
+{
+    if (!*this) return false;
+    const auto* node = yaml_document_get_node(document_, index_);
+    if (node->type != YAML_SCALAR_NODE || node->data.scalar.style != YAML_PLAIN_SCALAR_STYLE) return false;
+    const auto text = scalar(*node);
+    return text.empty() || text == "~" || text == "null" || text == "Null" || text == "NULL";
+}
+
 Config_Node Config_Node::get(std::string_view key) const
 {
     if (!*this)
@@ -147,7 +166,28 @@ Config_Node Config_Node::get(std::string_view key) const
         throw std::invalid_argument(location() + ": expected a mapping when reading " + std::string(key));
     for (auto* pair = node->data.mapping.pairs.start; pair != node->data.mapping.pairs.top; ++pair)
         if (scalar(*yaml_document_get_node(document_, pair->key)) == key)
-            return {document_, pair->value};
+        {
+            Config_Node child(document_, pair->value);
+            if (!message_ || field_) return child;
+            const auto* field = message_->GetDescriptor()->FindFieldByName(key);
+            if (!field || field->is_map()) return child;
+            const auto* reflection = message_->GetReflection();
+            if (!field->is_repeated())
+            {
+                if (!reflection->HasField(*message_, field)) return child;
+                if (field->message_type())
+                {
+                    const auto& nested = reflection->GetMessage(*message_, field);
+                    child.message_ = &nested;
+                    if (child.is_sequence())
+                        child.field_ = nested.GetDescriptor()->FindFieldByName("values");
+                    return child;
+                }
+            }
+            child.message_ = message_;
+            child.field_ = field;
+            return child;
+        }
     return {};
 }
 
@@ -159,18 +199,6 @@ Config_Node Config_Node::require(std::string_view key) const
                                 ": missing required field " + std::string(key));
 }
 
-void Config_Node::check_keys(std::span<const std::string_view> allowed, std::string_view section,
-                             std::string_view context) const
-{
-    for (const auto& [key, value] : members())
-    {
-        if (std::find(allowed.begin(), allowed.end(), key) != allowed.end()) continue;
-        auto message = value.location() + ": Unknown " + std::string(section) + " setting " + key;
-        if (!context.empty()) message += " for " + std::string(context);
-        throw std::invalid_argument(message);
-    }
-}
-
 std::vector<Config_Node> Config_Node::items() const
 {
     if (!*this)
@@ -179,9 +207,17 @@ std::vector<Config_Node> Config_Node::items() const
     if (node->type != YAML_SEQUENCE_NODE)
         throw std::invalid_argument(location() + ": expected a sequence");
     std::vector<Config_Node> result;
-    result.reserve(node->data.sequence.items.top - node->data.sequence.items.start);
+    const auto count = node->data.sequence.items.top - node->data.sequence.items.start;
+    result.reserve(count);
+    const bool decoded_items = field_ && field_->is_repeated() && field_->message_type() &&
+        message_->GetReflection()->FieldSize(*message_, field_) == count;
     for (auto* item = node->data.sequence.items.start; item != node->data.sequence.items.top; ++item)
-        result.push_back(Config_Node(document_, *item));
+    {
+        Config_Node child(document_, *item);
+        if (decoded_items)
+            child.message_ = &message_->GetReflection()->GetRepeatedMessage(*message_, field_, result.size());
+        result.push_back(child);
+    }
     return result;
 }
 
@@ -213,6 +249,8 @@ double Config_Node::as_double(double fallback) const
 {
     if (!*this)
         return fallback;
+    if (field_ && !field_->is_repeated() && field_->cpp_type() == google::protobuf::FieldDescriptor::CPPTYPE_DOUBLE)
+        return message_->GetReflection()->GetDouble(*message_, field_);
     const auto* text = as_string();
     char* end = nullptr;
     errno = 0;
@@ -226,6 +264,12 @@ int Config_Node::as_int(int fallback) const
 {
     if (!*this)
         return fallback;
+    if (field_ && !field_->is_repeated() && field_->cpp_type() == google::protobuf::FieldDescriptor::CPPTYPE_INT64)
+    {
+        const auto value = message_->GetReflection()->GetInt64(*message_, field_);
+        if (!std::in_range<int>(value)) throw std::invalid_argument(location() + ": expected an integer");
+        return static_cast<int>(value);
+    }
     const std::string_view text = as_string();
     int value{};
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -250,6 +294,8 @@ bool Config_Node::as_bool(bool fallback) const
 {
     if (!*this)
         return fallback;
+    if (field_ && !field_->is_repeated() && field_->cpp_type() == google::protobuf::FieldDescriptor::CPPTYPE_BOOL)
+        return message_->GetReflection()->GetBool(*message_, field_);
     const std::string_view text = as_string();
     if (text == "true" || text == "True" || text == "TRUE")
         return true;

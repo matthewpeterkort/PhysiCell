@@ -1,0 +1,260 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/chemistry.proto";
+import "physicell_api/expression.proto";
+import "physicell_api/metabolism.proto";
+import "physicell_api/options.proto";
+import "physicell_api/well.proto";
+
+message CustomDatum {
+  optional string units = 1;
+  optional bool conserved = 2;
+  YamlValue value = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message InitialParameterDistributions {
+  optional bool enabled = 1;
+  repeated Distribution distributions = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message CellDefinition {
+  option (schema) = "model";
+  option (definition) = "cell";
+  optional string name = 1;
+  optional string parent_type = 2;
+  optional int64 ID = 3;
+  Phenotype phenotype = 4;
+  map<string, CustomDatum> custom_data = 5;
+  InitialParameterDistributions initial_parameter_distributions = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message CellTransformations {
+  repeated NamedRate transformation_rates = 1;
+  YamlFields yaml_fields = 1000;
+}
+
+message CellIntegrity {
+  optional double damage_rate = 1;
+  optional double damage_repair_rate = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message Phenotype {
+  option (schema) = "model";
+  option (definition) = "phenotype";
+  IntracellularChemistry intracellular_chemistry = 1;
+  Metabolism metabolism = 2;
+  ProteinSynthesis protein_synthesis = 3;
+  CellVolume volume = 4;
+  Cycle cycle = 5;
+  repeated Death death = 6;
+  repeated Secretion secretion = 7;
+  Motility motility = 8;
+  Mechanics mechanics = 9;
+  CellInteractions cell_interactions = 10;
+  CellTransformations cell_transformations = 11;
+  CellIntegrity cell_integrity = 12;
+  PlateAttachment plate_attachment = 13;
+  CellSpreading spreading = 14;
+  GrowthControl growth = 15;
+  HypoxiaResponse adaptation = 16;
+  ContactGuidance matrix_response = 17;
+  YamlFields yaml_fields = 1000;
+}
+
+message CellVolume {
+  option (schema) = "model";
+  option (definition) = "cellVolume";
+  optional double total = 1;
+  optional double nuclear = 2;
+  optional double fluid_fraction = 3;
+  optional double fluid_change_rate = 4;
+  optional double cytoplasmic_biomass_change_rate = 5;
+  optional double nuclear_biomass_change_rate = 6;
+  optional double calcified_fraction = 7;
+  optional double calcification_rate = 8;
+  optional double relative_rupture_volume = 9;
+  YamlFields yaml_fields = 1000;
+}
+
+message Cycle {
+  option (schema) = "model";
+  option (definition) = "cycle";
+  optional int64 code = 1;
+  optional int64 initial_phase = 2;
+  optional string name = 3;
+  repeated PhaseTransition phase_transition_rates = 4;
+  repeated PhaseDuration phase_durations = 5;
+  DivisionProbabilities standard_asymmetric_division = 6;
+  optional double initial_elapsed = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message Mechanics {
+  option (schema) = "model";
+  option (definition) = "mechanics";
+  optional double attachment_elastic_constant = 1;
+  optional double attachment_rate = 2;
+  optional double cell_BM_adhesion_strength = 3;
+  optional double cell_BM_repulsion_strength = 4;
+  optional double cell_cell_adhesion_strength = 5;
+  optional double cell_cell_repulsion_strength = 6;
+  optional double detachment_rate = 7;
+  optional double relative_maximum_adhesion_distance = 8;
+  optional int64 maximum_number_of_attachments = 9;
+  repeated NamedRate cell_adhesion_affinities = 10;
+  YamlObject options = 11;
+  YamlFields yaml_fields = 1000;
+}
+
+message Chemotaxis {
+  option (schema) = "model";
+  option (definition) = "chemotaxis";
+  optional int64 direction = 1;
+  optional string substrate = 2;
+  optional bool enabled = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message ChemotacticSensitivity {
+  optional double value = 1;
+  optional string substrate = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message AdvancedChemotaxis {
+  option (schema) = "model";
+  option (definition) = "advancedChemotaxis";
+  optional bool enabled = 1;
+  optional bool normalize_each_gradient = 2;
+  repeated ChemotacticSensitivity chemotactic_sensitivities = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message MotilityOptions {
+  option (schema) = "model";
+  option (definition) = "motilityOptions";
+  optional bool enabled = 1;
+  optional bool use_2D = 2;
+  Chemotaxis chemotaxis = 3;
+  AdvancedChemotaxis advanced_chemotaxis = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message Motility {
+  option (schema) = "model";
+  option (definition) = "motility";
+  optional double speed = 1;
+  optional double persistence_time = 2;
+  optional double migration_bias = 3;
+  MotilityOptions options = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message NamedRate {
+  option (schema) = "model";
+  option (definition) = "namedRate";
+  optional double value = 1;
+  optional string name = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message Secretion {
+  option (schema) = "model";
+  option (definition) = "secretion";
+  optional double secretion_rate = 1;
+  optional double secretion_target = 2;
+  optional double uptake_rate = 3;
+  optional double net_export_rate = 4;
+  optional string name = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message CellInteractions {
+  option (schema) = "model";
+  option (definition) = "cellInteractions";
+  optional double dead_phagocytosis_rate = 1;
+  optional double apoptotic_phagocytosis_rate = 2;
+  optional double necrotic_phagocytosis_rate = 3;
+  optional double other_dead_phagocytosis_rate = 4;
+  optional double attack_damage_rate = 5;
+  optional double attack_duration = 6;
+  repeated NamedRate live_phagocytosis_rates = 7;
+  repeated NamedRate attack_rates = 8;
+  repeated NamedRate fusion_rates = 9;
+  YamlFields yaml_fields = 1000;
+}
+
+message PhaseTransition {
+  option (schema) = "model";
+  option (definition) = "phaseTransition";
+  optional double value = 1;
+  optional int64 start_index = 2;
+  optional int64 end_index = 3;
+  optional bool fixed_duration = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message PhaseDuration {
+  option (schema) = "model";
+  option (definition) = "phaseDuration";
+  optional double value = 1;
+  optional int64 index = 2;
+  optional int64 erlang_stages = 3;
+  optional bool fixed_duration = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message DivisionProbabilities {
+  option (schema) = "model";
+  option (definition) = "divisionProbabilities";
+  optional bool enabled = 1;
+  repeated NamedRate probabilities = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message DeathParameters {
+  option (schema) = "model";
+  option (definition) = "deathParameters";
+  optional double unlysed_fluid_change_rate = 1;
+  optional double lysed_fluid_change_rate = 2;
+  optional double cytoplasmic_biomass_change_rate = 3;
+  optional double nuclear_biomass_change_rate = 4;
+  optional double calcification_rate = 5;
+  optional double relative_rupture_volume = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message Death {
+  option (schema) = "model";
+  option (definition) = "death";
+  optional double death_rate = 1;
+  optional int64 code = 2;
+  optional string name = 3;
+  DeathParameters parameters = 4;
+  repeated PhaseTransition phase_transition_rates = 5;
+  repeated PhaseTransition transition_rates = 6;
+  repeated PhaseDuration phase_durations = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message Distribution {
+  option (schema) = "model";
+  option (definition) = "distribution";
+  optional double min = 1;
+  optional double max = 2;
+  optional double mu = 3;
+  optional double sigma = 4;
+  optional double lower_bound = 5;
+  optional double upper_bound = 6;
+  optional string behavior = 7;
+  optional string type = 8;
+  optional bool enabled = 9;
+  optional bool check_base = 10;
+  YamlFields yaml_fields = 1000;
+}

@@ -17,7 +17,8 @@
 #include "io/checkpoint/input_fingerprint.h"
 #include "simulation/run/input/settings.h"
 #include "simulation/population/setup/host_random.h"
-#include "io/input/yaml_config.h"
+#include "io/input/protobuf_config.h"
+#include "physicell_api/model.pb.h"
 #include "simulation/population/input/initial_tissue.h"
 #include "simulation/population/setup/initial_tissue.h"
 #include "simulation/cell/input/configure_cell_model.h"
@@ -113,9 +114,11 @@ struct Run_Model
         const auto [filename, record] = model_location(path);
         if (inputs) inputs->add(filename, record);
         Config_File config(filename);
-        const auto model = config.root(record);
-        if (model.get("extensions"))
+        const auto source = config.root(record);
+        if (source.get("extensions"))
             throw std::invalid_argument("Compiled model extensions have been removed. Remove extensions and use built-in model settings.");
+        physicell::config::v1::Model message;
+        const auto model = read_config_message(source, message);
         configure_run(model, settings, field, random);
         auto tissue = configure_initial_tissue(model, settings.cells_per_type);
         // Preserve the checkpoint fingerprint's established input order.

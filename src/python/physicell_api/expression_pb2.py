@@ -22,21 +22,55 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
+from physicell_api import options_pb2 as physicell__api_dot_options__pb2
+from physicell_api import regulation_pb2 as physicell__api_dot_regulation__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1ephysicell_api/expression.proto\x12\x13physicell.config.v1\"\xd8\x03\n\x13TranslationActivity\x12\x1c\n\x0fon_rate_per_min\x18\x01 \x01(\x01H\x00\x88\x01\x01\x12\x1d\n\x10off_rate_per_min\x18\x02 \x01(\x01H\x01\x88\x01\x01\x12\x46\n\x07initial\x18\x03 \x01(\x0e\x32\x30.physicell.config.v1.TranslationActivity.InitialH\x02\x88\x01\x01\x12H\n\x08\x64\x61ughter\x18\x04 \x01(\x0e\x32\x31.physicell.config.v1.TranslationActivity.DaughterH\x03\x88\x01\x01\"[\n\x07Initial\x12\x17\n\x13INITIAL_UNSPECIFIED\x10\x00\x12\x0e\n\nINITIAL_ON\x10\x01\x12\x0f\n\x0bINITIAL_OFF\x10\x02\x12\x16\n\x12INITIAL_STATIONARY\x10\x03\"S\n\x08\x44\x61ughter\x12\x18\n\x14\x44\x41UGHTER_UNSPECIFIED\x10\x00\x12\x14\n\x10\x44\x41UGHTER_INHERIT\x10\x01\x12\x17\n\x13\x44\x41UGHTER_STATIONARY\x10\x02\x42\x12\n\x10_on_rate_per_minB\x13\n\x11_off_rate_per_minB\n\n\x08_initialB\x0b\n\t_daughter\"F\n\x0e\x43ountedProtein\x12\x1e\n\x11initial_molecules\x18\x01 \x01(\rH\x00\x88\x01\x01\x42\x14\n\x12_initial_moleculesb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1ephysicell_api/expression.proto\x12\x13physicell.config.v1\x1a\x1bphysicell_api/options.proto\x1a\x1ephysicell_api/regulation.proto\"U\n\x15ProteinProductionList\x12\x36\n\x06values\x18\x01 \x03(\x0b\x32&.physicell.config.v1.ProteinProduction:\x04\x98\xb5\x18\x01\"\xc2\x06\n\x10ProteinSynthesis\x12!\n\x14reference_volume_um3\x18\x01 \x01(\x01H\x00\x88\x01\x01\x12+\n\x1e\x63\x61pacity_fmol_residues_per_min\x18\x02 \x01(\x01H\x01\x88\x01\x01\x12\x1c\n\x0f\x61mino_acid_pool\x18\x03 \x01(\tH\x02\x88\x01\x01\x12\x18\n\x0b\x65nergy_pool\x18\x04 \x01(\tH\x03\x88\x01\x01\x12\x1e\n\x11spent_energy_pool\x18\x05 \x01(\tH\x04\x88\x01\x01\x12<\n\x08proteins\x18\x06 \x01(\x0b\x32*.physicell.config.v1.ProteinProductionList\x12H\n\nsize_basis\x18\x07 \x01(\x0e\x32/.physicell.config.v1.ProteinSynthesis.SizeBasisH\x05\x88\x01\x01\x12\x43\n\x13\x63\x61pacity_regulators\x18\x08 \x03(\x0b\x32&.physicell.config.v1.ReactionRegulator\x12<\n\x0csolid_growth\x18\t \x01(\x0b\x32 .physicell.config.v1.SolidGrowthB\x04\x88\xb5\x18\x01\x12\x46\n\x15\x65xpression_capacities\x18\n \x03(\x0b\x32\'.physicell.config.v1.ExpressionCapacity\x12\x35\n\x0byaml_fields\x18\xe8\x07 \x01(\x0b\x32\x1f.physicell.config.v1.YamlFields\"S\n\tSizeBasis\x12\x1a\n\x16SIZE_BASIS_UNSPECIFIED\x10\x00\x12\x14\n\x10SIZE_BASIS_TOTAL\x10\x01\x12\x14\n\x10SIZE_BASIS_SOLID\x10\x02:\"\x8a\xb5\x18\nexpression\x92\xb5\x18\x10ProteinSynthesisB\x17\n\x15_reference_volume_um3B!\n\x1f_capacity_fmol_residues_per_minB\x12\n\x10_amino_acid_poolB\x0e\n\x0c_energy_poolB\x14\n\x12_spent_energy_poolB\r\n\x0b_size_basis\"\xa0\x07\n\x11ProteinProduction\x12\x11\n\x04name\x18\x01 \x01(\tH\x00\x88\x01\x01\x12#\n\x16synthesis_fmol_per_min\x18\x02 \x01(\x01H\x01\x88\x01\x01\x12!\n\x14residues_per_protein\x18\x03 \x01(\x03H\x02\x88\x01\x01\x12\x1f\n\x12\x65nergy_per_protein\x18\x04 \x01(\x01H\x03\x88\x01\x01\x12\x1a\n\rhalf_life_min\x18\x05 \x01(\x01H\x04\x88\x01\x01\x12\x1f\n\x12recycling_fraction\x18\x06 \x01(\x01H\x05\x88\x01\x01\x12\x15\n\x08priority\x18\x07 \x01(\x03H\x06\x88\x01\x01\x12:\n\nregulators\x18\x08 \x03(\x0b\x32&.physicell.config.v1.ReactionRegulator\x12\x12\n\x05phase\x18\t \x01(\x03H\x07\x88\x01\x01\x12\x17\n\ngeneration\x18\n \x01(\x03H\x08\x88\x01\x01\x12\x43\n\x13turnover_regulators\x18\x0b \x03(\x0b\x32&.physicell.config.v1.ReactionRegulator\x12\x1a\n\rimmature_pool\x18\x0c \x01(\tH\t\x88\x01\x01\x12\x1f\n\x12maturation_per_min\x18\r \x01(\x01H\n\x88\x01\x01\x12\x1d\n\x15\x64\x65gradation_reactions\x18\x0e \x03(\t\x12L\n\x14translation_activity\x18\x0f \x01(\x0b\x32(.physicell.config.v1.TranslationActivityB\x04\x88\xb5\x18\x01\x12;\n\x08\x63ounting\x18\x10 \x01(\x0b\x32#.physicell.config.v1.CountedProteinB\x04\x88\xb5\x18\x01\x12\x35\n\x0byaml_fields\x18\xe8\x07 \x01(\x0b\x32\x1f.physicell.config.v1.YamlFields:#\x8a\xb5\x18\nexpression\x92\xb5\x18\x11ProteinProductionB\x07\n\x05_nameB\x19\n\x17_synthesis_fmol_per_minB\x17\n\x15_residues_per_proteinB\x15\n\x13_energy_per_proteinB\x10\n\x0e_half_life_minB\x15\n\x13_recycling_fractionB\x0b\n\t_priorityB\x08\n\x06_phaseB\r\n\x0b_generationB\x10\n\x0e_immature_poolB\x15\n\x13_maturation_per_min\"\xce\x04\n\x13TranslationActivity\x12\x1c\n\x0fon_rate_per_min\x18\x01 \x01(\x01H\x00\x88\x01\x01\x12\x1d\n\x10off_rate_per_min\x18\x02 \x01(\x01H\x01\x88\x01\x01\x12\x46\n\x07initial\x18\x03 \x01(\x0e\x32\x30.physicell.config.v1.TranslationActivity.InitialH\x02\x88\x01\x01\x12H\n\x08\x64\x61ughter\x18\x04 \x01(\x0e\x32\x31.physicell.config.v1.TranslationActivity.DaughterH\x03\x88\x01\x01\x12\x35\n\x0byaml_fields\x18\xe8\x07 \x01(\x0b\x32\x1f.physicell.config.v1.YamlFields\"[\n\x07Initial\x12\x17\n\x13INITIAL_UNSPECIFIED\x10\x00\x12\x0e\n\nINITIAL_ON\x10\x01\x12\x0f\n\x0bINITIAL_OFF\x10\x02\x12\x16\n\x12INITIAL_STATIONARY\x10\x03\"S\n\x08\x44\x61ughter\x12\x18\n\x14\x44\x41UGHTER_UNSPECIFIED\x10\x00\x12\x14\n\x10\x44\x41UGHTER_INHERIT\x10\x01\x12\x17\n\x13\x44\x41UGHTER_STATIONARY\x10\x02:=\x8a\xb5\x18\nexpression\x92\xb5\x18\x13TranslationActivity\xaa\xb5\x18\x14translation activityB\x12\n\x10_on_rate_per_minB\x13\n\x11_off_rate_per_minB\n\n\x08_initialB\x0b\n\t_daughter\"\xb2\x01\n\x0e\x43ountedProtein\x12\x1e\n\x11initial_molecules\x18\x01 \x01(\rH\x00\x88\x01\x01\x12\x35\n\x0byaml_fields\x18\xe8\x07 \x01(\x0b\x32\x1f.physicell.config.v1.YamlFields:3\x8a\xb5\x18\nexpression\x92\xb5\x18\x0e\x43ountedProtein\xaa\xb5\x18\x0f\x63ounted proteinB\x14\n\x12_initial_molecules\"\x92\x02\n\x0bSolidGrowth\x12\x31\n\x08proteins\x18\x01 \x01(\x0b\x32\x1f.physicell.config.v1.StringList\x12\'\n\x1asolid_um3_per_fmol_residue\x18\x02 \x01(\x01H\x00\x88\x01\x01\x12\x1d\n\x10nuclear_fraction\x18\x03 \x01(\x01H\x01\x88\x01\x01\x12\x35\n\x0byaml_fields\x18\xe8\x07 \x01(\x0b\x32\x1f.physicell.config.v1.YamlFields:\x1d\x8a\xb5\x18\nexpression\x92\xb5\x18\x0bSolidGrowthB\x1d\n\x1b_solid_um3_per_fmol_residueB\x13\n\x11_nuclear_fraction\"\xde\x01\n\x12\x45xpressionCapacity\x12\x11\n\x04name\x18\x01 \x01(\tH\x00\x88\x01\x01\x12\x0f\n\x07targets\x18\x02 \x03(\t\x12\x16\n\tlog_sigma\x18\x03 \x01(\x01H\x01\x88\x01\x01\x12\x10\n\x03rho\x18\x04 \x01(\x01H\x02\x88\x01\x01\x12\x35\n\x0byaml_fields\x18\xe8\x07 \x01(\x0b\x32\x1f.physicell.config.v1.YamlFields:$\x8a\xb5\x18\nexpression\x92\xb5\x18\x12\x45xpressionCapacityB\x07\n\x05_nameB\x0c\n\n_log_sigmaB\x06\n\x04_rhob\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'physicell_api.expression_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_TRANSLATIONACTIVITY']._serialized_start=56
-  _globals['_TRANSLATIONACTIVITY']._serialized_end=528
-  _globals['_TRANSLATIONACTIVITY_INITIAL']._serialized_start=286
-  _globals['_TRANSLATIONACTIVITY_INITIAL']._serialized_end=377
-  _globals['_TRANSLATIONACTIVITY_DAUGHTER']._serialized_start=379
-  _globals['_TRANSLATIONACTIVITY_DAUGHTER']._serialized_end=462
-  _globals['_COUNTEDPROTEIN']._serialized_start=530
-  _globals['_COUNTEDPROTEIN']._serialized_end=600
+  _globals['_PROTEINPRODUCTIONLIST']._loaded_options = None
+  _globals['_PROTEINPRODUCTIONLIST']._serialized_options = b'\230\265\030\001'
+  _globals['_PROTEINSYNTHESIS'].fields_by_name['solid_growth']._loaded_options = None
+  _globals['_PROTEINSYNTHESIS'].fields_by_name['solid_growth']._serialized_options = b'\210\265\030\001'
+  _globals['_PROTEINSYNTHESIS']._loaded_options = None
+  _globals['_PROTEINSYNTHESIS']._serialized_options = b'\212\265\030\nexpression\222\265\030\020ProteinSynthesis'
+  _globals['_PROTEINPRODUCTION'].fields_by_name['translation_activity']._loaded_options = None
+  _globals['_PROTEINPRODUCTION'].fields_by_name['translation_activity']._serialized_options = b'\210\265\030\001'
+  _globals['_PROTEINPRODUCTION'].fields_by_name['counting']._loaded_options = None
+  _globals['_PROTEINPRODUCTION'].fields_by_name['counting']._serialized_options = b'\210\265\030\001'
+  _globals['_PROTEINPRODUCTION']._loaded_options = None
+  _globals['_PROTEINPRODUCTION']._serialized_options = b'\212\265\030\nexpression\222\265\030\021ProteinProduction'
+  _globals['_TRANSLATIONACTIVITY']._loaded_options = None
+  _globals['_TRANSLATIONACTIVITY']._serialized_options = b'\212\265\030\nexpression\222\265\030\023TranslationActivity\252\265\030\024translation activity'
+  _globals['_COUNTEDPROTEIN']._loaded_options = None
+  _globals['_COUNTEDPROTEIN']._serialized_options = b'\212\265\030\nexpression\222\265\030\016CountedProtein\252\265\030\017counted protein'
+  _globals['_SOLIDGROWTH']._loaded_options = None
+  _globals['_SOLIDGROWTH']._serialized_options = b'\212\265\030\nexpression\222\265\030\013SolidGrowth'
+  _globals['_EXPRESSIONCAPACITY']._loaded_options = None
+  _globals['_EXPRESSIONCAPACITY']._serialized_options = b'\212\265\030\nexpression\222\265\030\022ExpressionCapacity'
+  _globals['_PROTEINPRODUCTIONLIST']._serialized_start=116
+  _globals['_PROTEINPRODUCTIONLIST']._serialized_end=201
+  _globals['_PROTEINSYNTHESIS']._serialized_start=204
+  _globals['_PROTEINSYNTHESIS']._serialized_end=1038
+  _globals['_PROTEINSYNTHESIS_SIZEBASIS']._serialized_start=786
+  _globals['_PROTEINSYNTHESIS_SIZEBASIS']._serialized_end=869
+  _globals['_PROTEINPRODUCTION']._serialized_start=1041
+  _globals['_PROTEINPRODUCTION']._serialized_end=1969
+  _globals['_TRANSLATIONACTIVITY']._serialized_start=1972
+  _globals['_TRANSLATIONACTIVITY']._serialized_end=2562
+  _globals['_TRANSLATIONACTIVITY_INITIAL']._serialized_start=2257
+  _globals['_TRANSLATIONACTIVITY_INITIAL']._serialized_end=2348
+  _globals['_TRANSLATIONACTIVITY_DAUGHTER']._serialized_start=2350
+  _globals['_TRANSLATIONACTIVITY_DAUGHTER']._serialized_end=2433
+  _globals['_COUNTEDPROTEIN']._serialized_start=2565
+  _globals['_COUNTEDPROTEIN']._serialized_end=2743
+  _globals['_SOLIDGROWTH']._serialized_start=2746
+  _globals['_SOLIDGROWTH']._serialized_end=3020
+  _globals['_EXPRESSIONCAPACITY']._serialized_start=3023
+  _globals['_EXPRESSIONCAPACITY']._serialized_end=3245
 # @@protoc_insertion_point(module_scope)

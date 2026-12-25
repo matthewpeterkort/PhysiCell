@@ -1,0 +1,198 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/options.proto";
+
+message FiniteVoronoi {
+  option (schema) = "model";
+  option (definition) = "finiteVoronoi";
+  optional double radius_um = 1 [(required_input) = true];
+  optional double preferred_height_um = 2 [(required_input) = true];
+  optional double area_modulus_pN_per_um3 = 3 [(required_input) = true];
+  optional double perimeter_modulus_pN_per_um = 4 [(required_input) = true];
+  optional double preferred_shape_index = 5 [(required_input) = true];
+  optional double drag_pN_min_per_um = 6 [(required_input) = true];
+  optional double alignment_per_min = 7 [(required_input) = true];
+  optional double edge_propulsion_fraction = 8;
+  optional double normal_drag_pN_min_per_um = 9;
+  BasalFibers basal_fibers = 10;
+  optional double area_tension_pN_per_um = 11;
+  SheetAnchorage anchorage = 12;
+  YamlFields yaml_fields = 1000;
+}
+
+message SheetAnchorage {
+  option (schema) = "model";
+  option (definition) = "sheetAnchorage";
+  optional double half_area_um2 = 1 [(required_input) = true];
+  optional double area_hill = 2 [(required_input) = true];
+  optional double crowded_drag_ratio = 3 [(required_input) = true];
+  optional double edge_drag_ratio = 4 [(required_input) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message BasalFibers {
+  option (schema) = "model";
+  option (definition) = "basalFibers";
+  optional double half_area_um2 = 1 [(required_input) = true];
+  optional double area_hill = 2 [(required_input) = true];
+  optional double basal_fraction = 3 [(required_input) = true];
+  optional double polar_fraction = 4 [(required_input) = true];
+  optional double aligned_fraction = 5 [(required_input) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message Domain {
+  option (schema) = "model";
+  option (definition) = "domain";
+  optional double x_min = 1;
+  optional double x_max = 2;
+  optional double y_min = 3;
+  optional double y_max = 4;
+  optional double z_min = 5;
+  optional double z_max = 6;
+  optional double dx = 7;
+  optional double dy = 8;
+  optional double dz = 9;
+  optional bool use_2D = 10;
+  YamlFields yaml_fields = 1000;
+}
+
+message Overall {
+  option (schema) = "model";
+  option (definition) = "overall";
+  optional double max_time = 1;
+  optional double dt_diffusion = 2;
+  optional double dt_mechanics = 3;
+  optional double dt_phenotype = 4;
+  optional string time_units = 5;
+  optional string space_units = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message Options {
+  option (schema) = "model";
+  option (definition) = "options";
+  optional bool legacy_random_points_on_sphere_in_divide = 1;
+  optional bool disable_automated_spring_adhesions = 2;
+  optional bool virtual_wall_at_domain_edge = 3;
+  optional int64 gpu_mechanics_bin_width = 4;
+  optional int64 gpu_spring_degree = 5;
+  optional string gpu_mechanics_work = 6;
+  YamlValue random_seed = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message Save {
+  option (schema) = "model";
+  option (definition) = "save";
+  optional string folder = 1;
+  FullData full_data = 2;
+  YamlObject SVG = 3;
+  YamlObject legacy_data = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message FullData {
+  option (schema) = "model";
+  option (definition) = "fullData";
+  optional bool enable = 1;
+  optional double interval = 2;
+  StringList flux_columns = 3;
+  StringList lineage_columns = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message Microenvironment {
+  option (schema) = "model";
+  option (definition) = "microenvironment";
+  repeated Substrate substrates = 1;
+  FieldOptions options = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message Substrate {
+  option (schema) = "model";
+  option (definition) = "substrate";
+  optional string name = 1;
+  optional string units = 2;
+  optional int64 ID = 3;
+  optional double initial_condition = 4;
+  Physical physical_parameter_set = 5;
+  FixedBoundary Dirichlet_boundary_condition = 6;
+  repeated FixedBoundary Dirichlet_options = 7;
+  YamlFields yaml_fields = 1000;
+}
+
+message Physical {
+  option (schema) = "model";
+  option (definition) = "physical";
+  optional double diffusion_coefficient = 1;
+  optional double decay_rate = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message FixedBoundary {
+  option (schema) = "model";
+  option (definition) = "fixedBoundary";
+  optional string ID = 1;
+  optional bool enabled = 2;
+  optional double value = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message FieldOptions {
+  option (schema) = "model";
+  option (definition) = "fieldOptions";
+  optional bool calculate_gradients = 1;
+  optional bool track_internalized_substrates_in_each_agent = 2;
+  ExternalInput initial_condition = 3;
+  YamlObject dirichlet_nodes = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message ExternalInput {
+  option (schema) = "model";
+  option (definition) = "externalInput";
+  optional string type = 1;
+  optional string folder = 2;
+  optional string filename = 3;
+  optional bool enabled = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message MediumEvent {
+  option (section) = "medium schedule";
+  option (schema) = "model";
+  option (definition) = "mediumEvent";
+  optional double time = 1;
+  optional double fraction = 2;
+  optional double concentration = 3;
+  optional string substrate = 4;
+  optional string action = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message BoundaryEvent {
+  option (schema) = "model";
+  option (definition) = "boundaryEvent";
+  optional double time = 1;
+  optional double concentration = 2;
+  optional string substrate = 3;
+  optional string face = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message Ruleset {
+  option (schema) = "model";
+  option (definition) = "ruleset";
+  optional double version = 1;
+  optional string protocol = 2;
+  optional string format = 3;
+  optional string folder = 4;
+  optional string filename = 5;
+  optional string csv_data = 6;
+  optional bool enabled = 7;
+  YamlFields yaml_fields = 1000;
+}

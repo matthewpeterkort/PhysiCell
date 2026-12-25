@@ -3,102 +3,237 @@
   "title": "PhysiCell expression configuration v1",
   "definitions": {
     "ProteinSynthesis": {
-      "x-python-module": "protein",
-      "x-python-defaults": {
-        "size_basis": "total", "capacity_regulators": [], "solid_growth": null, "expression_capacities": []
-      },
       "type": "object",
       "properties": {
-        "reference_volume_um3": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "capacity_fmol_residues_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "amino_acid_pool": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
-        "energy_pool": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
-        "spent_energy_pool": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
-        "proteins": {"type": "array", "items": {"$ref": "#/definitions/ProteinProduction"}},
-        "size_basis": {
-          "anyOf": [{"enum": ["total", "solid"]}, {"$ref": "model-v1.schema.json#/definitions/parameter"}, {"type": "null"}]
+        "reference_volume_um3": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
         },
-        "capacity_regulators": {"type": "array", "items": {"$ref": "chemistry-v1.schema.json#/definitions/ReactionRegulator"}},
-        "solid_growth": {"anyOf": [{"$ref": "#/definitions/SolidGrowth"}, {"type": "null"}]},
-        "expression_capacities": {"type": "array", "items": {"$ref": "#/definitions/ExpressionCapacity"}}
+        "capacity_fmol_residues_per_min": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "amino_acid_pool": {
+          "$ref": "model-v1.schema.json#/definitions/stringInput"
+        },
+        "energy_pool": {
+          "$ref": "model-v1.schema.json#/definitions/stringInput"
+        },
+        "spent_energy_pool": {
+          "$ref": "model-v1.schema.json#/definitions/stringInput"
+        },
+        "proteins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProteinProduction"
+          }
+        },
+        "size_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "total",
+                "solid"
+              ]
+            },
+            {
+              "$ref": "model-v1.schema.json#/definitions/parameter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "capacity_regulators": {
+          "type": "array",
+          "items": {
+            "$ref": "chemistry-v1.schema.json#/definitions/ReactionRegulator"
+          }
+        },
+        "solid_growth": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SolidGrowth"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expression_capacities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ExpressionCapacity"
+          }
+        }
       },
       "additionalProperties": false
     },
     "ProteinProduction": {
-      "x-python-module": "protein",
-      "x-python-defaults": {
-        "half_life_min": null, "recycling_fraction": null, "priority": 0, "regulators": [], "phase": null,
-        "generation": null, "turnover_regulators": [], "immature_pool": null, "maturation_per_min": null,
-        "degradation_reactions": [], "translation_activity": null, "counting": null
-      },
       "type": "object",
       "properties": {
-        "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
-        "synthesis_fmol_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "residues_per_protein": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
-        "energy_per_protein": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "half_life_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
-        "recycling_fraction": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
-        "priority": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
-        "regulators": {"type": "array", "items": {"$ref": "chemistry-v1.schema.json#/definitions/ReactionRegulator"}},
-        "phase": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/integerInput"}, {"type": "null"}]},
-        "generation": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/integerInput"}, {"type": "null"}]},
-        "turnover_regulators": {"type": "array", "items": {"$ref": "chemistry-v1.schema.json#/definitions/ReactionRegulator"}},
-        "immature_pool": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
-        "maturation_per_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
-        "degradation_reactions": {"type": "array", "items": {"$ref": "model-v1.schema.json#/definitions/stringInput"}},
-        "translation_activity": {"anyOf": [{"$ref": "#/definitions/TranslationActivity"}, {"type": "null"}]},
-        "counting": {"anyOf": [{"$ref": "#/definitions/CountedProtein"}, {"type": "null"}]}
+        "name": {
+          "$ref": "model-v1.schema.json#/definitions/stringInput"
+        },
+        "synthesis_fmol_per_min": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "residues_per_protein": {
+          "$ref": "model-v1.schema.json#/definitions/integerInput"
+        },
+        "energy_per_protein": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "half_life_min": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "recycling_fraction": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "priority": {
+          "$ref": "model-v1.schema.json#/definitions/integerInput"
+        },
+        "regulators": {
+          "type": "array",
+          "items": {
+            "$ref": "chemistry-v1.schema.json#/definitions/ReactionRegulator"
+          }
+        },
+        "phase": {
+          "$ref": "model-v1.schema.json#/definitions/integerInput"
+        },
+        "generation": {
+          "$ref": "model-v1.schema.json#/definitions/integerInput"
+        },
+        "turnover_regulators": {
+          "type": "array",
+          "items": {
+            "$ref": "chemistry-v1.schema.json#/definitions/ReactionRegulator"
+          }
+        },
+        "immature_pool": {
+          "$ref": "model-v1.schema.json#/definitions/stringInput"
+        },
+        "maturation_per_min": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "degradation_reactions": {
+          "type": "array",
+          "items": {
+            "$ref": "model-v1.schema.json#/definitions/stringInput"
+          }
+        },
+        "translation_activity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TranslationActivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counting": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CountedProtein"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
       },
       "additionalProperties": false
     },
     "TranslationActivity": {
-      "x-python-module": "protein",
       "type": "object",
       "properties": {
-        "on_rate_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "off_rate_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "on_rate_per_min": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "off_rate_per_min": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
         "initial": {
           "anyOf": [
-            {"enum": ["on", "off", "stationary"]},
-            {"$ref": "model-v1.schema.json#/definitions/parameter"},
-            {"type": "null"}
+            {
+              "enum": [
+                "on",
+                "off",
+                "stationary"
+              ]
+            },
+            {
+              "$ref": "model-v1.schema.json#/definitions/parameter"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "daughter": {
           "anyOf": [
-            {"enum": ["inherit", "stationary"]},
-            {"$ref": "model-v1.schema.json#/definitions/parameter"},
-            {"type": "null"}
+            {
+              "enum": [
+                "inherit",
+                "stationary"
+              ]
+            },
+            {
+              "$ref": "model-v1.schema.json#/definitions/parameter"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
       "additionalProperties": false
     },
     "CountedProtein": {
-      "x-python-module": "protein",
       "type": "object",
-      "properties": {"initial_molecules": {"$ref": "model-v1.schema.json#/definitions/integerInput"}},
+      "properties": {
+        "initial_molecules": {
+          "$ref": "model-v1.schema.json#/definitions/integerInput"
+        }
+      },
       "additionalProperties": false
     },
     "SolidGrowth": {
-      "x-python-module": "protein",
       "type": "object",
       "properties": {
-        "proteins": {"type": "array", "items": {"$ref": "model-v1.schema.json#/definitions/stringInput"}},
-        "solid_um3_per_fmol_residue": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "nuclear_fraction": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+        "proteins": {
+          "type": "array",
+          "items": {
+            "$ref": "model-v1.schema.json#/definitions/stringInput"
+          }
+        },
+        "solid_um3_per_fmol_residue": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "nuclear_fraction": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        }
       },
       "additionalProperties": false
     },
     "ExpressionCapacity": {
-      "x-python-module": "protein",
       "type": "object",
       "properties": {
-        "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
-        "targets": {"type": "array", "items": {"$ref": "model-v1.schema.json#/definitions/stringInput"}},
-        "log_sigma": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "rho": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+        "name": {
+          "$ref": "model-v1.schema.json#/definitions/stringInput"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "model-v1.schema.json#/definitions/stringInput"
+          }
+        },
+        "log_sigma": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        },
+        "rho": {
+          "$ref": "model-v1.schema.json#/definitions/numberInput"
+        }
       },
       "additionalProperties": false
     }

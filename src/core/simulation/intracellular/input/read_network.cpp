@@ -1,4 +1,3 @@
-#include "io/input/model_fields.h"
 #include "simulation/cell/input/cell_config.h"
 
 #include "simulation/cell/model/cell_definitions.h"
@@ -27,7 +26,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
 {
     if (!node)
         return;
-    node.check_keys(model_fields::IntracellularChemistry, "intracellular chemistry");
+    node.check_record("IntracellularChemistry", "intracellular chemistry");
     auto model = std::make_shared<Intracellular_Chemistry>();
     model->record_fluxes = node.get("record_fluxes").as_bool();
     model->substeps = integer(node, "substeps", 1, 1024);
@@ -36,7 +35,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
     std::set<std::string> species_names, reaction_names;
     for (const auto item : node.get("species").items())
     {
-        item.check_keys(model_fields::IntracellularSpecies, "intracellular species");
+        item.check_record("IntracellularSpecies", "intracellular species");
         Intracellular_Species species{name(item, "name"), std::string(item.get("substrate").as_string()),
                                       number(item, "initial_fmol"), terms(item.get("inventory"))};
         if (!species_names.insert(species.name).second || (!species.substrate.empty() && item.get("initial_fmol")))
@@ -57,7 +56,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
     std::set<std::string> rules, assigned;
     for (const auto item : node.get("division_partition").items())
     {
-        item.check_keys(model_fields::DivisionPartition, "division partition");
+        item.check_record("DivisionPartition", "division partition");
         Division_Partition_Config rule;
         rule.name = name(item, "name");
         rule.mode = std::string(item.get("mode").as_string("fixed_fraction"));
@@ -122,7 +121,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
     std::set<std::string> counted_reactions;
     for (const auto item : node.get("gene_expression").items())
     {
-        item.check_keys(model_fields::GeneExpression, "gene expression");
+        item.check_record("GeneExpression", "gene expression");
         auto& gene = model->gene_expression.emplace_back();
         gene.transcript = name(item, "transcript");
         gene.synthesis = name(item, "synthesis");
@@ -145,7 +144,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
     }
     for (const auto item : node.get("reactions").items())
     {
-        item.check_keys(model_fields::IntracellularReaction, "intracellular reaction");
+        item.check_record("IntracellularReaction", "intracellular reaction");
         Intracellular_Reaction reaction;
         reaction.name = name(item, "name");
         if (counted_reactions.contains(reaction.name)) item.require("rate");
@@ -214,7 +213,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
     std::set<std::string> loci, targets;
     for (const auto item : node.get("chromatin").items())
     {
-        item.check_keys(model_fields::ChromatinLocus, "chromatin locus");
+        item.check_record("ChromatinLocus", "chromatin locus");
         auto& locus = model->chromatin.emplace_back();
         locus.name = name(item, "name");
         locus.writer = read_regulators(item.get("writer"));

@@ -70,7 +70,6 @@
 #include <sstream>
 
 #include "cell_config.h"
-#include "io/input/model_fields.h"
 #include "simulation/cell/model/constants.h"
 #include "io/input/numeric_list.h"
 
@@ -98,7 +97,7 @@ static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& 
 		const auto definition = config[index];
 		const int id = definition.require("ID").as_int();
 		const std::string name = definition.require("name").as_string();
-        definition.check_keys(model_fields::cell, "cell definition", name);
+        definition.check_record("CellDefinition", "cell definition", name);
         definitions.declare_type(name, id, static_cast<int>(index));
     }
 }
@@ -228,7 +227,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	configure_volume_mechanics_motility(*pCD, cd_node, microenvironment, definitions);
 	configure_secretion_and_interactions(*pCD, cd_node, microenvironment, definitions);
     const auto phenotype = cd_node.get("phenotype");
-    phenotype.check_keys(model_fields::phenotype, "phenotype", pCD->name);
+    phenotype.check_record("Phenotype", "phenotype", pCD->name);
     configure_metabolism(*pCD, phenotype.get("metabolism"), microenvironment);
     const auto chemistry_node = phenotype.get("intracellular_chemistry");
     for (const auto species : chemistry_node.get("species").items())

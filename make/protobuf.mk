@@ -7,7 +7,9 @@ PROTOBUF_FLAGS := $(shell $(PROTOBUF_ENV) pkg-config --static --cflags --libs pr
 PROTOBUF_CFLAGS := -Isrc/generated/cpp $(filter -I% -D%,$(PROTOBUF_FLAGS))
 PROTOBUF_LIBS := $(filter-out -I% -D%,$(PROTOBUF_FLAGS))
 PROTOBUF_OBJECTS := $(patsubst %.cc,$(BUILD)/%.o,$(wildcard src/generated/cpp/physicell_api/*.pb.cc))
-PROTOBUF_INPUTS := $(CORE)/io/input/protobuf_config.cpp $(CORE)/simulation/cell/input/expression/translation.cpp \
+PROTOBUF_INPUTS := $(CORE)/io/input/yaml_config.cpp $(CORE)/simulation/run/run.cpp \
+    $(CORE)/simulation/population/input/initial_tissue.cpp \
+    $(CORE)/io/input/protobuf_config.cpp $(CORE)/simulation/cell/input/expression/translation.cpp \
     $(CORE)/simulation/intracellular/setup/expression/translation.cpp tests/cpp/test_protobuf.cpp
 
 export STAMP_PROTOBUF_CFLAGS := $(PROTOBUF_CFLAGS)

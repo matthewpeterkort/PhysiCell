@@ -1,0 +1,268 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+import "physicell_api/options.proto";
+
+message ContactGuidance {
+  option (schema) = "well";
+  option (definition) = "ContactGuidance";
+  optional double strength = 1;
+  YamlFields yaml_fields = 1000;
+}
+
+message CellSpreading {
+  option (schema) = "well";
+  option (definition) = "CellSpreading";
+  optional double initial_area_um2 = 1;
+  optional double target_area_um2 = 2;
+  optional double relaxation_min = 3;
+  optional double minimum_height_um = 4;
+  optional double maximum_height_um = 5;
+  enum Division {
+    DIVISION_UNSPECIFIED = 0;
+    DIVISION_ROUND = 1;
+    DIVISION_SPLIT = 2;
+  }
+  optional Division division = 6;
+  enum Detachment {
+    DETACHMENT_UNSPECIFIED = 0;
+    DETACHMENT_ROUND = 1;
+    DETACHMENT_RELAX = 2;
+  }
+  optional Detachment detachment = 7;
+  BasalTraction traction = 8 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message BasalTraction {
+  option (schema) = "well";
+  option (definition) = "BasalTraction";
+  optional double cell_modulus_kPa = 1;
+  optional double contractile_strain = 2;
+  optional double ligand_half_per_um2 = 3;
+  optional double relaxation_min = 4;
+  YamlValue initial_pN = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message PlateAttachment {
+  option (schema) = "well";
+  option (definition) = "PlateAttachment";
+  optional double initial_gap_um = 1;
+  optional bool initially_attached = 2;
+  optional double settling_um_per_min = 3;
+  optional double attachment_per_min = 4;
+  optional double detachment_per_min = 5;
+  enum Division {
+    DIVISION_UNSPECIFIED = 0;
+    DIVISION_INHERIT = 1;
+    DIVISION_RELEASE = 2;
+  }
+  optional Division division = 6;
+  enum Death {
+    DEATH_UNSPECIFIED = 0;
+    DEATH_RETAIN = 1;
+    DEATH_RELEASE = 2;
+  }
+  optional Death death = 7;
+  optional double vertical_mobility = 8;
+  LiveExtrusion extrusion = 9 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message LiveExtrusion {
+  option (schema) = "well";
+  option (definition) = "LiveExtrusion";
+  optional double initiation_per_min = 1;
+  optional double pressure_half = 2;
+  optional double hill = 3;
+  optional double stroke_um = 4;
+  optional double speed_um_per_min = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message WellFluid {
+  option (schema) = "well";
+  option (definition) = "WellFluid";
+  optional double initial_ml = 1;
+  repeated LiquidEvent events = 2;
+  optional int64 layers = 3;
+  repeated SurfaceGas surface_gases = 4;
+  repeated LiquidFlow circulation = 5;
+  WellGeometry geometry = 6 [(nullable) = true];
+  ExtracellularChemistry chemistry = 7 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message LiquidEvent {
+  option (schema) = "well";
+  option (definition) = "LiquidEvent";
+  optional double time = 1;
+  optional double withdraw_ml = 2;
+  optional double evaporate_ml = 3;
+  optional double add_ml = 4;
+  map<string, double> fresh_mM = 5;
+  optional bool return_sample = 6;
+  optional double duration_min = 7;
+  repeated double withdrawal_mask = 8 [(nullable) = true];
+  repeated double addition_mask = 9 [(nullable) = true];
+  repeated double evaporation_mask = 10 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message SurfaceGas {
+  option (schema) = "well";
+  option (definition) = "SurfaceGas";
+  optional string substrate = 1;
+  optional double equilibrium_mM = 2;
+  optional double velocity_um_per_min = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message LiquidFlow {
+  option (schema) = "well";
+  option (definition) = "LiquidFlow";
+  optional int64 from_voxel = 1;
+  optional int64 to_voxel = 2;
+  optional double flux_um3_per_min = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message WellGeometry {
+  option (schema) = "well";
+  option (definition) = "WellGeometry";
+  optional string shape = 1;
+  repeated double center_um = 2 [(nullable) = true];
+  optional double radius_um = 3;
+  repeated double depths_um = 4 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message ExtracellularChemistry {
+  option (schema) = "well";
+  option (definition) = "ExtracellularChemistry";
+  optional int64 substeps = 1;
+  map<string, NumberMap> inventories = 2;
+  repeated MobileBinding binding = 3;
+  repeated SurfaceBinding adsorption = 4;
+  repeated ExtracellularConversion conversions = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message MobileBinding {
+  option (schema) = "well";
+  option (definition) = "MobileBinding";
+  optional string name = 1;
+  optional string solute = 2;
+  optional string partner = 3;
+  optional string complex = 4;
+  optional double association_per_mM_min = 5;
+  optional double dissociation_per_min = 6;
+  YamlFields yaml_fields = 1000;
+}
+
+message SurfaceBinding {
+  option (schema) = "well";
+  option (definition) = "SurfaceBinding";
+  optional string name = 1;
+  optional string solute = 2;
+  optional double initial_occupancy = 3;
+  optional double association_per_mM_min = 4;
+  optional double dissociation_per_min = 5;
+  optional double loss_per_min = 6;
+  optional double capacity_fmol = 7;
+  optional double capacity_fmol_per_um2 = 8;
+  repeated double site_weights = 9 [(nullable) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message ExtracellularConversion {
+  option (schema) = "well";
+  option (definition) = "ExtracellularConversion";
+  optional string name = 1;
+  optional string reactant = 2;
+  map<string, double> products = 3;
+  optional double rate_per_min = 4;
+  YamlFields yaml_fields = 1000;
+}
+
+message BufferModel {
+  option (schema) = "well";
+  option (definition) = "BufferModel";
+  optional string acid_field = 1;
+  optional double initial_ph = 2;
+  optional double water_p_kw = 3;
+  repeated BufferComponent components = 4;
+  optional bool share_voxel_response = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message BufferComponent {
+  option (schema) = "well";
+  option (definition) = "BufferComponent";
+  optional string name = 1;
+  optional double pka = 2;
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_CLOSED = 1;
+    KIND_OPEN_CO2 = 2;
+  }
+  optional Kind kind = 3;
+  optional double total_mM = 4;
+  optional double co2_mM = 5;
+  YamlFields yaml_fields = 1000;
+}
+
+message FiberMatrix {
+  option (schema) = "well";
+  option (definition) = "FiberMatrix";
+  optional string geometry = 1;
+  YamlFields yaml_fields = 1000;
+}
+
+message PerfusedVessels {
+  option (schema) = "well";
+  option (definition) = "PerfusedVessels";
+  optional string geometry = 1;
+  repeated VesselExchange exchange = 2;
+  YamlFields yaml_fields = 1000;
+}
+
+message VesselExchange {
+  option (schema) = "well";
+  option (definition) = "VesselExchange";
+  optional string substrate = 1;
+  optional double blood_concentration = 2;
+  optional double permeability = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message CoatingDisk {
+  option (schema) = "well";
+  option (definition) = "CoatingDisk";
+  optional double center_x_um = 1 [(required_input) = true];
+  optional double center_y_um = 2 [(required_input) = true];
+  optional double radius_um = 3 [(required_input) = true];
+  optional double exterior_fraction = 4 [(required_input) = true];
+  YamlFields yaml_fields = 1000;
+}
+
+message PlateSurface {
+  option (schema) = "well";
+  option (definition) = "PlateSurface";
+  optional double stiffness_kPa = 1;
+  optional double ligand_sites_per_um2 = 2;
+  CoatingDisk coating_disk = 3;
+  YamlFields yaml_fields = 1000;
+}
+
+message PlateWash {
+  option (schema) = "well";
+  option (definition) = "PlateWash";
+  optional double time = 1;
+  optional double remove_suspended = 2;
+  optional double remove_unbound = 3;
+  optional double remove_attached = 4;
+  YamlFields yaml_fields = 1000;
+}

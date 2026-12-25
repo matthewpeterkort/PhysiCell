@@ -1,4 +1,3 @@
-#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
@@ -11,7 +10,7 @@ Reaction_Regulators read_regulators(Config_Node node, bool capacity)
     Reaction_Regulators result;
     for (const auto item : node.items())
     {
-        item.check_keys(model_fields::ReactionRegulator, "reaction regulator");
+        item.check_record("ReactionRegulator", "reaction regulator");
         const auto source = name(item, "source");
         const bool named = source == "species" || source == "substrate" || source == "lesion";
         const auto effect = name(item, "effect");
