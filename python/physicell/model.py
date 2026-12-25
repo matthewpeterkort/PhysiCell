@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 import yaml
 
+from ._plate_fields import NATIVE_PLATE_FIELDS
+from ._settings import native_settings
 from ._xml import xml_to_yaml
 from .biology import (
     BoundaryChange,
@@ -24,10 +26,12 @@ from .biology import (
     Metabolism,
     PerfusedVessels,
 )
+from .chemistry import IntracellularChemistry, _substeps
 from .config import (
     Cycle,
     DeathModel,
     InitialConditions,
+    InlinePositions,
     Mechanics,
     Motility,
     Phenotype,
@@ -35,10 +39,19 @@ from .config import (
     Volume,
     _read_phenotype,
 )
+from .config_schema import validate_config
+from .fluid import WellFluid, validate_fluid
+from .plate import CellSpreading, FiniteVoronoi, PlateAttachment, PlateSurface, PlateWash, validate_plate
+from .plating import CellPlate
+from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
 
 
-class _ModelLoader(yaml.BaseLoader):
+def _valid_seed(seed: int) -> bool:
+    return type(seed) is int and 0 <= seed < 2**32
+
+
+class _ModelLoader(getattr(yaml, "CBaseLoader", yaml.BaseLoader)):
     def construct_mapping(self, node, deep=False):
         mapping = super().construct_mapping(node, deep=deep)
         if len(mapping) != len(node.value):
@@ -180,18 +193,26 @@ class CellType:
         mechanics: Mechanics | None = None,
         secretion: Sequence[Secretion] | None = None,
         metabolism: Metabolism | None = None,
+        intracellular_chemistry: IntracellularChemistry | None = None,
+        protein_synthesis: ProteinSynthesis | None = None,
         growth: GrowthControl | None = None,
         adaptation: HypoxiaResponse | None = None,
         matrix_response: ContactGuidance | None = None,
+        plate_attachment: PlateAttachment | None = None,
+        spreading: CellSpreading | None = None,
     ) -> None:
         """Update supplied settings. A cycle or sequence replaces its previous value."""
         updates = Phenotype(
             cycle=cycle, death=death, motility=motility, volume=volume, mechanics=mechanics,
             secretion=secretion, metabolism=metabolism, growth=growth,
-            adaptation=adaptation, matrix_response=matrix_response,
+            intracellular_chemistry=intracellular_chemistry,
+            protein_synthesis=protein_synthesis,
+            adaptation=adaptation, matrix_response=matrix_response, plate_attachment=plate_attachment,
+            spreading=spreading,
         )._settings()
         existing = self._definition.setdefault("phenotype", {})
-        for key in ("cycle", "metabolism", "growth", "adaptation", "matrix_response"):
+        for key in ("cycle", "metabolism", "intracellular_chemistry", "protein_synthesis",
+                    "growth", "adaptation", "matrix_response", "plate_attachment", "spreading"):
             if key in updates:
                 existing[key] = updates.pop(key)
         motility_options = updates.get("motility", {}).get("options", {})
@@ -209,6 +230,14 @@ def _resolve_filename(section: Any, root: Path, *, key: str = "filename", use_fo
             section[key] = str(root / folder / section[key])
             if use_folder:
                 section.pop("folder", None)
+
+
+def _validate_inline_csv(section, label):
+    if not isinstance(section, dict) or "csv_data" not in section or str(section.get("enabled", False)).lower() != "true":
+        return
+    data = section["csv_data"]
+    if not isinstance(data, str) or not data.strip() or "\0" in data or section.get("filename") or "folder" in section:
+        raise ValueError(f"Provide nonempty {label}.csv_data without a filename or folder")
 
 
 class Model:
@@ -233,8 +262,13 @@ class Model:
         vascular_supply: PerfusedVessels | None = None,
         boundary_schedule: Sequence[BoundaryChange] | None = None,
         medium_schedule: Sequence[MediumChange] | None = None,
+        well_fluid: WellFluid | None = None,
         buffer_model: BufferModel | None = None,
         track_lineage: bool | None = None,
+        track_medium: bool | None = None,
+        plate_washes: Sequence[PlateWash] | None = None,
+        plate_surface: PlateSurface | None = None,
+        finite_voronoi: FiniteVoronoi | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
     ):
@@ -249,11 +283,15 @@ class Model:
             }
         if boundary_schedule is not None:
             self.settings["boundary_schedule"] = [asdict(change) for change in boundary_schedule]
+        if well_fluid is not None:
+            if not isinstance(well_fluid, WellFluid):
+                raise TypeError("Expected WellFluid")
+            self.settings["well_fluid"] = well_fluid._settings()
         if medium_schedule is not None:
             events = []
             for change in medium_schedule:
                 event = asdict(change)
-                if change.action == "evaporate":
+                if change.action != "replace":
                     del event["concentration"]
                 events.append(event)
             self.settings["medium_schedule"] = events
@@ -261,6 +299,16 @@ class Model:
             if not isinstance(buffer_model, BufferModel):
                 raise TypeError("buffer_model must be a BufferModel")
             self.settings["buffer_model"] = buffer_model._settings()
+        if plate_surface is not None:
+            self.settings["plate_surface"] = plate_surface._settings()
+        if finite_voronoi is not None:
+            self.settings["finite_voronoi"] = native_settings(finite_voronoi)
+        if plate_washes is not None:
+            self.settings["plate_washes"] = [asdict(wash) for wash in plate_washes]
+        if track_medium is not None:
+            if type(track_medium) is not bool:
+                raise TypeError("track_medium must be a boolean")
+            self.settings["track_medium"] = track_medium
         if track_lineage is not None:
             self.settings["track_lineage"] = track_lineage
         if domain is not None:
@@ -280,6 +328,8 @@ class Model:
         if initial_conditions is not None:
             self.configure_initial_conditions(initial_conditions)
         if seed is not None:
+            if not _valid_seed(seed) and seed not in ("random", "system_clock"):
+                raise ValueError("Expected an unsigned 32-bit seed or a clock seed")
             parameters = self.settings.get("user_parameters", {})
             legacy_seed = parameters.get("random_seed", {})
             if legacy_seed.get("type") == "int":
@@ -314,8 +364,16 @@ class Model:
         if conditions.positions is not None or conditions.load_positions is not None:
             positions = self.settings.setdefault("initial_conditions", {}).setdefault("cell_positions", {})
             if conditions.positions is not None:
-                positions.update(type="csv", filename=Path(conditions.positions), enabled=True)
-                positions.pop("folder", None)
+                for key in ("cells", "defaults", "csv_data", "filename", "folder", "type"):
+                    positions.pop(key, None)
+                source = conditions.positions
+                if isinstance(source, CellPlate):
+                    positions.update(asdict(source))
+                elif isinstance(source, InlinePositions):
+                    positions.update(type="csv", csv_data=source.csv_data)
+                else:
+                    positions.update(type="csv", filename=Path(source))
+                positions["enabled"] = True
             if conditions.load_positions is not None:
                 positions["enabled"] = conditions.load_positions
 
@@ -327,6 +385,13 @@ class Model:
     @duration.setter
     def duration(self, value: float) -> None:
         self.settings.setdefault("overall", {})["max_time"] = value
+
+    def inspect_chemistry(self, *, capacity: int, precision: str):
+        """Report the active allocation policy and estimates for internal pools and row scratch."""
+        from .composition.inspection import inspect_model
+
+        self.validate()
+        return inspect_model(self.settings, capacity=capacity, precision=precision)
 
     @classmethod
     def from_yaml(
@@ -349,10 +414,13 @@ class Model:
         settings = yaml.load(text, Loader=_ModelLoader)
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
-        return cls(settings=settings, input_root=source.parent if input_root is None else input_root)
+        model = cls(settings=settings, input_root=source.parent if input_root is None else input_root)
+        model.validate()
+        return model
 
     def to_yaml(self) -> str:
         """Serialize the model with absolute paths for standalone input files."""
+        self.validate()
         settings = deepcopy(self.settings)
         initial = settings.get("initial_conditions", {})
         if isinstance(initial, dict):
@@ -373,6 +441,37 @@ class Model:
             for insertion in insertions:
                 _resolve_filename(insertion, self.input_root, key="positions")
         return yaml.dump(settings, Dumper=_ModelDumper, sort_keys=False, allow_unicode=True)
+
+    def validate(self) -> None:
+        """Validate ATP coupling and protein references on effective cell definitions."""
+        if "extensions" in self.settings:
+            raise ValueError("Compiled model extensions have been removed. Remove extensions and use built-in model settings.")
+        for definition in self.settings.get("cell_definitions", ()):
+            chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
+            if chemistry and "substeps" in chemistry:
+                _substeps(chemistry["substeps"])
+        initial = self.settings.get("initial_conditions")
+        if isinstance(initial, dict):
+            positions = initial.get("cell_positions")
+            _validate_inline_csv(positions, "cell_positions")
+            if isinstance(positions, dict) and str(positions.get("enabled", False)).lower() == "true":
+                if "cells" in positions:
+                    if unexpected := positions.keys() - NATIVE_PLATE_FIELDS:
+                        raise ValueError(f"Unexpected fields in named cell_positions: {', '.join(sorted(unexpected))}")
+                    CellPlate(cells=positions["cells"], defaults=positions.get("defaults", {}))
+                elif "defaults" in positions or "plate" in positions:
+                    raise ValueError("Native cell positions require cells alongside plate defaults")
+        rules = self.settings.get("cell_rules")
+        if isinstance(rules, (list, tuple)):
+            for rule in rules:
+                _validate_inline_csv(rule, "cell_rules")
+        validate_fluid(self.settings)
+        validate_plate(self.settings)
+        validate_model_settings(self.settings)
+        validate_config(self.settings, "model", "modelShape", source="native model")
+        if "flux_columns" in self.settings.get("save", {}).get("full_data", {}):
+            from .composition.inspection import validate_flux_columns
+            validate_flux_columns(self.settings)
 
     def simulate(
         self,

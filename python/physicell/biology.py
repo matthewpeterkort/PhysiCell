@@ -3,29 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
-from math import isfinite
-from numbers import Real
+from dataclasses import dataclass
 from os import PathLike
 from typing import Any, Literal
+
+from ._settings import _fraction, _positive, _read_bool, _record, native_settings
+from .protein import ATPCoupling
 
 
 def _name(name: str) -> None:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("A substrate name is required")
-
-
-def _positive(name: str, value: float, *, zero_ok: bool = False) -> None:
-    if (not isinstance(value, Real) or isinstance(value, bool) or not isfinite(value)
-            or value < 0 or (not zero_ok and value == 0)):
-        bound = "nonnegative" if zero_ok else "positive"
-        raise ValueError(f"{name} must be finite and {bound}")
-
-
-def _fraction(name: str, value: float) -> None:
-    _positive(name, value, zero_ok=True)
-    if value > 1:
-        raise ValueError(f"{name} must be between zero and one")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,6 +33,29 @@ class MichaelisMenten:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ReversibleCarrier:
+    """Saturable, reversible transport with optional external competition."""
+
+    capacity_fmol_per_min: float
+    half_mM: float
+    competitor: str | None = None
+    competitor_half_mM: float | None = None
+
+    def __post_init__(self):
+        _positive("capacity_fmol_per_min", self.capacity_fmol_per_min, zero_ok=True)
+        _positive("half_mM", self.half_mM)
+        if (self.competitor is None) != (self.competitor_half_mM is None):
+            raise ValueError("Specify a competitor and its affinity together")
+        if self.competitor is not None:
+            _name(self.competitor)
+            _positive("competitor_half_mM", self.competitor_half_mM)
+
+    @classmethod
+    def _read(cls, row):
+        return _record(cls, row, numbers=("capacity_fmol_per_min", "half_mM", "competitor_half_mM"))
+
+
+@dataclass(frozen=True, kw_only=True)
 class MembraneExchange:
     """Reversible membrane exchange with an intracellular substrate pool.
 
@@ -60,11 +71,29 @@ class MembraneExchange:
     initial_concentration: float = 0.0
     lysis_release_fraction: float = 0.0
     ingestion_transfer_fraction: float = 0.0
+    transport_only: bool = False
+    carrier: ReversibleCarrier | None = None
+    carriers: Mapping[str, ReversibleCarrier] | None = None
 
     def __post_init__(self) -> None:
         _name(self.substrate)
-        _positive("kin", self.kin)
-        _positive("kout", self.kout)
+        if self.carriers is not None:
+            if self.carrier is not None:
+                raise ValueError("Use either carrier or named carriers")
+            if not isinstance(self.carriers, Mapping):
+                raise ValueError("Expected a mapping of named membrane carriers")
+            if any(not isinstance(name, str) or not name.strip() for name in self.carriers):
+                raise ValueError("Expected a nonempty membrane carrier name")
+        carriers = self.carriers.values() if self.carriers is not None else (
+            () if self.carrier is None else (self.carrier,)
+        )
+        if any(not isinstance(carrier, ReversibleCarrier) or not self.transport_only
+               or carrier.competitor == self.substrate for carrier in carriers):
+            raise ValueError("A carrier requires transport_only and a distinct competitor")
+        if not isinstance(self.transport_only, bool):
+            raise TypeError("Membrane transport_only must be a bool")
+        _positive("kin", self.kin, zero_ok=self.transport_only)
+        _positive("kout", self.kout, zero_ok=self.transport_only)
         _positive("initial_concentration", self.initial_concentration, zero_ok=True)
         _fraction("lysis_release_fraction", self.lysis_release_fraction)
         _fraction("ingestion_transfer_fraction", self.ingestion_transfer_fraction)
@@ -88,6 +117,7 @@ class ATPAccounting:
     atp_linked_fraction: float
     leak_fraction: float
     glycolytic_atp_per_lactate: float
+    coupling: ATPCoupling | None = None
 
     def __post_init__(self) -> None:
         _name(self.oxygen)
@@ -101,6 +131,8 @@ class ATPAccounting:
         if self.atp_linked_fraction + self.leak_fraction > 1.0 + 1e-12:
             raise ValueError("atp_linked_fraction and leak_fraction cannot sum above one")
         _positive("glycolytic_atp_per_lactate", self.glycolytic_atp_per_lactate, zero_ok=True)
+        if self.coupling is not None and not isinstance(self.coupling, ATPCoupling):
+            raise TypeError("ATP accounting coupling requires an ATPCoupling value")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -164,11 +196,11 @@ class Biosynthesis:
     def _read(cls, settings: Mapping[str, Any]) -> Biosynthesis:
         return cls(
             stoichiometry=[
-                BiomassStoichiometry(substrate=row["substrate"], coefficient=float(row["coefficient"]))
+                _record(BiomassStoichiometry, row, numbers=("coefficient",))
                 for row in settings["stoichiometry"]
             ],
             maintenance=[
-                MaintenanceDemand(substrate=row["substrate"], rate=float(row["rate"]))
+                _record(MaintenanceDemand, row, numbers=("rate",))
                 for row in settings["maintenance"]
             ],
             requested_biomass_rate=float(settings["requested_biomass_rate"]),
@@ -203,13 +235,7 @@ class Oxidation:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> Oxidation:
-        return cls(
-            substrate=settings["substrate"],
-            oxygen=settings["oxygen"],
-            product=settings["product"],
-            oxygen_per_substrate=float(settings["oxygen_per_substrate"]),
-            product_per_substrate=float(settings["product_per_substrate"]),
-        )
+        return _record(cls, settings, numbers=("oxygen_per_substrate", "product_per_substrate"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -324,9 +350,9 @@ class CarbonEntry:
             reactions=[
                 CarbonReaction(
                     name=row["name"],
-                    inputs=[CarbonTerm(substrate=item["substrate"], coefficient=float(item["coefficient"]))
+                    inputs=[_record(CarbonTerm, item, numbers=("coefficient",))
                             for item in row["inputs"]],
-                    outputs=[CarbonTerm(substrate=item["substrate"], coefficient=float(item["coefficient"]))
+                    outputs=[_record(CarbonTerm, item, numbers=("coefficient",))
                              for item in row["outputs"]],
                     requested_rate=float(row["requested_rate"]),
                 )
@@ -379,17 +405,8 @@ class Glycolysis:
                 "remove it from glycolysis")
         if "glucose" not in settings or "lactate" not in settings:
             raise ValueError("Glycolysis requires explicit glucose and lactate substrate names")
-        return cls(
-            glucose=settings["glucose"],
-            lactate=settings["lactate"],
-            lactate_per_glucose=float(settings["lactate_per_glucose"]),
-            hypoxic_lactate_per_glucose=(
-                float(settings["hypoxic_lactate_per_glucose"])
-                if "hypoxic_lactate_per_glucose" in settings else None),
-            acid=settings.get("acid"),
-            acid_per_lactate=(float(settings["acid_per_lactate"])
-                              if "acid_per_lactate" in settings else None),
-        )
+        return _record(cls, settings, numbers=("lactate_per_glucose", "hypoxic_lactate_per_glucose",
+                                               "acid_per_lactate"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -414,25 +431,7 @@ class Conversion:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> Conversion:
-        return cls(
-            substrate=settings["substrate"],
-            product=settings["product"],
-            yield_per_uptake=float(settings["yield_per_uptake"]),
-            hypoxic_yield_per_uptake=(float(settings["hypoxic_yield_per_uptake"])
-                                      if "hypoxic_yield_per_uptake" in settings else None),
-        )
-
-def _read_bool(name: str, value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered == "true":
-            return True
-        if lowered == "false":
-            return False
-    raise ValueError(f"{name} must be true or false")
-
+        return _record(cls, settings, numbers=("yield_per_uptake", "hypoxic_yield_per_uptake"))
 
 @dataclass(frozen=True, kw_only=True)
 class Metabolism:
@@ -454,6 +453,8 @@ class Metabolism:
             raise TypeError("Metabolism share_voxel_response must be a bool")
         if not isinstance(self.support_footprint, bool):
             raise TypeError("Metabolism support_footprint must be a bool")
+        if self.support_footprint and any(item.carrier or item.carriers for item in self.membrane):
+            raise ValueError("A carrier requires single-voxel membrane exchange")
         if self.support_footprint and self.share_voxel_response:
             raise ValueError("Metabolism support_footprint and share_voxel_response are mutually exclusive")
         object.__setattr__(self, "uptake", tuple(self.uptake))
@@ -472,7 +473,9 @@ class Metabolism:
         if len(transported) != len(self.membrane):
             raise ValueError("Specify membrane exchange only once per substrate")
         for item in self.membrane:
-            if item.substrate not in nutrients:
+            if item.transport_only and item.substrate in nutrients:
+                raise ValueError(f"Transport-only membrane cannot declare metabolic uptake of {item.substrate!r}")
+            if not item.transport_only and item.substrate not in nutrients:
                 raise ValueError(f"Membrane exchange requires uptake of {item.substrate!r}")
         products: set[str] = set()
         if self.glycolysis is not None:
@@ -523,86 +526,51 @@ class Metabolism:
                     raise ValueError(f"Carbon entry requires membrane exchange for {item.substrate!r}")
 
     def _settings(self) -> dict[str, Any]:
-        uptake = []
-        for rate in self.uptake:
-            row = {"substrate": rate.substrate, "max_rate": rate.max_rate, "half_saturation": rate.half_saturation}
-            if rate.hypoxic_uptake_factor != 1:
-                row["hypoxic_uptake_factor"] = rate.hypoxic_uptake_factor
-            uptake.append(row)
-        settings: dict[str, Any] = {"uptake": uptake}
-        if self.share_voxel_response:
-            settings["share_voxel_response"] = True
-        if self.support_footprint:
-            settings["support_footprint"] = True
-        if self.membrane:
-            settings["membrane"] = [asdict(item) for item in self.membrane]
-        if self.glycolysis is not None:
-            settings["glycolysis"] = {k: v for k, v in asdict(self.glycolysis).items() if v is not None}
-        if self.conversions:
-            settings["conversions"] = [
-                {k: v for k, v in asdict(item).items() if v is not None}
-                for item in self.conversions
-            ]
-        if self.atp is not None:
-            settings["atp"] = asdict(self.atp)
-        if self.biosynthesis is not None:
-            settings["biosynthesis"] = {
-                "stoichiometry": [asdict(item) for item in self.biosynthesis.stoichiometry],
-                "maintenance": [asdict(item) for item in self.biosynthesis.maintenance],
-                "requested_biomass_rate": self.biosynthesis.requested_biomass_rate,
-            }
-            if self.biosynthesis.volume_per_biomass_fmol is not None:
-                settings["biosynthesis"]["volume_per_biomass_fmol"] = self.biosynthesis.volume_per_biomass_fmol
-        if self.oxidation is not None:
-            settings["oxidation"] = asdict(self.oxidation)
-        if self.carbon_entry is not None:
-            settings["carbon_entry"] = {
-                "species": [asdict(item) for item in self.carbon_entry.species],
-                "reactions": [
-                    {
-                        "name": reaction.name,
-                        "inputs": [asdict(item) for item in reaction.inputs],
-                        "outputs": [asdict(item) for item in reaction.outputs],
-                        "requested_rate": reaction.requested_rate,
-                    }
-                    for reaction in self.carbon_entry.reactions
-                ],
-            }
+        settings = native_settings(self, keep_empty=("uptake",))
+        for key in ("share_voxel_response", "support_footprint"):
+            if not settings[key]:
+                del settings[key]
+        for row in settings["uptake"]:
+            if row["hypoxic_uptake_factor"] == 1:
+                del row["hypoxic_uptake_factor"]
+        for row in settings.get("membrane", ()):
+            if not row["transport_only"]:
+                del row["transport_only"]
+            if "carriers" in row:
+                row["carriers"] = {name: native_settings(carrier) for name, carrier in row["carriers"].items()}
         return settings
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> Metabolism:
+        uptake = [_record(MichaelisMenten, row, numbers=("max_rate", "half_saturation", "hypoxic_uptake_factor"))
+                  for row in settings["uptake"]]
+        membrane = []
+        for row in settings.get("membrane", []):
+            values = dict(row)
+            if values.get("carrier") is not None:
+                values["carrier"] = ReversibleCarrier._read(values["carrier"])
+            if values.get("carriers") is not None:
+                values["carriers"] = {name: ReversibleCarrier._read(carrier)
+                                      for name, carrier in values["carriers"].items()}
+            membrane.append(_record(
+                MembraneExchange, values,
+                numbers=("kin", "kout", "initial_concentration", "lysis_release_fraction",
+                         "ingestion_transfer_fraction"),
+                booleans=("transport_only",),
+            ))
+        atp = None
+        if "atp" in settings:
+            values = dict(settings["atp"])
+            if "coupling" in values:
+                values["coupling"] = ATPCoupling._read(values["coupling"])
+            atp = _record(ATPAccounting, values, numbers=("p_to_o2", "leak_weight", "atp_linked_fraction",
+                                                          "leak_fraction", "glycolytic_atp_per_lactate"))
         return cls(
-            uptake=[
-                MichaelisMenten(substrate=row["substrate"], max_rate=float(row["max_rate"]),
-                                half_saturation=float(row["half_saturation"]),
-                                hypoxic_uptake_factor=float(row.get("hypoxic_uptake_factor", 1)))
-                for row in settings["uptake"]
-            ],
-            membrane=[
-                MembraneExchange(
-                    substrate=row["substrate"],
-                    kin=float(row["kin"]),
-                    kout=float(row["kout"]),
-                    initial_concentration=float(row.get("initial_concentration", 0)),
-                    lysis_release_fraction=float(row.get("lysis_release_fraction", 0)),
-                    ingestion_transfer_fraction=float(row.get("ingestion_transfer_fraction", 0)),
-                )
-                for row in settings.get("membrane", [])
-            ],
+            uptake=uptake,
+            membrane=membrane,
             glycolysis=Glycolysis._read(settings["glycolysis"]) if "glycolysis" in settings else None,
-            conversions=[
-                Conversion._read(row) for row in settings.get("conversions", [])
-            ],
-            atp=(ATPAccounting(
-                oxygen=settings["atp"]["oxygen"],
-                lactate=settings["atp"]["lactate"],
-                p_to_o2=float(settings["atp"]["p_to_o2"]),
-                leak_weight=float(settings["atp"]["leak_weight"]),
-                atp_linked_fraction=float(settings["atp"]["atp_linked_fraction"]),
-                leak_fraction=float(settings["atp"]["leak_fraction"]),
-                glycolytic_atp_per_lactate=float(settings["atp"]["glycolytic_atp_per_lactate"]),
-            ) if "atp" in settings else None),
+            conversions=[Conversion._read(row) for row in settings.get("conversions", [])],
+            atp=atp,
             biosynthesis=Biosynthesis._read(settings["biosynthesis"]) if "biosynthesis" in settings else None,
             oxidation=Oxidation._read(settings["oxidation"]) if "oxidation" in settings else None,
             carbon_entry=CarbonEntry._read(settings["carbon_entry"]) if "carbon_entry" in settings else None,
@@ -649,20 +617,19 @@ class GrowthControl:
     biomass: MinimumBiomass | None = None
 
     def _settings(self) -> dict[str, Any]:
-        return {key: value for key, value in asdict(self).items() if value is not None}
+        return native_settings(self)
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> GrowthControl:
         nutrient, crowding = settings.get("nutrient"), settings.get("crowding")
         biomass = settings.get("biomass")
         return cls(
-            nutrient=MinimumSupply(substrate=nutrient["substrate"], source=nutrient.get("source", "concentration"),
-                                   half_response=float(nutrient["half_response"]), power=float(nutrient.get("power", 1)))
+            nutrient=_record(MinimumSupply, nutrient, numbers=("half_response", "power"))
             if nutrient is not None else None,
-            crowding=PressureInhibition(half_response=float(crowding["half_response"]),
-                                        power=float(crowding.get("power", 1))) if crowding is not None else None,
-            biomass=MinimumBiomass(half_response=float(biomass["half_response"]),
-                                   power=float(biomass.get("power", 1))) if biomass is not None else None,
+            crowding=_record(PressureInhibition, crowding, numbers=("half_response", "power"))
+            if crowding is not None else None,
+            biomass=_record(MinimumBiomass, biomass, numbers=("half_response", "power"))
+            if biomass is not None else None,
         )
 
 
@@ -759,40 +726,28 @@ class BufferModel:
             raise ValueError("Buffer components require unique names")
 
     def _settings(self) -> dict[str, Any]:
-        settings = {
-            "acid_field": self.acid_field,
-            "initial_ph": self.initial_ph,
-            "water_p_kw": self.water_p_kw,
-            "components": [asdict(item) for item in self.components],
-        }
-        if self.share_voxel_response:
-            settings["share_voxel_response"] = True
+        settings = native_settings(self)
+        if not self.share_voxel_response:
+            del settings["share_voxel_response"]
         return settings
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> BufferModel:
-        return cls(
-            acid_field=settings["acid_field"],
-            initial_ph=float(settings["initial_ph"]),
-            water_p_kw=float(settings["water_p_kw"]),
-            components=[
-                BufferComponent(
-                    name=row["name"], pka=float(row["pka"]), kind=row.get("kind", "closed"),
-                    total_mM=float(row.get("total_mM", 0)), co2_mM=float(row.get("co2_mM", 0)))
-                for row in settings["components"]
-            ],
-            share_voxel_response=_read_bool("share_voxel_response",
-                                            settings.get("share_voxel_response", False)),
-        )
+        values = dict(settings)
+        values["components"] = [_record(BufferComponent, row, numbers=("pka", "total_mM", "co2_mM"))
+                                for row in settings["components"]]
+        if "share_voxel_response" in values:
+            values["share_voxel_response"] = _read_bool("share_voxel_response", values["share_voxel_response"])
+        return _record(cls, values, numbers=("initial_ph", "water_p_kw"))
 
 
 @dataclass(frozen=True, kw_only=True)
 class MediumChange:
-    """Well-mixed medium replacement or evaporative concentration at a diffusion step."""
+    """Replace, concentrate or withdraw and return a sample at a diffusion boundary."""
 
     time: float
     substrate: str
-    action: Literal["replace", "evaporate"] = "replace"
+    action: Literal["replace", "evaporate", "return"] = "replace"
     fraction: float = 0
     concentration: float = 0
 
@@ -801,8 +756,10 @@ class MediumChange:
         _positive("time", self.time, zero_ok=True)
         _fraction("fraction", self.fraction)
         _positive("concentration", self.concentration, zero_ok=True)
-        if self.action not in ("replace", "evaporate"):
+        if self.action not in ("replace", "evaporate", "return"):
             raise ValueError("Unknown medium action")
+        if self.action == "return" and (not self.fraction or self.concentration):
+            raise ValueError("Returning conditioned medium requires a positive fraction and no concentration")
         if self.action == "evaporate" and (self.fraction >= 1 or self.concentration != 0):
             raise ValueError("Evaporation requires fraction below one and no concentration")
 

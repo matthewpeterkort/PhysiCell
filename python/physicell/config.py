@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
+from math import isfinite
 from os import PathLike
 from typing import Any, Literal
 
 from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
+from .chemistry import IntracellularChemistry
+from .plate import CellSpreading, PlateAttachment
+from .plating import CellPlate
+from .protein import ProteinSynthesis
 
 _CYCLE_MODELS = {
     "advanced_ki67": (0, "ki67 (advanced)"),
@@ -42,14 +47,27 @@ class PhaseTransition:
 
 @dataclass(kw_only=True)
 class PhaseDuration:
-    """Set the duration of a phase by index."""
+    """Set a phase duration, or its mean for a stochastic phase."""
 
     index: int
     duration: float
-    fixed_duration: bool = True
+    fixed_duration: bool | None = None
+    erlang_stages: int | None = None
+
+    def __post_init__(self):
+        if self.fixed_duration is None:
+            self.fixed_duration = self.erlang_stages is None
+        if self.erlang_stages is not None:
+            if type(self.erlang_stages) is not int or not 1 <= self.erlang_stages <= 255 or self.fixed_duration:
+                raise ValueError("erlang_stages requires 1 to 255 stages and a stochastic duration")
+            if not isfinite(self.duration) or self.duration <= 0:
+                raise ValueError("Erlang mean duration must be finite and positive")
 
     def _settings(self) -> dict[str, Any]:
-        return {"index": self.index, "value": self.duration, "fixed_duration": self.fixed_duration}
+        settings = {"index": self.index, "value": self.duration, "fixed_duration": self.fixed_duration}
+        if self.erlang_stages is not None:
+            settings["erlang_stages"] = self.erlang_stages
+        return settings
 
 
 def _phases(
@@ -76,10 +94,16 @@ class Cycle:
     transitions: Sequence[PhaseTransition] | None = None
     durations: Sequence[PhaseDuration] | None = None
     asymmetric_division: Mapping[str, float] | None = None
+    initial_phase: int | None = None
+    initial_elapsed: float | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _phases(self.transitions, self.durations)
         settings["code"] = _CYCLE_MODELS[self.model][0]
+        if self.initial_phase is not None:
+            settings["initial_phase"] = self.initial_phase
+        if self.initial_elapsed is not None:
+            settings["initial_elapsed"] = self.initial_elapsed
         if self.asymmetric_division is not None:
             settings["standard_asymmetric_division"] = {
                 "enabled": bool(self.asymmetric_division),
@@ -252,13 +276,18 @@ class Phenotype:
     mechanics: Mechanics | None = None
     secretion: Sequence[Secretion] | None = None
     metabolism: Metabolism | None = None
+    intracellular_chemistry: IntracellularChemistry | None = None
+    protein_synthesis: ProteinSynthesis | None = None
     growth: GrowthControl | None = None
     adaptation: HypoxiaResponse | None = None
     matrix_response: ContactGuidance | None = None
+    plate_attachment: PlateAttachment | None = None
+    spreading: CellSpreading | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _specified(self)
-        for key in ("cycle", "motility", "mechanics", "metabolism", "growth"):
+        for key in ("cycle", "motility", "mechanics", "metabolism", "growth", "intracellular_chemistry",
+                    "protein_synthesis", "spreading", "plate_attachment"):
             if key in settings:
                 settings[key] = settings[key]._settings()
         if self.death is not None:
@@ -271,12 +300,23 @@ class Phenotype:
         return settings
 
 
+@dataclass(frozen=True)
+class InlinePositions:
+    """Starting cell positions and per-cell state in native CSV column order."""
+
+    csv_data: str
+
+    def __post_init__(self):
+        if not isinstance(self.csv_data, str) or not self.csv_data.strip() or "\0" in self.csv_data:
+            raise ValueError("Inline positions require nonempty CSV text")
+
+
 @dataclass(kw_only=True)
 class InitialConditions:
     """Set the generated cell count per type and optionally load a positions CSV."""
 
     cells_per_type: int | None = None
-    positions: str | PathLike[str] | None = None
+    positions: str | PathLike[str] | InlinePositions | CellPlate | None = None
     load_positions: bool | None = None
 
 
@@ -295,7 +335,8 @@ def _enabled(settings: Mapping[str, Any], key: str = "enabled") -> bool:
 def _read_phases(settings, *, transition_key="phase_transition_rates"):
     durations = [
         PhaseDuration(index=int(row["index"]), duration=float(row["value"]),
-                      fixed_duration=_enabled(row, "fixed_duration"))
+                      fixed_duration=_enabled(row, "fixed_duration"),
+                      erlang_stages=int(str(row["erlang_stages"])) if "erlang_stages" in row else None)
         for row in settings.get("phase_durations", ())
     ]
     timed = {duration.index for duration in durations}
@@ -321,7 +362,12 @@ def _read_cycle(settings: Mapping[str, Any]) -> Cycle | None:
     probabilities = {
         row["name"]: float(row["value"]) for row in asymmetric.get("probabilities", ())
     } if _enabled(asymmetric) else None
-    return Cycle(model=cycle, asymmetric_division=probabilities, **_read_phases(settings))
+    return Cycle(
+        model=cycle, asymmetric_division=probabilities,
+        initial_phase=int(settings["initial_phase"]) if "initial_phase" in settings else None,
+        initial_elapsed=float(settings["initial_elapsed"]) if "initial_elapsed" in settings else None,
+        **_read_phases(settings),
+    )
 
 
 def _read_death(settings: Mapping[str, Any]) -> DeathModel | None:
@@ -398,7 +444,13 @@ def _read_phenotype(settings: Mapping[str, Any]) -> Phenotype:
             for row in settings["secretion"]
         ] if "secretion" in settings else None,
         metabolism=Metabolism._read(settings["metabolism"]) if "metabolism" in settings else None,
+        intracellular_chemistry=IntracellularChemistry._read(settings["intracellular_chemistry"])
+        if "intracellular_chemistry" in settings else None,
+        protein_synthesis=ProteinSynthesis._read(settings["protein_synthesis"])
+        if "protein_synthesis" in settings else None,
         growth=GrowthControl._read(settings["growth"]) if "growth" in settings else None,
+        spreading=CellSpreading.read(settings["spreading"]) if settings.get("spreading") else None,
+        plate_attachment=PlateAttachment.read(settings["plate_attachment"]) if settings.get("plate_attachment") else None,
         adaptation=HypoxiaResponse(
             oxygen=settings["adaptation"]["oxygen"],
             **_number_fields(HypoxiaResponse, settings["adaptation"], omit=("oxygen",)),

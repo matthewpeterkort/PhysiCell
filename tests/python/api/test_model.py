@@ -88,7 +88,7 @@ class TestModel(unittest.TestCase):
             "overall: {max_time: 1}\n"
             "initial_conditions:\n"
             "  cell_positions: {enabled: true, type: csv, filename: cells.csv}\n"
-            "extensions: {off: {parameter: 2026-12-17}}\n",
+            "custom_metadata: {off: {parameter: 2026-12-17}}\n",
             encoding="utf-8",
         )
         model = Model.from_yaml(source)
@@ -121,7 +121,7 @@ class TestModel(unittest.TestCase):
         settings = yaml.safe_load(saved_yaml)
         positions = settings["initial_conditions"]["cell_positions"]
         self.assertEqual(positions["filename"], str(inputs / "cells.csv"))
-        self.assertEqual(settings["extensions"], {"off": {"parameter": "2026-12-17"}})
+        self.assertEqual(settings["custom_metadata"], {"off": {"parameter": "2026-12-17"}})
         self.assertEqual(Model.from_yaml(saved).to_yaml(), saved_yaml)
         self.assertEqual(model.settings["initial_conditions"]["cell_positions"]["filename"], "cells.csv")
 
@@ -167,6 +167,23 @@ class TestModel(unittest.TestCase):
         positions = settings["initial_conditions"]["cell_positions"]
         self.assertEqual(positions["filename"], str(self.root / "seeds.csv"))
         self.assertEqual(settings["user_parameters"]["number_of_cells"]["value"], "0")
+
+    def test_erlang_phase_duration_round_trips_and_rejects_invalid_settings(self):
+        model = Model.from_yaml(Path(__file__).resolve().parents[2] / "fixtures/growing/model.yaml")
+        duration = PhaseDuration(index=0, duration=18, erlang_stages=8)
+        self.assertFalse(duration.fixed_duration)
+        model.get_cell_type("spheroid").configure(cycle=Cycle(model="live", durations=[duration]))
+        path = self.root / "stage.yaml"
+        path.write_text(model.to_yaml())
+        restored = Model.from_yaml(path).get_cell_type("spheroid").phenotype.cycle
+        self.assertEqual(restored.durations, [duration])
+        for stages in (0, -1, 256, 1.5, True):
+            with self.assertRaisesRegex(ValueError, "erlang_stages"):
+                PhaseDuration(index=0, duration=1, erlang_stages=stages)
+        with self.assertRaisesRegex(ValueError, "stochastic"):
+            PhaseDuration(index=0, duration=1, erlang_stages=2, fixed_duration=True)
+        with self.assertRaisesRegex(ValueError, "positive"):
+            PhaseDuration(index=0, duration=0, erlang_stages=2)
 
     def test_typed_phenotype_read_is_detached(self):
         model = Model.from_yaml(Path(__file__).resolve().parents[2] / "fixtures/growing/model.yaml")
