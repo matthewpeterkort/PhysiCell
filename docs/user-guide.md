@@ -139,7 +139,7 @@ The base package supports model authoring and snapshot analysis. Simulation also
 
 | Python requirement | What it installs | System requirements |
 | --- | --- | --- |
-| `physicell` | Python interface, NumPy and PyYAML | Python 3.10 or newer |
+| `physicell` | Python interface, FlatBuffers, NumPy and PyYAML | Python 3.10 or newer |
 | `physicell[cuda]` | Base package and `physicell-cuda` | NVIDIA driver compatible with CUDA 13.0.2 |
 | `physicell[xpu]` | Base package, `physicell-xpu` and Intel SYCL runtime | Intel GPU driver and Level Zero |
 

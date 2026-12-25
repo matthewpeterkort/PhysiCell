@@ -6,7 +6,7 @@ The engine owns one simulation run, from model setup to the final snapshot. Each
 
 `./project_gpu model.yaml` runs the model and reports simulated time, final population, and wall time. The CLI handles arguments and exit status. It calls [`PhysiCell::run_simulation(path)`](../src/core/simulation/run/run.h). The integration and parity tests use the same executable.
 
-The `physicell` Python package loads a native backend only when `Model.simulate()` runs. Each [backend wheel](../src/python/native/setup.py) builds the same [C++ binding](../src/core/python_module.cpp) under a distinct module name, `physicell_cuda._native` or `physicell_xpu._native`. The [Python runner](../src/python/physicell/runner.py) probes the installed backends in [selection order](user-guide.md#select-a-gpu-backend) before creating the run directory. The selected module calls the engine in the Python process.
+The `physicell` Python package loads a native backend only when `Model.simulate()` runs. Each [backend wheel](../src/python/native/setup.py) builds the same [C++ binding](../src/core/python_module.cpp) under a distinct module name, `physicell_cuda._native` or `physicell_xpu._native`. The [Python runner](../src/python/physicell/runner.py) probes the installed backends in [selection order](user-guide.md#select-a-gpu-backend) before creating the run directory. The runner passes packed model bytes directly to `_native.simulate_flatbuffer()` in the Python process. The same buffer carries plate and well settings.
 
 The Linux runtime uses one GPU by default and can use a connected group of GPUs on one host. On macOS, use `make check` for the host checks and the [Python package](user-guide.md) for analysis. To run a local model on a cluster, copy the YAML and its input files to the GPU host, keeping their paths relative to the job working directory. Submit the run through the cluster scheduler. Copy the snapshot directory back as a unit so the manifests can resolve their payload files.
 
@@ -36,7 +36,7 @@ classDiagram
     class Run_Model {
         +PhysiCell_Settings settings
         +Host_Random random
-        +prepare_model(path) Prepared_Model
+        +prepare_model(source) Prepared_Model
     }
     class Prepared_Model {
         +Signal_Behavior signals
@@ -104,7 +104,7 @@ classDiagram
 
 | Pattern | How it works in PhysiCell |
 | --- | --- |
-| Parse at the boundary | `Config_Node` views borrow the YAML document during preparation. Parsers write typed settings, cell definitions, and initial tissue. The YAML document goes out of scope when preparation returns. The cell registry distinguishes a declared type index from a definition already loaded for inheritance. [YAML reader](../src/core/io/input/yaml_config.h) · [Cell registry](../src/core/simulation/cell/model/cell_definitions.h) |
+| Parse at the boundary | The [host reader](../src/core/io/input/model_config.cpp) binds CLI YAML or a verified Python FlatBuffer to `physicell_api::ModelT`. Both paths use the same [C++ preparation code](../src/core/simulation/run/run.cpp) for validation and defaults. The cell registry distinguishes a declared type index from a definition already loaded for inheritance. [YAML reader](../src/core/io/input/yaml_config.h) · [Cell registry](../src/core/simulation/cell/model/cell_definitions.h) |
 | Resolve names before packing | The rule CSV reader resolves signal names to descriptors. Each cell definition owns its rules in input order. Model packing turns descriptors into the indexes and rate columns used by the phenotype kernel. The engine keeps original names for diagnostics. [Rule loader](../src/core/simulation/cell/input/rules/load.cpp) · [Rule packing](../src/core/simulation/cell/rules/setup/pack.cpp) |
 | Pack setup data, then own live state | `Population_Setup` carries seeds, type tables, and rule programs into allocation. Field setup packs the solver coefficients and uploads the initial concentrations. `Resident_Population` owns both live handles. The field handle is declared first, so C++ destroys the cells before the field reference they borrow. [Population setup](../src/core/simulation/population/setup_data.h) · [Field setup](../src/core/simulation/field/setup/pack.cpp) · [Handle declarations](../src/core/simulation/population/setup/resident_population.h) |
 | Isolate backend operations | Both backends use the same simulation kernels. The build selects the Kokkos execution space. GPU adapters handle operations such as stable sorting, events, peer access, and virtual memory. [Execution space](../src/core/gpu/execution.h) · [Device group](../src/core/gpu/multi_gpu/device_group.h) |
@@ -138,7 +138,7 @@ The [runtime](../src/core/gpu/context.cpp) initializes Kokkos on the first simul
 
 ## Where to change the code
 
-Edit the [FlatBuffers contracts](../src/schema/README.md) for configuration fields and YAML authoring rules. The [host reader](../src/core/io/input/model_config.cpp) and [Python adapter](../src/python/physicell/messages.py) consume generated objects.
+The [FlatBuffers schemas](../src/schema/README.md) in `src/schema/*.fbs` define configuration fields and YAML authoring rules. The [Python adapter](../src/python/physicell/messages.py) wraps the generated `physicell_api` Object API classes. The [vendored header-only C++ runtime](../third_party/flatbuffers/include/) stays in host code, outside CUDA, Kokkos and SYCL device kernels.
 
 The source tree groups simulated systems under [simulation](../src/core/simulation).
 [I/O](../src/core/io) owns shared readers and file formats.
