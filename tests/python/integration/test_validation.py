@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[3]
 EXECUTABLE = ROOT / "project_gpu"
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
+TUMOR_BIOLOGY = ROOT / "examples/tumor_biology/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
 MODELS = sorted(
     path
@@ -885,8 +886,7 @@ def test_fixed_field_faces(tmp_path):
 
 
 def test_overlapping_boundary_changes_rejected(tmp_path):
-    from examples.tumor_biology.model import tissue
-    model = tissue()
+    model = Model.from_yaml(TUMOR_BIOLOGY, input_root=ROOT)
     model.settings["boundary_schedule"] *= 2
     path = tmp_path / "invalid.yaml"
     path.write_text(model.to_yaml())
@@ -896,9 +896,7 @@ def test_overlapping_boundary_changes_rejected(tmp_path):
 
 
 def test_vessel_exchange_rejects_a_fixed_face_for_the_same_substrate(tmp_path):
-    from examples.tumor_biology.model import tissue
-
-    model = yaml.safe_load(tissue().to_yaml())
+    model = yaml.safe_load(Model.from_yaml(TUMOR_BIOLOGY, input_root=ROOT).to_yaml())
     substrates = model["microenvironment_setup"]["substrates"]
     glucose = next(substrate for substrate in substrates if substrate["name"] == "glucose")
     glucose["Dirichlet_options"] = [{"ID": "ymin", "enabled": True, "value": 0}]

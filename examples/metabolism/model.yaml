@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../python/physicell/schemas/model-v1.schema.json
 # Explicit numerical example fixture. The HCT116 label is a historic test
 # identifier; the coefficients below are caller-supplied test inputs, not
 # universal defaults or presets.

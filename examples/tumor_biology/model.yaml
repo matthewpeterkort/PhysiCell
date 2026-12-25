@@ -1,0 +1,91 @@
+# yaml-language-server: $schema=../../python/physicell/schemas/model-v1.schema.json
+# Historical numerical fixture. The tumor label and coefficients are test inputs
+# with no claim of physiological calibration. Resolve paths from the repo root.
+domain:
+  x_min: -60
+  x_max: 60
+  y_min: -20
+  y_max: 20
+  z_min: -100
+  z_max: 100
+  dx: 40
+  dy: 40
+  dz: 40
+  use_2D: true
+overall:
+  time_units: min
+  space_units: micron
+  max_time: 0.75
+  dt_diffusion: 0.25
+  dt_mechanics: 0.25
+  dt_phenotype: 0.25
+options:
+  random_seed: 17
+  disable_automated_spring_adhesions: true
+track_lineage: true
+
+microenvironment_setup:
+  substrates:
+    - name: glucose
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    - name: oxygen
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+      Dirichlet_options:
+        - {ID: ymin, enabled: true, value: 0}
+boundary_schedule:
+  - {time: 0.5, substrate: oxygen, concentration: 0.2, face: all}
+matrix:
+  geometry: examples/tumor_biology/fibers.csv
+vascular_supply:
+  geometry: examples/tumor_biology/vessels.csv
+  exchange:
+    - {substrate: glucose, blood_concentration: 1, permeability: 5}  # mM, micron/min
+
+cell_definitions:
+  - name: tumor
+    ID: 0
+    phenotype:
+      cycle:
+        code: 7  # Cycling/quiescent, transition rates in 1/min
+        phase_transition_rates:
+          - {start_index: 0, end_index: 1, value: 100, fixed_duration: false}
+          - {start_index: 1, end_index: 0, value: 4, fixed_duration: true}
+      death:
+        - {code: 100, death_rate: 0}  # Apoptosis
+        - {code: 101, death_rate: 0}  # Necrosis
+      motility:
+        speed: 0.5  # micron/min
+        persistence_time: 0
+        options: {enabled: true}
+      mechanics:
+        cell_cell_adhesion_strength: 0
+        cell_cell_repulsion_strength: 0
+        options:
+          set_relative_equilibrium_distance: {enabled: false}
+          set_absolute_equilibrium_distance: {enabled: false}
+      metabolism:
+        uptake:
+          - {substrate: glucose, max_rate: 5.4, half_saturation: 0.092}  # fmol/cell/min, mM
+      growth:
+        nutrient: {substrate: glucose, source: uptake, half_response: 0.1, power: 1}
+        crowding: {half_response: 1, power: 1}
+      adaptation:
+        oxygen: oxygen
+        threshold: 0.05  # mM
+        induction_time: 1
+        recovery_time: 2
+        initial: 0
+      matrix_response: {strength: 1}
+    custom_data: {}
+
+user_parameters:
+  number_of_cells: {type: int, value: 0}
+initial_conditions:
+  cell_positions:
+    type: csv
+    filename: examples/tumor_biology/cells.csv
+    enabled: true
