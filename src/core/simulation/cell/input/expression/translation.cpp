@@ -1,6 +1,6 @@
+#include "io/input/flatbuffers_config.h"
 #include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
-#include "simulation/intracellular/device/index.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,16 +48,10 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
         protein.turnover_regulators = read_regulators(item.get("turnover_regulators"));
         if (const auto activity = item.get("translation_activity"))
         {
-            activity.check_keys(model_fields::TranslationActivity, "translation activity");
-            const double on = number(activity, "on_rate_per_min");
-            const double off = number(activity, "off_rate_per_min");
-            const auto initial = name(activity, "initial");
-            const auto daughter = name(activity, "daughter");
-            if (!(on > 0) || !(off > 0) ||
-                (initial != "on" && initial != "off" && initial != "stationary") ||
-                (daughter != "inherit" && daughter != "stationary"))
-                throw std::invalid_argument("Invalid translation_activity settings for " + protein.name);
-            protein.translation_activity = Protein_Production_Config::Translation_Activity{on, off, initial, daughter};
+            auto settings = flatbuffers_config::translation_activity(activity, protein.name);
+            protein.translation_activity = Protein_Production_Config::Translation_Activity{
+                *settings.on_rate_per_min, *settings.off_rate_per_min,
+                std::move(settings.initial), std::move(settings.daughter)};
         }
         for (const auto reaction : item.get("degradation_reactions").items())
         {
@@ -67,11 +61,7 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
             protein.degradation_reactions.push_back(value);
         }
         if (const auto counting = item.get("counting"))
-        {
-            counting.check_keys(model_fields::CountedProtein, "counted protein");
-            counting.require("initial_molecules");
-            protein.initial_molecules = integer(counting, "initial_molecules", 0, BioFVM::maximum_counted_molecules);
-        }
+            protein.initial_molecules = flatbuffers_config::counted_protein(counting).initial_molecules;
         if (!protein.residues_per_protein || !(protein.energy_per_protein > 0) ||
             protein.half_life_min == 0 ||
             protein.immature_pool.has_value() != protein.maturation_per_min.has_value() ||

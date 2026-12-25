@@ -1,0 +1,12 @@
+namespace physicell_api;
+
+table TranslationActivity {
+  on_rate_per_min:double = null;
+  off_rate_per_min:double = null;
+  initial:string (required);
+  daughter:string (required);
+}
+
+table CountedProtein {
+  initial_molecules:uint = null;
+}

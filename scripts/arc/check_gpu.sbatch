@@ -46,6 +46,7 @@ cp -Rp \
     "$checkout/make" \
     "$checkout/pyproject.toml" \
     "$checkout/src" \
+    "$checkout/third_party" \
     "$checkout/tests" \
     "$checkout/scripts" \
     "$checkout/examples" \
@@ -53,7 +54,7 @@ cp -Rp \
 cd "$work"
 export PYTHONPATH="$PWD/src/python:$PWD/tests/python:${PYTHONPATH:-}"
 export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} -c pyproject.toml --rootdir=. --confcutdir=."
-build_id=$(find Makefile make pyproject.toml src -type f \
+build_id=$(find Makefile make pyproject.toml src third_party/flatbuffers -type f \
     ! -path '*/__pycache__/*' ! -path '*.egg-info/*' ! -name '*.pyc' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"

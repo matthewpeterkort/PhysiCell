@@ -12,14 +12,15 @@ endif
 endif
 
 CXXFLAGS ?= -O3 -march=native -std=c++20
+FLATBUFFERS_FLAGS := -isystem third_party/flatbuffers/include -Isrc/generated/cpp
 HOST_WARNINGS := -Werror=unused-function
 NVCC ?= nvcc
 NVCC_FLAGS ?= -O3 -std=c++20
 PYTHON ?= python3
 PYTHON_LIMITED_FLAGS = -I$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))') -DPy_LIMITED_API=0x030A0000
 CUDA_DEV_ARCH ?= 86
-YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
-YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
+YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1 2>/dev/null)
+YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1 2>/dev/null || echo -lyaml)
 PRECISION ?= fp32
 ifeq ($(PRECISION),fp32)
 PRECISION_FLAGS := -DPHYSICELL_FP32=1
@@ -163,7 +164,7 @@ $(HOST_STAMP) $(DEVICE_STAMP) $(PYTHON_STAMP) $(HOST_LINK_STAMP) $(DEVICE_LINK_S
 
 $(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(FLATBUFFERS_FLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
 ifeq ($(origin KOKKOS_PREFIX),file)
 $(KOKKOS_SRC)/CMakeLists.txt:

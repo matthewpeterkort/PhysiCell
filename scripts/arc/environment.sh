@@ -3,18 +3,14 @@
 if ! command -v nvcc >/dev/null; then
     module load cuda/13.0.2
 fi
-if ! pkg-config --exists yaml-0.1; then
-    for metadata in /arc/software/*/spack/opt/spack/linux-x86_64_v3/libyaml-*/lib/pkgconfig/yaml-0.1.pc; do
-        [[ -r "$metadata" ]] || continue
-        libdir=$(dirname "$(dirname "$metadata")")
-        export PKG_CONFIG_PATH="$libdir/pkgconfig:${PKG_CONFIG_PATH:-}"
-        export LD_LIBRARY_PATH="$libdir:${LD_LIBRARY_PATH:-}"
+if ! command -v pkg-config >/dev/null || ! pkg-config --exists yaml-0.1; then
+    for prefix in /arc/software/*/spack/opt/spack/linux-x86_64_v3/libyaml-*; do
+        [[ -r "$prefix/include/yaml.h" ]] || continue
+        export YAML_CFLAGS="${YAML_CFLAGS:--I$prefix/include}"
+        export YAML_LIBS="${YAML_LIBS:--L$prefix/lib -lyaml}"
+        export LD_LIBRARY_PATH="$prefix/lib:${LD_LIBRARY_PATH:-}"
         break
     done
-fi
-if ! pkg-config --exists yaml-0.1; then
-    echo "libyaml development files missing. Set PKG_CONFIG_PATH to the directory containing yaml-0.1.pc." >&2
-    exit 1
 fi
 
 # Slurm jobs build in private directories. Reuse a checkout on the shared
