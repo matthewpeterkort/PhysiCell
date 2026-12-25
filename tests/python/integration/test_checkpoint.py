@@ -1,5 +1,6 @@
 """Restart a resident run in a fresh process and compare every subsequent frame."""
 
+import csv
 import json
 import os
 from copy import deepcopy
@@ -128,6 +129,84 @@ def test_standard_cycle_division_and_restart(tmp_path, code, phases, division_in
     assert tuple(frame.cell_column("elapsed_time_in_phase")) == (0, 0)
 
 
+@pytest.mark.parametrize(("code", "division_phase", "phase_count"), [(0, 1, 3), (2, 2, 3), (6, 3, 4)])
+def test_seeded_phase_has_the_same_volume_targets_as_normal_entry(tmp_path, code, division_phase, phase_count):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"].update(max_time=0.125, dt_phenotype=0.125, dt_mechanics=0.125)
+    model["save"]["full_data"]["interval"] = 0.125
+    model["cell_definitions"][0]["phenotype"]["cycle"] = {
+        "code": code, "initial_phase": 1,
+        "phase_durations": [{"index": i, "value": 0.125, "fixed_duration": True} for i in range(phase_count)],
+    }
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    positions = ["x,y,z,type,phase_index", "-80,0,0,spheroid"]
+    positions += [f"{40 * i - 40},0,0,spheroid,{i}" for i in range(phase_count)]
+    (tmp_path / "cells.csv").write_text("\n".join(positions) + "\n")
+    model_path = tmp_path / "seeded.yaml"
+    write_model(model, model_path)
+    output = tmp_path / "out"
+    execute(model_path, output, "--capacity", "32", "--snapshot-format", "compact")
+    initial = Snapshot(output / "initial.json")
+    stepped = Snapshot(output / "output00000001.json")
+    for target in ("target_solid_nuclear", "target_solid_cytoplasmic"):
+        before = dict(zip(initial.cell_column("ID"), initial.cell_column(target), strict=True))
+        after = dict(zip(stepped.cell_column("ID"), stepped.cell_column(target), strict=True))
+        assert before[0] == after[1] == 2 * before[1]
+        for index in range(1, phase_count):
+            assert before[1 + index] == before[1] * (2 if index <= division_phase else 1)
+        assert after[1 + division_phase] == before[1]
+        assert all(value == before[1] for cell, value in after.items() if cell not in before)
+    assert set(initial.cell_column("total_volume")) == {2494}
+
+
+def test_phase_age_controls_exit_and_lineage_without_chemistry(tmp_path):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["track_lineage"] = True
+    model["overall"].update(max_time=0.25, dt_phenotype=0.125, dt_mechanics=0.125)
+    model["save"]["full_data"]["interval"] = 0.125
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype["cycle"] = {
+        "code": 2,
+        "phase_durations": [
+            {"index": 0, "value": 0.5, "erlang_stages": 128},
+            {"index": 1, "value": 0.125, "fixed_duration": True},
+            {"index": 2, "value": 0.125, "fixed_duration": True},
+        ],
+    }
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    (tmp_path / "cells.csv").write_text("x,y,z,type,phase_elapsed\n-40,0,0,spheroid,0\n40,0,0,spheroid,5\n")
+    path, output, state = tmp_path / "model.yaml", tmp_path / "out", tmp_path / "state.pc"
+    write_model(model, path)
+    execute(path, output, "--checkpoint", state, "--checkpoint-interval", "0.25")
+    with (output / "cell_fate.csv").open() as stream:
+        phases = [(float(row["time"]), int(row["cell_id"]), int(row["phase_index"])) for row in csv.DictReader(stream)]
+    assert phases == [(0.125, 1, 1), (0.25, 1, 2), (0.375, 1, 0)]
+    with (output / "lineage.csv").open() as stream:
+        assert [(row["cell_id"], row["daughter_id"]) for row in csv.DictReader(stream)] == [("1", "2")]
+    restored = tmp_path / "restored"
+    execute(path, restored, "--resume", state)
+    assert (output / "lineage.csv").read_bytes() == (restored / "lineage.csv").read_bytes()
+    for folder in (output, restored):
+        final = Snapshot(folder / "final.json")
+        assert dict(zip(final.cell_column("ID"), final.cell_column("elapsed_time_in_phase"), strict=True)) == {
+            0: 0.375, 1: 0, 2: 0,
+        }
+
+
+@pytest.mark.parametrize("duration", [
+    {"value": 1, "erlang_stages": 0}, {"value": 1, "erlang_stages": 256},
+    {"value": 1, "erlang_stages": 2, "fixed_duration": True}, {"value": 0, "erlang_stages": 2},
+])
+def test_reject_invalid_phase_clock(tmp_path, duration):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["cell_definitions"][0]["phenotype"]["cycle"] = {"code": 5, "phase_durations": [{"index": 0, **duration}]}
+    path = tmp_path / "model.yaml"
+    write_model(model, path)
+    result = launch(ROOT / "project_gpu", "--validate", path, timeout=60)
+    assert result.returncode != 0
+    assert "erlang" in (result.stderr + result.stdout).lower()
+
+
 def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
     source = model_for(tmp_path, "empty")
     model = read_model(source)
@@ -180,7 +259,7 @@ def attack_model(directory):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.125", dt_phenotype="0.125", dt_mechanics="0.125")
     model["save"]["full_data"]["interval"] = "0.125"
-    model["initial_conditions"]["cell_positions"]["folder"] = str(directory)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
     actor = deepcopy(model["cell_definitions"][0])
     actor.update(name="actor", ID="1")
     actor["phenotype"]["cell_interactions"] = {
@@ -286,7 +365,7 @@ def test_mechanics_uses_actual_interval_after_restart(tmp_path):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.25", dt_mechanics="0.2")
     model["save"]["full_data"]["interval"] = "0.125"
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     start_x = 113.0
     (tmp_path / "cells.csv").write_text(f"x,y,z,type\n{start_x},0,0,spheroid\n")
     filename = tmp_path / "model.yaml"
@@ -422,6 +501,65 @@ def test_scheduled_insertion(tmp_path):
     assert not (failed / "final.json").exists()
     late.write_text(late.read_text() + "5,2,2,tumor\n")
     assert "model inputs" in execute(model, tmp_path / "changed", "--resume", before, success=False)
+
+
+def test_scheduled_volume_overrides_live_volume_and_targets(tmp_path):
+    model = model_for(tmp_path, "empty")
+    data = read_model(model)
+    data["overall"].update(max_time="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
+    data["save"]["full_data"]["interval"] = "0.01"
+    default_volume = float(named(data["cell_definitions"], "tumor")["phenotype"]["volume"]["total"])
+    dose = tmp_path / "volume-dose.csv"
+    dose.write_text("x,y,z,type,volume\n10,30,0,tumor,1200\n30,30,0,tumor,1600\n50,30,0,tumor\n")
+    data["cell_insertions"] = [{"time": "0", "positions": str(dose)}]
+    write_model(data, model)
+
+    output = tmp_path / "scheduled-volume"
+    execute(model, output, "--capacity", "16")
+    frame = Snapshot(output / "final.json")
+    by_id = {
+        int(cell_id): index
+        for index, cell_id in enumerate(frame.cell_column("ID"))
+    }
+    volumes = frame.cell_column("total_volume")
+    assert [volumes[by_id[cell_id]] for cell_id in (0, 1, 2)] == pytest.approx(
+        [1200, 1600, default_volume]
+    )
+    radii = frame.cell_column("radius")
+    for cell_id, volume in ((0, 1200), (1, 1600), (2, default_volume)):
+        assert radii[by_id[cell_id]] == pytest.approx((volume / 4.188790204786391) ** (1 / 3))
+    for target in ("target_solid_nuclear", "target_solid_cytoplasmic"):
+        values = frame.cell_column(target)
+        assert values[by_id[1]] / values[by_id[0]] == pytest.approx(1600 / 1200)
+        assert values[by_id[2]] / values[by_id[0]] == pytest.approx(default_volume / 1200)
+
+
+def test_scheduled_named_plate_matches_initial_csv_override(tmp_path):
+    model = model_for(tmp_path, "empty")
+    data = read_model(model)
+    data["overall"].update(max_time="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
+    initial = tmp_path / "initial-volume.csv"
+    initial.write_text("x,y,z,type,volume\n10,30,0,tumor,1400\n")
+    data["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(tmp_path), filename=initial.name
+    )
+    data["cell_insertions"] = [{
+        "time": 0,
+        "defaults": {"cell_type": "tumor"},
+        "cells": [{"position_um": [50, 30, 0], "volume_um3": 1400}],
+    }]
+    write_model(data, model)
+
+    output = tmp_path / "volume-parity"
+    execute(model, output, "--capacity", "16")
+    frame = Snapshot(output / "final.json")
+    assert tuple(frame.cell_column("ID")) == (0, 1)
+    for column in (
+        "total_volume", "nuclear_volume", "cytoplasmic_volume", "radius",
+        "target_solid_nuclear", "target_solid_cytoplasmic",
+    ):
+        values = frame.cell_column(column)
+        assert values[0] == pytest.approx(values[1]), column
 
 
 def test_scheduled_insertion_crosses_page(tmp_path, pytestconfig):

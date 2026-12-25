@@ -45,8 +45,33 @@ class Snapshot:
     def __init__(self, manifest: str | PathLike[str]):
         self.path = Path(manifest).resolve(strict=True)
         self.metadata = json.loads(self.path.read_text(encoding="utf-8"))
-        if self.metadata.get("schema_version") not in (1, 2, 3, 4):
+        if self.metadata.get("schema_version") not in (1, 2, 3, 4, 5):
             raise ValueError(f"{self.path}: unsupported PhysiCell snapshot schema version")
+
+        if self.metadata["schema_version"] == 5:
+            totals = self.metadata.get("resident_flux_totals")
+            if not isinstance(totals, dict) or any(
+                not isinstance(pair, dict) or pair.keys() != {"rate_fmol_per_min", "extent_fmol"}
+                or any(type(x) not in (int, float) or not math.isfinite(x) for x in pair.values())
+                for pair in totals.values()
+            ):
+                raise ValueError(f"{self.path}: invalid resident flux totals")
+            for col in self.metadata["cells"]["columns"]:
+                if col["name"].startswith(("chemical_rate_", "chemical_extent_")) and col["name"].split("_", 2)[2] not in totals:
+                    raise ValueError(f"{self.path}: missing total for {col['name']}")
+
+    def flux_totals(self):
+        """Sum over resident cells only. Removed extents have their own ledger."""
+        if self.metadata["schema_version"] == 5:
+            return {key: dict(pair) for key, pair in self.metadata["resident_flux_totals"].items()}
+        result = {}
+        for col in self.metadata["cells"]["columns"]:
+            name = col["name"]
+            if name.startswith(("chemical_rate_", "chemical_extent_")):
+                _, kind, reaction = name.split("_", 2)
+                unit = "rate_fmol_per_min" if kind == "rate" else "extent_fmol"
+                result.setdefault(reaction, {})[unit] = float(self.cell_column(name).sum(dtype=float)) if self.cell_count else 0.
+        return result
 
     @property
     def simulation_time(self) -> float:
@@ -73,7 +98,9 @@ class Snapshot:
             raise ValueError(f"{self.path}: invalid mesh bounding box")
         if any(not axis or not all(map(math.isfinite, axis)) for axis in coords):
             raise ValueError(f"{self.path}: invalid mesh coordinates")
-        if self.metadata["schema_version"] == 1 and "voxel_volume" not in mesh:
+        if "column_fraction" in self.metadata.get("well_fluid", {}):
+            volume = self.metadata["well_fluid"]["volume_ml"] * 1e12 / math.prod(map(len, coords))
+        elif self.metadata["schema_version"] == 1 and "voxel_volume" not in mesh:
             # Legacy field matrices store XYZ and volume before the substrates.
             volume = self.fields()[0, 3]
         else:
@@ -100,6 +127,172 @@ class Snapshot:
     def substrates(self) -> tuple[SnapshotSubstrate, ...]:
         return tuple(SnapshotSubstrate(item["name"], item.get("units", ""))
                      for item in self.metadata["fields"]["substrates"])
+
+    def liquid_columns(self):
+        """Return x-fastest fractions of liquid volume or None for a uniform well."""
+        import numpy as np
+
+        fractions = self.metadata.get("well_fluid", {}).get("column_fraction")
+        if fractions is None:
+            return None
+        nx, ny, _ = map(len, self.mesh.coordinates)
+        weights = np.asarray(fractions, dtype=np.float64)
+        if (weights.shape != (nx * ny,) or (weights < 0).any()
+                or not math.isclose(float(weights.sum()), 1, rel_tol=1e-8)):
+            raise ValueError(f"{self.path}: invalid liquid volume map")
+        return weights
+
+    def cell_liquid_columns(self):
+        """Exact x-fastest wet column per cell, or None for older and uniform wells."""
+        import numpy as np
+
+        layout = self.metadata.get("well_fluid", {}).get("cell_columns")
+        if layout is None:
+            return None
+        weights = self.liquid_columns()
+        if weights is None or layout.get("layout") != "u32-le-v1":
+            raise ValueError(f"{self.path}: invalid wet column layout")
+        path = self.path.parent / layout["file"]
+        with path.open("rb") as stream:
+            if fstat(stream.fileno()).st_size != 4 * self.cell_count:
+                raise ValueError(f"{path}: wet column count differs from cell count")
+            columns = np.fromfile(stream, dtype="<u4", count=self.cell_count)
+        if len(columns) != self.cell_count or (columns >= len(weights)).any() or (weights[columns] <= 0).any():
+            raise ValueError(f"{path}: invalid wet column for a resident cell")
+        columns.flags.writeable = False
+        return columns
+
+    def voxel_volumes_um3(self):
+        """One volume per field voxel in µm³. Dry locations have zero capacity."""
+        import numpy as np
+
+        nx, ny, nz = map(len, self.mesh.coordinates)
+        weights = self.liquid_columns()
+        if weights is None:
+            return np.broadcast_to(float(self.mesh.voxel_volume), nx * ny * nz)
+        return np.tile(weights, nz) * (self.metadata["well_fluid"]["volume_ml"] * 1e12 / nz)
+
+    def well_mask(self, x_um, y_um):
+        """Evaluate the wet floor at broadcastable world-coordinate arrays."""
+        import numpy as np
+
+        x, y = np.broadcast_arrays(np.asarray(x_um, dtype=float), np.asarray(y_um, dtype=float))
+        bounds = self.mesh.bounding_box
+        nx, ny, _ = map(len, self.mesh.coordinates)
+        inside = (x >= bounds[0]) & (x < bounds[3]) & (y >= bounds[1]) & (y < bounds[4])
+        weights = self.liquid_columns()
+        if weights is not None:
+            ix = np.clip(((x - bounds[0]) * nx / (bounds[3] - bounds[0])).astype(int), 0, nx - 1)
+            iy = np.clip(((y - bounds[1]) * ny / (bounds[4] - bounds[1])).astype(int), 0, ny - 1)
+            inside &= weights[iy * nx + ix] > 0
+            disk = self.metadata["well_fluid"].get("disk")
+            if disk:
+                u, v = disk["center_um"]
+                inside &= (x - u)**2 + (y - v)**2 <= disk["radius_um"]**2
+        return inside
+
+    def extracellular_fmol(self):
+        """Read per-column bound and lost amounts and per-voxel signed extents in fmol."""
+        import numpy as np
+
+        chemistry = self.metadata.get("well_fluid", {}).get("chemistry")
+        if chemistry is None:
+            return {}
+        if chemistry["layout"] != "plate-then-extent-f64-le-v1":
+            raise ValueError("Unsupported extracellular chemistry format")
+        nx, ny, nz = map(len, self.mesh.coordinates)
+        plane, count = nx * ny, nx * ny * nz
+        sites, channels = chemistry["sites"], chemistry["channels"]
+        start = 2 * plane * len(sites)
+        expected = start + count * len(channels)
+        path = self.path.parent / chemistry["file"]
+        if (not expected or len(set((*sites, *channels))) != len(sites) + len(channels)
+                or path.stat().st_size != 8 * expected):
+            raise ValueError("Inconsistent extracellular chemistry layout")
+        payload = np.memmap(path, dtype="<f8", mode="r", shape=(expected,))
+        wall = payload[:start].reshape(len(sites), plane, 2)
+        changes = payload[start:].reshape(len(channels), count)
+        return {"surface_bound": {key: wall[i, :, 0] for i, key in enumerate(sites)},
+                "surface_lost": {key: wall[i, :, 1] for i, key in enumerate(sites)},
+                "extracellular_extent": dict(zip(channels, changes, strict=True))}
+
+    def well_material_fmol(self) -> dict[str, dict[str, float]]:
+        """Sum field and cellular amounts and return the committed removal ledger.
+
+        Reaction extents describe turnover. They are not an extra material pool.
+        """
+        import numpy as np
+
+        scales = {"mM": 1e-3, "uM": 1e-6, "µM": 1e-6, "μM": 1e-6, "nM": 1e-9}
+        volumes = self.voxel_volumes_um3() if "column_fraction" in self.metadata.get("well_fluid", {}) else None
+
+        def weighted_sum(name):
+            data = self.substrate(name)
+            if volumes is None:
+                return np.sum(data, dtype=np.float64) * self.mesh.voxel_volume
+            return np.dot(data, volumes)
+
+        bath = {
+            substrate.name: float(weighted_sum(substrate.name) * scales[substrate.units])
+            for substrate in self.substrates if substrate.units in scales
+        }
+        columns = [
+            row["name"] for row in self.metadata["cells"]["columns"]
+            if row["name"].startswith(("chemical_pool_", "intracellular_"))
+            or (self.metadata["schema_version"] != 5 and row["name"].startswith("chemical_extent_"))
+            or row["name"] in {"dna_nucleotide", "dna_analog"}
+        ]
+        membrane = [i for i, name in enumerate(columns) if name.startswith("intracellular_")]
+        intracellular = [i for i, name in enumerate(columns) if not name.startswith("intracellular_")]
+        totals = np.zeros(len(columns))
+        if self.cell_count and columns:
+            for _, block in self.iter_cell_blocks([("total_volume", 1), *((name, 1) for name in columns)]):
+                values = block[:, 1:]
+                totals[intracellular] += values[:, intracellular].sum(axis=0)
+                if membrane:
+                    totals[membrane] += (block[:, :1] * 1e-3 * values[:, membrane]).sum(axis=0)
+        amounts = {}
+        extents = {"chemical_extent_" + name: float(pair["extent_fmol"])
+                   for name, pair in self.metadata.get("resident_flux_totals", {}).items()}
+        for name, amount in zip(columns, totals, strict=True):
+            if name.startswith("intracellular_"):
+                name = "membrane_" + name.removeprefix("intracellular_")
+            target = extents if name.startswith("chemical_extent_") else amounts
+            target[name] = float(amount)
+        if self.cell_count:
+            pools = [key for key in columns if key.startswith("chemical_pool_")]
+            for column in self.metadata["cells"]["columns"]:
+                name = column["name"]
+                if name.startswith("repair_carrier_"):
+                    index = int(name.removeprefix("repair_carrier_").split(".", 1)[0])
+                    amounts[pools[index]] += float(self.cell_column(name).sum(dtype=np.float64))
+        if self.cell_count and any(c["name"] == "repair_free_index" for c in self.metadata["cells"]["columns"]):
+            names = [k for k in columns if k.startswith("chemical_pool_")]
+            names += ["membrane_" + substrate.name for substrate in self.substrates]
+            for column in self.metadata["cells"]["columns"]:
+                if column["name"].startswith("fork_aux_index_"):
+                    indices = self.cell_column(column["name"])
+                    low = self.cell_column(column["name"].replace("_index_", "_remainder_"))
+                    for index in np.unique(indices):
+                        if index >= 0:
+                            amounts[names[int(index)]] += float(low[indices == index].sum(dtype=np.float64))
+            for role in ("free", "product"):
+                indices = self.cell_column(f"repair_{role}_index")
+                low = self.cell_column(f"repair_{role}_remainder")
+                for index in np.unique(indices):
+                    if index >= 0:
+                        key = names[int(index)]
+                        amounts[key] = amounts.get(key, 0) + float(low[indices == index].sum(dtype=np.float64))
+            for role, key in (("natural", "dna_nucleotide"), ("analog", "dna_analog")):
+                amounts[key] += float(self.cell_column(f"repair_{role}_remainder").sum(dtype=np.float64))
+        retained = self.metadata.get("removed_chemistry_fmol", {})
+        for name in retained:
+            if name.startswith("membrane_"):
+                amounts.setdefault(name, 0.0)
+        result = {"field": bath, "intracellular": amounts, "reaction_extent": extents, "removed": dict(retained)}
+        for kind, columns in self.extracellular_fmol().items():
+            result[kind] = {key: float(column.sum(dtype=np.float64)) for key, column in columns.items()}
+        return result
 
     @property
     def cell_types(self) -> dict[int, str]:
@@ -347,7 +540,12 @@ class Snapshot:
             grid[..., 0] = np.asarray(x)[None, None, :]
             grid[..., 1] = np.asarray(y)[None, :, None]
             grid[..., 2] = np.asarray(z)[:, None, None]
-            grid[..., 3] = mesh["voxel_volume"]
+            weights = self.liquid_columns()
+            if weights is not None:
+                grid[..., 2] *= weights.reshape(len(y), len(x)) * np.count_nonzero(weights)
+                rows[:, 3] = self.voxel_volumes_um3()
+            else:
+                grid[..., 3] = mesh["voxel_volume"]
             rows[:, 4:] = values
             rows.flags.writeable = False
             return rows

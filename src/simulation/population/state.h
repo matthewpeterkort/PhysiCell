@@ -1,29 +1,37 @@
 #pragma once
 
-#include "simulation/cell/metabolic_parameters.h"
+#include "simulation/cell/metabolism/parameters.h"
 #include "simulation/metabolic_columns.h"
+#include "simulation/production_target.h"
 #include "gpu/voxel_sort_workspace.h"
 
-#include "lineage.h"
-#include "mechanics/attack_graph.h"
-#include "mechanics/interaction_mode.h"
-#include "phenotype/atp.h"
-#include "phenotype/biosynthesis.h"
-#include "phenotype/buffer.h"
-#include "phenotype/carbon_entry.h"
+#include "simulation/population/lifecycle/lineage/events.h"
+#include "simulation/mechanics/population/attacks/graph.h"
+#include "simulation/mechanics/population/contacts/interaction_mode.h"
+#include "simulation/population/phenotype/metabolism/atp.h"
+#include "simulation/population/phenotype/metabolism/biosynthesis.h"
+#include "simulation/population/phenotype/metabolism/buffer.h"
+#include "simulation/population/phenotype/metabolism/carbon_entry.h"
 #include "transport/diagnostics.h"
-#include "phenotype/hypoxia.h"
-#include "phenotype/metabolic_fluxes.h"
-#include "phenotype/oxidation.h"
-#include "phenotype/profile_transition.h"
-#include "phenotype/rule_state.h"
-#include "simulation/population.h"
-#include "simulation/cell/forces.h"
-#include "simulation/field/storage.h"
+#include "simulation/population/phenotype/metabolism/hypoxia.h"
+#include "simulation/population/phenotype/metabolism/fluxes.h"
+#include "simulation/population/phenotype/metabolism/oxidation.h"
+#include "simulation/population/phenotype/cycle/profile_transition.h"
+#include "simulation/population/phenotype/interactions/rule_state.h"
+#include "simulation/population/api.h"
+#include "simulation/mechanics/contact/forces.h"
+#include "simulation/field/device/storage.h"
 #include "storage/column_storage.h"
 #include "storage/control.h"
-#include "storage/intracellular.h"
-#include "storage/volume_storage.h"
+#include "simulation/intracellular/state/membrane.h"
+#include "simulation/population/storage/profiles/rate_writer.h"
+#include "simulation/intracellular/state/resident.h"
+#include "simulation/mechanics/plate/extrusion.h"
+#include "simulation/mechanics/contact/axial_extent.h"
+#include "simulation/mechanics/plate/footprint.h"
+#include "simulation/mechanics/voronoi/parameters.h"
+#include "simulation/mechanics/voronoi/dissipation.h"
+#include "simulation/population/storage/volume.h"
 
 #include <algorithm>
 #include <array>
@@ -31,17 +39,15 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace BioFVM
 {
-namespace extensions { struct Devices; }
 
 static constexpr unsigned int division_event = 1u;
 static constexpr unsigned int removal_event = 2u;
 static constexpr unsigned int stop_attack_event = 4u;
-
-static constexpr unsigned int resident_rate_count = resident_max_substrates + resident_death_models;
 
 struct resident_cell_state : resident_cell_attributes
 {
@@ -57,7 +63,6 @@ struct resident_seed
     real pressure, nuclear_target, cytoplasmic_target, speed, damage, calcified, rupture_volume;
     resident_direction orientation, bias_direction, motility;
     unsigned int geometry_type, nuclei;
-    real secretion[resident_max_substrates];
     real death_rates[resident_death_models];
     unsigned int substrate_profile, affinity_profile, attachment_limit;
 };
@@ -79,6 +84,7 @@ struct resident_view
     }
     gpu_cell_location* locations;
     position_frame frame;
+    coating_disk coating;
     cell_slot* heads;
     cell_slot* tails;
     mechanics_membership_link* members;
@@ -99,6 +105,7 @@ struct resident_view
     unsigned int* attachment_limits;
     real* internalized_substrates;
     intracellular_pools intracellular;
+    resident_chemistry chemistry;
     metabolic_fluxes metabolism;
     atp_fluxes atp_rates;
     resident_buffer_readout buffer;
@@ -106,6 +113,12 @@ struct resident_view
     resident_oxidation_view oxidation;
     resident_carbon_entry_view carbon_entry;
     hypoxia_memory hypoxia;
+    well_boundary well{};
+    real axial_depth{};
+    plate_attachment* plate{};
+    live_extrusion* extrusion{};
+    cell_footprint* footprints{};
+    const plate_parameters* plate_types{};
     resident_lineage lineage;
     const fiber_direction* fibers;
     KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
@@ -153,8 +166,30 @@ struct resident_view
     unsigned int substrates_count;
     cell_slot capacity;
     unsigned int seed;
-    real* rates[resident_rate_count]{};
+    resident_rates rates{};
     bool distributed;
+
+    KOKKOS_FUNCTION axial_extent axial(cell_slot slot) const
+    {
+        const auto& cell = cells[slot];
+        return axial_extent::from_plate(plate[slot].gap_um, cell.total_volume, cell.radius,
+                                        footprints ? footprints[slot].area : real(0));
+    }
+
+    KOKKOS_FUNCTION real mechanical_radius(cell_slot slot) const
+    {
+        return footprints ? footprints[slot].radius() : cells[slot].radius;
+    }
+
+    KOKKOS_FUNCTION void adjust_footprint(cell_slot slot) const
+    {
+        if (footprints)
+        {
+            const auto& cell = cells[slot];
+            footprints[slot].adjust(plate_types[cell.type].spreading, cell.total_volume, cell.radius,
+                                    plate[slot].attached && cell.death < 0);
+        }
+    }
 
     KOKKOS_FUNCTION real rule_value(cell_slot slot, resident_behavior behavior, unsigned int index, real base) const
     {
@@ -178,17 +213,10 @@ static KOKKOS_FUNCTION void resident_set_bits(unsigned int* word, unsigned int b
     set_bits(word, bits, distributed);
 }
 
-struct resident_pair_cell
-{
-    real radius;
-    resident_type_index type;
-    bool evaluate, domain_wall;
-};
-
 static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
-    return {cell.radius, cell.type,
+    return {view.mechanical_radius(slot), cell.type,
             cell.movable && !cell.outside, view.types[cell.type].wall};
 }
 
@@ -245,6 +273,8 @@ struct gpu_resident_cells
     host_volumes volume_staging;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
+    device_buffer<plate_parameters> plate_types;
+    coating_disk coating{};
     device_buffer<resident_volume_profile> volume_profiles;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;
@@ -252,10 +282,30 @@ struct gpu_resident_cells
     device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
+    std::vector<rate_column> secretion_columns;
+    device_buffer<rate_column> secretion_table;
     std::vector<metabolic_column> metabolic_columns;
     device_buffer<michaelis_menten> metabolic_kinetics;
     device_buffer<product_release> metabolic_yields;
     device_buffer<resident_membrane> membrane_parameters;
+    device_buffer<primitives::membrane_carrier> membrane_carriers;
+    device_buffer<chemical_profile> chemical_profiles;
+    std::vector<chemical_profile> fork_profiles;
+    device_buffer<chemical_species> chemical_species_records;
+    device_buffer<chemical_reaction> chemical_reactions;
+    device_buffer<chemical_regulator> chemical_regulators;
+    device_buffer<chemical_term> chemical_terms;
+    device_buffer<lesion_parameters> lesion_classes;
+    device_buffer<repair_parameters> repairs;
+    std::vector<std::string> lesion_columns;
+    device_buffer<chromatin_parameters> loci;
+    std::vector<std::string> locus_names;
+    device_buffer<real> chemical_partition_shares;
+    device_buffer<double> removed_chemistry;
+    device_buffer<real> chemical_scratch;
+    std::size_t chemical_stride{};
+    std::vector<std::string> chemical_pool_names, chemical_flux_names;
+    std::vector<production_target> production_variation_targets;
     device_buffer<resident_atp> atp_parameters;
     device_buffer<resident_biosynthesis_type> biosynthesis_types;
     device_buffer<resident_biosynthesis_term> biosynthesis_terms;
@@ -297,9 +347,13 @@ struct gpu_resident_cells
     device_buffer<unsigned char> spatial_scratch;
     spatial_xyz* sorted_positions = nullptr;
     device_buffer<resident_velocity> velocities;
+    voronoi::parameters sheet{};
+    device_buffer<voronoi::shape> sheet_shapes;
+    voronoi::dissipation_system sheet_dissipation;
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
     real* contact_reach = nullptr;
+    axial_extent* contact_axial = nullptr;
     device_buffer<unsigned int> neighbor_offsets, neighbors;
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
@@ -311,6 +365,7 @@ struct gpu_resident_cells
     resident_bin_index mechanics_index, diffusion_index;
     partition_workspace partitions;
     bool diffusion_index_dirty = true;
+    bool sample_clearance = false;
     unsigned int mechanics_voxels = 0, types_count = 0;
     real previous_mechanics_dt = 0;
     bool capture_contacts = false, generic_spring_forces = false;
@@ -325,8 +380,6 @@ struct gpu_resident_cells
     bool report_phase_times = false;
     bool report_shared_counters = false;
     bool implicit_mechanics_bins = false;
-    std::unique_ptr<extensions::Devices> extensions;
-    bool ordered_contacts = false;
     device_buffer<unsigned int> spring_counts;
     device_buffer<cell_slot> spring_targets, detachments;
     device_buffer<unsigned char> spring_owners;

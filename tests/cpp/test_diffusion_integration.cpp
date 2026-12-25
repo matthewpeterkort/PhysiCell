@@ -1,8 +1,9 @@
 #include <gtest/gtest.h>
 
 #include "components/batches.h"
+#include "simulation/primitives/time/phase_duration.h"
 #include "simulation/rule_program.h"
-#include "numerics/vector_math.h"
+#include "simulation/numerics/vector_math.h"
 
 #include <algorithm>
 #include <array>
@@ -618,6 +619,35 @@ TEST(Components, UpdatesPhenotype)
                     near(grown.surface_area, 3.0 * grown.total / grown.radius) &&
                     clamped.fluid == 0.0 && clamped.damage == 2.0;
     EXPECT_TRUE(ok) << "Standard phenotype volume, geometry and damage";
+}
+
+TEST(PhaseDuration, ConditionsOnTimeAlreadySpentInThePhase)
+{
+    // The two-stage survival function at stage rate one is exp(-t) (1 + t).
+    const auto exit = [](real age, real dt) { return phase_exit_probability(age, dt, 0.5, 2); };
+    const double first = exit(0, 1);
+    const double second = exit(1, 1);
+    EXPECT_NEAR(first, 1 - 2 / std::exp(1.), precision_tolerance(1));
+    EXPECT_NEAR(second, 1 - 1.5 / std::exp(1.), precision_tolerance(1));
+    EXPECT_NEAR((1 - first) * (1 - second), 1 - exit(0, 2), precision_tolerance(1));
+    EXPECT_NEAR(exit(10000, 1), 1 - (10002. / 10001.) / std::exp(1.), precision_tolerance(1));
+    EXPECT_EQ(phase_exit_probability(1, 1, 0, 2), 0);
+    EXPECT_EQ(phase_exit_probability(1, 1, 0.5, 0), 0.5);
+    EXPECT_NEAR(phase_exit_probability(1, 1, 0.5, 1), -std::expm1(-0.5), precision_tolerance(1));
+}
+
+TEST(PhaseDuration, DeviceDistinguishesNewAndLongResidentCells)
+{
+    auto field = create_field(1, 1, 1, 1);
+    gpu_lifecycle_batch batch;
+    batch.links = {{1, 1, false, false, 64}};
+    batch.cells = {{100, 100, {0, 0, 1, false, false}, 1, 0, 0},
+                   {100, 100, {100, 0, 1, false, false}, 2, 0, 0}};
+    gpu_evaluate_lifecycle(field.get(), 0.5, 1729, 3, batch);
+    EXPECT_EQ(batch.results[0].destination, -1);
+    EXPECT_EQ(batch.results[0].elapsed, 0.5);
+    EXPECT_EQ(batch.results[1].destination, 1);
+    EXPECT_EQ(batch.results[1].elapsed, 0);
 }
 
 TEST(Components, UpdatesLifecycle)

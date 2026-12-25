@@ -1,0 +1,718 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PhysiCell native model configuration v1",
+  "definitions": {
+    "finiteVoronoi": {
+      "x-python-type": "FiniteVoronoi",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["radius_um", "preferred_height_um", "area_modulus_pN_per_um3", "perimeter_modulus_pN_per_um",
+                   "preferred_shape_index", "drag_pN_min_per_um", "alignment_per_min"],
+      "properties": {
+        "radius_um": {"$ref": "#/definitions/numberInput"},
+        "preferred_height_um": {"$ref": "#/definitions/numberInput"},
+        "area_modulus_pN_per_um3": {"$ref": "#/definitions/numberInput"},
+        "perimeter_modulus_pN_per_um": {"$ref": "#/definitions/numberInput"},
+        "preferred_shape_index": {"$ref": "#/definitions/numberInput"},
+        "drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"},
+        "alignment_per_min": {"$ref": "#/definitions/numberInput"},
+        "edge_propulsion_fraction": {"$ref": "#/definitions/numberInput"},
+        "normal_drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"},
+        "basal_fibers": {"$ref": "#/definitions/basalFibers"},
+        "area_tension_pN_per_um": {"$ref": "#/definitions/numberInput"},
+        "anchorage": {"$ref": "#/definitions/sheetAnchorage"}
+      }
+    },
+    "sheetAnchorage": {
+      "x-python-type": "SheetAnchorage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["half_area_um2", "area_hill", "crowded_drag_ratio", "edge_drag_ratio"],
+      "properties": {
+        "half_area_um2": {"$ref": "#/definitions/numberInput"},
+        "area_hill": {"$ref": "#/definitions/numberInput"},
+        "crowded_drag_ratio": {"$ref": "#/definitions/numberInput"},
+        "edge_drag_ratio": {"$ref": "#/definitions/numberInput"}
+      }
+    },
+    "basalFibers": {
+      "x-python-type": "BasalFibers",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["half_area_um2", "area_hill", "basal_fraction", "polar_fraction", "aligned_fraction"],
+      "properties": {
+        "half_area_um2": {"$ref": "#/definitions/numberInput"},
+        "area_hill": {"$ref": "#/definitions/numberInput"},
+        "basal_fraction": {"$ref": "#/definitions/numberInput"},
+        "polar_fraction": {"$ref": "#/definitions/numberInput"},
+        "aligned_fraction": {"$ref": "#/definitions/numberInput"}
+      }
+    },
+    "domain": {
+      "type": "object",
+      "properties": {
+        "x_min": {"$ref": "#/definitions/numberInput"},
+        "x_max": {"$ref": "#/definitions/numberInput"},
+        "y_min": {"$ref": "#/definitions/numberInput"},
+        "y_max": {"$ref": "#/definitions/numberInput"},
+        "z_min": {"$ref": "#/definitions/numberInput"},
+        "z_max": {"$ref": "#/definitions/numberInput"},
+        "dx": {"$ref": "#/definitions/numberInput"},
+        "dy": {"$ref": "#/definitions/numberInput"},
+        "dz": {"$ref": "#/definitions/numberInput"},
+        "use_2D": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "overall": {
+      "type": "object",
+      "properties": {
+        "max_time": {"$ref": "#/definitions/numberInput"},
+        "dt_diffusion": {"$ref": "#/definitions/numberInput"},
+        "dt_mechanics": {"$ref": "#/definitions/numberInput"},
+        "dt_phenotype": {"$ref": "#/definitions/numberInput"},
+        "time_units": {"$ref": "#/definitions/stringInput"},
+        "space_units": {"$ref": "#/definitions/stringInput"}
+      },
+      "additionalProperties": false
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "legacy_random_points_on_sphere_in_divide": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "disable_automated_spring_adhesions": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "virtual_wall_at_domain_edge": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "gpu_mechanics_bin_width": {"$ref": "#/definitions/integerInput"},
+        "gpu_spring_degree": {"$ref": "#/definitions/integerInput"},
+        "gpu_mechanics_work": {"$ref": "#/definitions/stringInput"},
+        "random_seed": {
+          "anyOf": [
+            {"$ref": "#/definitions/integerInput"},
+            {
+              "anyOf": [{"enum": ["random", "system_clock", ""]}, {"$ref": "#/definitions/parameter"}, {"type": "null"}]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "save": {
+      "type": "object",
+      "properties": {
+        "folder": {"$ref": "#/definitions/stringInput"},
+        "full_data": {"$ref": "#/definitions/fullData"},
+        "SVG": {"type": "object"},
+        "legacy_data": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "fullData": {
+      "type": "object",
+      "properties": {
+        "enable": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "interval": {"$ref": "#/definitions/numberInput"},
+        "flux_columns": {"type": "array", "items": {"$ref": "#/definitions/stringInput"}},
+        "lineage_columns": {"type": "array", "items": {"$ref": "#/definitions/stringInput"}}
+      },
+      "additionalProperties": false
+    },
+    "microenvironment": {
+      "type": "object",
+      "properties": {
+        "substrates": {"type": "array", "items": {"$ref": "#/definitions/substrate"}},
+        "options": {"$ref": "#/definitions/fieldOptions"}
+      },
+      "additionalProperties": false
+    },
+    "substrate": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/stringInput"},
+        "units": {"$ref": "#/definitions/stringInput"},
+        "ID": {"$ref": "#/definitions/integerInput"},
+        "initial_condition": {"$ref": "#/definitions/numberInput"},
+        "physical_parameter_set": {"$ref": "#/definitions/physical"},
+        "Dirichlet_boundary_condition": {"$ref": "#/definitions/fixedBoundary"},
+        "Dirichlet_options": {"type": "array", "items": {"$ref": "#/definitions/fixedBoundary"}}
+      },
+      "additionalProperties": false
+    },
+    "physical": {
+      "type": "object",
+      "properties": {
+        "diffusion_coefficient": {"$ref": "#/definitions/numberInput"},
+        "decay_rate": {"$ref": "#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "fixedBoundary": {
+      "type": "object",
+      "properties": {
+        "ID": {"$ref": "#/definitions/stringInput"},
+        "enabled": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "value": {"$ref": "#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "fieldOptions": {
+      "type": "object",
+      "properties": {
+        "calculate_gradients": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "track_internalized_substrates_in_each_agent": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "initial_condition": {"$ref": "#/definitions/externalInput"},
+        "dirichlet_nodes": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "externalInput": {
+      "type": "object",
+      "properties": {
+        "type": {"type": "string"},
+        "folder": {"type": "string"},
+        "filename": {"type": "string"},
+        "enabled": {"anyOf": [{"type": "boolean"}, {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]}]}
+      },
+      "additionalProperties": false
+    },
+    "initialConditions": {
+      "type": "object",
+      "properties": {
+        "cell_positions": {"$ref": "plates-v1.schema.json#/definitions/initialConditions/properties/cell_positions"}
+      },
+      "additionalProperties": false
+    },
+    "cell": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/stringInput"},
+        "parent_type": {"$ref": "#/definitions/stringInput"},
+        "ID": {"$ref": "#/definitions/integerInput"},
+        "phenotype": {"$ref": "#/definitions/phenotype"},
+        "custom_data": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "units": {"$ref": "#/definitions/stringInput"},
+              "conserved": {"$ref": "#/definitions/booleanInput"},
+              "value": {"anyOf": [{"$ref": "#/definitions/numberInput"}, {"$ref": "#/definitions/stringInput"}]}
+            },
+            "additionalProperties": false
+          }
+        },
+        "initial_parameter_distributions": {
+          "type": "object",
+          "properties": {
+            "enabled": {"$ref": "#/definitions/booleanInput"},
+            "distributions": {"type": "array", "items": {"$ref": "#/definitions/distribution"}}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "phenotype": {
+      "type": "object",
+      "properties": {
+        "intracellular_chemistry": {"$ref": "chemistry-v1.schema.json#/definitions/IntracellularChemistry"},
+        "metabolism": {"$ref": "metabolism-v1.schema.json#/definitions/Metabolism"},
+        "protein_synthesis": {"$ref": "expression-v1.schema.json#/definitions/ProteinSynthesis"},
+        "volume": {"$ref": "#/definitions/cellVolume"},
+        "cycle": {"$ref": "#/definitions/cycle"},
+        "death": {"type": "array", "items": {"$ref": "#/definitions/death"}},
+        "secretion": {"type": "array", "items": {"$ref": "#/definitions/secretion"}},
+        "motility": {"$ref": "#/definitions/motility"},
+        "mechanics": {"$ref": "#/definitions/mechanics"},
+        "cell_interactions": {"$ref": "#/definitions/cellInteractions"},
+        "cell_transformations": {
+          "type": "object",
+          "properties": {"transformation_rates": {"type": "array", "items": {"$ref": "#/definitions/namedRate"}}},
+          "additionalProperties": false
+        },
+        "cell_integrity": {
+          "type": "object",
+          "properties": {
+            "damage_rate": {"$ref": "#/definitions/numberInput"},
+            "damage_repair_rate": {"$ref": "#/definitions/numberInput"}
+          },
+          "additionalProperties": false
+        },
+        "plate_attachment": {"$ref": "well-v1.schema.json#/definitions/PlateAttachment"},
+        "spreading": {"$ref": "well-v1.schema.json#/definitions/CellSpreading"},
+        "growth": {"$ref": "metabolism-v1.schema.json#/definitions/GrowthControl"},
+        "adaptation": {"$ref": "metabolism-v1.schema.json#/definitions/HypoxiaResponse"},
+        "matrix_response": {"$ref": "well-v1.schema.json#/definitions/ContactGuidance"}
+      },
+      "additionalProperties": false
+    },
+    "cellVolume": {
+      "type": "object",
+      "properties": {
+        "total": {"$ref": "#/definitions/numberInput"},
+        "nuclear": {"$ref": "#/definitions/numberInput"},
+        "fluid_fraction": {"$ref": "#/definitions/numberInput"},
+        "fluid_change_rate": {"$ref": "#/definitions/numberInput"},
+        "cytoplasmic_biomass_change_rate": {"$ref": "#/definitions/numberInput"},
+        "nuclear_biomass_change_rate": {"$ref": "#/definitions/numberInput"},
+        "calcified_fraction": {"$ref": "#/definitions/numberInput"},
+        "calcification_rate": {"$ref": "#/definitions/numberInput"},
+        "relative_rupture_volume": {"$ref": "#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "cycle": {
+      "type": "object",
+      "properties": {
+        "code": {"$ref": "#/definitions/integerInput"},
+        "initial_phase": {"$ref": "#/definitions/integerInput"},
+        "name": {"$ref": "#/definitions/stringInput"},
+        "phase_transition_rates": {"type": "array", "items": {"$ref": "#/definitions/phaseTransition"}},
+        "phase_durations": {"type": "array", "items": {"$ref": "#/definitions/phaseDuration"}},
+        "standard_asymmetric_division": {"$ref": "#/definitions/divisionProbabilities"},
+        "initial_elapsed": {"$ref": "#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "domain": {"$ref": "#/definitions/domain"},
+        "overall": {"$ref": "#/definitions/overall"},
+        "options": {"$ref": "#/definitions/options"},
+        "save": {"$ref": "#/definitions/save"},
+        "microenvironment_setup": {"$ref": "#/definitions/microenvironment"},
+        "initial_conditions": {"$ref": "#/definitions/initialConditions"},
+        "cell_definitions": {"type": "array", "items": {"$ref": "#/definitions/cell"}},
+        "user_parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {"$ref": "#/definitions/stringInput"},
+              "units": {"$ref": "#/definitions/stringInput"},
+              "value": {
+                "anyOf": [
+                  {"$ref": "#/definitions/numberInput"},
+                  {"$ref": "#/definitions/stringInput"},
+                  {"$ref": "#/definitions/booleanInput"}
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "buffer_model": {"$ref": "well-v1.schema.json#/definitions/BufferModel"},
+        "matrix": {"$ref": "well-v1.schema.json#/definitions/FiberMatrix"},
+        "vascular_supply": {"$ref": "well-v1.schema.json#/definitions/PerfusedVessels"},
+        "plate_surface": {"$ref": "well-v1.schema.json#/definitions/PlateSurface"},
+        "finite_voronoi": {"$ref": "#/definitions/finiteVoronoi"},
+        "cell_rules": {"type": "array", "items": {"$ref": "#/definitions/ruleset"}},
+        "cell_insertions": {"type": "array", "items": {"$ref": "#/definitions/insertion"}},
+        "medium_schedule": {"type": "array", "items": {"$ref": "#/definitions/mediumEvent"}},
+        "boundary_schedule": {"type": "array", "items": {"$ref": "#/definitions/boundaryEvent"}},
+        "plate_washes": {"type": "array", "items": {"$ref": "well-v1.schema.json#/definitions/PlateWash"}},
+        "well_fluid": {"$ref": "well-v1.schema.json#/definitions/WellFluid"},
+        "track_lineage": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "track_medium": {
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "anyOf": [
+                {"enum": ["true", "TRUE", "True", "false", "FALSE", "False"]},
+                {"$ref": "#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            }
+          ]
+        },
+        "custom_metadata": {"type": "object"},
+        "settings": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "completeModel": {
+      "allOf": [
+        {"$ref": "#/definitions/settings"},
+        {"$ref": "#/definitions/concreteModel"},
+        {
+          "required": ["overall", "domain", "microenvironment_setup", "cell_definitions", "user_parameters"],
+          "properties": {
+            "overall": {"required": ["max_time"]},
+            "domain": {"required": ["x_min", "x_max", "y_min", "y_max", "z_min", "z_max", "dx", "dy", "dz"]},
+            "microenvironment_setup": {"required": ["substrates"], "properties": {"substrates": {"minItems": 1}}},
+            "user_parameters": {"required": ["number_of_cells"]}
+          }
+        }
+      ]
+    },
+    "parameter": {
+      "type": "object",
+      "properties": {"parameter": {"type": "string", "minLength": 1}, "units": {"type": "string", "minLength": 1}},
+      "required": ["parameter", "units"],
+      "additionalProperties": false
+    },
+    "numberInput": {
+      "anyOf": [
+        {"$ref": "plates-v1.schema.json#/definitions/number"},
+        {"$ref": "#/definitions/parameter"},
+        {"type": "null"}
+      ]
+    },
+    "integerInput": {
+      "anyOf": [
+        {"anyOf": [{"type": "integer"}, {"type": "string", "pattern": "^[+-]?[0-9]+$"}]},
+        {"$ref": "#/definitions/parameter"},
+        {"type": "null"}
+      ]
+    },
+    "booleanInput": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {"type": "boolean"},
+            {"type": "string", "pattern": "^\\s*(?:[Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee])\\s*$"}
+          ]
+        },
+        {"$ref": "#/definitions/parameter"},
+        {"type": "null"}
+      ]
+    },
+    "stringInput": {"anyOf": [{"type": "string"}, {"$ref": "#/definitions/parameter"}, {"type": "null"}]},
+    "concreteValue": {
+      "if": {"type": "object"},
+      "then": {
+        "not": {"required": ["parameter", "units"]},
+        "additionalProperties": {"$ref": "#/definitions/concreteValue"}
+      },
+      "else": {"if": {"type": "array"}, "then": {"items": {"$ref": "#/definitions/concreteValue"}}}
+    },
+    "concreteModel": {
+      "type": "object",
+      "properties": {"custom_metadata": {}, "settings": {}},
+      "additionalProperties": {"$ref": "#/definitions/concreteValue"}
+    },
+    "modelShape": {"allOf": [{"$ref": "#/definitions/settings"}, {"$ref": "#/definitions/concreteModel"}]},
+    "mechanics": {
+      "type": "object",
+      "properties": {
+        "attachment_elastic_constant": {"$ref": "#/definitions/numberInput"},
+        "attachment_rate": {"$ref": "#/definitions/numberInput"},
+        "cell_BM_adhesion_strength": {"$ref": "#/definitions/numberInput"},
+        "cell_BM_repulsion_strength": {"$ref": "#/definitions/numberInput"},
+        "cell_cell_adhesion_strength": {"$ref": "#/definitions/numberInput"},
+        "cell_cell_repulsion_strength": {"$ref": "#/definitions/numberInput"},
+        "detachment_rate": {"$ref": "#/definitions/numberInput"},
+        "relative_maximum_adhesion_distance": {"$ref": "#/definitions/numberInput"},
+        "maximum_number_of_attachments": {"$ref": "#/definitions/integerInput"},
+        "cell_adhesion_affinities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"value": {"$ref": "#/definitions/numberInput"}, "name": {"$ref": "#/definitions/stringInput"}},
+            "additionalProperties": false
+          }
+        },
+        "options": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "chemotaxis": {
+      "type": "object",
+      "properties": {
+        "direction": {"$ref": "#/definitions/integerInput"},
+        "substrate": {"$ref": "#/definitions/stringInput"},
+        "enabled": {"$ref": "#/definitions/booleanInput"}
+      },
+      "additionalProperties": false
+    },
+    "advancedChemotaxis": {
+      "type": "object",
+      "properties": {
+        "enabled": {"$ref": "#/definitions/booleanInput"},
+        "normalize_each_gradient": {"$ref": "#/definitions/booleanInput"},
+        "chemotactic_sensitivities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"value": {"$ref": "#/definitions/numberInput"}, "substrate": {"$ref": "#/definitions/stringInput"}},
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "motilityOptions": {
+      "type": "object",
+      "properties": {
+        "enabled": {"$ref": "#/definitions/booleanInput"},
+        "use_2D": {"$ref": "#/definitions/booleanInput"},
+        "chemotaxis": {"$ref": "#/definitions/chemotaxis"},
+        "advanced_chemotaxis": {"$ref": "#/definitions/advancedChemotaxis"}
+      },
+      "additionalProperties": false
+    },
+    "motility": {
+      "type": "object",
+      "properties": {
+        "speed": {"$ref": "#/definitions/numberInput"},
+        "persistence_time": {"$ref": "#/definitions/numberInput"},
+        "migration_bias": {"$ref": "#/definitions/numberInput"},
+        "options": {"$ref": "#/definitions/motilityOptions"}
+      },
+      "additionalProperties": false
+    },
+    "mediumEvent": {
+      "type": "object",
+      "properties": {
+        "time": {"$ref": "#/definitions/numberInput"},
+        "fraction": {"$ref": "#/definitions/numberInput"},
+        "concentration": {"$ref": "#/definitions/numberInput"},
+        "substrate": {"$ref": "#/definitions/stringInput"},
+        "action": {"$ref": "#/definitions/stringInput"}
+      },
+      "additionalProperties": false
+    },
+    "boundaryEvent": {
+      "type": "object",
+      "properties": {
+        "time": {"$ref": "#/definitions/numberInput"},
+        "concentration": {"$ref": "#/definitions/numberInput"},
+        "substrate": {"$ref": "#/definitions/stringInput"},
+        "face": {"$ref": "#/definitions/stringInput"}
+      },
+      "additionalProperties": false
+    },
+    "insertion": {
+      "type": "object",
+      "properties": {
+        "time": {"$ref": "#/definitions/numberInput"},
+        "positions": {"$ref": "#/definitions/stringInput"},
+        "cells": {"type": "array", "items": {"$ref": "plates-v1.schema.json#/definitions/cell"}, "minItems": 1},
+        "defaults": {
+          "type": "object",
+          "properties": {"cell_type": {"$ref": "plates-v1.schema.json#/definitions/name"}},
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": ["time"],
+      "oneOf": [
+        {"required": ["positions"], "not": {"anyOf": [{"required": ["cells"]}, {"required": ["defaults"]}]}},
+        {"required": ["cells"], "not": {"required": ["positions"]}}
+      ]
+    },
+    "ruleset": {
+      "type": "object",
+      "properties": {
+        "version": {"$ref": "#/definitions/numberInput"},
+        "protocol": {"$ref": "#/definitions/stringInput"},
+        "format": {"$ref": "#/definitions/stringInput"},
+        "folder": {"$ref": "#/definitions/stringInput"},
+        "filename": {"$ref": "#/definitions/stringInput"},
+        "csv_data": {"$ref": "#/definitions/stringInput"},
+        "enabled": {"$ref": "#/definitions/booleanInput"}
+      },
+      "additionalProperties": false
+    },
+    "namedRate": {
+      "type": "object",
+      "properties": {"value": {"$ref": "#/definitions/numberInput"}, "name": {"$ref": "#/definitions/stringInput"}},
+      "additionalProperties": false
+    },
+    "secretion": {
+      "type": "object",
+      "properties": {
+        "secretion_rate": {"$ref": "#/definitions/numberInput"},
+        "secretion_target": {"$ref": "#/definitions/numberInput"},
+        "uptake_rate": {"$ref": "#/definitions/numberInput"},
+        "net_export_rate": {"$ref": "#/definitions/numberInput"},
+        "name": {"$ref": "#/definitions/stringInput"}
+      },
+      "additionalProperties": false
+    },
+    "cellInteractions": {
+      "type": "object",
+      "properties": {
+        "dead_phagocytosis_rate": {"$ref": "#/definitions/numberInput"},
+        "apoptotic_phagocytosis_rate": {"$ref": "#/definitions/numberInput"},
+        "necrotic_phagocytosis_rate": {"$ref": "#/definitions/numberInput"},
+        "other_dead_phagocytosis_rate": {"$ref": "#/definitions/numberInput"},
+        "attack_damage_rate": {"$ref": "#/definitions/numberInput"},
+        "attack_duration": {"$ref": "#/definitions/numberInput"},
+        "live_phagocytosis_rates": {"type": "array", "items": {"$ref": "#/definitions/namedRate"}},
+        "attack_rates": {"type": "array", "items": {"$ref": "#/definitions/namedRate"}},
+        "fusion_rates": {"type": "array", "items": {"$ref": "#/definitions/namedRate"}}
+      },
+      "additionalProperties": false
+    },
+    "phaseTransition": {
+      "type": "object",
+      "properties": {
+        "value": {"$ref": "#/definitions/numberInput"},
+        "start_index": {"$ref": "#/definitions/integerInput"},
+        "end_index": {"$ref": "#/definitions/integerInput"},
+        "fixed_duration": {"$ref": "#/definitions/booleanInput"}
+      },
+      "additionalProperties": false
+    },
+    "phaseDuration": {
+      "type": "object",
+      "properties": {
+        "value": {"$ref": "#/definitions/numberInput"},
+        "index": {"$ref": "#/definitions/integerInput"},
+        "erlang_stages": {"$ref": "#/definitions/integerInput"},
+        "fixed_duration": {"$ref": "#/definitions/booleanInput"}
+      },
+      "additionalProperties": false
+    },
+    "divisionProbabilities": {
+      "type": "object",
+      "properties": {
+        "enabled": {"$ref": "#/definitions/booleanInput"},
+        "probabilities": {"type": "array", "items": {"$ref": "#/definitions/namedRate"}}
+      },
+      "additionalProperties": false
+    },
+    "deathParameters": {
+      "type": "object",
+      "properties": {
+        "unlysed_fluid_change_rate": {"$ref": "#/definitions/numberInput"},
+        "lysed_fluid_change_rate": {"$ref": "#/definitions/numberInput"},
+        "cytoplasmic_biomass_change_rate": {"$ref": "#/definitions/numberInput"},
+        "nuclear_biomass_change_rate": {"$ref": "#/definitions/numberInput"},
+        "calcification_rate": {"$ref": "#/definitions/numberInput"},
+        "relative_rupture_volume": {"$ref": "#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "death": {
+      "type": "object",
+      "properties": {
+        "death_rate": {"$ref": "#/definitions/numberInput"},
+        "code": {"$ref": "#/definitions/integerInput"},
+        "name": {"$ref": "#/definitions/stringInput"},
+        "parameters": {"$ref": "#/definitions/deathParameters"},
+        "phase_transition_rates": {"type": "array", "items": {"$ref": "#/definitions/phaseTransition"}},
+        "transition_rates": {"type": "array", "items": {"$ref": "#/definitions/phaseTransition"}},
+        "phase_durations": {"type": "array", "items": {"$ref": "#/definitions/phaseDuration"}}
+      },
+      "additionalProperties": false
+    },
+    "distribution": {
+      "type": "object",
+      "properties": {
+        "min": {"$ref": "#/definitions/numberInput"},
+        "max": {"$ref": "#/definitions/numberInput"},
+        "mu": {"$ref": "#/definitions/numberInput"},
+        "sigma": {"$ref": "#/definitions/numberInput"},
+        "lower_bound": {"$ref": "#/definitions/numberInput"},
+        "upper_bound": {"$ref": "#/definitions/numberInput"},
+        "behavior": {"$ref": "#/definitions/stringInput"},
+        "type": {"$ref": "#/definitions/stringInput"},
+        "enabled": {"$ref": "#/definitions/booleanInput"},
+        "check_base": {"$ref": "#/definitions/booleanInput"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$ref": "#/definitions/completeModel"
+}

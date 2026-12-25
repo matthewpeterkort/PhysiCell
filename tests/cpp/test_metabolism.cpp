@@ -1,10 +1,14 @@
-#include "simulation/cell/atp_rates.h"
-#include "simulation/cell/metabolism.h"
-#include "simulation/cell/biology_updates.h"
-#include "simulation/field/buffer_equilibrium.h"
-#include "simulation/population/transport/biosynthesis_update.h"
-#include "simulation/population/phenotype/metabolic_fluxes.h"
-#include "simulation/population/transport/support_exchange.h"
+#include "simulation/cell/metabolism/carbon.h"
+#include "simulation/cell/metabolism/uptake.h"
+#include "simulation/cell/metabolism/volume.h"
+#include "simulation/mechanics/motion/guidance.h"
+#include "simulation/cell/metabolism/atp_rates.h"
+#include "simulation/cell/metabolism/oxidation.h"
+#include "simulation/cell/fate/cycle/response.h"
+#include "simulation/field/device/chemistry/buffer_equilibrium.h"
+#include "simulation/population/transport/supply/biosynthesis.h"
+#include "simulation/population/phenotype/metabolism/fluxes.h"
+#include "simulation/population/transport/membrane/support.h"
 
 #include <gtest/gtest.h>
 
@@ -302,4 +306,51 @@ TEST(Metabolism, ImplicitSupportUptakeUsesTheAvailableConcentrationBudget)
     EXPECT_NEAR(step.x, std::sqrt(2.0), 1e-6);
     EXPECT_NEAR(step.x + real(0.5) * step.flux, 2, 1e-6);
     EXPECT_EQ(solve_support_scalar(uptake, 0, real(0.5)).flux, 0);
+}
+
+TEST(CarrierExchange, FiniteReversibleSharedOccupancy)
+{
+    resident_membrane p{};
+    p.capacity = 2;
+    p.half = 1;
+    p.competitor_half = 1;
+    const auto initial = carrier_exchange_step(0, 1000, p, 0, 1, 0);
+    const auto crowded = carrier_exchange_step(0, 1000, p, 0, 1, 2);
+    EXPECT_NEAR(initial.flux, 1, 1e-6);
+    EXPECT_NEAR(crowded.flux, 0.5, 1e-6);
+    EXPECT_NEAR(carrier_exchange_step(0, 1000, p, 0, 100000, 0).flux, 2, 3e-5);
+    EXPECT_EQ(carrier_exchange_step(1, 1000, p, 1, 1, 0).flux, 0);
+    const auto inward = carrier_exchange_step(0, 1000, p, 1, 1, 0);
+    EXPECT_NEAR(inward.x, std::sqrt(6.0) - 2, 1e-6);
+    EXPECT_NEAR(inward.flux, inward.x, 1e-6);
+    const auto outward = carrier_exchange_step(1, 1000, p, 1, 0, 0);
+    EXPECT_LT(outward.flux, 0);
+    EXPECT_NEAR(1 + outward.flux, outward.x, 1e-6);
+}
+
+TEST(CarrierExchange, NamedCarriersSolveOneConcentration)
+{
+    resident_membrane membrane{};
+    membrane.carrier_count = 2;
+    const std::array carriers{primitives::membrane_carrier{2, 1, 0, 0},
+                              primitives::membrane_carrier{1, 2, 1, 1}};
+    const auto solve = [&](real amount, real external, real inhibitor) {
+        return primitives::multi_carrier_exchange_step(amount, 1000, membrane, carriers.data(),
+            1, external, [=](unsigned int) { return inhibitor; });
+    };
+    for (const real inhibitor : {real(0), real(3)})
+    {
+        const auto step = solve(0, 1, inhibitor);
+        const double x = step.x;
+        const double first = 2 * (1 - x) / (2 + x);
+        const double second = (1 - x) / (2 * (1 + double(inhibitor)) + 1 + x);
+        EXPECT_NEAR(step.flux, first + second, 1e-6);
+        EXPECT_NEAR(step.x, step.flux, 1e-6);
+    }
+    EXPECT_GT(solve(0, 1, 0).flux, solve(0, 1, 3).flux);
+    EXPECT_EQ(solve(1, 1, 0).flux, 0);
+    const auto outward = solve(1, 0, 0);
+    EXPECT_GT(outward.x, 0);
+    EXPECT_LT(outward.flux, 0);
+    EXPECT_NEAR(outward.x, 1 + outward.flux, 1e-6);
 }

@@ -1,8 +1,9 @@
-#include "simulation/cell/biology_updates.h"
+#include "simulation/cell/metabolism/volume.h"
+#include "simulation/cell/fate/cycle/response.h"
 #include "../phases.h"
-#include "biosynthesis_update.h"
-#include "buffer_update.h"
-#include "secretion.h"
+#include "simulation/population/transport/supply/biosynthesis.h"
+#include "simulation/population/transport/supply/buffer.h"
+#include "simulation/population/transport/supply/secretion.h"
 #include "simulation/spatial/bin_membership.h"
 #include "simulation/spatial/spatial_index.h"
 
@@ -116,6 +117,12 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
     auto& field = p.field;
     enqueue_LOD(&field, fixed_face_finalization::after_exchange);
     enqueue_vessel_exchange(field);
+    const auto react_half = [&] {
+        if (field.chemistry.enabled())
+            field.chemistry.advance(field.concentrations.data(), field.mesh.section(), field.liquid.capture().volume_ml,
+                                    0.5 * diffusion_dt);
+    };
+    react_half();
     const auto blocks = resident_blocks(p.work_rows);
     auto& diffusion = p.diffusion_index;
     auto* inputs = transport_secretion_scratch(p);
@@ -147,6 +154,7 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
     else
         enqueue_secretion<false>(p, diffusion_dt, inputs);
     exchange_metabolites(p, diffusion_dt);
+    react_half();
     enqueue_fixed_field_faces(field);
     if (p.view.atp_rates.enabled())
         field.devices.dispatch(p.cell_scope, blocks, [&](const ExecutionSpace& space, auto first, auto count) {

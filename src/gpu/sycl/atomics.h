@@ -46,6 +46,19 @@ KOKKOS_FUNCTION void claim_minimum(T* address, T value, bool distributed)
 }
 
 template<class T>
+KOKKOS_FUNCTION void accumulate(T* address, T value, bool distributed)
+{
+#ifdef __SYCL_DEVICE_ONLY__
+    if (distributed)
+    {
+        system_atomic<T>(*address).fetch_add(value);
+        return;
+    }
+#endif
+    Kokkos::atomic_add(address, value);
+}
+
+template<class T>
 KOKKOS_FUNCTION void raise_maximum(T* address, T value, bool distributed)
 {
 #ifdef __SYCL_DEVICE_ONLY__

@@ -1,4 +1,14 @@
-# Synthetic control based on the PBT025 parameter set in Li et al. (2026).
+# yaml-language-server: $schema=../../python/physicell/schemas/model-v1.schema.json
+# Synthetic built-in attack demo using the PBT025-inspired tissue and dosing inputs.
+# Attack, apoptosis and oxygen-response coefficients are illustrative, not fitted.
+cell_rules:
+  - protocol: CBHG
+    version: 3.0
+    format: csv
+    enabled: true
+    csv_data: |
+      cancer cell,oxygen,decreases,necrosis,0,5,4,0
+      cancer cell,damage,increases,apoptosis,0.1,1,4,0
 # Generate the input CSVs with examples/glioblastoma/prepare.py from the repository root.
 domain:
   x_min: -900
@@ -53,7 +63,8 @@ cell_definitions:
         phase_transition_rates:
           - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
       death:
-        - code: 100
+        - &apoptosis
+          code: 100
           name: apoptosis
           death_rate: 0
           phase_durations:
@@ -67,11 +78,11 @@ cell_definitions:
             relative_rupture_volume: 2.0
         - code: 101
           name: necrosis
-          death_rate: 0.0
-          phase_durations:
+          death_rate: 0.002777777777777778
+          phase_durations: &necrosis_durations
             - {index: 0, fixed_duration: true, value: 0}
             - {index: 1, fixed_duration: true, value: 86400}
-          parameters:
+          parameters: &necrosis_parameters
             unlysed_fluid_change_rate: 0.05
             lysed_fluid_change_rate: 0
             cytoplasmic_biomass_change_rate: 1.66667e-02
@@ -111,7 +122,7 @@ cell_definitions:
           uptake_rate: 10
           net_export_rate: 0
         - name: "immunostimulatory factor"
-          secretion_rate: 0
+          secretion_rate: 10
           secretion_target: 1
           uptake_rate: 0
           net_export_rate: 0
@@ -124,6 +135,13 @@ cell_definitions:
     ID: 1
     parent_type: "cancer cell"
     phenotype: &car_phenotype
+      death:
+        - *apoptosis
+        - code: 101
+          name: necrosis
+          death_rate: 0
+          phase_durations: *necrosis_durations
+          parameters: *necrosis_parameters
       cycle:
         code: 5
         name: live
@@ -166,6 +184,11 @@ cell_definitions:
           secretion_target: 1
           uptake_rate: 0
           net_export_rate: 0
+      cell_interactions:
+        attack_rates:
+          - {name: "cancer cell", value: 2}
+        attack_damage_rate: 1
+        attack_duration: 60
     custom_data:
       oncoprotein: {units: dimensionless, value: 0}
   - name: "immune cell IL13"
@@ -186,53 +209,3 @@ initial_conditions:
   cell_positions: {enabled: true, type: csv, folder: output/glioblastoma/input, filename: tumor.csv}
 cell_insertions:
   - {time: 0, positions: output/glioblastoma/input/dose.csv}
-extensions:
-  glioblastoma:
-    tumor:
-      type: "cancer cell"
-      oxygen: oxygen
-      stimulant: "immunostimulatory factor"
-      oncoprotein: oncoprotein
-      proliferation_threshold: 5
-      proliferation_saturation: 38
-      necrosis_threshold: 5
-      necrosis_max: 2.5
-      necrosis_rate: 0.002777777777777778
-      deterministic_necrosis: true
-      stimulant_secretion: 10
-      exchange_after_kill: phenotype_refresh
-    break_distance: 21.5
-    car_t_cells:
-      - type: "immune cell EGFR"
-        antigen: EGFR_antigen_level
-        antigen_threshold: 45
-        max_motile_occupancy: 8
-        direction_distribution: uniform_polar_angle
-        antigen_saturation: 100.0
-        min_attachment_distance: 14.0
-        max_attachment_distance: 18.0
-        attachment_rate: 2
-        kill_rate: 0.15
-        attachment_lifetime: 60
-      - type: "immune cell IL13"
-        antigen: IL13_antigen_level
-        antigen_threshold: 55
-        max_motile_occupancy: 8
-        direction_distribution: uniform_polar_angle
-        antigen_saturation: 100.0
-        min_attachment_distance: 14.0
-        max_attachment_distance: 18.0
-        attachment_rate: 2
-        kill_rate: 0.15
-        attachment_lifetime: 60
-      - type: "immune cell HER2"
-        antigen: HER2_antigen_level
-        antigen_threshold: 40
-        max_motile_occupancy: 8
-        direction_distribution: uniform_polar_angle
-        antigen_saturation: 100.0
-        min_attachment_distance: 14.0
-        max_attachment_distance: 18.0
-        attachment_rate: 2
-        kill_rate: 0.15
-        attachment_lifetime: 60

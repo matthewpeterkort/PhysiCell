@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "gpu/device_buffer.h"
 #include "gpu/multi_gpu/stripes.h"
 

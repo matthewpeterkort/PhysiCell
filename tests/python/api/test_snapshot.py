@@ -74,6 +74,19 @@ class TestSnapshot:
         path.write_text(json.dumps(self.meta))
         return Snapshot(path)
 
+    def test_projected_flux_totals_include_omitted_extent(self):
+        totals = {"spheroid.readout": {"rate_fmol_per_min": 1.0, "extent_fmol": 2.5}}
+        self.meta.update(schema_version=5, resident_flux_totals=totals)
+        self.meta["cells"]["columns"][-1]["name"] = "chemical_rate_spheroid.readout"
+        frame = self.snapshot()
+        assert frame.flux_totals() == totals
+        assert frame.cell_column("chemical_rate_spheroid.readout").sum() == 1
+        with pytest.raises(KeyError):
+            frame.cell_column("chemical_extent_spheroid.readout")
+        totals.clear()
+        with pytest.raises(ValueError, match="missing total"):
+            self.snapshot()
+
     @pytest.mark.parametrize("schema", [1, 4])
     def test_glucose_report(self, schema):
         self.meta.update(schema_version=schema, simulation_time=0)

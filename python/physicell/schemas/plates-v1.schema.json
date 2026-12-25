@@ -1,0 +1,291 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PhysiCell experiment plates v1",
+  "description": "Authoring contract for named plates and starting cells in studies and native models.",
+  "type": "object",
+  "properties": {
+    "profiles": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"type": "string"},
+          {
+            "type": "object",
+            "properties": {
+              "settings": {"type": "object", "properties": {"initial_conditions": {"$ref": "#/definitions/initialConditions"}}}
+            }
+          }
+        ]
+      }
+    },
+    "plates": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/definitions/name"},
+      "additionalProperties": {"$ref": "#/definitions/plate"}
+    },
+    "records": {"type": "object", "additionalProperties": {"$ref": "#/definitions/record"}}
+  },
+  "definitions": {
+    "record": {
+      "type": "object",
+      "properties": {
+        "protocol": {"$ref": "#/definitions/protocolInput"},
+        "common": {"$ref": "#/definitions/arm"},
+        "arms": {"type": "object", "additionalProperties": {"$ref": "#/definitions/arm"}},
+        "initial_conditions": {"$ref": "#/definitions/initialConditions"}
+      }
+    },
+    "name": {"type": "string", "pattern": "^[^,\\r\\n\\u0000]*[^,\\s\\u0000][^,\\r\\n\\u0000]*$"},
+    "number": {
+      "x-native-token-characters": "0123456789+-.eE",
+      "anyOf": [
+        {"type": "number"},
+        {"type": "string", "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"}
+      ]
+    },
+    "cell": {
+      "type": "object",
+      "properties": {
+        "position_um": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/number"},
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Cell center as x, y, and z coordinates in micrometers.",
+          "x-native-kind": "coordinates"
+        },
+        "cell_type": {
+          "allOf": [{"$ref": "#/definitions/name"}],
+          "description": "Name of the cell definition.",
+          "x-native-kind": "cell_type"
+        },
+        "phase_index": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Index of the starting phase in the cell type's cycle.",
+          "x-native-kind": "scalar",
+          "x-native-label": "phase_index"
+        },
+        "phase_elapsed_min": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Time already spent in the starting phase, in minutes.",
+          "x-native-kind": "scalar",
+          "x-native-label": "phase_elapsed"
+        },
+        "volume_um3": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial total cell volume in cubic micrometers.",
+          "x-native-kind": "scalar",
+          "x-native-label": "volume"
+        },
+        "motility_angle_rad": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Starting motility angle in the xy plane, from +x towards +y in radians, in [0, 2π).",
+          "x-native-kind": "scalar",
+          "x-native-label": "motility_angle_rad"
+        },
+        "plate_area_um2": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial cell contact area in square micrometers.",
+          "x-native-kind": "scalar",
+          "x-native-label": "plate_area_um2"
+        },
+        "plate_traction_pN": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial scalar basal contractile load of an attached cell, in pN.",
+          "x-native-kind": "scalar",
+          "x-native-label": "plate_traction_pN"
+        },
+        "plate_gap_um": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial gap above the plate floor in micrometers.",
+          "x-native-kind": "scalar",
+          "x-native-label": "plate_gap_um"
+        },
+        "plate_attached": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial plate attachment flag. Supply 0 or 1.",
+          "x-native-kind": "scalar",
+          "x-native-label": "plate_attached"
+        },
+        "replication_fraction": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial fraction of the replication target completed.",
+          "x-native-kind": "scalar",
+          "x-native-label": "replication_fraction"
+        },
+        "dna_lesions": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial total DNA lesion count.",
+          "x-native-kind": "scalar",
+          "x-native-label": "dna_lesions"
+        },
+        "chromosome_units": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial chromosome group count.",
+          "x-native-kind": "scalar",
+          "x-native-label": "chromosome_units"
+        },
+        "unattached_units": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial count of unattached chromosome groups.",
+          "x-native-kind": "scalar",
+          "x-native-label": "unattached_units"
+        },
+        "merotelic_units": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial count of merotelic chromosome groups.",
+          "x-native-kind": "scalar",
+          "x-native-label": "merotelic_units"
+        },
+        "dna_nucleotide_fmol": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial DNA-bound nucleotide amount in femtomoles.",
+          "x-native-kind": "scalar",
+          "x-native-label": "dna_nucleotide_fmol"
+        },
+        "dna_analog_fmol": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial DNA-bound analog amount in femtomoles.",
+          "x-native-kind": "scalar",
+          "x-native-label": "dna_analog_fmol"
+        },
+        "pools_fmol": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/definitions/name"},
+          "additionalProperties": {"$ref": "#/definitions/number"},
+          "description": "Initial intracellular amounts in femtomoles, keyed by species.",
+          "x-native-kind": "group",
+          "x-native-label": "pool_fmol."
+        },
+        "lesions_by_class": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/definitions/name"},
+          "additionalProperties": {"$ref": "#/definitions/number"},
+          "description": "Initial lesion counts keyed by lesion class.",
+          "x-native-kind": "group",
+          "x-native-label": "dna_lesions."
+        },
+        "behaviors": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/definitions/name"},
+          "additionalProperties": {"$ref": "#/definitions/number"},
+          "description": "Per-cell behavior or custom scalar overrides keyed by their native names.",
+          "x-native-kind": "group",
+          "x-native-label": ""
+        }
+      },
+      "required": ["position_um"],
+      "additionalProperties": false
+    },
+    "plate": {
+      "type": "object",
+      "properties": {
+        "defaults": {
+          "type": "object",
+          "properties": {"cell_type": {"$ref": "#/definitions/name"}},
+          "additionalProperties": false
+        },
+        "cells": {"type": "array", "items": {"$ref": "#/definitions/cell"}}
+      },
+      "required": ["cells"],
+      "additionalProperties": false,
+      "if": {"not": {"required": ["defaults"], "properties": {"defaults": {"required": ["cell_type"]}}}},
+      "then": {"properties": {"cells": {"items": {"required": ["cell_type"]}}}}
+    },
+    "FounderField": {
+      "type": "object",
+      "properties": {
+        "unit": {"type": "string"},
+        "evidence": {"type": "string"},
+        "mean": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+        "cv": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+        "zero_fraction": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+        "compartment_volume_um3_column": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+      },
+      "required": ["unit", "evidence"],
+      "additionalProperties": false
+    },
+    "positions": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "string", "minLength": 1, "description": "Path to an external positions CSV."},
+        {
+          "type": "object",
+          "properties": {
+            "plate": {
+              "allOf": [{"$ref": "#/definitions/name"}],
+              "description": "Name of a plate defined in the experiment file."
+            }
+          },
+          "required": ["plate"],
+          "additionalProperties": false
+        },
+        {"$ref": "#/definitions/plate"},
+        {
+          "type": "object",
+          "properties": {
+            "distribution": {"const": "asynchronous"},
+            "cell_type": {"$ref": "#/definitions/name"},
+            "seed": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+            "g1_min": {"type": "number", "exclusiveMinimum": 0},
+            "s_min": {"type": "number", "exclusiveMinimum": 0},
+            "reserve_min": {"type": "number", "minimum": 0},
+            "edge_margin_um": {"type": "number", "minimum": 0},
+            "mesh_multipliers": {"type": "array", "items": {"type": "integer", "minimum": 1}, "contains": {"const": 1}},
+            "lognormal_pools": {
+              "type": "object",
+              "additionalProperties": {"$ref": "#/definitions/FounderField"}
+            }
+          },
+          "required": ["distribution", "cell_type", "seed", "g1_min", "s_min", "reserve_min", "edge_margin_um", "mesh_multipliers"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"csv_data": {"type": "string", "minLength": 1}},
+          "required": ["csv_data"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "protocol": {
+      "type": "object",
+      "properties": {
+        "positions": {"$ref": "#/definitions/positions"},
+        "plated_cells": {"type": "integer", "minimum": 0},
+        "replicate_inputs": {
+          "type": "object",
+          "additionalProperties": {"type": "object", "properties": {"positions": {"$ref": "#/definitions/positions"}}}
+        }
+      }
+    },
+    "protocolInput": {"oneOf": [{"$ref": "#/definitions/protocol"}, {"type": "string", "minLength": 1}]},
+    "arm": {"type": "object", "properties": {"protocol": {"$ref": "#/definitions/protocolInput"}}},
+    "initialConditions": {
+      "type": "object",
+      "properties": {
+        "cell_positions": {
+          "type": "object",
+          "if": {"required": ["cells"]},
+          "then": {
+            "type": "object",
+            "properties": {
+              "enabled": {"anyOf": [{"type": "boolean"}, {"enum": ["true", "True", "TRUE", "false", "False", "FALSE"]}]},
+              "defaults": {
+                "type": "object",
+                "properties": {"cell_type": {"$ref": "#/definitions/name"}},
+                "additionalProperties": false
+              },
+              "cells": {"type": "array", "items": {"$ref": "#/definitions/cell"}}
+            },
+            "required": ["cells"],
+            "additionalProperties": false,
+            "if": {"not": {"required": ["defaults"], "properties": {"defaults": {"required": ["cell_type"]}}}},
+            "then": {"properties": {"cells": {"items": {"required": ["cell_type"]}}}}
+          }
+        }
+      }
+    }
+  },
+  "allOf": [{"$ref": "#/definitions/record"}]
+}

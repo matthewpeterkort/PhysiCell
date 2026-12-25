@@ -2,4 +2,3 @@ include Makefile
 recursive-include make *.mk
 include python/native/pyproject.toml python/native/setup.py
 recursive-include src *.cpp *.h
-recursive-include extensions *.cpp *.h

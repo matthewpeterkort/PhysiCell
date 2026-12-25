@@ -1,6 +1,6 @@
-#include "output/snapshot_cells.h"
-#include "simulation/population_snapshot.h"
-#include "output/snapshot_projection.h"
+#include "io/snapshot/snapshot_cells.h"
+#include "simulation/population/snapshot.h"
+#include "io/snapshot/snapshot_projection.h"
 
 #include <array>
 #include <gtest/gtest.h>

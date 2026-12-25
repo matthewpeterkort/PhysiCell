@@ -1,0 +1,62 @@
+#pragma once
+
+#include "simulation/mechanics/population/mechanics.h"
+
+#include <type_traits>
+
+namespace BioFVM
+{
+void add_sheet_forces(gpu_resident_cells& p, real dt);
+void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
+                               const gpu_motion_step& motion, real mechanics_dt);
+void advance_linked_mechanics(gpu_resident_cells& p, unsigned int blocks, const resident_pair_view& view,
+                              const gpu_motion_step& motion, real mechanics_dt);
+
+template<class Launch>
+void with_contact_observation(const resident_view& view, Launch launch)
+{
+    if (view.rule_state.observes_contacts() || view.chemistry.membrane_contacts)
+        launch(std::true_type{});
+    else
+        launch(std::false_type{});
+}
+
+template<class Launch>
+void with_pair_parameters(const resident_view& view, Launch launch)
+{
+    if (view.affinity_profiles || view.rule_program.changes_pair_strengths)
+        launch(std::true_type{});
+    else
+        launch(std::false_type{});
+}
+
+template<bool implicit, bool dynamic_parameters, class Geometry>
+void launch_mechanics(gpu_resident_cells& p, unsigned int blocks, const Geometry& geometry,
+                      const gpu_motion_step& motion, real mechanics_dt)
+{
+    auto& field = p.field;
+    with_contact_observation(p.view,
+        [&](auto observe)
+        {
+            const auto launch = [&](auto attack)
+            {
+                field.devices.dispatch(
+                    p.cell_scope, blocks,
+                    [&](const ExecutionSpace& space, auto first, auto count)
+                    {
+                        resident_mechanics<implicit,
+                                           decltype(observe)::value, decltype(attack)::value, dynamic_parameters>(
+                            space, static_cast<std::size_t>(count) * resident_block, first, p.view, geometry,
+                            p.velocities.data(), p.contact_counts, field.concentrations.data(), field.p.nx,
+                            field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
+                            p.interaction_events.data(), p.interaction_claims.data(), p.interaction_keys.data(),
+                            p.moved_slots, motion);
+                    });
+            };
+            if constexpr (!implicit)
+                if (p.rule_driven_attacks)
+                    return launch(std::true_type{});
+            launch(std::false_type{});
+        });
+}
+} // namespace BioFVM

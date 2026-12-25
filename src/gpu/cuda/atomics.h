@@ -42,6 +42,19 @@ KOKKOS_FUNCTION void claim_minimum(T* address, T value, bool distributed)
 }
 
 template<class T>
+KOKKOS_FUNCTION void accumulate(T* address, T value, bool distributed)
+{
+#ifdef __CUDA_ARCH__
+    if (distributed)
+    {
+        atomicAdd_system(address, value);
+        return;
+    }
+#endif
+    Kokkos::atomic_add(address, value);
+}
+
+template<class T>
 KOKKOS_FUNCTION void raise_maximum(T* address, T value, bool distributed)
 {
 #ifdef __CUDA_ARCH__

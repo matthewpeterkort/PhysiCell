@@ -1,9 +1,9 @@
 #include "phases.h"
-#include "simulation/population_setup.h"
+#include "simulation/population/setup_data.h"
 #include "storage/column_setup.h"
-#include "mechanics/mechanics_setup.h"
-#include "storage/profile_setup.h"
-#include "seeding.h"
+#include "simulation/mechanics/population/mechanics_setup.h"
+#include "simulation/population/storage/profiles/setup.h"
+#include "simulation/population/lifecycle/seeding/initialize.h"
 
 #include <algorithm>
 #include <array>
@@ -52,8 +52,16 @@ static population_plan configure_population(gpu_resident_cells& p,
     if (count > capacity || capacity == 0)
         throw std::invalid_argument("Invalid resident population capacity");
     p.motion = initial.motion;
+    p.sheet = initial.sheet;
+    p.coating = initial.coating;
     p.spacing = initial.spacing;
+    p.spacing.section = p.field.mesh.section();
     p.voxel_volume = initial.voxel_volume;
+    p.sample_clearance = !initial.plate.empty() && p.field.column.layered() &&
+        (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& t) { return t.vertical || t.initial_gap_um > 0; }) ||
+         std::any_of(initial.measurements.begin(), initial.measurements.end(), [](const auto& m) {
+             return m.quantity == measured_quantity::plate_gap && m.value > 0;
+         }));
     p.types_count = static_cast<unsigned int>(initial.types.size());
     p.capture_contacts = initial.observation.snapshots;
     p.compact_snapshots = initial.observation.compact;
@@ -67,8 +75,7 @@ static population_plan configure_population(gpu_resident_cells& p,
             return cell.attachment_limit != 0 && initial.types[cell.type].attach_rate > 0.0;
         }));
     p.generic_spring_forces = automatic_springs || (initial.springs_enabled && initial.attacks_enabled);
-    p.ordered_contacts = initial.extensions.needs.spring_degree != 0;
-    const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled || p.ordered_contacts)
+    const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled)
         ? initial.spring_degree : 0u;
     const bool linked_mechanics = initial.linked_mechanics();
     p.implicit_mechanics_bins = initial.stencil_size == 0;
@@ -93,7 +100,7 @@ static void reserve_relationships(gpu_resident_cells& p, const Population_Setup&
         p.spring_targets.reserve(edges);
         if (plan.automatic_springs)
             p.detachments.reserve(edges);
-        if (int(plan.automatic_springs) + int(initial.attacks_enabled) + int(p.ordered_contacts) > 1)
+        if (plan.automatic_springs && initial.attacks_enabled)
             p.spring_owners.reserve(edges);
     }
     if (initial.attacks_enabled)
@@ -101,6 +108,8 @@ static void reserve_relationships(gpu_resident_cells& p, const Population_Setup&
         p.attacks.reserve(capacity);
         p.attack_index.reserve(capacity);
     }
+    if (!initial.plate.empty() && initial.plate.front().vertical)
+        p.contact_axial = p.columns.allocate<axial_extent>(capacity);
     if (p.capture_contacts)
     {
         p.contact_counts = p.columns.allocate<unsigned int>(capacity, initial.host_columns);
@@ -184,6 +193,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .volumes = volumes,
         .locations = locations,
         .frame = initial.motion.diffusion_grid.frame,
+        .coating = initial.coating,
         .heads = p.heads.data(),
         .tails = p.tails.data(),
         .members = p.members.data(),
@@ -332,12 +342,12 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.observation.phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
-    configure_resident_extensions(p, initial.extensions);
     initialize_membership(p, initial, plan);
 
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
     p.view = initialize_columns(p, initial, plan, types, needs);
+    p.view.well = p.field.mesh.boundary();
     p.view.fibers = p.field.fibers.data();
     p.rule_driven_attacks = initial.rule_program.changes_attack_rates;
     if (initial.rule_program.rate_width && initial.observation.snapshots)
@@ -377,7 +387,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
         std::clog << "CUDA population source " << (initial.generated_per_type ? "generated" : "imported")
                   << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
                   << " rate_columns "
-                  << std::count(needs.mutable_rates.begin(), needs.mutable_rates.end(), true) << '\n';
+                  << needs.rate_column_count() << '\n';
         std::clog << "CUDA scratch spatial_bytes " << p.spatial_scratch.capacity()
                   << " voxel_sort_workspace_bytes " << p.voxel_sort.bytes()
                   << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity) << '\n';

@@ -147,7 +147,7 @@ def check_removal_order(directory):
     print("Ordered removal chains and simultaneous division passed")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def fp32():
     report = subprocess.run(
         [ROOT / "project_gpu", "--validate", SOURCE], cwd=ROOT, text=True, capture_output=True, check=True
@@ -155,7 +155,7 @@ def fp32():
     return report.stdout.rstrip().endswith("(fp32)")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def scalar(fp32):
     if fp32:
         return lambda value: struct.unpack("f", struct.pack("f", value))[0]
@@ -175,6 +175,7 @@ def test_initial_conditions(tmp_path, scalar):
         assert count == 8
         assert read_column(initial_gpu, "ID", snapshot="initial") == tuple(range(8))
         if case == "seed-v2":
+            assert read_column(initial_gpu, "total_volume", snapshot="initial")[7] == 3000
             assert read_column(initial_gpu, "sample")[6] == 8.0
             assert read_column(initial_gpu, "migration_speed")[-2:] == (scalar(0.31), scalar(0.41))
             assert read_column(initial_gpu, "secretion_rates")[6] == 3.125
@@ -318,7 +319,7 @@ def test_volume_rule_drives_substrate_uptake(tmp_path):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"]["max_time"] = "0.25"
     model["save"]["folder"] = str(tmp_path / "output")
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,0,spheroid\n")
     model["user_parameters"]["number_of_cells"]["value"] = "0"
     model["cell_definitions"][0]["phenotype"]["secretion"][0].update(uptake_rate="0", secretion_rate="0")
@@ -339,7 +340,7 @@ def test_rule_expands_mechanics_contact_search(tmp_path, width):
     model["options"]["gpu_mechanics_bin_width"] = width
     output = tmp_path / "output"
     model["save"]["folder"] = str(output)
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text("x,y,z,type\n-15,0,0,spheroid\n35,0,0,spheroid\n")
     model["user_parameters"]["number_of_cells"]["value"] = "0"
     set_rules(model, tmp_path, "spheroid,volume,increases,relative maximum adhesion distance,8,1,1,0\n")
@@ -368,9 +369,9 @@ def test_planar_model(tmp_path, generated):
     phenotype["motility"]["options"]["enabled"] = "true"
     phenotype["motility"]["persistence_time"] = "0.1"
 
-    positions = model["initial_conditions"]["cell_positions"]
-    positions["enabled"] = str(not generated).lower()
-    positions["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(
+        enabled=not generated, filename=str(tmp_path / "cells.csv")
+    )
     (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,17,spheroid\n")
     model["user_parameters"]["number_of_cells"]["value"] = "1" if generated else "0"
     insertion = tmp_path / "insert.csv"
@@ -398,7 +399,7 @@ def test_rules_read_cell_signals(tmp_path, behavior):
     model["overall"].update(max_time="0.375", dt_phenotype="0.125", dt_mechanics="0.125")
     output = tmp_path / "output"
     model["save"]["folder"] = str(output)
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     target = model["cell_definitions"][0]
     for name in ("cell_cell_adhesion_strength", "cell_cell_repulsion_strength"):
         target["phenotype"]["mechanics"][name] = "0"
@@ -449,7 +450,7 @@ def test_immovable_cells_observe_contact_rules(tmp_path, bin_width):
     model["options"]["gpu_mechanics_bin_width"] = bin_width
     output = tmp_path / "output"
     model["save"]["folder"] = str(output)
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text(
         "x,y,z,type,is_movable\n0,0,0,spheroid,0\n5,0,0,spheroid,1\n65,0,0,spheroid,0\n"
     )

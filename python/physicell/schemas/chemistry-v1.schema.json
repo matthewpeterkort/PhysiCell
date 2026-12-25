@@ -1,0 +1,534 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PhysiCell chemistry configuration v1",
+  "definitions": {
+    "IntracellularChemistry": {
+      "type": "object",
+      "properties": {
+        "species": {"type": "array", "items": {"$ref": "#/definitions/IntracellularSpecies"}},
+        "reactions": {"type": "array", "items": {"$ref": "#/definitions/IntracellularReaction"}},
+        "substeps": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "replication": {"anyOf": [{"$ref": "#/definitions/Replication"}, {"type": "null"}]},
+        "dna_damage": {"anyOf": [{"$ref": "#/definitions/DNADamage"}, {"type": "null"}]},
+        "lesion_classes": {"type": "array", "items": {"$ref": "#/definitions/LesionClass"}},
+        "molecular_checkpoint": {"anyOf": [{"$ref": "#/definitions/MolecularCheckpoint"}, {"type": "null"}]},
+        "intrinsic_apoptosis": {"anyOf": [{"$ref": "#/definitions/IntrinsicApoptosis"}, {"type": "null"}]},
+        "record_fluxes": {"$ref": "model-v1.schema.json#/definitions/booleanInput"},
+        "division_partition": {"type": "array", "items": {"$ref": "#/definitions/DivisionPartition"}},
+        "chromatin": {"type": "array", "items": {"$ref": "#/definitions/ChromatinLocus"}},
+        "gene_expression": {"type": "array", "items": {"$ref": "#/definitions/GeneExpression"}},
+        "mitosis": {"anyOf": [{"$ref": "#/definitions/Mitosis"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "IntracellularSpecies": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "substrate": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "initial_fmol": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "inventory": {"type": "object", "additionalProperties": {"$ref": "model-v1.schema.json#/definitions/numberInput"}},
+        "compartment": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {"enum": ["cell", "nucleus", "cytoplasm"]},
+                {"$ref": "model-v1.schema.json#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            },
+            {"type": "null"}
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "IntracellularReaction": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "reactants": {"type": "object", "additionalProperties": {"$ref": "model-v1.schema.json#/definitions/numberInput"}},
+        "products": {"type": "object", "additionalProperties": {"$ref": "model-v1.schema.json#/definitions/numberInput"}},
+        "law": {
+          "anyOf": [
+            {"enum": ["constant", "first_order", "saturation", "mass_action", "enzyme", "permeation"]},
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        },
+        "rate": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "driver": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "half_mM": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "inhibitor": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "catalyst": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "inhibition_half_mM": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "area_um2": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "external": {"$ref": "model-v1.schema.json#/definitions/booleanInput"},
+        "phase": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/integerInput"}, {"type": "null"}]},
+        "generation": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/integerInput"}, {"type": "null"}]},
+        "cycle_state": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {"enum": ["quiescent", "cycling"]},
+                {"$ref": "model-v1.schema.json#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            },
+            {"type": "null"}
+          ]
+        },
+        "regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "ReactionRegulator": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "species",
+                "substrate",
+                "pressure",
+                "replication_stress",
+                "dna_damage",
+                "lesion",
+                "stalled_forks",
+                "inherited_loci",
+                "membrane_contacts",
+                "maintenance_shortfall",
+                "basal_traction",
+                "unattached_units",
+                "chromosome_imbalance",
+                "missegregated_units"
+              ]
+            },
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        },
+        "name": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "effect": {
+          "anyOf": [
+            {"enum": ["activate", "inhibit"]},
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        },
+        "half": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "units": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "hill": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "Replication": {
+      "type": "object",
+      "properties": {
+        "phase": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "exit_phase": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "nucleotide": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "target_fmol": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "rate_fmol_per_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "forks": {"anyOf": [{"$ref": "#/definitions/ReplicationForks"}, {"type": "null"}]},
+        "analog": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "analog_weight": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "stress_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "shortage_stress_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "repair_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "arrest_threshold": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "recovery_threshold": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "death_rate_per_stress": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial_progress": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial_stress": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "ReplicationForks": {
+      "type": "object",
+      "properties": {
+        "entry_phase": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "licensed_origins": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "template_bp": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "nucleotides_per_bp": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "speed_bp_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "stall_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "restart_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial_fired_origins": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "licensing_kinase": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "early_kinase": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "late_kinase": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "phosphorylation_per_mM_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "dephosphorylation_per_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "initial_phosphorylated": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "early_firing_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "late_firing_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "stall_per_analog": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "collapse_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "bp_per_collapse": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "gap_fill_bp_per_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "daughter_fraction": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "origin_licensing": {"anyOf": [{"$ref": "#/definitions/OriginLicensing"}, {"type": "null"}]},
+        "firing_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "max_concurrent_forks": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/integerInput"}, {"type": "null"}]},
+        "additional_nucleotides_per_bp": {
+          "anyOf": [
+            {"type": "object", "additionalProperties": {"$ref": "model-v1.schema.json#/definitions/numberInput"}},
+            {"type": "null"}
+          ]
+        },
+        "restart_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "collapse_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "recovery": {"anyOf": [{"$ref": "#/definitions/ForkRecovery"}, {"type": "null"}]},
+        "dormant_origins": {"anyOf": [{"$ref": "#/definitions/DormantOrigins"}, {"type": "null"}]},
+        "label_at_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "polymerase": {"anyOf": [{"$ref": "#/definitions/ForkPolymerase"}, {"type": "null"}]},
+        "tolerance": {"anyOf": [{"$ref": "#/definitions/ForkTolerance"}, {"type": "null"}]},
+        "repriming": {"anyOf": [{"$ref": "#/definitions/ForkRepriming"}, {"type": "null"}]},
+        "remodeling": {"anyOf": [{"$ref": "#/definitions/ForkRemodeling"}, {"type": "null"}]},
+        "cleavage": {"anyOf": [{"$ref": "#/definitions/ForkCleavage"}, {"type": "null"}]},
+        "termination": {"anyOf": [{"$ref": "#/definitions/ForkTermination"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "OriginLicensing": {
+      "type": "object",
+      "properties": {
+        "free_helicase": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "loaded_helicase": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "helicases_per_origin": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "minimum_loaded_origins": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "limit_loading": {"$ref": "model-v1.schema.json#/definitions/booleanInput"}
+      },
+      "additionalProperties": false
+    },
+    "ForkRecovery": {
+      "type": "object",
+      "properties": {
+        "shortage_restart_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "shortage_collapse_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "analog_repair_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "analog_collapse_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "excised_analog": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "repair_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "DormantOrigins": {
+      "type": "object",
+      "properties": {
+        "kinase": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "sites_per_stalled_fork": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "firing_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "ForkPolymerase": {
+      "type": "object",
+      "properties": {
+        "enzyme": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "nucleotide_km_mM": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "analog_km_mM": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "nucleotide_kcat_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "analog_kcat_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "ForkTolerance": {
+      "type": "object",
+      "properties": {
+        "polymerase": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "bound_polymerase": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "recruitment_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "release_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "tract_bp": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "speed_bp_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "extension_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "handoff_per_mM_min": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "ForkRepriming": {
+      "type": "object",
+      "properties": {
+        "primase": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "fill_enzyme": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "recruitment_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "gap_bp": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "fill_bp_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "exit_policy": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "ForkRemodeling": {
+      "type": "object",
+      "properties": {
+        "remodeler": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "restorer": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "protector": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "bound_protector": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "nuclease": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "energy_pool": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "spent_energy_pool": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "reversal_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "restore_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "binding_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "release_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "collapse_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "degradation_bp_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "accessible_bp": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "atp_per_reversal": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "atp_per_restoration": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "nuclease_turnover_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "obstruction": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "products": {"type": "object", "additionalProperties": {"$ref": "model-v1.schema.json#/definitions/stringInput"}},
+        "regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "ForkCleavage": {
+      "type": "object",
+      "properties": {
+        "nuclease": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "rate_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "turnover_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "ForkTermination": {
+      "type": "object",
+      "properties": {
+        "extension_nt": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "extension_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "DNADamage": {
+      "type": "object",
+      "properties": {
+        "lesion_class": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "lesions_per_collapse": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial_lesions": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "lesions_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "repair_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "synthesis_lesions_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "analog_lesions_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "shortage_lesions_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "daughter_fraction": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "induction_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "repair_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "LesionClass": {
+      "type": "object",
+      "properties": {
+        "lesion_class": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "lesions_per_collapse": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial_lesions": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "lesions_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "repair_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "synthesis_lesions_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "analog_lesions_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "shortage_lesions_per_fmol": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "daughter_fraction": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "induction_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "repair_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "lesions_per_cleavage": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "repair_routes": {"type": "array", "items": {"$ref": "#/definitions/LesionRepair"}}
+      },
+      "additionalProperties": false
+    },
+    "LesionRepair": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "enzyme": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "rate_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "turnover_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "phase": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/integerInput"}, {"type": "null"}]},
+        "energy_pool": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "spent_energy_pool": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/stringInput"}, {"type": "null"}]},
+        "energy_per_lesion": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "MolecularCheckpoint": {
+      "type": "object",
+      "properties": {
+        "phase": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "next_phase": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "activity": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "pause_mM": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "resume_mM": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "commit_mM": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "mode": {
+          "anyOf": [
+            {"enum": ["molecular", "gated_clock"]},
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "IntrinsicApoptosis": {
+      "type": "object",
+      "properties": {
+        "pore": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "mitochondrial_c": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "cytosolic_c": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "apaf": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "loaded_apaf": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "pro9": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "active9": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "pro3": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "active3": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "mitochondrial_fraction": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "cytosolic_fraction": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "conductance_um3_per_pore_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "assembly_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "activation9_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "activation3_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "apaf_subunits": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "cleavage_target": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "cleavage_per_mM_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "mode": {
+          "anyOf": [
+            {"enum": ["observe", "last_site_cleavage"]},
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        },
+        "target_sites": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/integerInput"}, {"type": "null"}]},
+        "pore_counting": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {"enum": ["continuous", "whole", "stochastic"]},
+                {"$ref": "model-v1.schema.json#/definitions/parameter"},
+                {"type": "null"}
+              ]
+            },
+            {"type": "null"}
+          ]
+        },
+        "caspase9_timer": {"anyOf": [{"$ref": "#/definitions/Caspase9Timer"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "Caspase9Timer": {
+      "type": "object",
+      "properties": {
+        "released9": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "release_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "DivisionPartition": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "pools": {"type": "array", "items": {"$ref": "model-v1.schema.json#/definitions/stringInput"}},
+        "fraction": {"anyOf": [{"$ref": "model-v1.schema.json#/definitions/numberInput"}, {"type": "null"}]},
+        "shares": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": {"$ref": "model-v1.schema.json#/definitions/numberInput"}}
+        },
+        "mode": {
+          "anyOf": [
+            {"enum": ["fixed_fraction", "empirical", "binomial"]},
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        },
+        "orientation": {
+          "anyOf": [{"enum": ["random_sister"]}, {"$ref": "model-v1.schema.json#/definitions/parameter"}, {"type": "null"}]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChromatinLocus": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "transcription": {"type": "array", "items": {"$ref": "model-v1.schema.json#/definitions/stringInput"}},
+        "initial_accessible": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial_reversible": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial_persistent": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "write_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "lock_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "reopen_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "erase_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "accessible_output": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "reversible_output": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "persistent_output": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "maintenance": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "writer": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "eraser": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}}
+      },
+      "additionalProperties": false
+    },
+    "GeneExpression": {
+      "type": "object",
+      "properties": {
+        "transcript": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "synthesis": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "decay": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "initial_molecules": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "on_rate_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "off_rate_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "initial": {
+          "anyOf": [
+            {"enum": ["on", "off", "stationary"]},
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        },
+        "daughter": {
+          "anyOf": [
+            {"enum": ["inherit", "stationary"]},
+            {"$ref": "model-v1.schema.json#/definitions/parameter"},
+            {"type": "null"}
+          ]
+        },
+        "daughter_fraction": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
+    "Mitosis": {
+      "type": "object",
+      "properties": {
+        "phase": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "reference_units": {"$ref": "model-v1.schema.json#/definitions/integerInput"},
+        "attachment_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "detachment_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "merotelic_probability": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "correction_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "nondisjunction_probability": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "daughter_gain_probability": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "cytokinesis_failure_probability": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "attachment_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "merotely_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "correction_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "failure_regulators": {"type": "array", "items": {"$ref": "#/definitions/ReactionRegulator"}},
+        "slippage": {"anyOf": [{"$ref": "#/definitions/MitoticSlippage"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "MitoticSlippage": {
+      "type": "object",
+      "properties": {
+        "cyclin": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
+        "below_mM": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

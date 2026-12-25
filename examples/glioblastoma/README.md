@@ -1,5 +1,7 @@
 # Glioblastoma and CAR T cells in 3D
 
+The current YAML uses built-in attacks and illustrative damage and oxygen rules. The notebook and measurements below describe the retired compiled extension. See the [migration notes](../../docs/user-guide.md#migrate-compiled-model-extensions).
+
 [Open the executed notebook](glioblastoma.ipynb) to compare two CAR T-cell schedules over 21 simulated days. You can [rerun the analysis](#rerun-the-analysis) on a laptop using the saved trials.
 
 [![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](glioblastoma.ipynb)

@@ -279,7 +279,7 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 - `options.gpu_mechanics_bin_width` accepts 10, 15 or 30 µm. The spatial traversal default is 10 µm. Ordered contacts use 30 µm.
 - `options.gpu_spring_degree` reserves a positive maximum number of links per slot. The engine rejects an explicit budget below the model requirement.
 - [Scheduled insertion](user-guide.md#schedule-cell-insertion) uses `cell_insertions[].{time,positions}`.
-- [Glioblastoma extension settings](user-guide.md#enable-the-glioblastoma-model-extension) live under `extensions.glioblastoma`.
+- The engine rejects `extensions.glioblastoma`. See [migration notes](user-guide.md#migrate-compiled-model-extensions).
 - [Launch settings](user-guide.md#launch-settings) cover capacity, GPU count, checkpoints, snapshot format and diagnostics.
 
 When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident CUDA path. A converter accepting a setting is only the first of those checks.

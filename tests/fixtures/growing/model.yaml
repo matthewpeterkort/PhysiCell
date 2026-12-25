@@ -63,6 +63,42 @@ cell_definitions:
           uptake_rate: 0.2
           net_export_rate: 0
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: ".", filename: cells.csv}
+  cell_positions:
+    enabled: true
+    defaults: {cell_type: spheroid}
+    cells:
+      - {position_um: [-32, 0, 0]}
+      - {position_um: [-16, -16, -16]}
+      - {position_um: [-16, -16, 0]}
+      - {position_um: [-16, -16, 16]}
+      - {position_um: [-16, 0, -16]}
+      - {position_um: [-16, 0, 0]}
+      - {position_um: [-16, 0, 16]}
+      - {position_um: [-16, 16, -16]}
+      - {position_um: [-16, 16, 0]}
+      - {position_um: [-16, 16, 16]}
+      - {position_um: [0, -32, 0]}
+      - {position_um: [0, -16, -16]}
+      - {position_um: [0, -16, 0]}
+      - {position_um: [0, -16, 16]}
+      - {position_um: [0, 0, -32]}
+      - {position_um: [0, 0, -16]}
+      - {position_um: [0, 0, 0]}
+      - {position_um: [0, 0, 16]}
+      - {position_um: [0, 0, 32]}
+      - {position_um: [0, 16, -16]}
+      - {position_um: [0, 16, 0]}
+      - {position_um: [0, 16, 16]}
+      - {position_um: [0, 32, 0]}
+      - {position_um: [16, -16, -16]}
+      - {position_um: [16, -16, 0]}
+      - {position_um: [16, -16, 16]}
+      - {position_um: [16, 0, -16]}
+      - {position_um: [16, 0, 0]}
+      - {position_um: [16, 0, 16]}
+      - {position_um: [16, 16, -16]}
+      - {position_um: [16, 16, 0]}
+      - {position_um: [16, 16, 16]}
+      - {position_um: [32, 0, 0]}
 user_parameters:
   number_of_cells: {type: int, value: 0}
