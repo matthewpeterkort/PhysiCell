@@ -9,7 +9,7 @@ PEERS ?= 2
 
 HOST := $(BUILD)/tests/cpp/components/components_host.o
 REGULATION_TEST := primitives/regulation/test_regulation
-CHECKS := test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
+CHECKS := test_flatbuffers test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 GTEST_SRC ?= build/googletest-src
 GTEST_SOURCE := $(GTEST_SRC)/googletest
@@ -39,12 +39,19 @@ $(GTEST_OBJECTS): $(BUILD)/googletest/%.o: $(GTEST_HEADER) $(ENGINE_RULES) $(TES
 
 $(NATIVE_TEST_OBJECTS): $(BUILD)/tests/cpp/%.o: tests/cpp/%.cpp $(ENGINE_RULES) $(TEST_RULES) $(HOST_STAMP) $(GTEST_HEADER)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(GTEST_FLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -pthread -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(FLATBUFFERS_FLAGS) $(GTEST_FLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -pthread -MMD -MP -c $< -o $@
 
 $(addprefix $(BUILD)/,$(CHECKS)) $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))): $(GTEST_OBJECTS)
 $(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
 
 $(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/$(CORE)/simulation/numerics/vector_math.o
+$(BUILD)/test_flatbuffers: $(BUILD)/tests/cpp/test_flatbuffers.o \
+    $(BUILD)/$(CORE)/io/input/flatbuffers_config.o $(BUILD)/$(CORE)/io/input/yaml_config.o \
+    $(BUILD)/$(CORE)/simulation/cell/input/expression/translation.o \
+    $(BUILD)/$(CORE)/simulation/intracellular/input/values.o \
+    $(BUILD)/$(CORE)/simulation/intracellular/input/regulation.o $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
+
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/$(CORE)/io/checkpoint/archive.o $(BUILD)/$(CORE)/io/input/yaml_config.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
 
@@ -67,6 +74,9 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 
 .PHONY: lint check-includes check-boundaries
 lint: check-includes
+	@if [ -n "$(FLATC)" ] || command -v flatc >/dev/null; then \
+	    $(PYTHON) scripts/generate_flatbuffers.py --check; \
+	else echo "Skipping FlatBuffers check (flatc unavailable)"; fi
 	$(PYTHON) scripts/generate_config_fields.py --check
 	$(PYTHON) scripts/generate_config_records.py --check
 	$(PYTHON) -m scripts.check_simulation
@@ -141,7 +151,7 @@ $(TIDY_TARGETS): tidy/%: %
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-*,clang-analyzer-deadcode.DeadStores,bugprone-use-after-move,misc-unused-alias-decls,misc-unused-using-decls' \
 	    --warnings-as-errors='*' --header-filter='(^|/)$(CORE)/' $< \
 	    -- -std=c++20 -Wunused-function -Wunused-but-set-variable -Wunused-private-field \
-	    -I$(CORE) -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS) $(TIDY_TEST_FLAGS)
+	    -I$(CORE) -I. -I$(BUILD) $(FLATBUFFERS_FLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS) $(TIDY_TEST_FLAGS)
 
 $(TEST_OBJECTS) $(KOKKOS_COMPONENTS): $(TEST_RULES)
 
