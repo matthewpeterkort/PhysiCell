@@ -14,14 +14,14 @@ def test_replace_and_clear_uptake(tmp_path):
     cycle = phenotype.cycle
     glucose, oxygen = phenotype.metabolism.uptake
     assert glucose.maxRate == 4.272
-    phenotype.metabolism.uptake[0] = api.MichaelisMentenT(substrate="glucose", maxRate=6, halfSaturation=0.092)
+    phenotype.metabolism.uptake[0] = api.MichaelisMenten(substrate="glucose", maxRate=6, halfSaturation=0.092)
     assert phenotype.metabolism.uptake[1] is oxygen
     path = tmp_path / "edited.yaml"
     path.write_text(model.to_yaml())
     assert Model.from_yaml(path).to_bytes() == model.to_bytes()
-    phenotype.metabolism = api.MetabolismT(uptake=[])
+    phenotype.metabolism = api.Metabolism(uptake=[])
     assert phenotype.cycle is cycle
-    assert api.ModelT.InitFromPackedBuf(model.to_bytes()).cellDefinitions[0].phenotype.metabolism.uptake == []
+    assert api.Model.InitFromPackedBuf(model.to_bytes()).cellDefinitions[0].phenotype.metabolism.uptake == []
 
 
 @pytest.mark.parametrize("value", ["false", "true", False, True])

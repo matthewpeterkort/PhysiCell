@@ -186,7 +186,7 @@ from physicell import Model
 model = Model.from_yaml("examples/metabolism/model.yaml")
 settings = model.to_object()
 controls = settings.cellDefinitions[0].phenotype.metabolism
-controls.uptake[0] = api.MichaelisMentenT(
+controls.uptake[0] = api.MichaelisMenten(
     substrate="glucose", maxRate=6.0, halfSaturation=0.092
 )
 assert model.settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"][0]["max_rate"] == 6
@@ -195,7 +195,7 @@ model.validate()
 
 The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.092 mM. See the [metabolism example](../examples/metabolism/README.md) for the corresponding output columns.
 
-To migrate Python constructors, use `Model.from_object(api.ModelT(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../scripts/check_gpu_wheel.py) constructs a complete five-cell model. The generated classes use a `T` suffix and camelCase fields. They are mutable and omit unspecified fields. Replace detached phenotype reads and `configure()` calls with edits to the live object. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.MetabolismT(uptake=[])` clears it.
+To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../scripts/check_gpu_wheel.py) constructs a complete five-cell model. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
 
 For a positions file, set `model.settings["initial_conditions"] = {"cell_positions": {"enabled": True, "type": "csv", "filename": "cells.csv"}}`. For inline plates, supply `cells` and optional `defaults` in place of `type` and `filename`. A model constructed in Python defaults to the current directory for relative inputs.
 
@@ -203,7 +203,7 @@ For a positions file, set `model.settings["initial_conditions"] = {"cell_positio
 
 Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Python checkpoints now fingerprint the packed bytes. Resume older YAML-based runs with their original inputs and runner.
 
-To inspect a saved run, use `Model.from_object(api.ModelT.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
+To inspect a saved run, use `Model.from_object(api.Model.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
 
 For a native YAML model with cycle gates, hypoxia memory, lineage, fiber guidance and perfused vessels, see the [coupled tumor biology example](../examples/tumor_biology/README.md).
 

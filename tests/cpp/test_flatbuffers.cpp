@@ -10,6 +10,8 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <limits>
+#include <sstream>
 #include <string>
 #include <unistd.h>
 
@@ -17,7 +19,7 @@ namespace
 {
 using namespace PhysiCell;
 
-Config_File parse(const std::string& yaml)
+Model_Config parse(const std::string& yaml, std::string_view record = {})
 {
     auto path = (std::filesystem::temp_directory_path() / "expression-XXXXXX").string();
     const int fd = ::mkstemp(path.data());
@@ -30,7 +32,17 @@ Config_File parse(const std::string& yaml)
         ~Cleanup() { std::remove(path.c_str()); }
     } cleanup{path};
     std::ofstream(path) << yaml;
-    return Config_File(path);
+    return Model_Config(path, record);
+}
+
+auto expression(const std::string& yaml)
+{
+    std::istringstream lines(yaml);
+    std::string model = "cell_definitions:\n  - phenotype:\n      protein_synthesis:\n";
+    for (std::string line; std::getline(lines, line);)
+        model += "        " + line + "\n";
+    const auto input = parse(model);
+    return chemistry_input::read_protein_synthesis(*input.object().cell_definitions.at(0)->phenotype->protein_synthesis);
 }
 
 template<class Object>
@@ -65,7 +77,7 @@ TEST(FlatBuffers, ScalarPresence)
 
 TEST(FlatBuffers, ExpressionLoader)
 {
-    const auto input = parse(R"(
+    const auto config = expression(R"(
 reference_volume_um3: 1
 capacity_fmol_residues_per_min: 1
 amino_acid_pool: aa
@@ -80,7 +92,6 @@ proteins:
     counting: {initial_molecules: 0}
   - {name: q, synthesis_fmol_per_min: 0, residues_per_protein: 1, energy_per_protein: 1}
 )");
-    const auto config = chemistry_input::read_protein_synthesis(input.root());
     ASSERT_EQ(config.proteins.size(), 2u);
     const auto& activity = config.proteins[0].translation_activity;
     ASSERT_TRUE(activity);
@@ -96,7 +107,7 @@ proteins:
 TEST(FlatBuffers, YamlValidation)
 {
     const auto read = [](const std::string& field) {
-        const auto input = parse(R"(
+        return expression(R"(
 reference_volume_um3: 1
 capacity_fmol_residues_per_min: 1
 amino_acid_pool: aa
@@ -108,7 +119,6 @@ proteins:
     residues_per_protein: 1
     energy_per_protein: 1
     )" + field);
-        return chemistry_input::read_protein_synthesis(input.root());
     };
     EXPECT_EQ(read("counting: {initial_molecules: 1000000}").proteins.front().initial_molecules, 1000000u);
     for (const auto* yaml : {"{}", "{initial_molecules: 1.5}", "{initial_molecules: 1000001}",
@@ -124,7 +134,7 @@ proteins:
 
 TEST(FlatBuffers, ModelPreparation)
 {
-    const auto yaml = parse(R"(
+    const auto input = parse(R"(
 records:
   selected:
     domain: {use_2D: false}
@@ -145,8 +155,7 @@ records:
       - {name: cleared, parent_type: parent, phenotype: {metabolism: {uptake: []}}}
     well_fluid: {events: [{fresh_mM: {a: 2.5}}]}
     custom_metadata: {id: '00123'}
-)");
-    const Model_Config input(yaml.root("selected"));
+)", "selected");
     const auto& model = input.object();
     const auto restored = round_trip(model);
     EXPECT_EQ(restored.overall->max_time, 0.0);
@@ -171,10 +180,6 @@ records:
     EXPECT_TRUE(model.cell_definitions.at(2)->phenotype->metabolism->uptake.empty());
     EXPECT_EQ(model.well_fluid->events.at(0)->fresh_mM.at(0)->value, 2.5);
     EXPECT_EQ(model.custom_metadata->mapping.at(0)->value->scalar, "00123");
-    const auto root = input.root();
-    EXPECT_FALSE(root.require("domain").require("use_2D").as_bool(true));
-    EXPECT_EQ(root.require("overall").require("max_time").as_double(10), 0);
-    EXPECT_TRUE(root.get("cell_definitions").items().at(2).require("phenotype").require("metabolism").get("uptake"));
 }
 
 std::vector<std::uint8_t> pack_model(const Model_Config& input)
@@ -184,9 +189,89 @@ std::vector<std::uint8_t> pack_model(const Model_Config& input)
     return {builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize()};
 }
 
+TEST(FlatBuffers, TypedMechanicsAndInitialConditions)
+{
+    const auto input = parse(R"(
+options: {legacy_cell_defaults_copy: false}
+microenvironment_setup:
+  options:
+    dirichlet_nodes: {enabled: false, type: matlab}
+cell_definitions:
+  - phenotype:
+      mechanics:
+        options:
+          set_relative_equilibrium_distance: {enabled: true, value: 1.8}
+          set_absolute_equilibrium_distance: {enabled: false, value: 0}
+      secretion: [{name: oxygen, uptake_rate: 0}]
+      metabolism: {uptake: []}
+  - phenotype: {}
+cell_insertions: [{time: 0, cells: [{cell_type: founder, position_um: [1, 2, 3]}]}]
+user_parameters: {number_of_cells: {type: int, value: '001'}}
+custom_metadata: {tags: []}
+)");
+    const FlatBuffer_Model binary(pack_model(input));
+    for (const auto* model : {&input.object(), &binary.object()})
+    {
+        EXPECT_EQ(model->options->legacy_cell_defaults_copy, false);
+        EXPECT_EQ(model->microenvironment_setup->options->dirichlet_nodes->enabled, false);
+        const auto& phenotype = *model->cell_definitions.at(0)->phenotype;
+        const auto& options = *phenotype.mechanics->options;
+        EXPECT_EQ(options.set_relative_equilibrium_distance->value, 1.8);
+        EXPECT_EQ(options.set_absolute_equilibrium_distance->enabled, false);
+        EXPECT_EQ(phenotype.secretion.at(0)->uptake_rate, 0);
+        EXPECT_TRUE(phenotype.metabolism->has_uptake());
+        EXPECT_TRUE(phenotype.metabolism->uptake.empty());
+        EXPECT_FALSE(model->cell_definitions.at(1)->phenotype->metabolism);
+        EXPECT_EQ(model->cell_insertions.at(0)->cells.at(0)->position_um.at(2), 3);
+        EXPECT_EQ(model->user_parameters.at(0)->value->value, "001");
+        EXPECT_TRUE(model->custom_metadata->mapping.at(0)->value->has_sequence());
+    }
+}
+
+TEST(FlatBuffers, UpgradeRetiredMetadataSlots)
+{
+    auto model = parse(R"(
+microenvironment_setup: {options: {}}
+cell_definitions: [{phenotype: {mechanics: {}}}]
+custom_metadata: {set_absolute_equilibrium_distance: {enabled: true, value: 12.5}}
+settings: {enabled: false}
+)").object();
+    auto& mechanics = *model.cell_definitions.at(0)->phenotype->mechanics;
+    mechanics.legacy_options = std::move(model.custom_metadata);
+    model.microenvironment_setup->options->legacy_dirichlet_nodes = std::move(model.settings);
+    flatbuffers::FlatBufferBuilder builder;
+    physicell_api::FinishModelBuffer(builder, physicell_api::Model::Pack(builder, &model));
+    const FlatBuffer_Model binary(std::span(builder.GetBufferPointer(), builder.GetSize()));
+    const auto& restored = *binary.object().cell_definitions.at(0)->phenotype->mechanics;
+    EXPECT_FALSE(restored.legacy_options);
+    EXPECT_EQ(restored.options->set_absolute_equilibrium_distance->enabled, true);
+    EXPECT_EQ(restored.options->set_absolute_equilibrium_distance->value, 12.5);
+    const auto& field = *binary.object().microenvironment_setup->options;
+    EXPECT_FALSE(field.legacy_dirichlet_nodes);
+    EXPECT_EQ(field.dirichlet_nodes->enabled, false);
+}
+
+TEST(FlatBuffers, RejectInvalidWireValues)
+{
+    auto model = parse("overall: {max_time: 0}\nuser_parameters: {x: {value: a}}").object();
+    const auto load = [&] {
+        flatbuffers::FlatBufferBuilder builder;
+        physicell_api::FinishModelBuffer(builder, physicell_api::Model::Pack(builder, &model));
+        return FlatBuffer_Model(std::span(builder.GetBufferPointer(), builder.GetSize()));
+    };
+    model.overall->max_time = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(load(), std::invalid_argument);
+    model.overall->max_time = 0;
+    model.user_parameters.push_back(std::make_unique<physicell_api::UserParameterEntryT>(*model.user_parameters.at(0)));
+    EXPECT_THROW(load(), std::invalid_argument);
+    model.user_parameters.pop_back();
+    model.user_parameters.front()->value->value = std::string("x\0y", 3);
+    EXPECT_THROW(load(), std::invalid_argument);
+}
+
 TEST(FlatBuffers, SharedModelAndSchedule)
 {
-    const auto yaml = parse(R"(
+    const auto input = parse(R"(
 overall: {max_time: 0, dt_mechanics: 0.25, time_units: min}
 save: {full_data: {enable: false, interval: 2}}
 initial_conditions:
@@ -195,18 +280,16 @@ initial_conditions:
     defaults: {cell_type: founder}
     cells: [{position_um: [1, 2, 3], pools_fmol: {a: 0}}]
 )");
-    const Model_Config input(yaml.root());
-    const Model_Config binary(pack_model(input));
-    EXPECT_EQ(pack_model(binary), pack_model(input));
-    const auto positions = binary.root().require("initial_conditions").require("cell_positions");
-    EXPECT_STREQ(positions.require("defaults").require("cell_type").as_string(), "founder");
-    const auto cell = positions.require("cells").items().at(0);
-    EXPECT_EQ(cell.require("position_um").items().at(2).as_double(), 3);
-    EXPECT_EQ(cell.require("pools_fmol").require("a").as_double(1), 0);
+    const FlatBuffer_Model binary(pack_model(input));
+    const auto& positions = binary.object().initial_conditions->cell_positions;
+    EXPECT_EQ(positions->defaults->cell_type, "founder");
+    const auto& cell = positions->cells.at(0);
+    EXPECT_EQ(cell->position_um.at(2), 3);
+    EXPECT_EQ(cell->pools_fmol.at(0)->value, 0);
 
     PhysiCell_Settings a, b;
-    configure_schedule(input.root(), a);
-    configure_schedule(binary.root(), b);
+    configure_schedule(input.object(), a);
+    configure_schedule(binary.object(), b);
     EXPECT_EQ(a.max_time, 0);
     EXPECT_EQ(a.max_time, b.max_time);
     EXPECT_EQ(a.time_units, b.time_units);
@@ -220,20 +303,20 @@ initial_conditions:
 
 TEST(FlatBuffers, ExplicitEmptyOutputSelection)
 {
-    // Object API Pack omits empty vectors. Python can explicitly send one.
+    // Exercise an explicit empty vector written directly on the wire.
     flatbuffers::FlatBufferBuilder builder;
     const auto columns = builder.CreateVectorOfStrings(std::vector<std::string>{});
     const auto full = physicell_api::CreateFullData(builder, false, 2.0, columns);
     const auto save = physicell_api::CreateSave(builder, builder.CreateString(""), full);
     const auto overall = physicell_api::CreateOverall(builder, 1.0);
     physicell_api::FinishModelBuffer(builder, physicell_api::CreateModel(builder, 0, overall, 0, save));
-    const Model_Config binary(std::span(builder.GetBufferPointer(), builder.GetSize()));
-    const auto yaml = parse("overall: {max_time: 1}\nsave: {folder: '', full_data: {flux_columns: []}}");
-    const Model_Config input(yaml.root());
-    for (const auto root : {input.root(), binary.root()})
+    const FlatBuffer_Model binary(std::span(builder.GetBufferPointer(), builder.GetSize()));
+    const auto input = parse("overall: {max_time: 1}\nsave: {folder: '', full_data: {flux_columns: []}}");
+    const FlatBuffer_Model repacked(pack_model(input));
+    for (const auto* root : {&input.object(), &binary.object(), &repacked.object()})
     {
         PhysiCell_Settings settings;
-        configure_schedule(root, settings);
+        configure_schedule(*root, settings);
         EXPECT_TRUE(settings.folder.empty());
         ASSERT_TRUE(settings.flux_columns);
         EXPECT_TRUE(settings.flux_columns->empty());
@@ -242,31 +325,38 @@ TEST(FlatBuffers, ExplicitEmptyOutputSelection)
 
 TEST(FlatBuffers, SharedScheduleValidation)
 {
-    const auto yaml = parse("overall: {max_time: 1, dt_diffusion: 0}");
-    const Model_Config input(yaml.root());
-    const Model_Config binary(pack_model(input));
+    const auto input = parse("overall: {max_time: 1, dt_diffusion: 0}");
+    const FlatBuffer_Model binary(pack_model(input));
     PhysiCell_Settings settings;
-    EXPECT_THROW(configure_schedule(input.root(), settings), std::invalid_argument);
-    EXPECT_THROW(configure_schedule(binary.root(), settings), std::invalid_argument);
+    EXPECT_THROW(configure_schedule(input.object(), settings), std::invalid_argument);
+    EXPECT_THROW(configure_schedule(binary.object(), settings), std::invalid_argument);
 }
 
 TEST(FlatBuffers, RejectInvalidModels)
 {
-    const auto yaml = parse("overall: {max_time: 2}");
-    auto bytes = pack_model(Model_Config(yaml.root()));
+    const auto input = parse("overall: {max_time: 2}");
+    auto bytes = pack_model(input);
     const std::span<const std::uint8_t> buffer(bytes);
     for (const auto size : {std::size_t{0}, std::size_t{3}, bytes.size() / 2, bytes.size() - 1})
-        EXPECT_THROW((void)Model_Config(buffer.first(size)), std::invalid_argument);
+        EXPECT_THROW((void)FlatBuffer_Model(buffer.first(size)), std::invalid_argument);
     bytes[3] = 0xff;
-    EXPECT_THROW((void)Model_Config(buffer), std::invalid_argument);
+    EXPECT_THROW((void)FlatBuffer_Model(buffer), std::invalid_argument);
 }
 
 TEST(FlatBuffers, PreserveNativeDiagnostics)
 {
-    const auto yaml = parse("domain: {x_min: bad, y_maxx: 2}\n");
-    const Model_Config input(yaml.root());
-    const auto domain = input.root().require("domain");
-    EXPECT_THROW(domain.get("x_min").as_double(), std::invalid_argument);
-    EXPECT_THROW(domain.check_keys(physicell_api::Domain::Traits::field_names, "domain"), std::invalid_argument);
+    for (const auto* yaml : {"domain: {x_min: bad}", "domain: {y_maxx: 2}",
+                             "cell_definitions: [{phenotype: {mechanics: {extra: 1}}}]"})
+    {
+        try
+        {
+            parse(yaml);
+            FAIL() << "Accepted " << yaml;
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_TRUE(std::string_view(error.what()).starts_with("YAML line 1, column "));
+        }
+    }
 }
 }

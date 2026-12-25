@@ -8,7 +8,7 @@ namespace physicell_api;
 
 table CellDefinition {
   name:string;
-  parent_type:string;
+  parent_type:string (preserve_empty);
   ID:long = null;
   phenotype:Phenotype;
   custom_data:[CustomDatumEntry];
@@ -68,7 +68,18 @@ table Mechanics {
   relative_maximum_adhesion_distance:double = null;
   maximum_number_of_attachments:long = null;
   cell_adhesion_affinities:[AdhesionAffinity];
-  options:YamlValue;
+  legacy_options:YamlValue (deprecated);
+  options:MechanicsOptions;
+}
+
+table MechanicsOptions {
+  set_relative_equilibrium_distance:EquilibriumDistance;
+  set_absolute_equilibrium_distance:EquilibriumDistance;
+}
+
+table EquilibriumDistance {
+  enabled:bool = null;
+  value:double = null;
 }
 
 table Chemotaxis {
@@ -156,7 +167,7 @@ table Death {
   name:string;
   parameters:DeathParameters;
   phase_transition_rates:[PhaseTransition];
-  transition_rates:[PhaseTransition];
+  transition_rates:[PhaseTransition] (preserve_empty);
   phase_durations:[PhaseDuration];
 }
 

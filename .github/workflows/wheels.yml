@@ -37,11 +37,11 @@ jobs:
           python -m pip install dist/*.whl
           python -I - <<'PYTHON'
           from physicell import Model, Snapshot
-          from physicell_api import ModelT
+          import physicell_api as api
 
           model = Model.from_yaml("examples/metabolism/model.yaml")
           packed = model.to_bytes()
-          assert Model.from_object(ModelT.InitFromPackedBuf(packed)).to_bytes() == packed
+          assert Model.from_object(api.Model.InitFromPackedBuf(packed)).to_bytes() == packed
           PYTHON
       - uses: actions/upload-artifact@v7
         with:

@@ -1,9 +1,10 @@
+#include "io/input/model_fields.h"
+#include "physicell_api/plate_generated.h"
 #include "insertion_schedule.h"
 
 #include "simulation/cell/model/cell_definitions.h"
 #include "io/checkpoint/input_fingerprint.h"
 #include "io/input/initial_cell_csv.h"
-#include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
 #include "simulation/population/input/initial_tissue.h"
 #include "simulation/population/setup/initial_tissue.h"
@@ -22,15 +23,12 @@ namespace PhysiCell
 {
 using namespace BioFVM;
 
-Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenvironment& field,
+Insertion_Schedule Insertion_Schedule::load(const Model_List<physicell_api::InsertionT>& schedule, const Microenvironment& field,
                                             const Cell_Definitions& definitions, const PhysiCell_Settings& settings,
                                             checkpoint::Inputs* inputs)
 {
     Insertion_Schedule result;
-    if (!schedule)
-        return result;
-    const auto events = schedule.items();
-    if (events.empty())
+    if (schedule.empty())
         return result;
     const auto& bounds = field.mesh.bounding_box;
     gpu_motion_grid grid{};
@@ -39,19 +37,19 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
     const auto dt = settings.time_steps.diffusion;
     const auto last_step = std::floor(std::nextafter(settings.max_time / dt,
         std::numeric_limits<double>::infinity()));
-    for (const auto event : events)
+    for (const auto& event : schedule)
     {
-        const auto at = event.require("time").as_double();
+        const auto at = required(event->time, "time");
         const auto step = std::ceil(std::nextafter(at / dt, 0.0));
         if (at < 0 || !std::isfinite(step) || step > last_step)
             throw std::invalid_argument("Scheduled cell time must be within the simulation horizon");
-        const auto path = event.get("positions");
-        if (const bool named = static_cast<bool>(event.get("cells")); named == static_cast<bool>(path))
+        const bool from_file = event->has_positions();
+        if (event->has_cells() == from_file)
             throw std::invalid_argument("A scheduled insertion requires either positions or named cells");
-        if (path && event.get("defaults"))
+        if (from_file && event->defaults)
             throw std::invalid_argument("Scheduled plate defaults require named cells");
-        if (inputs && path)
-            inputs->add(path.as_string());
+        if (inputs && from_file)
+            inputs->add(event->positions);
         auto& item = result.batches.emplace_back(Batch{step, {}, {}});
         auto& batch = item.cells;
         std::size_t first = 0;
@@ -96,11 +94,11 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
                 append_measurement(item.measurements, *definitions.ordered[batch.back().type], batch.size() - 1, label, value);
             }
         };
-        if (path)
-            load_scheduled_positions_csv(path.as_string(), append, measure, [&](std::size_t count) { batch.reserve(count); });
+        if (from_file)
+            load_scheduled_positions_csv(event->positions, append, measure, [&](std::size_t count) { batch.reserve(count); });
         else
         {
-            const auto cells = read_named_cells(event, "cell_insertions[" + std::to_string(result.batches.size()) + "]");
+            const auto cells = read_named_cells(event->cells, event->defaults.get(), "cell_insertions[" + std::to_string(result.batches.size()) + "]");
             batch.reserve(cells.size());
             for (const auto& cell : cells)
             {

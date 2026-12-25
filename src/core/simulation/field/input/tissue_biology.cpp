@@ -1,8 +1,8 @@
+#include "io/input/model_fields.h"
 #include "tissue_biology.h"
 #include "well_fluid.h"
-#include "physicell_api/run_generated.h"
+#include "physicell_api/model_generated.h"
 #include "physicell_api/well_generated.h"
-#include "io/input/yaml_config.h"
 #include "simulation/run/run_settings.h"
 #include "simulation/field/host/microenvironment.h"
 
@@ -19,9 +19,9 @@ namespace PhysiCell
 namespace
 {
 template<std::size_t N, class Read>
-void read_csv(Config_Node config, const char* header, const auto& before_read, Read read)
+void read_csv(const std::string& config, const char* header, const auto& before_read, Read read)
 {
-    const std::filesystem::path path = config.require("geometry").as_string();
+    const std::filesystem::path path = required(config, "geometry");
     before_read(path);
     std::ifstream stream(path);
     std::string line;
@@ -51,14 +51,13 @@ void read_csv(Config_Node config, const char* header, const auto& before_read, R
         throw std::runtime_error("Could not read " + path.string());
 }
 
-void load_fibers(Config_Node config, BioFVM::Microenvironment& field, const auto& before_read)
+void load_fibers(const physicell_api::FiberMatrixT& config, BioFVM::Microenvironment& field, const auto& before_read)
 {
-    config.check_keys(physicell_api::FiberMatrix::Traits::field_names, "matrix");
     const auto& mesh = field.mesh;
     auto& fibers = field.options.fibers;
     fibers.resize(mesh.voxel_count());
     std::vector<bool> filled(fibers.size());
-    read_csv<7>(config, "x,y,z,ux,uy,uz,alignment", before_read, [&](const auto& row) {
+    read_csv<7>(config.geometry, "x,y,z,ux,uy,uz,alignment", before_read, [&](const auto& row) {
         const auto [x, y, z, ux, uy, uz, alignment] = row;
         if (!mesh.is_position_valid(x, y, z) || alignment < 0 || alignment > 1 ||
             (field.options.simulate_2D && uz != 0))
@@ -83,14 +82,14 @@ void load_fibers(Config_Node config, BioFVM::Microenvironment& field, const auto
     });
 }
 
-BioFVM::coating_disk read_coating(Config_Node node)
+BioFVM::coating_disk read_coating(const physicell_api::CoatingDiskT* node)
 {
     if (!node) return {};
-    node.check_keys(physicell_api::CoatingDisk::Traits::field_names, "coating_disk");
-    const auto x = node.require("center_x_um").as_double();
-    const auto y = node.require("center_y_um").as_double();
-    const auto radius = node.require("radius_um").as_double();
-    const auto exterior = node.require("exterior_fraction").as_double();
+
+    const auto x = required(node->center_x_um, "center_x_um");
+    const auto y = required(node->center_y_um, "center_y_um");
+    const auto radius = required(node->radius_um, "radius_um");
+    const auto exterior = required(node->exterior_fraction, "exterior_fraction");
     if (!std::isfinite(x) || !std::isfinite(y) || !(radius > 0) || radius > BioFVM::largest_real ||
         !std::isnormal(BioFVM::real(radius)) || !(exterior >= 0 && exterior <= 1) ||
         (exterior && !std::isnormal(BioFVM::real(exterior))))
@@ -98,16 +97,15 @@ BioFVM::coating_disk read_coating(Config_Node node)
     return {x, y, radius, BioFVM::real(exterior)};
 }
 
-std::vector<BioFVM::plate_wash> read_washes(Config_Node schedule, const BioFVM::Microenvironment& field,
+std::vector<BioFVM::plate_wash> read_washes(const Model_List<physicell_api::PlateWashT>& schedule, const BioFVM::Microenvironment& field,
                                                 const PhysiCell_Settings& settings)
 {
     std::vector<BioFVM::plate_wash> result;
     const double dt = settings.time_steps.diffusion;
     const auto& changes = field.options.medium_schedule;
-    for (const auto row : schedule.items())
+    for (const auto& row : schedule)
     {
-        row.check_keys(physicell_api::PlateWash::Traits::field_names, "plate_washes");
-        const auto time = row.require("time").as_double();
+        const auto time = required(row->time, "time");
         const auto step = std::round(time / dt);
         if (!settings.track_lineage || !std::isfinite(step) || time < 0 || time > settings.max_time ||
             std::abs(time / dt - step) > 1e-7 || (!result.empty() && step <= result.back().step))
@@ -128,25 +126,25 @@ std::vector<BioFVM::plate_wash> read_washes(Config_Node schedule, const BioFVM::
                 return change.action != first->action || change.fraction != first->fraction;
             }))
             throw std::invalid_argument("Plate wash requires a single positive withdrawal across all substrates");
-        const auto probability = [&](const char* name) {
-            const auto x = row.require(name).as_double();
+        const auto probability = [](std::optional<double> input, const char* name) {
+            const auto x = required(input, name);
             if (!std::isfinite(x) || x < 0 || x > 1)
                 throw std::invalid_argument(std::string("Invalid plate wash probability ") + name);
             return BioFVM::real(x);
         };
-        result.push_back({step, probability("remove_suspended"), probability("remove_unbound"), probability("remove_attached")});
+        result.push_back({step, probability(row->remove_suspended, "remove_suspended"), probability(row->remove_unbound, "remove_unbound"), probability(row->remove_attached, "remove_attached")});
     }
     return result;
 }
 
-BioFVM::Vascular_Supply read_vascular_supply(Config_Node config, const BioFVM::Microenvironment& field,
+BioFVM::Vascular_Supply read_vascular_supply(const physicell_api::PerfusedVesselsT& config, const BioFVM::Microenvironment& field,
                                              const auto& before_read)
 {
     const auto& mesh = field.mesh;
     BioFVM::Vascular_Supply supply;
-    config.check_keys(physicell_api::PerfusedVessels::Traits::field_names, "vascular_supply");
+
     std::set<double> ids;
-    read_csv<8>(config, "id,x0,y0,z0,x1,y1,z1,radius", before_read, [&](const auto& row) {
+    read_csv<8>(config.geometry, "id,x0,y0,z0,x1,y1,z1,radius", before_read, [&](const auto& row) {
         const auto [id, x, y, z, x1, y1, z1, radius] = row;
         if (id < 0 || id > 9007199254740991.0 || std::trunc(id) != id || !ids.insert(id).second ||
             radius <= 0 || !mesh.is_position_valid(x, y, z) || !mesh.is_position_valid(x1, y1, z1) ||
@@ -160,12 +158,11 @@ BioFVM::Vascular_Supply read_vascular_supply(Config_Node config, const BioFVM::M
         throw std::invalid_argument("Vascular supply needs at least one segment");
 
     std::set<unsigned int> substrates;
-    for (const auto node : config.require("exchange").items())
+    for (const auto& node : config.exchange)
     {
-        node.check_keys(physicell_api::VesselExchange::Traits::field_names, "vascular_supply.exchange");
-        const auto substrate = field.find_density_index(node.require("substrate").as_string());
-        const auto blood = node.require("blood_concentration").as_double();
-        const auto permeability = node.require("permeability").as_double();
+        const auto substrate = field.find_density_index(required(node->substrate, "substrate"));
+        const auto blood = required(node->blood_concentration, "blood_concentration");
+        const auto permeability = required(node->permeability, "permeability");
         if (substrate < 0 || !substrates.insert(substrate).second || blood < 0 ||
             blood > BioFVM::largest_real || permeability <= 0)
             throw std::invalid_argument("Invalid or duplicate vessel exchange");
@@ -179,33 +176,32 @@ BioFVM::Vascular_Supply read_vascular_supply(Config_Node config, const BioFVM::M
 }
 
 std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
-    Config_Node model, BioFVM::Microenvironment& field, PhysiCell_Settings& settings,
+    const physicell_api::ModelT& model, BioFVM::Microenvironment& field, PhysiCell_Settings& settings,
     const std::function<void(const std::filesystem::path&)>& before_read)
 {
-    settings.track_lineage = model.get("track_lineage").as_bool();
-    settings.track_medium = model.get("track_medium").as_bool();
-    if (const auto matrix = model.get("matrix"))
-        load_fibers(matrix, field, before_read);
+    settings.track_lineage = model.track_lineage.value_or(false);
+    settings.track_medium = model.track_medium.value_or(false);
+    if (const auto& matrix = model.matrix)
+        load_fibers(*matrix, field, before_read);
     const auto dt = settings.time_steps.diffusion;
     std::optional<BioFVM::Vascular_Supply> vascular_supply;
-    if (const auto vessels = model.get("vascular_supply"))
+    if (const auto& vessels = model.vascular_supply)
     {
         if (settings.time_units != "min" || settings.space_units != "micron")
             throw std::invalid_argument("Vascular supply requires min and micron units");
-        vascular_supply = read_vascular_supply(vessels, field, before_read);
+        vascular_supply = read_vascular_supply(*vessels, field, before_read);
     }
 
     constexpr std::array<std::string_view, 6> faces{"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
     std::set<std::pair<double, std::size_t>> occupied;
     auto& schedule = field.options.boundary_schedule;
-    for (const auto node : model.get("boundary_schedule").items())
+    for (const auto& node : model.boundary_schedule)
     {
-        node.check_keys(physicell_api::BoundaryEvent::Traits::field_names, "boundary_schedule");
-        const auto time = node.require("time").as_double();
+        const auto time = required(node->time, "time");
         const auto step = std::round(time / dt);
-        const auto value = node.require("concentration").as_double();
-        const auto substrate = field.find_density_index(node.require("substrate").as_string());
-        const std::string_view face = node.get("face").as_string("all");
+        const auto value = required(node->concentration, "concentration");
+        const auto substrate = field.find_density_index(required(node->substrate, "substrate"));
+        const auto face = node->has_face() ? std::string_view(node->face) : "all";
         if (time < 0 || time > settings.max_time || std::abs(time / dt - step) > 1e-7 ||
             !std::isfinite(step) || value < 0 || value > BioFVM::largest_real || substrate < 0)
             throw std::invalid_argument("Boundary changes require a valid substrate, concentration and diffusion step");
@@ -227,15 +223,14 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
 
     auto& medium = field.options.medium_schedule;
     std::set<std::pair<double, unsigned int>> occupied_medium;
-    for (const auto node : model.get("medium_schedule").items())
+    for (const auto& node : model.medium_schedule)
     {
-        node.check_keys(physicell_api::MediumEvent::Traits::field_names, "medium schedule");
-        const auto time = node.require("time").as_double();
+        const auto time = required(node->time, "time");
         const auto step = std::round(time / dt);
-        const auto substrate = field.find_density_index(node.require("substrate").as_string());
-        const std::string_view action_text = node.get("action").as_string("replace");
-        const auto fraction = node.require("fraction").as_double();
-        const auto fresh_node = node.get("concentration");
+        const auto substrate = field.find_density_index(required(node->substrate, "substrate"));
+        const auto action_text = node->has_action() ? std::string_view(node->action) : "replace";
+        const auto fraction = required(node->fraction, "fraction");
+        const auto fresh_node = node->concentration;
         if (time < 0 || time > settings.max_time || std::abs(time / dt - step) > 1e-7 ||
             !std::isfinite(step) || substrate < 0 || !std::isfinite(fraction) ||
             fraction < 0 || fraction > 1 || !occupied_medium.emplace(step, substrate).second)
@@ -245,7 +240,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
         if (action_text == "replace")
         {
             action = BioFVM::Medium_Action::replace;
-            const auto value = fresh_node.as_double(0);
+            const auto value = fresh_node.value_or(0);
             if (!std::isfinite(value) || value < 0 || value > BioFVM::largest_real)
                 throw std::invalid_argument("Medium replace concentration must be finite and nonnegative");
             fresh = static_cast<BioFVM::real>(value);
@@ -269,51 +264,48 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     }
     std::sort(medium.begin(), medium.end(), [](const auto& a, const auto& b) { return a.step < b.step; });
 
-    configure_well_fluid(model.get("well_fluid"), field, settings);
+    configure_well_fluid(model.well_fluid.get(), field, settings);
     settings.dynamic_fill = field.options.fluid.enabled();
     settings.spatial_fill = field.options.fluid.spatial();
     if (settings.dynamic_fill && vascular_supply)
         throw std::invalid_argument("well_fluid cannot share a fixed vascular volume");
-    if (const auto surface = model.get("plate_surface"))
+    if (const auto& surface = model.plate_surface)
     {
-        surface.check_keys(physicell_api::PlateSurface::Traits::field_names, "plate_surface");
-        const auto read = [&](const char* key) {
-            const auto x = surface.require(key).as_double();
+        const auto read = [](std::optional<double> input, const char* key) {
+            const auto x = required(input, key);
             if (!std::isfinite(x) || x < 0 || x > BioFVM::largest_real || (x && !std::isnormal(BioFVM::real(x))))
                 throw std::invalid_argument(std::string("Invalid plate_surface ") + key);
             return BioFVM::real(x);
         };
-        settings.surface = {read("stiffness_kPa"), read("ligand_sites_per_um2"), true,
-                            read_coating(surface.get("coating_disk"))};
+        settings.surface = {read(surface->stiffness_kPa, "stiffness_kPa"), read(surface->ligand_sites_per_um2, "ligand_sites_per_um2"), true,
+                            read_coating(surface->coating_disk.get())};
     }
-    settings.plate_washes = read_washes(model.get("plate_washes"), field, settings);
-    if (const auto buffer_node = model.get("buffer_model"))
+    settings.plate_washes = read_washes(model.plate_washes, field, settings);
+    if (const auto& buffer_node = model.buffer_model)
     {
-        buffer_node.check_keys(physicell_api::BufferModel::Traits::field_names, "buffer_model");
-        const auto acid = field.find_density_index(buffer_node.require("acid_field").as_string());
+        const auto acid = field.find_density_index(required(buffer_node->acid_field, "acid_field"));
         if (acid < 0)
             throw std::invalid_argument("Unknown buffer_model acid_field");
-        const auto initial_ph = buffer_node.require("initial_ph").as_double();
-        const auto water_p_kw = buffer_node.require("water_p_kw").as_double();
+        const auto initial_ph = required(buffer_node->initial_ph, "initial_ph");
+        const auto water_p_kw = required(buffer_node->water_p_kw, "water_p_kw");
         if (!std::isfinite(initial_ph) || initial_ph < 0 || initial_ph > 14 ||
             !std::isfinite(water_p_kw) || water_p_kw <= 0 || water_p_kw > BioFVM::largest_real)
             throw std::invalid_argument("Invalid buffer_model initial_ph or water_p_kw");
         auto& destination = field.options.buffer;
         destination = {};
         destination.active = true;
-        destination.share_voxel_response = buffer_node.get("share_voxel_response").as_bool(false);
+        destination.share_voxel_response = buffer_node->share_voxel_response.value_or(false);
         destination.acid_substrate = static_cast<unsigned int>(acid);
         destination.initial_ph = initial_ph;
         destination.water_p_kw = water_p_kw;
         std::set<std::string> names;
-        for (const auto node : buffer_node.require("components").items())
+        for (const auto& node : buffer_node->components)
         {
-            node.check_keys(physicell_api::BufferComponent::Traits::field_names, "buffer component");
-            const std::string name = node.require("name").as_string();
-            const std::string_view kind = node.get("kind").as_string("closed");
-            const auto pka = node.require("pka").as_double();
-            const auto total = node.get("total_mM").as_double(0);
-            const auto co2 = node.get("co2_mM").as_double(0);
+            const std::string name = required(node->name, "name");
+            const auto kind = node->has_kind() ? std::string_view(node->kind) : "closed";
+            const auto pka = required(node->pka, "pka");
+            const auto total = node->total_mM.value_or(0);
+            const auto co2 = node->co2_mM.value_or(0);
             if (name.empty() || !names.insert(name).second || !std::isfinite(pka) || pka <= 0 ||
                 pka > BioFVM::largest_real || !std::isfinite(total) || total < 0 || total > BioFVM::largest_real ||
                 !std::isfinite(co2) || co2 < 0 || co2 > BioFVM::largest_real)

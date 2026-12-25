@@ -27,15 +27,15 @@ The example rate is in fmol/cell/min. The corresponding YAML entry has `substrat
 
 | Control | Inputs | Result |
 | --- | --- | --- |
-| `MichaelisMentenT` | Field, maximum rate, half-saturation in the field's units | Requested rate, limited by shared supply |
-| `MembraneExchangeT` | Transfer coefficients in micron/min, initial intracellular mM, optional fractions | Net transport and intracellular consumption |
-| `GlycolysisT` | Both field names and a molar yield in [0, 2] | Lactate release from realized glucose consumption |
-| `ConversionT` | Source, product and a nonnegative molar yield | Generic release tied to consumption |
-| `BiosynthesisT` | Precursor costs, maintenance and requested biomass production | Resource-limited production and optional volume growth |
-| `OxidationT` and `CarbonEntryT` | Explicit reaction stoichiometry and intracellular pools | Pool, oxygen and product balances |
-| `ATPAccountingT` and `BufferModelT` | Explicit energy partition and extracellular buffering inputs | ATP production rate and pH readouts |
+| `MichaelisMenten` | Field, maximum rate, half-saturation in the field's units | Requested rate, limited by shared supply |
+| `MembraneExchange` | Transfer coefficients in micron/min, initial intracellular mM, optional fractions | Net transport and intracellular consumption |
+| `Glycolysis` | Both field names and a molar yield in [0, 2] | Lactate release from realized glucose consumption |
+| `Conversion` | Source, product and a nonnegative molar yield | Generic release tied to consumption |
+| `Biosynthesis` | Precursor costs, maintenance and requested biomass production | Resource-limited production and optional volume growth |
+| `Oxidation` and `CarbonEntry` | Explicit reaction stoichiometry and intracellular pools | Pool, oxygen and product balances |
+| `ATPAccounting` and `BufferModel` | Explicit energy partition and extracellular buffering inputs | ATP production rate and pH readouts |
 
-Leaving out the metabolism block allows inheritance. Assign `physicell_api.MetabolismT(uptake=[])` or `metabolism: {uptake: []}` to clear it. [Settings and units](../../docs/settings-reference.md#saturable-uptake) cover dependencies and snapshot columns.
+Leaving out the metabolism block allows inheritance. Assign `physicell_api.Metabolism(uptake=[])` or `metabolism: {uptake: []}` to clear it. [Settings and units](../../docs/settings-reference.md#saturable-uptake) cover dependencies and snapshot columns.
 
 ### Updating older models
 

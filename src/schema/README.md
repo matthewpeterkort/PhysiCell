@@ -4,14 +4,18 @@
 
 ## Editing and generation
 
-Edit the tables here. Run `make generate-flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell_api) together. Run `python scripts/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
+Edit the tables here. Run `make flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell_api) together. Run `python scripts/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
 
-The generator reads one declaration per line and passes the same files to FlatBuffers. Keep YAML identifiers and units case sensitive. Append new fields to retain wire order. Use `= null` for scalars, including flags and counts. A missing value then differs from false or zero. Vectors of key/value tables represent ordered mappings. Keep configuration defaults and inheritance in C++ model preparation.
+The generator reads one declaration per line and uses FlatBuffers to generate both language bindings. Keep YAML identifiers and units case sensitive. Append new fields to retain wire order. Use `= null` for scalars, including flags and counts. A missing value then differs from false or zero. Vectors of key/value tables represent ordered mappings. Keep configuration defaults and inheritance in C++ model preparation.
 
-FlatBuffers attributes carry input constraints. Use `mandatory` for a field required in YAML and `allowed` for the accepted spellings of a string policy. The plate reader uses `coordinates`, `type_column` and `column` to identify coordinates, cell types and native override columns. The generator derives Python field bindings and C++ visitors from these same declarations.
+FlatBuffers attributes carry input constraints. Use `mandatory` for a field required in YAML and `allowed` for the accepted spellings of a string policy. The plate reader uses `coordinates`, `type_column` and `column` to identify coordinates, cell types and native override columns. The generator derives Python bindings for every table. It emits C++ visitors only for tables the YAML reader visits from the model root.
 
 ## Host boundary
 
-The [native adapter](../core/io/input/model_config.cpp) binds a selected YAML record to a generated `ModelT`. The YAML document retains source locations, explicit empty lists, aliases and raw tokens for legacy coercions and diagnostics. Domain readers validate keys against FlatBuffers static reflection and apply semantic checks before packing the existing simulation records. Omitted metabolism inherits the parent's block. An explicit empty block clears it. No generated type crosses into a kernel or checkpoint.
+The [YAML loader](../core/io/input/yaml_config.cpp) checks a selected record against the schema, reports errors with source locations and releases the document. The [binary loader](../core/io/input/model_config.cpp) verifies the buffer and unpacks it. Both loaders own a single generated `ModelT`. Simulation readers validate its fields and prepare host records. Generated types never enter kernels or checkpoints.
+
+Mark strings and vectors with `preserve_empty` when omission and an explicit empty value have different meanings. The generator adds C++ presence flags and preserves them through copy, pack and unpack without changing the wire format. For example, omitting metabolism inherits the parent block, while `metabolism: {uptake: []}` clears it.
+
+The retired free-form mechanics options and interior Dirichlet settings retain their original wire slots. Only the C++ loader reads these deprecated fields. It converts older buffers to typed settings before model preparation. Use matching Python and native packages to write and read new buffers.
 
 The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. Use [generated classes](../python/physicell_api) directly for specialist settings. Python checks the structure and C++ validates engine semantics. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.

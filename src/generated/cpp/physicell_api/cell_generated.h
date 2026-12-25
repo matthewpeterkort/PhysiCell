@@ -41,6 +41,14 @@ struct Mechanics;
 struct MechanicsBuilder;
 struct MechanicsT;
 
+struct MechanicsOptions;
+struct MechanicsOptionsBuilder;
+struct MechanicsOptionsT;
+
+struct EquilibriumDistance;
+struct EquilibriumDistanceBuilder;
+struct EquilibriumDistanceT;
+
 struct Chemotaxis;
 struct ChemotaxisBuilder;
 struct ChemotaxisT;
@@ -133,6 +141,8 @@ struct CellDefinitionT : public ::flatbuffers::NativeTable {
   CellDefinitionT(const CellDefinitionT &o);
   CellDefinitionT(CellDefinitionT&&) FLATBUFFERS_NOEXCEPT = default;
   CellDefinitionT &operator=(CellDefinitionT o) FLATBUFFERS_NOEXCEPT;
+  bool parent_type_present = false;
+  bool has_parent_type() const { return parent_type_present || !parent_type.empty(); }
 };
 
 struct CellDefinition FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1005,7 +1015,8 @@ struct MechanicsT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> relative_maximum_adhesion_distance = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> maximum_number_of_attachments = ::flatbuffers::nullopt;
   std::vector<std::unique_ptr<physicell_api::AdhesionAffinityT>> cell_adhesion_affinities{};
-  std::unique_ptr<physicell_api::YamlValueT> options{};
+  std::unique_ptr<physicell_api::YamlValueT> legacy_options{};
+  std::unique_ptr<physicell_api::MechanicsOptionsT> options{};
   MechanicsT() = default;
   MechanicsT(const MechanicsT &o);
   MechanicsT(MechanicsT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1027,7 +1038,8 @@ struct Mechanics FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_RELATIVE_MAXIMUM_ADHESION_DISTANCE = 18,
     VT_MAXIMUM_NUMBER_OF_ATTACHMENTS = 20,
     VT_CELL_ADHESION_AFFINITIES = 22,
-    VT_OPTIONS = 24
+    VT_LEGACY_OPTIONS = 24,
+    VT_OPTIONS = 26
   };
   ::flatbuffers::Optional<double> attachment_elastic_constant() const {
     return GetOptional<double, double>(VT_ATTACHMENT_ELASTIC_CONSTANT);
@@ -1059,8 +1071,11 @@ struct Mechanics FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> *cell_adhesion_affinities() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> *>(VT_CELL_ADHESION_AFFINITIES);
   }
-  const physicell_api::YamlValue *options() const {
-    return GetPointer<const physicell_api::YamlValue *>(VT_OPTIONS);
+  const physicell_api::YamlValue *legacy_options() const {
+    return GetPointer<const physicell_api::YamlValue *>(VT_LEGACY_OPTIONS);
+  }
+  const physicell_api::MechanicsOptions *options() const {
+    return GetPointer<const physicell_api::MechanicsOptions *>(VT_OPTIONS);
   }
   template<size_t Index>
   auto get_field() const {
@@ -1074,7 +1089,8 @@ struct Mechanics FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 7) return relative_maximum_adhesion_distance();
     else if constexpr (Index == 8) return maximum_number_of_attachments();
     else if constexpr (Index == 9) return cell_adhesion_affinities();
-    else if constexpr (Index == 10) return options();
+    else if constexpr (Index == 10) return legacy_options();
+    else if constexpr (Index == 11) return options();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1092,6 +1108,8 @@ struct Mechanics FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_CELL_ADHESION_AFFINITIES) &&
            verifier.VerifyVector(cell_adhesion_affinities()) &&
            verifier.VerifyVectorOfTables(cell_adhesion_affinities()) &&
+           VerifyOffset(verifier, VT_LEGACY_OPTIONS) &&
+           verifier.VerifyTable(legacy_options()) &&
            VerifyOffset(verifier, VT_OPTIONS) &&
            verifier.VerifyTable(options()) &&
            verifier.EndTable();
@@ -1135,7 +1153,10 @@ struct MechanicsBuilder {
   void add_cell_adhesion_affinities(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>>> cell_adhesion_affinities) {
     fbb_.AddOffset(Mechanics::VT_CELL_ADHESION_AFFINITIES, cell_adhesion_affinities);
   }
-  void add_options(::flatbuffers::Offset<physicell_api::YamlValue> options) {
+  void add_legacy_options(::flatbuffers::Offset<physicell_api::YamlValue> legacy_options) {
+    fbb_.AddOffset(Mechanics::VT_LEGACY_OPTIONS, legacy_options);
+  }
+  void add_options(::flatbuffers::Offset<physicell_api::MechanicsOptions> options) {
     fbb_.AddOffset(Mechanics::VT_OPTIONS, options);
   }
   explicit MechanicsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
@@ -1161,7 +1182,8 @@ inline ::flatbuffers::Offset<Mechanics> CreateMechanics(
     ::flatbuffers::Optional<double> relative_maximum_adhesion_distance = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> maximum_number_of_attachments = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>>> cell_adhesion_affinities = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> options = 0) {
+    ::flatbuffers::Offset<physicell_api::YamlValue> legacy_options = 0,
+    ::flatbuffers::Offset<physicell_api::MechanicsOptions> options = 0) {
   MechanicsBuilder builder_(_fbb);
   if(maximum_number_of_attachments) { builder_.add_maximum_number_of_attachments(*maximum_number_of_attachments); }
   if(relative_maximum_adhesion_distance) { builder_.add_relative_maximum_adhesion_distance(*relative_maximum_adhesion_distance); }
@@ -1173,6 +1195,7 @@ inline ::flatbuffers::Offset<Mechanics> CreateMechanics(
   if(attachment_rate) { builder_.add_attachment_rate(*attachment_rate); }
   if(attachment_elastic_constant) { builder_.add_attachment_elastic_constant(*attachment_elastic_constant); }
   builder_.add_options(options);
+  builder_.add_legacy_options(legacy_options);
   builder_.add_cell_adhesion_affinities(cell_adhesion_affinities);
   return builder_.Finish();
 }
@@ -1182,7 +1205,7 @@ struct Mechanics::Traits {
   static auto constexpr Create = CreateMechanics;
   static constexpr auto name = "Mechanics";
   static constexpr auto fully_qualified_name = "physicell_api.Mechanics";
-  static constexpr size_t fields_number = 11;
+  static constexpr size_t fields_number = 12;
   static constexpr std::array<const char *, fields_number> field_names = {
     "attachment_elastic_constant",
     "attachment_rate",
@@ -1194,6 +1217,7 @@ struct Mechanics::Traits {
     "relative_maximum_adhesion_distance",
     "maximum_number_of_attachments",
     "cell_adhesion_affinities",
+    "legacy_options",
     "options"
   };
   template<size_t Index>
@@ -1212,7 +1236,8 @@ inline ::flatbuffers::Offset<Mechanics> CreateMechanicsDirect(
     ::flatbuffers::Optional<double> relative_maximum_adhesion_distance = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> maximum_number_of_attachments = ::flatbuffers::nullopt,
     const std::vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> *cell_adhesion_affinities = nullptr,
-    ::flatbuffers::Offset<physicell_api::YamlValue> options = 0) {
+    ::flatbuffers::Offset<physicell_api::YamlValue> legacy_options = 0,
+    ::flatbuffers::Offset<physicell_api::MechanicsOptions> options = 0) {
   auto cell_adhesion_affinities__ = cell_adhesion_affinities ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>>(*cell_adhesion_affinities) : 0;
   return physicell_api::CreateMechanics(
       _fbb,
@@ -1226,10 +1251,187 @@ inline ::flatbuffers::Offset<Mechanics> CreateMechanicsDirect(
       relative_maximum_adhesion_distance,
       maximum_number_of_attachments,
       cell_adhesion_affinities__,
+      legacy_options,
       options);
 }
 
 ::flatbuffers::Offset<Mechanics> CreateMechanics(::flatbuffers::FlatBufferBuilder &_fbb, const MechanicsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct MechanicsOptionsT : public ::flatbuffers::NativeTable {
+  typedef MechanicsOptions TableType;
+  std::unique_ptr<physicell_api::EquilibriumDistanceT> set_relative_equilibrium_distance{};
+  std::unique_ptr<physicell_api::EquilibriumDistanceT> set_absolute_equilibrium_distance{};
+  MechanicsOptionsT() = default;
+  MechanicsOptionsT(const MechanicsOptionsT &o);
+  MechanicsOptionsT(MechanicsOptionsT&&) FLATBUFFERS_NOEXCEPT = default;
+  MechanicsOptionsT &operator=(MechanicsOptionsT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct MechanicsOptions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef MechanicsOptionsT NativeTableType;
+  typedef MechanicsOptionsBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_SET_RELATIVE_EQUILIBRIUM_DISTANCE = 4,
+    VT_SET_ABSOLUTE_EQUILIBRIUM_DISTANCE = 6
+  };
+  const physicell_api::EquilibriumDistance *set_relative_equilibrium_distance() const {
+    return GetPointer<const physicell_api::EquilibriumDistance *>(VT_SET_RELATIVE_EQUILIBRIUM_DISTANCE);
+  }
+  const physicell_api::EquilibriumDistance *set_absolute_equilibrium_distance() const {
+    return GetPointer<const physicell_api::EquilibriumDistance *>(VT_SET_ABSOLUTE_EQUILIBRIUM_DISTANCE);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return set_relative_equilibrium_distance();
+    else if constexpr (Index == 1) return set_absolute_equilibrium_distance();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_SET_RELATIVE_EQUILIBRIUM_DISTANCE) &&
+           verifier.VerifyTable(set_relative_equilibrium_distance()) &&
+           VerifyOffset(verifier, VT_SET_ABSOLUTE_EQUILIBRIUM_DISTANCE) &&
+           verifier.VerifyTable(set_absolute_equilibrium_distance()) &&
+           verifier.EndTable();
+  }
+  MechanicsOptionsT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(MechanicsOptionsT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<MechanicsOptions> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MechanicsOptionsT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct MechanicsOptionsBuilder {
+  typedef MechanicsOptions Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_set_relative_equilibrium_distance(::flatbuffers::Offset<physicell_api::EquilibriumDistance> set_relative_equilibrium_distance) {
+    fbb_.AddOffset(MechanicsOptions::VT_SET_RELATIVE_EQUILIBRIUM_DISTANCE, set_relative_equilibrium_distance);
+  }
+  void add_set_absolute_equilibrium_distance(::flatbuffers::Offset<physicell_api::EquilibriumDistance> set_absolute_equilibrium_distance) {
+    fbb_.AddOffset(MechanicsOptions::VT_SET_ABSOLUTE_EQUILIBRIUM_DISTANCE, set_absolute_equilibrium_distance);
+  }
+  explicit MechanicsOptionsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<MechanicsOptions> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<MechanicsOptions>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<MechanicsOptions> CreateMechanicsOptions(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<physicell_api::EquilibriumDistance> set_relative_equilibrium_distance = 0,
+    ::flatbuffers::Offset<physicell_api::EquilibriumDistance> set_absolute_equilibrium_distance = 0) {
+  MechanicsOptionsBuilder builder_(_fbb);
+  builder_.add_set_absolute_equilibrium_distance(set_absolute_equilibrium_distance);
+  builder_.add_set_relative_equilibrium_distance(set_relative_equilibrium_distance);
+  return builder_.Finish();
+}
+
+struct MechanicsOptions::Traits {
+  using type = MechanicsOptions;
+  static auto constexpr Create = CreateMechanicsOptions;
+  static constexpr auto name = "MechanicsOptions";
+  static constexpr auto fully_qualified_name = "physicell_api.MechanicsOptions";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "set_relative_equilibrium_distance",
+    "set_absolute_equilibrium_distance"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<MechanicsOptions> CreateMechanicsOptions(::flatbuffers::FlatBufferBuilder &_fbb, const MechanicsOptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct EquilibriumDistanceT : public ::flatbuffers::NativeTable {
+  typedef EquilibriumDistance TableType;
+  ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt;
+};
+
+struct EquilibriumDistance FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef EquilibriumDistanceT NativeTableType;
+  typedef EquilibriumDistanceBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ENABLED = 4,
+    VT_VALUE = 6
+  };
+  ::flatbuffers::Optional<bool> enabled() const {
+    return GetOptional<uint8_t, bool>(VT_ENABLED);
+  }
+  ::flatbuffers::Optional<double> value() const {
+    return GetOptional<double, double>(VT_VALUE);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return enabled();
+    else if constexpr (Index == 1) return value();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
+           VerifyField<double>(verifier, VT_VALUE, 8) &&
+           verifier.EndTable();
+  }
+  EquilibriumDistanceT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(EquilibriumDistanceT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<EquilibriumDistance> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const EquilibriumDistanceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct EquilibriumDistanceBuilder {
+  typedef EquilibriumDistance Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_enabled(bool enabled) {
+    fbb_.AddElement<uint8_t>(EquilibriumDistance::VT_ENABLED, static_cast<uint8_t>(enabled));
+  }
+  void add_value(double value) {
+    fbb_.AddElement<double>(EquilibriumDistance::VT_VALUE, value);
+  }
+  explicit EquilibriumDistanceBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<EquilibriumDistance> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<EquilibriumDistance>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<EquilibriumDistance> CreateEquilibriumDistance(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt) {
+  EquilibriumDistanceBuilder builder_(_fbb);
+  if(value) { builder_.add_value(*value); }
+  if(enabled) { builder_.add_enabled(*enabled); }
+  return builder_.Finish();
+}
+
+struct EquilibriumDistance::Traits {
+  using type = EquilibriumDistance;
+  static auto constexpr Create = CreateEquilibriumDistance;
+  static constexpr auto name = "EquilibriumDistance";
+  static constexpr auto fully_qualified_name = "physicell_api.EquilibriumDistance";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "enabled",
+    "value"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<EquilibriumDistance> CreateEquilibriumDistance(::flatbuffers::FlatBufferBuilder &_fbb, const EquilibriumDistanceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct ChemotaxisT : public ::flatbuffers::NativeTable {
   typedef Chemotaxis TableType;
@@ -2619,6 +2821,8 @@ struct DeathT : public ::flatbuffers::NativeTable {
   DeathT(const DeathT &o);
   DeathT(DeathT&&) FLATBUFFERS_NOEXCEPT = default;
   DeathT &operator=(DeathT o) FLATBUFFERS_NOEXCEPT;
+  bool transition_rates_present = false;
+  bool has_transition_rates() const { return transition_rates_present || !transition_rates.empty(); }
 };
 
 struct Death FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -3701,12 +3905,14 @@ inline CellDefinitionT::CellDefinitionT(const CellDefinitionT &o)
         ID(o.ID),
         phenotype((o.phenotype) ? new physicell_api::PhenotypeT(*o.phenotype) : nullptr),
         initial_parameter_distributions((o.initial_parameter_distributions) ? new physicell_api::ParameterDistributionsT(*o.initial_parameter_distributions) : nullptr) {
+  parent_type_present = o.parent_type_present;
   custom_data.reserve(o.custom_data.size());
   for (const auto &custom_data_ : o.custom_data) { custom_data.emplace_back((custom_data_) ? new physicell_api::CustomDatumEntryT(*custom_data_) : nullptr); }
 }
 
 inline CellDefinitionT &CellDefinitionT::operator=(CellDefinitionT o) FLATBUFFERS_NOEXCEPT {
   std::swap(name, o.name);
+  std::swap(parent_type_present, o.parent_type_present);
   std::swap(parent_type, o.parent_type);
   std::swap(ID, o.ID);
   std::swap(phenotype, o.phenotype);
@@ -3725,6 +3931,7 @@ inline void CellDefinition::UnPackTo(CellDefinitionT *_o, const ::flatbuffers::r
   (void)_o;
   (void)_resolver;
   { auto _e = name(); if (_e) _o->name = _e->str(); }
+  _o->parent_type_present = parent_type() != nullptr;
   { auto _e = parent_type(); if (_e) _o->parent_type = _e->str(); }
   { auto _e = ID(); _o->ID = _e; }
   { auto _e = phenotype(); if (_e) { if(_o->phenotype) { _e->UnPackTo(_o->phenotype.get(), _resolver); } else { _o->phenotype = std::unique_ptr<physicell_api::PhenotypeT>(_e->UnPack(_resolver)); } } else if (_o->phenotype) { _o->phenotype.reset(); } }
@@ -3741,7 +3948,7 @@ inline ::flatbuffers::Offset<CellDefinition> CellDefinition::Pack(::flatbuffers:
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CellDefinitionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
-  auto _parent_type = _o->parent_type.empty() ? 0 : _fbb.CreateString(_o->parent_type);
+  auto _parent_type = !_o->has_parent_type() ? 0 : _fbb.CreateString(_o->parent_type);
   auto _ID = _o->ID;
   auto _phenotype = _o->phenotype ? physicell_api::CreatePhenotype(_fbb, _o->phenotype.get(), _rehasher) : 0;
   auto _custom_data = _o->custom_data.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CustomDatumEntry>> (_o->custom_data.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCustomDatumEntry(*__va->__fbb, __va->__o->custom_data[i].get(), __va->__rehasher); }, &_va ) : 0;
@@ -4000,7 +4207,8 @@ inline MechanicsT::MechanicsT(const MechanicsT &o)
         detachment_rate(o.detachment_rate),
         relative_maximum_adhesion_distance(o.relative_maximum_adhesion_distance),
         maximum_number_of_attachments(o.maximum_number_of_attachments),
-        options((o.options) ? new physicell_api::YamlValueT(*o.options) : nullptr) {
+        legacy_options((o.legacy_options) ? new physicell_api::YamlValueT(*o.legacy_options) : nullptr),
+        options((o.options) ? new physicell_api::MechanicsOptionsT(*o.options) : nullptr) {
   cell_adhesion_affinities.reserve(o.cell_adhesion_affinities.size());
   for (const auto &cell_adhesion_affinities_ : o.cell_adhesion_affinities) { cell_adhesion_affinities.emplace_back((cell_adhesion_affinities_) ? new physicell_api::AdhesionAffinityT(*cell_adhesion_affinities_) : nullptr); }
 }
@@ -4016,6 +4224,7 @@ inline MechanicsT &MechanicsT::operator=(MechanicsT o) FLATBUFFERS_NOEXCEPT {
   std::swap(relative_maximum_adhesion_distance, o.relative_maximum_adhesion_distance);
   std::swap(maximum_number_of_attachments, o.maximum_number_of_attachments);
   std::swap(cell_adhesion_affinities, o.cell_adhesion_affinities);
+  std::swap(legacy_options, o.legacy_options);
   std::swap(options, o.options);
   return *this;
 }
@@ -4039,7 +4248,8 @@ inline void Mechanics::UnPackTo(MechanicsT *_o, const ::flatbuffers::resolver_fu
   { auto _e = relative_maximum_adhesion_distance(); _o->relative_maximum_adhesion_distance = _e; }
   { auto _e = maximum_number_of_attachments(); _o->maximum_number_of_attachments = _e; }
   { auto _e = cell_adhesion_affinities(); if (_e) { _o->cell_adhesion_affinities.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cell_adhesion_affinities[_i]) { _e->Get(_i)->UnPackTo(_o->cell_adhesion_affinities[_i].get(), _resolver); } else { _o->cell_adhesion_affinities[_i] = std::unique_ptr<physicell_api::AdhesionAffinityT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cell_adhesion_affinities.resize(0); } }
-  { auto _e = options(); if (_e) { if(_o->options) { _e->UnPackTo(_o->options.get(), _resolver); } else { _o->options = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->options) { _o->options.reset(); } }
+  { auto _e = legacy_options(); if (_e) { if(_o->legacy_options) { _e->UnPackTo(_o->legacy_options.get(), _resolver); } else { _o->legacy_options = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->legacy_options) { _o->legacy_options.reset(); } }
+  { auto _e = options(); if (_e) { if(_o->options) { _e->UnPackTo(_o->options.get(), _resolver); } else { _o->options = std::unique_ptr<physicell_api::MechanicsOptionsT>(_e->UnPack(_resolver)); } } else if (_o->options) { _o->options.reset(); } }
 }
 
 inline ::flatbuffers::Offset<Mechanics> CreateMechanics(::flatbuffers::FlatBufferBuilder &_fbb, const MechanicsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4060,7 +4270,8 @@ inline ::flatbuffers::Offset<Mechanics> Mechanics::Pack(::flatbuffers::FlatBuffe
   auto _relative_maximum_adhesion_distance = _o->relative_maximum_adhesion_distance;
   auto _maximum_number_of_attachments = _o->maximum_number_of_attachments;
   auto _cell_adhesion_affinities = _o->cell_adhesion_affinities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> (_o->cell_adhesion_affinities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateAdhesionAffinity(*__va->__fbb, __va->__o->cell_adhesion_affinities[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _options = _o->options ? physicell_api::CreateYamlValue(_fbb, _o->options.get(), _rehasher) : 0;
+  auto _legacy_options = _o->legacy_options ? physicell_api::CreateYamlValue(_fbb, _o->legacy_options.get(), _rehasher) : 0;
+  auto _options = _o->options ? physicell_api::CreateMechanicsOptions(_fbb, _o->options.get(), _rehasher) : 0;
   return physicell_api::CreateMechanics(
       _fbb,
       _attachment_elastic_constant,
@@ -4073,7 +4284,77 @@ inline ::flatbuffers::Offset<Mechanics> Mechanics::Pack(::flatbuffers::FlatBuffe
       _relative_maximum_adhesion_distance,
       _maximum_number_of_attachments,
       _cell_adhesion_affinities,
+      _legacy_options,
       _options);
+}
+
+inline MechanicsOptionsT::MechanicsOptionsT(const MechanicsOptionsT &o)
+      : set_relative_equilibrium_distance((o.set_relative_equilibrium_distance) ? new physicell_api::EquilibriumDistanceT(*o.set_relative_equilibrium_distance) : nullptr),
+        set_absolute_equilibrium_distance((o.set_absolute_equilibrium_distance) ? new physicell_api::EquilibriumDistanceT(*o.set_absolute_equilibrium_distance) : nullptr) {
+}
+
+inline MechanicsOptionsT &MechanicsOptionsT::operator=(MechanicsOptionsT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(set_relative_equilibrium_distance, o.set_relative_equilibrium_distance);
+  std::swap(set_absolute_equilibrium_distance, o.set_absolute_equilibrium_distance);
+  return *this;
+}
+
+inline MechanicsOptionsT *MechanicsOptions::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<MechanicsOptionsT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void MechanicsOptions::UnPackTo(MechanicsOptionsT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = set_relative_equilibrium_distance(); if (_e) { if(_o->set_relative_equilibrium_distance) { _e->UnPackTo(_o->set_relative_equilibrium_distance.get(), _resolver); } else { _o->set_relative_equilibrium_distance = std::unique_ptr<physicell_api::EquilibriumDistanceT>(_e->UnPack(_resolver)); } } else if (_o->set_relative_equilibrium_distance) { _o->set_relative_equilibrium_distance.reset(); } }
+  { auto _e = set_absolute_equilibrium_distance(); if (_e) { if(_o->set_absolute_equilibrium_distance) { _e->UnPackTo(_o->set_absolute_equilibrium_distance.get(), _resolver); } else { _o->set_absolute_equilibrium_distance = std::unique_ptr<physicell_api::EquilibriumDistanceT>(_e->UnPack(_resolver)); } } else if (_o->set_absolute_equilibrium_distance) { _o->set_absolute_equilibrium_distance.reset(); } }
+}
+
+inline ::flatbuffers::Offset<MechanicsOptions> CreateMechanicsOptions(::flatbuffers::FlatBufferBuilder &_fbb, const MechanicsOptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return MechanicsOptions::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<MechanicsOptions> MechanicsOptions::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MechanicsOptionsT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MechanicsOptionsT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _set_relative_equilibrium_distance = _o->set_relative_equilibrium_distance ? physicell_api::CreateEquilibriumDistance(_fbb, _o->set_relative_equilibrium_distance.get(), _rehasher) : 0;
+  auto _set_absolute_equilibrium_distance = _o->set_absolute_equilibrium_distance ? physicell_api::CreateEquilibriumDistance(_fbb, _o->set_absolute_equilibrium_distance.get(), _rehasher) : 0;
+  return physicell_api::CreateMechanicsOptions(
+      _fbb,
+      _set_relative_equilibrium_distance,
+      _set_absolute_equilibrium_distance);
+}
+
+inline EquilibriumDistanceT *EquilibriumDistance::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<EquilibriumDistanceT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void EquilibriumDistance::UnPackTo(EquilibriumDistanceT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = enabled(); _o->enabled = _e; }
+  { auto _e = value(); _o->value = _e; }
+}
+
+inline ::flatbuffers::Offset<EquilibriumDistance> CreateEquilibriumDistance(::flatbuffers::FlatBufferBuilder &_fbb, const EquilibriumDistanceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return EquilibriumDistance::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<EquilibriumDistance> EquilibriumDistance::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const EquilibriumDistanceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const EquilibriumDistanceT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _enabled = _o->enabled;
+  auto _value = _o->value;
+  return physicell_api::CreateEquilibriumDistance(
+      _fbb,
+      _enabled,
+      _value);
 }
 
 inline ChemotaxisT *Chemotaxis::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -4556,6 +4837,7 @@ inline DeathT::DeathT(const DeathT &o)
         code(o.code),
         name(o.name),
         parameters((o.parameters) ? new physicell_api::DeathParametersT(*o.parameters) : nullptr) {
+  transition_rates_present = o.transition_rates_present;
   phase_transition_rates.reserve(o.phase_transition_rates.size());
   for (const auto &phase_transition_rates_ : o.phase_transition_rates) { phase_transition_rates.emplace_back((phase_transition_rates_) ? new physicell_api::PhaseTransitionT(*phase_transition_rates_) : nullptr); }
   transition_rates.reserve(o.transition_rates.size());
@@ -4570,6 +4852,7 @@ inline DeathT &DeathT::operator=(DeathT o) FLATBUFFERS_NOEXCEPT {
   std::swap(name, o.name);
   std::swap(parameters, o.parameters);
   std::swap(phase_transition_rates, o.phase_transition_rates);
+  std::swap(transition_rates_present, o.transition_rates_present);
   std::swap(transition_rates, o.transition_rates);
   std::swap(phase_durations, o.phase_durations);
   return *this;
@@ -4589,6 +4872,7 @@ inline void Death::UnPackTo(DeathT *_o, const ::flatbuffers::resolver_function_t
   { auto _e = name(); if (_e) _o->name = _e->str(); }
   { auto _e = parameters(); if (_e) { if(_o->parameters) { _e->UnPackTo(_o->parameters.get(), _resolver); } else { _o->parameters = std::unique_ptr<physicell_api::DeathParametersT>(_e->UnPack(_resolver)); } } else if (_o->parameters) { _o->parameters.reset(); } }
   { auto _e = phase_transition_rates(); if (_e) { _o->phase_transition_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->phase_transition_rates[_i]) { _e->Get(_i)->UnPackTo(_o->phase_transition_rates[_i].get(), _resolver); } else { _o->phase_transition_rates[_i] = std::unique_ptr<physicell_api::PhaseTransitionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->phase_transition_rates.resize(0); } }
+  _o->transition_rates_present = transition_rates() != nullptr;
   { auto _e = transition_rates(); if (_e) { _o->transition_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->transition_rates[_i]) { _e->Get(_i)->UnPackTo(_o->transition_rates[_i].get(), _resolver); } else { _o->transition_rates[_i] = std::unique_ptr<physicell_api::PhaseTransitionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->transition_rates.resize(0); } }
   { auto _e = phase_durations(); if (_e) { _o->phase_durations.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->phase_durations[_i]) { _e->Get(_i)->UnPackTo(_o->phase_durations[_i].get(), _resolver); } else { _o->phase_durations[_i] = std::unique_ptr<physicell_api::PhaseDurationT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->phase_durations.resize(0); } }
 }
@@ -4606,7 +4890,7 @@ inline ::flatbuffers::Offset<Death> Death::Pack(::flatbuffers::FlatBufferBuilder
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
   auto _parameters = _o->parameters ? physicell_api::CreateDeathParameters(_fbb, _o->parameters.get(), _rehasher) : 0;
   auto _phase_transition_rates = _o->phase_transition_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PhaseTransition>> (_o->phase_transition_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreatePhaseTransition(*__va->__fbb, __va->__o->phase_transition_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _transition_rates = _o->transition_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PhaseTransition>> (_o->transition_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreatePhaseTransition(*__va->__fbb, __va->__o->transition_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _transition_rates = _o->has_transition_rates() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PhaseTransition>> (_o->transition_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreatePhaseTransition(*__va->__fbb, __va->__o->transition_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _phase_durations = _o->phase_durations.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PhaseDuration>> (_o->phase_durations.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreatePhaseDuration(*__va->__fbb, __va->__o->phase_durations[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateDeath(
       _fbb,

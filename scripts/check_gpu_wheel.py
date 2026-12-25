@@ -9,11 +9,11 @@ from physicell import Model
 
 def wheel_model():
     return Model.from_object(
-        api.ModelT(
-            domain=api.DomainT(
+        api.Model(
+            domain=api.Domain(
                 xMin=-100, xMax=100, yMin=-100, yMax=100, zMin=-100, zMax=100, dx=20, dy=20, dz=20, use2D=True
             ),
-            overall=api.OverallT(
+            overall=api.Overall(
                 maxTime=0.1,
                 dtDiffusion=0.01,
                 dtMechanics=0.1,
@@ -21,24 +21,24 @@ def wheel_model():
                 timeUnits="min",
                 spaceUnits="micron",
             ),
-            microenvironmentSetup=api.MicroenvironmentT(
+            microenvironmentSetup=api.Microenvironment(
                 substrates=[
-                    api.SubstrateT(
+                    api.Substrate(
                         name="nutrient",
                         units="dimensionless",
                         initialCondition=1,
-                        physicalParameterSet=api.PhysicalT(diffusionCoefficient=0, decayRate=0),
+                        physicalParameterSet=api.Physical(diffusionCoefficient=0, decayRate=0),
                     ),
                 ]
             ),
-            cellDefinitions=[api.CellDefinitionT(name="default", id=0, phenotype=api.PhenotypeT())],
+            cellDefinitions=[api.CellDefinition(name="default", id=0, phenotype=api.Phenotype())],
             userParameters=[
-                api.UserParameterEntryT(
+                api.UserParameterEntry(
                     key="number_of_cells",
-                    value=api.UserParameterT(type="int", value="5"),
+                    value=api.UserParameter(type="int", value="5"),
                 )
             ],
-            options=api.OptionsT(randomSeed="42"),
+            options=api.Options(randomSeed="42"),
         )
     )
 

@@ -7,9 +7,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import flatbuffers
+import physicell_api as api
 import yaml
 from physicell import Model
-from physicell_api import ModelT
 
 
 class TestModel(unittest.TestCase):
@@ -46,7 +46,7 @@ class TestModel(unittest.TestCase):
             self.assertEqual(model_buffer, (directory / "model.bin").read_bytes())
             self.assertFalse((directory / "model.yaml").exists())
             self.assertEqual(options, (None, 0.0, -1, False, 0, 0, 0, False))
-            obj = ModelT.InitFromPackedBuf(model_buffer)
+            obj = api.Model.InitFromPackedBuf(model_buffer)
             self.assertEqual(obj.overall.maxTime, 2)
             config = Model.from_object(obj).settings
             filename = config["initial_conditions"]["cell_positions"]["filename"]
@@ -60,7 +60,7 @@ class TestModel(unittest.TestCase):
                 model.simulate(output_dir=output)
         self.assertEqual((result.simulation_time, result.cell_count), (2, 1))
         saved = (output / "model.bin").read_bytes()
-        restored = Model.from_object(ModelT.InitFromPackedBuf(saved))
+        restored = Model.from_object(api.Model.InitFromPackedBuf(saved))
         settings = restored.settings
         positions = settings["initial_conditions"]["cell_positions"]
         self.assertEqual(positions["filename"], str(inputs / "cells.csv"))
@@ -124,9 +124,9 @@ class TestModel(unittest.TestCase):
         })
         builder = flatbuffers.Builder(0)
         builder.Finish(source.to_object().Pack(builder))
-        obj = ModelT.InitFromPackedBuf(builder.Output())
+        obj = api.Model.InitFromPackedBuf(builder.Output())
         model = Model.from_object(obj, input_root=self.root)
-        resolved = ModelT.InitFromPackedBuf(model.to_bytes())
+        resolved = api.Model.InitFromPackedBuf(model.to_bytes())
         self.assertEqual(resolved.initialConditions.cellPositions.filename.decode(), str(self.root / "cells/initial.csv"))
         self.assertIsNone(resolved.initialConditions.cellPositions.folder)
         self.assertEqual(resolved.matrix.geometry.decode(), str(self.root / "matrix.csv"))

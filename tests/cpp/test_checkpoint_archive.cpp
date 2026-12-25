@@ -1,6 +1,6 @@
 #include "io/checkpoint/archive.h"
 #include "io/checkpoint/input_fingerprint.h"
-#include "io/input/yaml_config.h"
+#include "io/input/model_config.h"
 
 #include <array>
 #include <gtest/gtest.h>
@@ -126,14 +126,13 @@ TEST(CheckpointArchive, NamedModelsShareAFileButHaveDistinctInputs)
 {
     const Directory dir;
     const auto path = (dir.path / "experiment.yaml").string();
-    std::ofstream(path) << "records:\n  baseline: {seed: 17}\n  control: {seed: 29}\n  invalid: 3\n";
+    std::ofstream(path) << "records:\n  baseline: {overall: {max_time: 17}}\n  control: {overall: {max_time: 29}}\n  invalid: 3\n";
     const auto [file, name] = PhysiCell::model_location(path + "#control");
     ASSERT_EQ(file, path);
-    const PhysiCell::Config_File config(file);
-    EXPECT_EQ(config.root(name).require("seed").as_int(), 29);
-    EXPECT_EQ(config.root("baseline").require("seed").as_int(), 17);
-    EXPECT_THROW(config.root("missing"), std::invalid_argument);
-    EXPECT_THROW(config.root("invalid"), std::invalid_argument);
+    EXPECT_EQ(PhysiCell::Model_Config(file, name).object().overall->max_time, 29);
+    EXPECT_EQ(PhysiCell::Model_Config(file, "baseline").object().overall->max_time, 17);
+    EXPECT_THROW(PhysiCell::Model_Config(file, "missing"), std::invalid_argument);
+    EXPECT_THROW(PhysiCell::Model_Config(file, "invalid"), std::invalid_argument);
     EXPECT_THROW(PhysiCell::model_location(path + "#"), std::invalid_argument);
     Inputs baseline, control;
     baseline.add(file, "baseline");

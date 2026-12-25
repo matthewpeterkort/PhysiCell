@@ -65,211 +65,71 @@
 ###############################################################################
 */
 
-#include "simulation/field/host/microenvironment.h"
 #include "cell_config.h"
-#include "simulation/cell/model/constants.h"
-#include "simulation/numerics/vector_math.h"
+#include "io/input/model_fields.h"
+#include "physicell_api/cell_generated.h"
+#include "simulation/field/host/microenvironment.h"
 
-#include <algorithm>
-#include <sstream>
+#include <iostream>
 #include <stdexcept>
-#include <unordered_set>
-
-using namespace BioFVM;
 
 namespace PhysiCell {
 
-void configure_secretion_and_interactions(Cell_Definition& cell, Config_Node cd_node,
-                                          Microenvironment& microenvironment, const Cell_Definitions& definitions)
+void configure_secretion_and_interactions(Cell_Definition& cell, const physicell_api::PhenotypeT& phenotype,
+                                          BioFVM::Microenvironment& field, const Cell_Definitions& definitions)
 {
-    Config_Node node;
-	// secretion
+    auto& secretion = cell.phenotype.secretion;
+    for (const auto& input : phenotype.secretion)
+    {
+        const auto index = field.find_density_index(input->name);
+        if (index < 0)
+            throw std::invalid_argument("Error: attempted to set secretion/uptake/export for \"" + input->name +
+                                        "\", which was not found in the microenvironment.");
+        if (input->secretion_rate) secretion.secretion_rates[index] = *input->secretion_rate;
+        if (input->secretion_target) secretion.saturation_densities[index] = *input->secretion_target;
+        if (input->uptake_rate) secretion.uptake_rates[index] = *input->uptake_rate;
+        if (input->net_export_rate) secretion.net_export_rates[index] = *input->net_export_rate;
+    }
 
-	node = cd_node.get( "phenotype" );
-	node = node.get( "secretion" );
-	if( node )
-	{
-		Secretion* pS = &(cell.phenotype.secretion);
+    const auto set_rates = [&](const Model_List<physicell_api::NamedRateT>& rates, std::vector<double>& destination,
+                               const char* process, bool exclude_self = false) {
+        for (const auto& rate : rates)
+        {
+            const auto index = definitions.declared_index(rate->name);
+            const auto value = rate->value.value_or(0);
+            if (index < 0)
+                std::cout << "Warning: Could not find cell type " << rate->name << " for " << process
+                          << " in " << cell.name << ". Ignoring this rate.\n";
+            else if (exclude_self && rate->name == cell.name && value > 1e-16)
+                std::cout << "Warning: Transformation from " << cell.name << " to " << rate->name
+                          << " is not allowed. Ignoring this rate.\n";
+            else
+                destination[index] = value;
+        }
+    };
 
-		// find the first substrate
-		for (const auto node_sec : node.items())
-		{
-			// which substrate?
-
-			std::string substrate_name = node_sec.get( "name").as_string();
-			int index = microenvironment.find_density_index( substrate_name );
-			if (index < 0)
-			{
-				std::ostringstream message;
-				message << "Error: attempted to set secretion/uptake/export for \""
-					<< substrate_name << "\", which was not found in the microenvironment." << std::endl
-				<< "       Please double-check your substrate name in the config file." << std::endl;
-				throw std::invalid_argument(message.str());
-			}
-
-			// secretion rate
-			Config_Node node_sec1 = node_sec.get( "secretion_rate" );
-			if( node_sec1 )
-			{ pS->secretion_rates[index] = node_sec1.as_double(); }
-
-			// secretion target
-			node_sec1 = node_sec.get( "secretion_target" );
-			if( node_sec1 )
-			{ pS->saturation_densities[index] = node_sec1.as_double(); }
-
-			// uptake rate
-			node_sec1 = node_sec.get( "uptake_rate" );
-			if( node_sec1 )
-			{ pS->uptake_rates[index] = node_sec1.as_double(); }
-
-			// net export rate
-			node_sec1 = node_sec.get( "net_export_rate" );
-			if( node_sec1 )
-			{ pS->net_export_rates[index] = node_sec1.as_double(); }
-
-		}
-	}
-
-	// cell interactions
-
-	node = cd_node.get( "phenotype" );
-	node = node.get( "cell_interactions" );
-	if( node )
-	{
-		Cell_Interactions* pCI = &(cell.phenotype.cell_interactions);
-
-		const auto dead_rate = node.get("dead_phagocytosis_rate").as_double();
-		pCI->apoptotic_phagocytosis_rate = node.get("apoptotic_phagocytosis_rate").as_double(dead_rate);
-		pCI->necrotic_phagocytosis_rate = node.get("necrotic_phagocytosis_rate").as_double(dead_rate);
-		pCI->other_dead_phagocytosis_rate = node.get("other_dead_phagocytosis_rate").as_double(dead_rate);
-
-		// live phagocytosis rates
-		for (const auto node_lpcr : node.get("live_phagocytosis_rates").items())
-		{
-			// get the name of the target cell type
-			std::string target_name = node_lpcr.get( "name").as_string();
-			// now find its index
-			const auto target_index = definitions.declared_index(target_name);
-			if (target_index >= 0)
-			{
-				pCI->live_phagocytosis_rates[target_index] = node_lpcr.get("value").as_double();
-			}
-			else
-			{
-				std::cout << "Warning: When processing the " << cell.name << " cell definition: " << std::endl
-				<< "\tCould not find cell type " << target_name << " for phagocytosis." << std::endl
-				<< "\tIgnoring this standard_models().live phagocytosis rate!" << std::endl << std::endl;
-			}
-		}
-
-		// effector attack rates
-		for (const auto node_ar : node.get("attack_rates").items())
-		{
-			// get the name of the target cell type
-			std::string target_name = node_ar.get( "name").as_string();
-			// now find its index
-			const auto target_index = definitions.declared_index(target_name);
-			if (target_index >= 0)
-			{
-				pCI->attack_rates[target_index] = node_ar.get("value").as_double();
-			}
-			else
-			{
-				std::cout << "Warning: When processing the " << cell.name << " cell definition: " << std::endl
-				<< "\tCould not find cell type " << target_name << " for cell attack." << std::endl
-				<< "\tIgnoring this cell attack rate!" << std::endl << std::endl;
-			}
-		}
-
-		// damage_rate
-		Config_Node node_dr = node.get("attack_damage_rate");
-		pCI->attack_damage_rate = node_dr.as_double();
-
-		// attack_duration
-		Config_Node node_ad = node.get("attack_duration");
-		pCI->attack_duration = node_ad.as_double();
-
-		// fusion_rates
-		for (const auto node_fr : node.get("fusion_rates").items())
-		{
-			// get the name of the target cell type
-			std::string target_name = node_fr.get( "name").as_string();
-			// now find its index
-			const auto target_index = definitions.declared_index(target_name);
-			if (target_index >= 0)
-			{
-				pCI->fusion_rates[target_index] = node_fr.get("value").as_double();
-			}
-			else
-			{
-				std::cout << "Warning: When processing the " << cell.name << " cell definition: " << std::endl
-				<< "\tCould not find cell type " << target_name << " for cell fusion." << std::endl
-				<< "\tIgnoring this cell fusion rate!" << std::endl << std::endl;
-			}
-		}
-	}
-
-	// cell_transformations>
-    //            <transformation_rate
-
-	node = cd_node.get( "phenotype" );
-	node = node.get( "cell_transformations" );
-	if( node )
-	{
-		Cell_Transformations * pCT = &(cell.phenotype.cell_transformations);
-
-		// transformation rates
-		for (const auto node_tr : node.get("transformation_rates").items())
-		{
-			// get the name of the target cell type
-			std::string target_name = node_tr.get( "name").as_string();
-			// now find its index
-			const auto target_index = definitions.declared_index(target_name);
-			if (target_index >= 0)
-			{
-
-				double transformation_rate = node_tr.get("value").as_double();
-				if( target_name == cell.name && transformation_rate > 1e-16 )
-				{
-					std::cout << "Warning: When processing the " << cell.name << " cell definition: " << std::endl
-					<< "\tTransformation from " << cell.name << " to " << target_name << " is not allowed." << std::endl
-					<< "\tIgnoring this cell transformation rate!" << std::endl << std::endl;
-				}
-				else
-				{ pCT->transformation_rates[target_index] = transformation_rate; }
-			}
-			else
-			{
-				std::cout << "Warning: When processing the " << cell.name << " cell definition: " << std::endl
-				<< "\tCould not find cell type " << target_name << " for cell transformation." << std::endl
-				<< "\tIgnoring this cell transformation rate!" << std::endl << std::endl;
-			}
-		}
-
-	}
-
-	// cell integrity
-	node = cd_node.get( "phenotype" );
-	node = node.get( "cell_integrity" );
-	if( node )
-	{
-		Cell_Integrity *pCI = &(cell.phenotype.cell_integrity);
-
-		Config_Node node_dr = node.get("damage_rate");
-		if( node_dr )
-		{ pCI->damage_rate = node_dr.as_double(); }
-
-		Config_Node node_drr = node.get("damage_repair_rate");
-		if( node_drr )
-		{ pCI->damage_repair_rate = node_drr.as_double(); }
-	}
-
-	if (cd_node.get("phenotype").get("intracellular"))
-	{
-		throw std::runtime_error("Intracellular models are unsupported");
-	}
-
+    if (const auto& input = phenotype.cell_interactions)
+    {
+        auto& interactions = cell.phenotype.cell_interactions;
+        const auto dead_rate = input->dead_phagocytosis_rate.value_or(0);
+        interactions.apoptotic_phagocytosis_rate = input->apoptotic_phagocytosis_rate.value_or(dead_rate);
+        interactions.necrotic_phagocytosis_rate = input->necrotic_phagocytosis_rate.value_or(dead_rate);
+        interactions.other_dead_phagocytosis_rate = input->other_dead_phagocytosis_rate.value_or(dead_rate);
+        set_rates(input->live_phagocytosis_rates, interactions.live_phagocytosis_rates, "phagocytosis");
+        set_rates(input->attack_rates, interactions.attack_rates, "cell attack");
+        interactions.attack_damage_rate = input->attack_damage_rate.value_or(0);
+        interactions.attack_duration = input->attack_duration.value_or(0);
+        set_rates(input->fusion_rates, interactions.fusion_rates, "cell fusion");
+    }
+    if (const auto& input = phenotype.cell_transformations)
+        set_rates(input->transformation_rates, cell.phenotype.cell_transformations.transformation_rates,
+                  "cell transformation", true);
+    if (const auto& input = phenotype.cell_integrity)
+    {
+        auto& integrity = cell.phenotype.cell_integrity;
+        if (input->damage_rate) integrity.damage_rate = *input->damage_rate;
+        if (input->damage_repair_rate) integrity.damage_repair_rate = *input->damage_repair_rate;
+    }
 }
-
 
 } // namespace PhysiCell

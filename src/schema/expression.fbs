@@ -8,8 +8,8 @@ table ProteinSynthesis {
   amino_acid_pool:string;
   energy_pool:string;
   spent_energy_pool:string;
-  proteins:[ProteinProduction];
-  size_basis:string (allowed: "total,solid");
+  proteins:[ProteinProduction] (preserve_empty);
+  size_basis:string (allowed: "total,solid", preserve_empty);
   capacity_regulators:[ReactionRegulator];
   solid_growth:SolidGrowth;
   expression_capacities:[ExpressionCapacity];
@@ -27,7 +27,7 @@ table ProteinProduction {
   phase:long = null;
   generation:long = null;
   turnover_regulators:[ReactionRegulator];
-  immature_pool:string;
+  immature_pool:string (preserve_empty);
   maturation_per_min:double = null;
   degradation_reactions:[string];
   translation_activity:TranslationActivity;

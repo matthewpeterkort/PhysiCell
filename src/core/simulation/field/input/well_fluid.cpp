@@ -1,8 +1,8 @@
+#include "io/input/model_fields.h"
 #include "well_fluid.h"
 #include "well_geometry.h"
 #include "extracellular_chemistry.h"
 #include "physicell_api/well_generated.h"
-#include "io/input/yaml_config.h"
 #include "simulation/run/run_settings.h"
 #include "simulation/field/host/microenvironment.h"
 #include "simulation/field/host/liquid_delivery.h"
@@ -26,18 +26,17 @@ double concentration_units(std::string_view units)
     throw std::invalid_argument("well_fluid requires mM, uM or nM substrates");
 }
 
-std::vector<double> delivery_shares(Config_Node mask, double amount, const BioFVM::fluid_program& program,
+std::vector<double> delivery_shares(const std::vector<double>& values, double amount, const BioFVM::fluid_program& program,
                                     std::size_t count)
 {
-    if (!mask) return {};
-    const auto values = mask.items();
+    if (values.empty()) return {};
     if (!(amount > 0) || values.size() != count)
         throw std::invalid_argument("well_fluid mask needs a positive volume and one entry per voxel");
     std::vector<double> shares(count);
     double total{}, correction{};
     for (std::size_t i = 0; i < count; ++i)
     {
-        const double weight = values[i].as_double();
+        const double weight = values[i];
         if (weight < 0) throw std::invalid_argument("Negative well_fluid mask weight");
         shares[i] = weight * program.share(i, count);
         const auto term = shares[i] - correction;
@@ -51,7 +50,7 @@ std::vector<double> delivery_shares(Config_Node mask, double amount, const BioFV
     return shares;
 }
 
-void configure_flow(Config_Node links, BioFVM::fluid_program& program, std::size_t count)
+void configure_flow(const Model_List<physicell_api::LiquidFlowT>& links, BioFVM::fluid_program& program, std::size_t count)
 {
     struct region
     {
@@ -59,12 +58,11 @@ void configure_flow(Config_Node links, BioFVM::fluid_program& program, std::size
         std::vector<BioFVM::liquid_inlet> inlets;
     };
     std::map<unsigned int, region> regions;
-    for (const auto link : links.items())
+    for (const auto& link : links)
     {
-        link.check_keys(physicell_api::LiquidFlow::Traits::field_names, "well_fluid");
-        const auto source = link.require("from_voxel").as_size();
-        const auto target = link.require("to_voxel").as_size();
-        const auto flux = link.require("flux_um3_per_min").as_double();
+        const auto source = checked_integer<std::size_t>(required(link->from_voxel, "from_voxel"));
+        const auto target = checked_integer<std::size_t>(required(link->to_voxel, "to_voxel"));
+        const auto flux = required(link->flux_um3_per_min, "flux_um3_per_min");
         if (source >= count || target >= count || source == target || !(flux > 0) ||
             program.share(source, count) == 0 || program.share(target, count) == 0)
             throw std::invalid_argument("A well circulation link requires positive flux between distinct wet voxels");
@@ -87,73 +85,79 @@ void configure_flow(Config_Node links, BioFVM::fluid_program& program, std::size
 }
 }
 
-void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, const PhysiCell_Settings& settings)
+void configure_well_fluid(const physicell_api::WellFluidT* node, BioFVM::Microenvironment& field, const PhysiCell_Settings& settings)
 {
     if (!node) return;
-    node.check_keys(physicell_api::WellFluid::Traits::field_names, "well_fluid");
+
     if (!field.options.simulate_2D || !field.options.medium_schedule.empty() ||
         !field.options.fixed_faces.empty() || settings.time_units != "min" ||
         (settings.space_units != "micron" && settings.space_units != "um" && settings.space_units != "µm"))
         throw std::invalid_argument("well_fluid requires a planar well in minutes and microns without other medium sources");
     auto& program = field.options.fluid;
     const auto& mesh = field.mesh;
-    const auto amount = node.require("initial_ml").as_double();
-    configure_well_geometry(node.get("geometry"), field, amount);
+    const auto amount = required(node->initial_ml, "initial_ml");
+    configure_well_geometry(node->geometry.get(), field, amount);
     for (const auto& units : field.density_units)
         program.field_units_per_mM.push_back(concentration_units(units));
     if (mesh.z_coordinates.size() != program.layers)
         throw std::invalid_argument("well_fluid layer count differs from the mesh");
-    for (const auto entry : node.get("surface_gases").items())
+    for (const auto& entry : node->surface_gases)
     {
-        entry.check_keys(physicell_api::SurfaceGas::Traits::field_names, "well_fluid");
-        const auto field_id = field.find_density_index(entry.require("substrate").as_string());
+        const auto field_id = field.find_density_index(required(entry->substrate, "substrate"));
         if (field_id < 0 || std::any_of(program.gases.begin(), program.gases.end(),
             [field_id](const auto& item) { return item.substrate == static_cast<unsigned int>(field_id); }))
             throw std::invalid_argument("Unknown or duplicate well_fluid gas field");
-        const auto speed = entry.require("velocity_um_per_min").as_double();
-        const auto target = entry.require("equilibrium_mM").as_double() * program.field_units_per_mM[field_id];
+        const auto speed = required(entry->velocity_um_per_min, "velocity_um_per_min");
+        const auto target = required(entry->equilibrium_mM, "equilibrium_mM") * program.field_units_per_mM[field_id];
         if (speed < 0 || !std::isfinite(speed) || !std::isfinite(target) || target < 0 || target > BioFVM::largest_real ||
             (target && !std::isnormal(BioFVM::real(target))))
             throw std::invalid_argument("Invalid well_fluid gas velocity or equilibrium");
         program.gases.push_back({static_cast<unsigned int>(field_id), BioFVM::real(target), speed});
     }
-    configure_flow(node.get("circulation"), program, mesh.voxel_count());
-    configure_extracellular_chemistry(node.get("chemistry"), field);
+    configure_flow(node->circulation, program, mesh.voxel_count());
+    configure_extracellular_chemistry(node->chemistry.get(), field);
     const double dt = settings.time_steps.diffusion;
     double current = amount;
-    for (const auto row : node.require("events").items())
+    if (!node->has_events()) throw std::invalid_argument("missing required field events");
+    for (const auto& row : node->events)
     {
-        row.check_keys(physicell_api::LiquidEvent::Traits::field_names, "well_fluid");
-        const double time = row.require("time").as_double();
+        const double time = required(row->time, "time");
         const auto step = std::round(time / dt);
         if (time < 0 || time > settings.max_time || !std::isfinite(step) || std::abs(time / dt - step) > 1e-7 ||
             (!program.events.empty() && step <= program.events.back().step))
             throw std::invalid_argument("well_fluid events require ordered, distinct diffusion boundaries");
-        BioFVM::liquid_event event{step, row.require("withdraw_ml").as_double(), row.require("evaporate_ml").as_double(),
-                                   row.require("add_ml").as_double(), row.get("return_sample").as_bool(), {}};
-        const auto duration = row.get("duration_min").as_double();
+        BioFVM::liquid_event event{step, required(row->withdraw_ml, "withdraw_ml"), required(row->evaporate_ml, "evaporate_ml"),
+                                   required(row->add_ml, "add_ml"), row->return_sample.value_or(false), {}};
+        const auto duration = row->duration_min.value_or(0);
         const double ticks = duration ? std::round(duration / dt) : 1;
         if (!(ticks >= 1) || ticks > std::numeric_limits<unsigned int>::max() ||
             (duration && std::abs(duration / dt - ticks) > 1e-7) ||
             (step + ticks - 1) * dt > settings.max_time + 1e-7 * dt)
             throw std::invalid_argument("well_fluid duration must cover whole steps within the run");
-        if (row.get("withdrawal_mask") || row.get("addition_mask") || row.get("evaporation_mask"))
+        if (row->has_withdrawal_mask() || row->has_addition_mask() || row->has_evaporation_mask())
         {
+            if ((row->has_withdrawal_mask() && row->withdrawal_mask.empty()) ||
+                (row->has_addition_mask() && row->addition_mask.empty()) ||
+                (row->has_evaporation_mask() && row->evaporation_mask.empty()))
+                throw std::invalid_argument("well_fluid mask needs one entry per voxel");
             program.ports.push_back({
-                delivery_shares(row.get("withdrawal_mask"), event.withdraw_ml, program, mesh.voxel_count()),
-                delivery_shares(row.get("addition_mask"), event.add_ml, program, mesh.voxel_count()),
-                delivery_shares(row.get("evaporation_mask"), event.evaporate_ml, program, mesh.voxel_count())});
+                delivery_shares(row->withdrawal_mask, event.withdraw_ml, program, mesh.voxel_count()),
+                delivery_shares(row->addition_mask, event.add_ml, program, mesh.voxel_count()),
+                delivery_shares(row->evaporation_mask, event.evaporate_ml, program, mesh.voxel_count())});
             event.ports = program.ports.size();
         }
-        const auto mixture = row.require("fresh_mM").members();
+        if (!row->has_fresh_mM()) throw std::invalid_argument("missing required field fresh_mM");
+        const auto& mixture = row->fresh_mM;
         event.incoming.resize(field.number_of_densities());
         if (mixture.size() != (event.add_ml > 0 ? event.incoming.size() : 0))
             throw std::invalid_argument("well_fluid fresh_mM must specify all and only added substrates");
-        for (const auto& [name, value] : mixture)
+        for (const auto& value_entry : mixture)
         {
+            const auto& name = value_entry->key;
+            const auto& value = value_entry->value;
             const auto index = field.find_density_index(name);
             if (index < 0) throw std::invalid_argument("Unknown well_fluid substrate " + name);
-            const auto c = value.as_double() * program.field_units_per_mM[index];
+            const auto c = required(value, "value") * program.field_units_per_mM[index];
             if (c < 0 || !std::isfinite(c) || c > BioFVM::largest_real || (c && !std::isnormal(BioFVM::real(c))))
                 throw std::invalid_argument("Invalid well_fluid incoming concentration");
             event.incoming[index] = BioFVM::real(c);

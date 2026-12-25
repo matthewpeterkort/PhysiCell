@@ -430,12 +430,12 @@ def test_python_authored_model(tmp_path, typed_phenotype):
     model = wheel_model()
     model.duration = 10
     if typed_phenotype:
-        model.to_object().cellDefinitions[0].phenotype = api.PhenotypeT(
-            cycle=api.CycleT(code=5, phaseTransitionRates=[
-                api.PhaseTransitionT(startIndex=0, endIndex=0, value=0, fixedDuration=False),
+        model.to_object().cellDefinitions[0].phenotype = api.Phenotype(
+            cycle=api.Cycle(code=5, phaseTransitionRates=[
+                api.PhaseTransition(startIndex=0, endIndex=0, value=0, fixedDuration=False),
             ]),
-            death=[api.DeathT(code=100, deathRate=0), api.DeathT(code=101, deathRate=0)],
-            motility=api.MotilityT(speed=0, options=api.MotilityOptionsT(enabled=False)),
+            death=[api.Death(code=100, deathRate=0), api.Death(code=101, deathRate=0)],
+            motility=api.Motility(speed=0, options=api.MotilityOptions(enabled=False)),
         )
     source = tmp_path / "model.yaml"
     source.write_text(model.to_yaml(), encoding="utf-8")
@@ -552,11 +552,11 @@ def test_cell_cycle_configurations(tmp_path, code, name):
 def test_rejects_missing_phase_links(tmp_path, start, end, death):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     phenotype = model.to_object().cellDefinitions[0].phenotype
-    transition = api.PhaseTransitionT(startIndex=start, endIndex=end, value=0.5)
+    transition = api.PhaseTransition(startIndex=start, endIndex=end, value=0.5)
     if death:
-        phenotype.death = [api.DeathT(code=100, deathRate=0, phaseTransitionRates=[transition])]
+        phenotype.death = [api.Death(code=100, deathRate=0, phaseTransitionRates=[transition])]
     else:
-        phenotype.cycle = api.CycleT(code=0, phaseTransitionRates=[transition])
+        phenotype.cycle = api.Cycle(code=0, phaseTransitionRates=[transition])
     path = tmp_path / "model.yaml"
     path.write_text(model.to_yaml(), encoding="utf-8")
 

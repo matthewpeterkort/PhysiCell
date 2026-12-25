@@ -8,8 +8,8 @@ table InitialConditions {
 
 table Insertion {
   time:double = null (mandatory);
-  positions:string;
-  cells:[PlateCell];
+  positions:string (preserve_empty);
+  cells:[PlateCell] (preserve_empty);
   defaults:PlateDefaults;
 }
 
@@ -27,7 +27,7 @@ table PlateCell {
   // Cell center as x, y, and z coordinates in micrometers.
   position_um:[double] (mandatory, coordinates: 3);
   // Name of the cell definition.
-  cell_type:string (type_column);
+  cell_type:string (type_column, preserve_empty);
   // Index of the starting phase in the cell type's cycle.
   phase_index:double = null (column: "phase_index");
   // Time already spent in the starting phase, in minutes.
@@ -96,17 +96,17 @@ table StudyInitialConditions {
 }
 
 table PlateDefaults {
-  cell_type:string;
+  cell_type:string (preserve_empty);
 }
 
 table CellPositions {
   enabled:bool = null;
   defaults:PlateDefaults;
-  cells:[PlateCell];
-  type:string;
-  folder:string;
-  filename:string;
-  csv_data:string;
+  cells:[PlateCell] (preserve_empty);
+  type:string (preserve_empty);
+  folder:string (preserve_empty);
+  filename:string (preserve_empty);
+  csv_data:string (preserve_empty);
 }
 
 table ReplicateInput {

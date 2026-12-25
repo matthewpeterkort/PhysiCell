@@ -65,6 +65,8 @@
 ###############################################################################
 */
 
+#include "io/input/model_fields.h"
+#include "physicell_api/cell_generated.h"
 #include <cmath>
 #include "simulation/cell/input/cell_config.h"
 #include "simulation/cell/model/constants.h"
@@ -85,17 +87,15 @@ namespace PhysiCell {
 namespace
 {
 void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
-    std::span<const Config_Node> transitions, std::span<const Config_Node> durations)
+    const Model_List<physicell_api::PhaseTransitionT>& transitions, const Model_List<physicell_api::PhaseDurationT>& durations)
 {
     const auto valid_phase = [&](int index) {
         return index >= 0 && static_cast<std::size_t>(index) < model.phases.size();
     };
-    for (const auto transition : transitions)
+    for (const auto& transition : transitions)
     {
-        if (transition.get("erlang_stages"))
-            throw std::invalid_argument("Specify erlang_stages on a phase duration");
-        const auto start = transition.get("start_index").as_int();
-        const auto end = transition.get("end_index").as_int();
+        const auto start = checked_integer(transition->start_index.value_or(0));
+        const auto end = checked_integer(transition->end_index.value_or(0));
         if (!valid_phase(start) || !valid_phase(end))
             throw std::invalid_argument("Invalid transition phase index in " + model.name);
         auto& links = model.phase_links[start];
@@ -104,22 +104,22 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
         if (link == links.end())
             throw std::invalid_argument("No transition from phase " + std::to_string(start) +
                                         " to phase " + std::to_string(end) + " in " + model.name);
-        data.transition_rate(start, end) = transition.get("value").as_double();
-        link->fixed_duration = transition.get("fixed_duration").as_bool();
+        data.transition_rate(start, end) = transition->value.value_or(0);
+        link->fixed_duration = transition->fixed_duration.value_or(false);
         link->erlang_stages = 0;
     }
-    for (const auto duration : durations)
+    for (const auto& duration : durations)
     {
-        const auto index = duration.get("index").as_int();
+        const auto index = checked_integer(duration->index.value_or(0));
         if (!valid_phase(index) || model.phase_links[index].empty())
             throw std::invalid_argument("Invalid duration phase index in " + model.name);
         auto& link = model.phase_links[index].front();
-        const double value = duration.get("value").as_double();
-        link.fixed_duration = duration.get("fixed_duration").as_bool();
+        const double value = duration->value.value_or(0);
+        link.fixed_duration = duration->fixed_duration.value_or(false);
         link.erlang_stages = 0;
-        if (const auto stages = duration.get("erlang_stages"))
+        if (const auto stages = duration->erlang_stages)
         {
-            const auto count = stages.as_int();
+            const auto count = checked_integer(*stages);
             if (count < 1 || count > std::numeric_limits<std::uint8_t>::max() || link.fixed_duration)
                 throw std::invalid_argument("erlang_stages requires 1 to 255 stages and a stochastic duration");
             if (!(value > 0) || 1.0 / value > largest_real || !std::isnormal(real(1.0 / value)))
@@ -132,18 +132,13 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
 }
 
 void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
-                               Config_Node cd_node, const Cell_Definitions& definitions)
+                               const physicell_api::PhenotypeT& phenotype, const Cell_Definitions& definitions)
 {
-    Config_Node node = cd_node.get("phenotype");
-	// set up the cell cycle
-	// make sure the standard cycle models are defined
-
-	node = node.get( "cycle" );
-	if( node )
+	if (const auto& node = phenotype.cycle)
 	{
-		const auto code = node.get("code");
-		const auto name = node.get("name").as_string();
-		const auto model = *code.as_string() ? code.as_int() : find_cycle_model_code(name);
+		const auto code = node->code;
+		const auto name = node->name;
+		const auto model = code ? checked_integer(*code) : find_cycle_model_code(name);
 		if (model < 0)
 			throw std::invalid_argument("Unable to identify cycle model " + std::string(name));
 
@@ -201,40 +196,40 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 		}
 
 		configure_phase_times(cycle.model(), cycle.data,
-		                      node.get("phase_transition_rates").items(), node.get("phase_durations").items());
+		                      node->phase_transition_rates, node->phase_durations);
 
-        if (const auto initial = node.get("initial_phase"))
+        if (const auto initial = node->initial_phase)
         {
-            const auto phase = initial.as_int();
+            const auto phase = checked_integer(*initial);
             if (phase < 0 || static_cast<std::size_t>(phase) >= cycle.model().phases.size())
                 throw std::invalid_argument("Initial cycle phase out of range for " + cell.name);
             cycle.data.current_phase_index = phase;
             cycle.data.elapsed_time_in_phase = 0;
         }
-        if (const auto elapsed = node.get("initial_elapsed"))
+        if (const auto elapsed = node->initial_elapsed)
         {
-            const auto time = elapsed.as_double();
+            const auto time = *elapsed;
             if (!std::isfinite(time) || time < 0)
                 throw std::invalid_argument("Initial cycle elapsed time must be finite and nonnegative");
             cycle.data.elapsed_time_in_phase = time;
         }
 
-		node = node.get( "standard_asymmetric_division" );
-		if( node && node.get("enabled").as_bool() )
+		const auto& division = node->standard_asymmetric_division;
+		if( division && division->enabled.value_or(false) )
 		{
 			Asymmetric_Division *pAD = &(cell.phenotype.cycle.asymmetric_division);
 
 			// asymmetric division rates
-			for (const auto node_adp : node.get("probabilities").items())
+			for (const auto& node_adp : division->probabilities)
 			{
 				// get the name of the target cell type
-				std::string target_name = node_adp.get("name").as_string();
+				std::string target_name = node_adp->name;
 				// now find its index
 				const auto target_index = definitions.declared_index(target_name);
 				if (target_index >= 0)
 				{
 
-					double asymmetric_division_probability = node_adp.get("value").as_double();
+					double asymmetric_division_probability = node_adp->value.value_or(0);
 					pAD->asymmetric_division_probabilities[target_index] = asymmetric_division_probability;
 				}
 				else
@@ -256,36 +251,18 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 		}
 	}
 
-	// here's what it ***should*** do:
-	// parse the model, get its code
-	// look for that model
-	// if the model is not yet there, then add it
-	// otherwise, modify properties of that model
-
-	// set up the death models
-//	int death_model_index = 0;
-	node = cd_node.get( "phenotype" );
-	node = node.get( "death" );
-	if( node )
 	{
-		for (const auto model_node : node.items())
+		for (const auto& node : phenotype.death)
 		{
-			node = model_node;
-
-			int model; // = node.get("code").as_int() ;
-			if( strlen( node.get("code").as_string() ) > 0 )
-			{ model = node.get("code").as_int(); }
-			else
-			{ model = find_cycle_model_code( node.get("name").as_string() ); }
+			const int model = node->code ? checked_integer(*node->code) : find_cycle_model_code(node->name);
 			if( model < 0 )
 			{
 				std::ostringstream message;
 				message << "Error. Unable to identify death model "
-					<< node.get("name").as_string()
-					<< " (" << node.get("code").as_string() << ")";
+					<< node->name
+					<< " (" << model << ")";
 				throw std::invalid_argument(message.str());
 			}
-
 
 			// check: is that death model already there?
 
@@ -300,7 +277,7 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 
 			// add the death model and its death rate
 
-			const double rate = node.get("death_rate").as_double();
+			const double rate = node->death_rate.value_or(0);
 
 			// get death model parameters
 
@@ -312,44 +289,14 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 				death_params = pParent->phenotype.death.parameters(death_index);
 			}
 
-			if( node.get("parameters" ) )
+			if (const auto& params = node->parameters)
 			{
-				node = node.get( "parameters" );
-
-				// only read these parameters if they are specified.
-
-				Config_Node node_temp = node.get( "unlysed_fluid_change_rate" );
-				if( node_temp )
-				{ death_params.unlysed_fluid_change_rate = node_temp.as_double(); }
-
-				node_temp = node.get( "lysed_fluid_change_rate" );
-				if( node_temp )
-				{ death_params.lysed_fluid_change_rate = node_temp.as_double(); }
-
-				node_temp = node.get( "cytoplasmic_biomass_change_rate" );
-				if( node_temp )
-				{ death_params.cytoplasmic_biomass_change_rate = node_temp.as_double(); }
-
-				node_temp = node.get( "nuclear_biomass_change_rate" );
-				if( node_temp )
-				{ death_params.nuclear_biomass_change_rate = node_temp.as_double(); }
-
-				node_temp = node.get( "calcification_rate" );
-				if( node_temp )
-				{ death_params.calcification_rate = node_temp.as_double(); }
-
-				node_temp = node.get( "relative_rupture_volume" );
-				if( node_temp )
-				{ death_params.relative_rupture_volume = node_temp.as_double(); }
-
-				node_temp = node.get( "lysed_fluid_change_rate" );
-				if( node_temp )
-				{ death_params.lysed_fluid_change_rate = node_temp.as_double(); }
-
-	//			death_params.time_units =
-	//				get_string_attribute_value( node, "unlysed_fluid_change_rate", "units" );
-
-				node = model_node;
+				if (params->unlysed_fluid_change_rate) death_params.unlysed_fluid_change_rate = *params->unlysed_fluid_change_rate;
+				if (params->lysed_fluid_change_rate) death_params.lysed_fluid_change_rate = *params->lysed_fluid_change_rate;
+				if (params->cytoplasmic_biomass_change_rate) death_params.cytoplasmic_biomass_change_rate = *params->cytoplasmic_biomass_change_rate;
+				if (params->nuclear_biomass_change_rate) death_params.nuclear_biomass_change_rate = *params->nuclear_biomass_change_rate;
+				if (params->calcification_rate) death_params.calcification_rate = *params->calcification_rate;
+				if (params->relative_rupture_volume) death_params.relative_rupture_volume = *params->relative_rupture_volume;
 			}
 
 			// set the model
@@ -395,14 +342,10 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
                 throw std::invalid_argument(message.str());
             }
 
-			auto transition_node = node.get("phase_transition_rates");
-			if (const auto legacy = node.get("transition_rates"))
-			{
-				transition_node = legacy;
+			if (node->has_transition_rates())
 				std::cout << "Warning: transition_rates is deprecated. Use death.model.phase_transition_rates.\n";
-			}
-			const auto transitions = transition_node.items();
-			const auto durations = node.get("phase_durations").items();
+			const auto& transitions = node->has_transition_rates() ? node->transition_rates : node->phase_transition_rates;
+			const auto& durations = node->phase_durations;
 			if (!transitions.empty() || !durations.empty())
 			{
 				auto& model = pD->edit_model(death_index);
@@ -414,7 +357,5 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 	}
 
 }
-
-
 
 } // namespace PhysiCell

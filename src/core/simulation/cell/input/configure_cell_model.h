@@ -1,14 +1,15 @@
 #pragma once
 
+namespace physicell_api { struct ModelT; }
+
 namespace BioFVM { class Microenvironment; }
 
 namespace PhysiCell {
 
-class Config_Node;
 class Cell_Definitions;
 class Signal_Behavior;
 
-Signal_Behavior configure_cell_model(Config_Node model, BioFVM::Microenvironment& field,
+Signal_Behavior configure_cell_model(const physicell_api::ModelT& model, BioFVM::Microenvironment& field,
                                      Cell_Definitions& definitions);
 
 }

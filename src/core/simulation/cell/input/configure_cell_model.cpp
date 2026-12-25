@@ -2,12 +2,11 @@
 
 #include "cell_config.h"
 
-#include "io/input/yaml_config.h"
 #include "simulation/cell/model/model.h"
 
 namespace PhysiCell {
 
-Signal_Behavior configure_cell_model(Config_Node model, BioFVM::Microenvironment& field,
+Signal_Behavior configure_cell_model(const physicell_api::ModelT& model, BioFVM::Microenvironment& field,
                                      Cell_Definitions& definitions)
 {
     definitions.add(field);

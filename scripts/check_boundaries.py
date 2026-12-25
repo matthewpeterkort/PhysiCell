@@ -39,7 +39,7 @@ def includes(root):
             quote, header = match.groups()
             local = os.path.normpath(os.path.join(os.path.dirname(name), header))
             target = local if quote == '"' and local in files else os.path.normpath(header)
-            if target.startswith(("physicell_api/", "flatbuffers/")):
+            if target == "yaml.h" or target.startswith(("physicell_api/", "flatbuffers/")):
                 graph[name][target] = line
                 graph.setdefault(target, {})
             elif target in files:
@@ -50,6 +50,8 @@ def includes(root):
 
 
 def forbidden(owner, target):
+    if target == "yaml.h" and not owner.startswith("io/input/"):
+        return "libyaml belongs only in the input loader"
     if target.startswith(("physicell_api/", "flatbuffers/")) and not owner.startswith(HOST_INPUT + HOST_SETUP):
         return "FlatBuffers configuration is host-only"
     cell_mechanism = owner.startswith(CELL_MECHANISMS) and not owner.startswith(HOST_SETUP + HOST_INPUT + MODEL)

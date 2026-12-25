@@ -29,7 +29,7 @@ class Model:
     def __init__(
         self,
         *,
-        settings: Mapping[str, Any] | api.ModelT | None = None,
+        settings: Mapping[str, Any] | api.Model | None = None,
         input_root: str | PathLike[str] | None = None,
         seed: int | Literal["random", "system_clock"] | None = None,
     ):
@@ -75,16 +75,16 @@ class Model:
         model.validate()
         return model
 
-    def to_object(self) -> api.ModelT:
+    def to_object(self) -> api.Model:
         """Return the live FlatBuffers model after validation."""
         self.validate()
         return self._object
 
     @classmethod
-    def from_object(cls, obj: api.ModelT, *, input_root: str | PathLike[str] | None = None) -> Model:
+    def from_object(cls, obj: api.Model, *, input_root: str | PathLike[str] | None = None) -> Model:
         """Import a generated object, including objects unpacked from a binary buffer."""
-        if not isinstance(obj, api.ModelT):
-            raise TypeError("Expected ModelT")
+        if not isinstance(obj, api.Model):
+            raise TypeError("Expected physicell_api.Model")
         model = cls(settings=obj, input_root=input_root)
         model.validate()
         return model
@@ -98,7 +98,7 @@ class Model:
         buffer = self.to_bytes()
         _select_backend(require_device=False).validate_flatbuffer(buffer)
 
-    def _resolved(self) -> api.ModelT:
+    def _resolved(self) -> api.Model:
         """Copy only the path-bearing nodes. Large inline plates stay shared."""
         obj = copy(self.to_object())
 
@@ -132,7 +132,7 @@ class Model:
 
     def to_yaml(self) -> str:
         """Export YAML with absolute paths, leaving authored paths intact."""
-        settings = messages.from_object(self._resolved())
+        settings = messages.plain(messages.Settings(self._resolved()))
         return yaml.dump(settings, Dumper=_ModelDumper, sort_keys=False, allow_unicode=True)
 
     def to_bytes(self) -> bytes:
