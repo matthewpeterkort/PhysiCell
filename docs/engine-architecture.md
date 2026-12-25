@@ -323,6 +323,8 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 
 For example, an immune system can prepare inputs in `simulation/immune/input/` and `setup/`, run local equations in `device/` and schedule kernels in `population/`. These directory names apply across systems. Keep Python composition functions on generated records. [Model](../src/python/physicell/model.py) handles YAML and binary output, [messages.py](../src/python/physicell/messages.py) translates field names and [runner.py](../src/python/physicell/runner.py) selects the backend.
 
+For independently uploaded parameters, follow [carbon entry](../src/core/simulation/population/storage/carbon_entry.h). Pack resolved records into a [program](../src/core/simulation/cell/metabolism/carbon_entry_program.h). Its storage owns the device buffers for the population lifetime. The [typed binding](../src/core/simulation/contracts/binding.h) decomposes the whole program and returns a borrowed view. All tables must be present or all empty. Keep owning containers and host pointers out of uploaded records. Only files under the parent of a `detail/` directory may include its headers directly.
+
 For independent per-cell history, define a type such as `resident_immune` in a separate header under `simulation/immune/state/`. Add `resident_immune immune;` by value to `resident_view` in [state.h](../src/core/simulation/population/state.h). The checker finds new owners from these declarations. Keep the following calls in the shared files under `simulation/population/`.
 
 | Call on the owner | Shared file |

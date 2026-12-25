@@ -171,3 +171,45 @@ def test_new_system_layers(tmp_path):
     device.write_text('#include "../setup/prepare.h"')
     issue, = violations(includes(tmp_path))
     assert "respond.h:1: PC501" in issue and "prepare.h" in issue and "\nFix: " in issue
+
+
+@pytest.mark.parametrize(("origin", "allowed", "forbidden"), [
+    ("input", "model", "setup"),
+    ("model", "model", "storage"),
+    ("setup", "model", "device"),
+    ("storage", "state", "model"),
+    ("device", "device", "storage"),
+    ("state", "state", "device"),
+])
+def test_internal_roles_across_modules(origin, allowed, forbidden):
+    owner = f"simulation/alpha/network/{origin}/source.h"
+    public = f"simulation/beta/{allowed}/public.h"
+    bridge = "simulation/common/bridge.h"
+    target = f"simulation/beta/{forbidden}/target.h"
+    graph = {owner: {public: 1, bridge: 2}, public: {}, bridge: {}, target: {}}
+    assert not list(violations(graph))
+    graph[bridge][target] = 3
+    issue, = violations(graph)
+    assert f"{owner}:2 -> {bridge}:3 -> {target}" in issue
+    assert f"{origin}/ cannot depend on {forbidden}/" in issue and "\nFix: " in issue
+
+
+def test_detail_is_private_to_nearest_parent(tmp_path):
+    module = tmp_path / "simulation/network"
+    private = module / "detail/helpers/detail/table.h"
+    public = module / "detail/helpers/table.h"
+    client = tmp_path / "simulation/network_other/client.cpp"
+    private.parent.mkdir(parents=True)
+    client.parent.mkdir()
+    private.touch()
+    public.write_text('#include "detail/table.h"')
+    (module / "api.h").write_text('#include "detail/helpers/table.h"')
+    client.write_text('#include "../network/api.h"')
+    assert not list(violations(includes(tmp_path)))
+
+    for caller in (client, module / "api.h"):
+        caller.write_text("#include <simulation/network/detail/helpers/detail/table.h>")
+        issue, = violations(includes(tmp_path))
+        assert f"{caller.name}:1: PC501 private header" in issue
+        assert "\nFix: " in issue and "simulation/network/detail/helpers/" in issue
+        caller.write_text("")

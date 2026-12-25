@@ -109,7 +109,7 @@ check-architecture: check-includes check-schema
 CONTRACT_SUITES := tests/python
 
 check-boundaries: check-architecture
-	@set -e; for header in $$(find $(CORE)/simulation/primitives -name '*.h'); do \
+	@set -e; for header in $$(find $(CORE)/simulation/primitives $(CORE)/simulation/contracts -name '*.h'); do \
 		for fp32 in 0 1; do printf '#include "%s"\n' "$$header" | \
 			$(CXX) $(CPPFLAGS) -std=c++20 -I$(CORE) -DPHYSICELL_FP32=$$fp32 -x c++ -fsyntax-only -; done; done
 	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test*boundaries.py tests/python/tools/test_simulation_lint.py

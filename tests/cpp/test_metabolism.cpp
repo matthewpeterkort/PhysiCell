@@ -1,3 +1,4 @@
+#include "simulation/population/storage/carbon_entry.h"
 #include "simulation/cell/metabolism/setup/producers.h"
 #include "simulation/cell/metabolism/carbon.h"
 #include "simulation/cell/metabolism/uptake.h"
@@ -15,6 +16,10 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
+#include <span>
+#include <stdexcept>
+#include <vector>
 
 using namespace BioFVM;
 
@@ -23,6 +28,97 @@ namespace
 static_assert(!std::is_constructible_v<product_release, unsigned, real, real>);
 static_assert(!std::is_aggregate_v<PhysiCell::Metabolic_Producer>);
 static_assert(std::is_trivially_copyable_v<product_release>);
+
+template<class T>
+struct host_buffer
+{
+    std::vector<T> rows;
+    const T* upload(std::span<const T> source)
+    {
+        rows.assign(source.begin(), source.end());
+        return rows.data();
+    }
+};
+
+using test_binding = carbon_entry_binding<host_buffer>;
+static_assert(DeviceRecord<resident_carbon_entry_reaction>);
+static_assert(!DeviceRecord<std::vector<real>>);
+static_assert(ParameterBinding<test_binding>);
+struct owning_view
+{
+    std::vector<real> rows;
+    bool enabled() const { return !rows.empty(); }
+};
+static_assert(!BorrowedDeviceView<owning_view>);
+static_assert(sizeof(test_binding::view_type) == 3 * sizeof(void*));
+
+struct wrong_binding : test_binding
+{
+    static void bind(const program_type&, storage_type&);
+};
+static_assert(!ParameterBinding<wrong_binding>);
+
+TEST(CarbonEntryBinding, EmptyProgramSkipsUploadsAndPartialProgramsFail)
+{
+    test_binding::storage_type storage;
+    carbon_entry_program program;
+    const auto view = test_binding::bind(program, storage);
+    EXPECT_FALSE(view.enabled());
+    EXPECT_EQ(view.types, nullptr);
+    EXPECT_EQ(view.reactions, nullptr);
+    EXPECT_EQ(view.terms, nullptr);
+    EXPECT_TRUE(storage.types.rows.empty());
+    EXPECT_TRUE(storage.reactions.rows.empty());
+    EXPECT_TRUE(storage.terms.rows.empty());
+
+    program.terms.push_back({1, 2});
+    EXPECT_THROW((void)test_binding::bind(program, storage), std::logic_error);
+    program.types.push_back({true, 0, 1});
+    EXPECT_THROW((void)test_binding::bind(program, storage), std::logic_error);
+    program.reactions.push_back({0, 1, 1, 1, 3});
+    program.terms.clear();
+    EXPECT_THROW((void)test_binding::bind(program, storage), std::logic_error);
+    EXPECT_TRUE(storage.types.rows.empty());
+    EXPECT_TRUE(storage.reactions.rows.empty());
+}
+
+TEST(CarbonEntryBinding, FailedUploadCannotDisableAnEnabledProgram)
+{
+    struct failed_buffer
+    {
+        const real* upload(std::span<const real>) { return nullptr; }
+    } buffer;
+    EXPECT_THROW((void)upload_table(buffer, std::vector<real>{1}), std::logic_error);
+}
+
+TEST(CarbonEntryBinding, BorrowsAllUploadedTablesAfterProgramDestruction)
+{
+    test_binding::storage_type storage;
+    const auto view = test_binding::bind({
+        {{true, 0, 2}, {}, {true, 2, 1}},
+        {{0, 1, 1, 1, 3}, {2, 1, 3, 1, 4}, {4, 1, 5, 1, 5}},
+        {{0, 1}, {1, 2}, {1, 2}, {2, 1}, {3, 4}, {7, 6}}}, storage);
+    ASSERT_TRUE(view.enabled());
+    EXPECT_EQ(view.types, storage.types.rows.data());
+    EXPECT_EQ(view.reactions, storage.reactions.rows.data());
+    EXPECT_EQ(view.terms, storage.terms.rows.data());
+    EXPECT_EQ(view.parameter(0).count, 2u);
+    EXPECT_FALSE(view.parameter(1).active);
+    const auto& reaction = view.reactions[view.parameter(2).first];
+    EXPECT_EQ(reaction.requested_rate, real(5));
+    EXPECT_EQ(view.terms[reaction.output_first].substrate, 7u);
+    EXPECT_EQ(view.terms[reaction.output_first].coefficient, real(6));
+    EXPECT_FALSE(test_binding::bind({}, storage).enabled());
+}
+
+TEST(CarbonEntryBinding, ChecksRangeBeforeNarrowing)
+{
+    constexpr std::size_t limit = std::numeric_limits<unsigned int>::max();
+    EXPECT_EQ(checked_range(limit - 1, 1).first, limit - 1);
+    EXPECT_THROW((void)checked_range(limit, 1), std::length_error);
+    if constexpr (sizeof(std::size_t) > sizeof(unsigned int))
+        EXPECT_THROW((void)checked_range(limit + 1, 0), std::length_error);
+}
 
 static product_release exchange_release(double normal, double hypoxic)
 {

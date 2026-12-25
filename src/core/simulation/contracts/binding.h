@@ -1,0 +1,62 @@
+#pragma once
+
+#include <concepts>
+#include <cstddef>
+#include <limits>
+#include <span>
+#include <stdexcept>
+#include <type_traits>
+#include <vector>
+
+namespace BioFVM
+{
+template<class T>
+concept DeviceRecord = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T>;
+
+// A capture is a value containing borrowed pointers. Representation checks
+// cannot establish pointer provenance, so only the binder supplies addresses.
+template<class T>
+concept BorrowedDeviceView = DeviceRecord<T> && requires(const T& view) {
+    { view.enabled() } -> std::same_as<bool>;
+};
+
+template<class B>
+concept ParameterBinding = BorrowedDeviceView<typename B::view_type> &&
+    requires(const typename B::program_type& program, typename B::storage_type& storage) {
+        { program.enabled() } -> std::same_as<bool>;
+        { B::bind(program, storage) } -> std::same_as<typename B::view_type>;
+    };
+
+struct table_range
+{
+    unsigned int first, count;
+};
+
+[[nodiscard]] inline table_range checked_range(std::size_t first, std::size_t count)
+{
+    constexpr auto limit = std::numeric_limits<unsigned int>::max();
+    if (first > limit || count > limit - first)
+        throw std::length_error("Packed table exceeds unsigned index range");
+    return {static_cast<unsigned int>(first), static_cast<unsigned int>(count)};
+}
+
+// Reject partial programs before changing any existing device allocation.
+template<DeviceRecord... T>
+[[nodiscard]] bool tables_enabled(const std::vector<T>&... tables)
+{
+    if ((tables.empty() && ...))
+        return false;
+    if ((tables.empty() || ...))
+        throw std::logic_error("Missing required parameter table");
+    return true;
+}
+
+template<DeviceRecord T, class Buffer>
+[[nodiscard]] const T* upload_table(Buffer& buffer, const std::vector<T>& rows)
+{
+    const T* data = buffer.upload(std::span<const T>(rows));
+    if (!data)
+        throw std::logic_error("Parameter upload returned an empty device pointer");
+    return data;
+}
+} // namespace BioFVM
