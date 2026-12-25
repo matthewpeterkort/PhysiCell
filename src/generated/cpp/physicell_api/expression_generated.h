@@ -57,6 +57,10 @@ struct ProteinSynthesisT : public ::flatbuffers::NativeTable {
   ProteinSynthesisT(const ProteinSynthesisT &o);
   ProteinSynthesisT(ProteinSynthesisT&&) FLATBUFFERS_NOEXCEPT = default;
   ProteinSynthesisT &operator=(ProteinSynthesisT o) FLATBUFFERS_NOEXCEPT;
+  bool proteins_present = false;
+  bool has_proteins() const { return proteins_present || !proteins.empty(); }
+  bool size_basis_present = false;
+  bool has_size_basis() const { return size_basis_present || !size_basis.empty(); }
 };
 
 struct ProteinSynthesis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -300,6 +304,8 @@ struct ProteinProductionT : public ::flatbuffers::NativeTable {
   ProteinProductionT(const ProteinProductionT &o);
   ProteinProductionT(ProteinProductionT&&) FLATBUFFERS_NOEXCEPT = default;
   ProteinProductionT &operator=(ProteinProductionT o) FLATBUFFERS_NOEXCEPT;
+  bool immature_pool_present = false;
+  bool has_immature_pool() const { return immature_pool_present || !immature_pool.empty(); }
 };
 
 struct ProteinProduction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1056,6 +1062,8 @@ inline ProteinSynthesisT::ProteinSynthesisT(const ProteinSynthesisT &o)
         spent_energy_pool(o.spent_energy_pool),
         size_basis(o.size_basis),
         solid_growth((o.solid_growth) ? new physicell_api::SolidGrowthT(*o.solid_growth) : nullptr) {
+  size_basis_present = o.size_basis_present;
+  proteins_present = o.proteins_present;
   proteins.reserve(o.proteins.size());
   for (const auto &proteins_ : o.proteins) { proteins.emplace_back((proteins_) ? new physicell_api::ProteinProductionT(*proteins_) : nullptr); }
   capacity_regulators.reserve(o.capacity_regulators.size());
@@ -1070,7 +1078,9 @@ inline ProteinSynthesisT &ProteinSynthesisT::operator=(ProteinSynthesisT o) FLAT
   std::swap(amino_acid_pool, o.amino_acid_pool);
   std::swap(energy_pool, o.energy_pool);
   std::swap(spent_energy_pool, o.spent_energy_pool);
+  std::swap(proteins_present, o.proteins_present);
   std::swap(proteins, o.proteins);
+  std::swap(size_basis_present, o.size_basis_present);
   std::swap(size_basis, o.size_basis);
   std::swap(capacity_regulators, o.capacity_regulators);
   std::swap(solid_growth, o.solid_growth);
@@ -1092,7 +1102,9 @@ inline void ProteinSynthesis::UnPackTo(ProteinSynthesisT *_o, const ::flatbuffer
   { auto _e = amino_acid_pool(); if (_e) _o->amino_acid_pool = _e->str(); }
   { auto _e = energy_pool(); if (_e) _o->energy_pool = _e->str(); }
   { auto _e = spent_energy_pool(); if (_e) _o->spent_energy_pool = _e->str(); }
+  _o->proteins_present = proteins() != nullptr;
   { auto _e = proteins(); if (_e) { _o->proteins.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->proteins[_i]) { _e->Get(_i)->UnPackTo(_o->proteins[_i].get(), _resolver); } else { _o->proteins[_i] = std::unique_ptr<physicell_api::ProteinProductionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->proteins.resize(0); } }
+  _o->size_basis_present = size_basis() != nullptr;
   { auto _e = size_basis(); if (_e) _o->size_basis = _e->str(); }
   { auto _e = capacity_regulators(); if (_e) { _o->capacity_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->capacity_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->capacity_regulators[_i].get(), _resolver); } else { _o->capacity_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->capacity_regulators.resize(0); } }
   { auto _e = solid_growth(); if (_e) { if(_o->solid_growth) { _e->UnPackTo(_o->solid_growth.get(), _resolver); } else { _o->solid_growth = std::unique_ptr<physicell_api::SolidGrowthT>(_e->UnPack(_resolver)); } } else if (_o->solid_growth) { _o->solid_growth.reset(); } }
@@ -1112,8 +1124,8 @@ inline ::flatbuffers::Offset<ProteinSynthesis> ProteinSynthesis::Pack(::flatbuff
   auto _amino_acid_pool = _o->amino_acid_pool.empty() ? 0 : _fbb.CreateString(_o->amino_acid_pool);
   auto _energy_pool = _o->energy_pool.empty() ? 0 : _fbb.CreateString(_o->energy_pool);
   auto _spent_energy_pool = _o->spent_energy_pool.empty() ? 0 : _fbb.CreateString(_o->spent_energy_pool);
-  auto _proteins = _o->proteins.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ProteinProduction>> (_o->proteins.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateProteinProduction(*__va->__fbb, __va->__o->proteins[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _size_basis = _o->size_basis.empty() ? 0 : _fbb.CreateString(_o->size_basis);
+  auto _proteins = _o->has_proteins() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ProteinProduction>> (_o->proteins.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateProteinProduction(*__va->__fbb, __va->__o->proteins[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _size_basis = !_o->has_size_basis() ? 0 : _fbb.CreateString(_o->size_basis);
   auto _capacity_regulators = _o->capacity_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->capacity_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->capacity_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _solid_growth = _o->solid_growth ? physicell_api::CreateSolidGrowth(_fbb, _o->solid_growth.get(), _rehasher) : 0;
   auto _expression_capacities = _o->expression_capacities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>> (_o->expression_capacities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateExpressionCapacity(*__va->__fbb, __va->__o->expression_capacities[i].get(), __va->__rehasher); }, &_va ) : 0;
@@ -1146,6 +1158,7 @@ inline ProteinProductionT::ProteinProductionT(const ProteinProductionT &o)
         degradation_reactions(o.degradation_reactions),
         translation_activity((o.translation_activity) ? new physicell_api::TranslationActivityT(*o.translation_activity) : nullptr),
         counting((o.counting) ? new physicell_api::CountedProteinT(*o.counting) : nullptr) {
+  immature_pool_present = o.immature_pool_present;
   regulators.reserve(o.regulators.size());
   for (const auto &regulators_ : o.regulators) { regulators.emplace_back((regulators_) ? new physicell_api::ReactionRegulatorT(*regulators_) : nullptr); }
   turnover_regulators.reserve(o.turnover_regulators.size());
@@ -1164,6 +1177,7 @@ inline ProteinProductionT &ProteinProductionT::operator=(ProteinProductionT o) F
   std::swap(phase, o.phase);
   std::swap(generation, o.generation);
   std::swap(turnover_regulators, o.turnover_regulators);
+  std::swap(immature_pool_present, o.immature_pool_present);
   std::swap(immature_pool, o.immature_pool);
   std::swap(maturation_per_min, o.maturation_per_min);
   std::swap(degradation_reactions, o.degradation_reactions);
@@ -1192,6 +1206,7 @@ inline void ProteinProduction::UnPackTo(ProteinProductionT *_o, const ::flatbuff
   { auto _e = phase(); _o->phase = _e; }
   { auto _e = generation(); _o->generation = _e; }
   { auto _e = turnover_regulators(); if (_e) { _o->turnover_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->turnover_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->turnover_regulators[_i].get(), _resolver); } else { _o->turnover_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->turnover_regulators.resize(0); } }
+  _o->immature_pool_present = immature_pool() != nullptr;
   { auto _e = immature_pool(); if (_e) _o->immature_pool = _e->str(); }
   { auto _e = maturation_per_min(); _o->maturation_per_min = _e; }
   { auto _e = degradation_reactions(); if (_e) { _o->degradation_reactions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->degradation_reactions[_i] = _e->Get(_i)->str(); } } else { _o->degradation_reactions.resize(0); } }
@@ -1218,7 +1233,7 @@ inline ::flatbuffers::Offset<ProteinProduction> ProteinProduction::Pack(::flatbu
   auto _phase = _o->phase;
   auto _generation = _o->generation;
   auto _turnover_regulators = _o->turnover_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->turnover_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->turnover_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _immature_pool = _o->immature_pool.empty() ? 0 : _fbb.CreateString(_o->immature_pool);
+  auto _immature_pool = !_o->has_immature_pool() ? 0 : _fbb.CreateString(_o->immature_pool);
   auto _maturation_per_min = _o->maturation_per_min;
   auto _degradation_reactions = _o->degradation_reactions.size() ? _fbb.CreateVectorOfStrings(_o->degradation_reactions) : 0;
   auto _translation_activity = _o->translation_activity ? physicell_api::CreateTranslationActivity(_fbb, _o->translation_activity.get(), _rehasher) : 0;

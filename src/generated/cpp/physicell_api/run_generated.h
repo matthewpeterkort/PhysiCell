@@ -438,6 +438,9 @@ struct OptionsT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt;
   std::string gpu_mechanics_work{};
   std::string random_seed{};
+  ::flatbuffers::Optional<bool> legacy_cell_defaults_copy = ::flatbuffers::nullopt;
+  bool gpu_mechanics_work_present = false;
+  bool has_gpu_mechanics_work() const { return gpu_mechanics_work_present || !gpu_mechanics_work.empty(); }
 };
 
 struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -451,7 +454,8 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_GPU_MECHANICS_BIN_WIDTH = 10,
     VT_GPU_SPRING_DEGREE = 12,
     VT_GPU_MECHANICS_WORK = 14,
-    VT_RANDOM_SEED = 16
+    VT_RANDOM_SEED = 16,
+    VT_LEGACY_CELL_DEFAULTS_COPY = 18
   };
   ::flatbuffers::Optional<bool> legacy_random_points_on_sphere_in_divide() const {
     return GetOptional<uint8_t, bool>(VT_LEGACY_RANDOM_POINTS_ON_SPHERE_IN_DIVIDE);
@@ -474,6 +478,9 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *random_seed() const {
     return GetPointer<const ::flatbuffers::String *>(VT_RANDOM_SEED);
   }
+  ::flatbuffers::Optional<bool> legacy_cell_defaults_copy() const {
+    return GetOptional<uint8_t, bool>(VT_LEGACY_CELL_DEFAULTS_COPY);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return legacy_random_points_on_sphere_in_divide();
@@ -483,6 +490,7 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 4) return gpu_spring_degree();
     else if constexpr (Index == 5) return gpu_mechanics_work();
     else if constexpr (Index == 6) return random_seed();
+    else if constexpr (Index == 7) return legacy_cell_defaults_copy();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -497,6 +505,7 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(gpu_mechanics_work()) &&
            VerifyOffset(verifier, VT_RANDOM_SEED) &&
            verifier.VerifyString(random_seed()) &&
+           VerifyField<uint8_t>(verifier, VT_LEGACY_CELL_DEFAULTS_COPY, 1) &&
            verifier.EndTable();
   }
   OptionsT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -529,6 +538,9 @@ struct OptionsBuilder {
   void add_random_seed(::flatbuffers::Offset<::flatbuffers::String> random_seed) {
     fbb_.AddOffset(Options::VT_RANDOM_SEED, random_seed);
   }
+  void add_legacy_cell_defaults_copy(bool legacy_cell_defaults_copy) {
+    fbb_.AddElement<uint8_t>(Options::VT_LEGACY_CELL_DEFAULTS_COPY, static_cast<uint8_t>(legacy_cell_defaults_copy));
+  }
   explicit OptionsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -548,12 +560,14 @@ inline ::flatbuffers::Offset<Options> CreateOptions(
     ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> gpu_mechanics_work = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> random_seed = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> random_seed = 0,
+    ::flatbuffers::Optional<bool> legacy_cell_defaults_copy = ::flatbuffers::nullopt) {
   OptionsBuilder builder_(_fbb);
   if(gpu_spring_degree) { builder_.add_gpu_spring_degree(*gpu_spring_degree); }
   if(gpu_mechanics_bin_width) { builder_.add_gpu_mechanics_bin_width(*gpu_mechanics_bin_width); }
   builder_.add_random_seed(random_seed);
   builder_.add_gpu_mechanics_work(gpu_mechanics_work);
+  if(legacy_cell_defaults_copy) { builder_.add_legacy_cell_defaults_copy(*legacy_cell_defaults_copy); }
   if(virtual_wall_at_domain_edge) { builder_.add_virtual_wall_at_domain_edge(*virtual_wall_at_domain_edge); }
   if(disable_automated_spring_adhesions) { builder_.add_disable_automated_spring_adhesions(*disable_automated_spring_adhesions); }
   if(legacy_random_points_on_sphere_in_divide) { builder_.add_legacy_random_points_on_sphere_in_divide(*legacy_random_points_on_sphere_in_divide); }
@@ -565,7 +579,7 @@ struct Options::Traits {
   static auto constexpr Create = CreateOptions;
   static constexpr auto name = "Options";
   static constexpr auto fully_qualified_name = "physicell_api.Options";
-  static constexpr size_t fields_number = 7;
+  static constexpr size_t fields_number = 8;
   static constexpr std::array<const char *, fields_number> field_names = {
     "legacy_random_points_on_sphere_in_divide",
     "disable_automated_spring_adhesions",
@@ -573,7 +587,8 @@ struct Options::Traits {
     "gpu_mechanics_bin_width",
     "gpu_spring_degree",
     "gpu_mechanics_work",
-    "random_seed"
+    "random_seed",
+    "legacy_cell_defaults_copy"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -587,7 +602,8 @@ inline ::flatbuffers::Offset<Options> CreateOptionsDirect(
     ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt,
     const char *gpu_mechanics_work = nullptr,
-    const char *random_seed = nullptr) {
+    const char *random_seed = nullptr,
+    ::flatbuffers::Optional<bool> legacy_cell_defaults_copy = ::flatbuffers::nullopt) {
   auto gpu_mechanics_work__ = gpu_mechanics_work ? _fbb.CreateString(gpu_mechanics_work) : 0;
   auto random_seed__ = random_seed ? _fbb.CreateString(random_seed) : 0;
   return physicell_api::CreateOptions(
@@ -598,7 +614,8 @@ inline ::flatbuffers::Offset<Options> CreateOptionsDirect(
       gpu_mechanics_bin_width,
       gpu_spring_degree,
       gpu_mechanics_work__,
-      random_seed__);
+      random_seed__,
+      legacy_cell_defaults_copy);
 }
 
 ::flatbuffers::Offset<Options> CreateOptions(::flatbuffers::FlatBufferBuilder &_fbb, const OptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -613,6 +630,8 @@ struct SaveT : public ::flatbuffers::NativeTable {
   SaveT(const SaveT &o);
   SaveT(SaveT&&) FLATBUFFERS_NOEXCEPT = default;
   SaveT &operator=(SaveT o) FLATBUFFERS_NOEXCEPT;
+  bool folder_present = false;
+  bool has_folder() const { return folder_present || !folder.empty(); }
 };
 
 struct Save FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -743,6 +762,8 @@ struct FullDataT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> interval = ::flatbuffers::nullopt;
   std::vector<std::string> flux_columns{};
   std::vector<std::string> lineage_columns{};
+  bool flux_columns_present = false;
+  bool has_flux_columns() const { return flux_columns_present || !flux_columns.empty(); }
 };
 
 struct FullData FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1356,7 +1377,8 @@ struct FieldOptionsT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<bool> calculate_gradients = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<bool> track_internalized_substrates_in_each_agent = ::flatbuffers::nullopt;
   std::unique_ptr<physicell_api::ExternalInputT> initial_condition{};
-  std::unique_ptr<physicell_api::YamlValueT> dirichlet_nodes{};
+  std::unique_ptr<physicell_api::YamlValueT> legacy_dirichlet_nodes{};
+  std::unique_ptr<physicell_api::ExternalInputT> dirichlet_nodes{};
   FieldOptionsT() = default;
   FieldOptionsT(const FieldOptionsT &o);
   FieldOptionsT(FieldOptionsT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1371,7 +1393,8 @@ struct FieldOptions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CALCULATE_GRADIENTS = 4,
     VT_TRACK_INTERNALIZED_SUBSTRATES_IN_EACH_AGENT = 6,
     VT_INITIAL_CONDITION = 8,
-    VT_DIRICHLET_NODES = 10
+    VT_LEGACY_DIRICHLET_NODES = 10,
+    VT_DIRICHLET_NODES = 12
   };
   ::flatbuffers::Optional<bool> calculate_gradients() const {
     return GetOptional<uint8_t, bool>(VT_CALCULATE_GRADIENTS);
@@ -1382,15 +1405,19 @@ struct FieldOptions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::ExternalInput *initial_condition() const {
     return GetPointer<const physicell_api::ExternalInput *>(VT_INITIAL_CONDITION);
   }
-  const physicell_api::YamlValue *dirichlet_nodes() const {
-    return GetPointer<const physicell_api::YamlValue *>(VT_DIRICHLET_NODES);
+  const physicell_api::YamlValue *legacy_dirichlet_nodes() const {
+    return GetPointer<const physicell_api::YamlValue *>(VT_LEGACY_DIRICHLET_NODES);
+  }
+  const physicell_api::ExternalInput *dirichlet_nodes() const {
+    return GetPointer<const physicell_api::ExternalInput *>(VT_DIRICHLET_NODES);
   }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return calculate_gradients();
     else if constexpr (Index == 1) return track_internalized_substrates_in_each_agent();
     else if constexpr (Index == 2) return initial_condition();
-    else if constexpr (Index == 3) return dirichlet_nodes();
+    else if constexpr (Index == 3) return legacy_dirichlet_nodes();
+    else if constexpr (Index == 4) return dirichlet_nodes();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1400,6 +1427,8 @@ struct FieldOptions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_TRACK_INTERNALIZED_SUBSTRATES_IN_EACH_AGENT, 1) &&
            VerifyOffset(verifier, VT_INITIAL_CONDITION) &&
            verifier.VerifyTable(initial_condition()) &&
+           VerifyOffset(verifier, VT_LEGACY_DIRICHLET_NODES) &&
+           verifier.VerifyTable(legacy_dirichlet_nodes()) &&
            VerifyOffset(verifier, VT_DIRICHLET_NODES) &&
            verifier.VerifyTable(dirichlet_nodes()) &&
            verifier.EndTable();
@@ -1422,7 +1451,10 @@ struct FieldOptionsBuilder {
   void add_initial_condition(::flatbuffers::Offset<physicell_api::ExternalInput> initial_condition) {
     fbb_.AddOffset(FieldOptions::VT_INITIAL_CONDITION, initial_condition);
   }
-  void add_dirichlet_nodes(::flatbuffers::Offset<physicell_api::YamlValue> dirichlet_nodes) {
+  void add_legacy_dirichlet_nodes(::flatbuffers::Offset<physicell_api::YamlValue> legacy_dirichlet_nodes) {
+    fbb_.AddOffset(FieldOptions::VT_LEGACY_DIRICHLET_NODES, legacy_dirichlet_nodes);
+  }
+  void add_dirichlet_nodes(::flatbuffers::Offset<physicell_api::ExternalInput> dirichlet_nodes) {
     fbb_.AddOffset(FieldOptions::VT_DIRICHLET_NODES, dirichlet_nodes);
   }
   explicit FieldOptionsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
@@ -1441,9 +1473,11 @@ inline ::flatbuffers::Offset<FieldOptions> CreateFieldOptions(
     ::flatbuffers::Optional<bool> calculate_gradients = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> track_internalized_substrates_in_each_agent = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<physicell_api::ExternalInput> initial_condition = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> dirichlet_nodes = 0) {
+    ::flatbuffers::Offset<physicell_api::YamlValue> legacy_dirichlet_nodes = 0,
+    ::flatbuffers::Offset<physicell_api::ExternalInput> dirichlet_nodes = 0) {
   FieldOptionsBuilder builder_(_fbb);
   builder_.add_dirichlet_nodes(dirichlet_nodes);
+  builder_.add_legacy_dirichlet_nodes(legacy_dirichlet_nodes);
   builder_.add_initial_condition(initial_condition);
   if(track_internalized_substrates_in_each_agent) { builder_.add_track_internalized_substrates_in_each_agent(*track_internalized_substrates_in_each_agent); }
   if(calculate_gradients) { builder_.add_calculate_gradients(*calculate_gradients); }
@@ -1455,11 +1489,12 @@ struct FieldOptions::Traits {
   static auto constexpr Create = CreateFieldOptions;
   static constexpr auto name = "FieldOptions";
   static constexpr auto fully_qualified_name = "physicell_api.FieldOptions";
-  static constexpr size_t fields_number = 4;
+  static constexpr size_t fields_number = 5;
   static constexpr std::array<const char *, fields_number> field_names = {
     "calculate_gradients",
     "track_internalized_substrates_in_each_agent",
     "initial_condition",
+    "legacy_dirichlet_nodes",
     "dirichlet_nodes"
   };
   template<size_t Index>
@@ -1606,6 +1641,8 @@ struct MediumEventT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> concentration = ::flatbuffers::nullopt;
   std::string substrate{};
   std::string action{};
+  bool action_present = false;
+  bool has_action() const { return action_present || !action.empty(); }
 };
 
 struct MediumEvent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1749,6 +1786,8 @@ struct BoundaryEventT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> concentration = ::flatbuffers::nullopt;
   std::string substrate{};
   std::string face{};
+  bool face_present = false;
+  bool has_face() const { return face_present || !face.empty(); }
 };
 
 struct BoundaryEvent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1881,6 +1920,14 @@ struct RulesetT : public ::flatbuffers::NativeTable {
   std::string filename{};
   std::string csv_data{};
   ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
+  bool protocol_present = false;
+  bool has_protocol() const { return protocol_present || !protocol.empty(); }
+  bool format_present = false;
+  bool has_format() const { return format_present || !format.empty(); }
+  bool folder_present = false;
+  bool has_folder() const { return folder_present || !folder.empty(); }
+  bool csv_data_present = false;
+  bool has_csv_data() const { return csv_data_present || !csv_data.empty(); }
 };
 
 struct Ruleset FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2378,8 +2425,10 @@ inline void Options::UnPackTo(OptionsT *_o, const ::flatbuffers::resolver_functi
   { auto _e = virtual_wall_at_domain_edge(); _o->virtual_wall_at_domain_edge = _e; }
   { auto _e = gpu_mechanics_bin_width(); _o->gpu_mechanics_bin_width = _e; }
   { auto _e = gpu_spring_degree(); _o->gpu_spring_degree = _e; }
+  _o->gpu_mechanics_work_present = gpu_mechanics_work() != nullptr;
   { auto _e = gpu_mechanics_work(); if (_e) _o->gpu_mechanics_work = _e->str(); }
   { auto _e = random_seed(); if (_e) _o->random_seed = _e->str(); }
+  { auto _e = legacy_cell_defaults_copy(); _o->legacy_cell_defaults_copy = _e; }
 }
 
 inline ::flatbuffers::Offset<Options> CreateOptions(::flatbuffers::FlatBufferBuilder &_fbb, const OptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2395,8 +2444,9 @@ inline ::flatbuffers::Offset<Options> Options::Pack(::flatbuffers::FlatBufferBui
   auto _virtual_wall_at_domain_edge = _o->virtual_wall_at_domain_edge;
   auto _gpu_mechanics_bin_width = _o->gpu_mechanics_bin_width;
   auto _gpu_spring_degree = _o->gpu_spring_degree;
-  auto _gpu_mechanics_work = _o->gpu_mechanics_work.empty() ? 0 : _fbb.CreateString(_o->gpu_mechanics_work);
+  auto _gpu_mechanics_work = !_o->has_gpu_mechanics_work() ? 0 : _fbb.CreateString(_o->gpu_mechanics_work);
   auto _random_seed = _o->random_seed.empty() ? 0 : _fbb.CreateString(_o->random_seed);
+  auto _legacy_cell_defaults_copy = _o->legacy_cell_defaults_copy;
   return physicell_api::CreateOptions(
       _fbb,
       _legacy_random_points_on_sphere_in_divide,
@@ -2405,7 +2455,8 @@ inline ::flatbuffers::Offset<Options> Options::Pack(::flatbuffers::FlatBufferBui
       _gpu_mechanics_bin_width,
       _gpu_spring_degree,
       _gpu_mechanics_work,
-      _random_seed);
+      _random_seed,
+      _legacy_cell_defaults_copy);
 }
 
 inline SaveT::SaveT(const SaveT &o)
@@ -2413,9 +2464,11 @@ inline SaveT::SaveT(const SaveT &o)
         full_data((o.full_data) ? new physicell_api::FullDataT(*o.full_data) : nullptr),
         SVG((o.SVG) ? new physicell_api::YamlValueT(*o.SVG) : nullptr),
         legacy_data((o.legacy_data) ? new physicell_api::YamlValueT(*o.legacy_data) : nullptr) {
+  folder_present = o.folder_present;
 }
 
 inline SaveT &SaveT::operator=(SaveT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(folder_present, o.folder_present);
   std::swap(folder, o.folder);
   std::swap(full_data, o.full_data);
   std::swap(SVG, o.SVG);
@@ -2432,6 +2485,7 @@ inline SaveT *Save::UnPack(const ::flatbuffers::resolver_function_t *_resolver) 
 inline void Save::UnPackTo(SaveT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
+  _o->folder_present = folder() != nullptr;
   { auto _e = folder(); if (_e) _o->folder = _e->str(); }
   { auto _e = full_data(); if (_e) { if(_o->full_data) { _e->UnPackTo(_o->full_data.get(), _resolver); } else { _o->full_data = std::unique_ptr<physicell_api::FullDataT>(_e->UnPack(_resolver)); } } else if (_o->full_data) { _o->full_data.reset(); } }
   { auto _e = SVG(); if (_e) { if(_o->SVG) { _e->UnPackTo(_o->SVG.get(), _resolver); } else { _o->SVG = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->SVG) { _o->SVG.reset(); } }
@@ -2446,7 +2500,7 @@ inline ::flatbuffers::Offset<Save> Save::Pack(::flatbuffers::FlatBufferBuilder &
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _folder = _o->folder.empty() ? 0 : _fbb.CreateString(_o->folder);
+  auto _folder = !_o->has_folder() ? 0 : _fbb.CreateString(_o->folder);
   auto _full_data = _o->full_data ? physicell_api::CreateFullData(_fbb, _o->full_data.get(), _rehasher) : 0;
   auto _SVG = _o->SVG ? physicell_api::CreateYamlValue(_fbb, _o->SVG.get(), _rehasher) : 0;
   auto _legacy_data = _o->legacy_data ? physicell_api::CreateYamlValue(_fbb, _o->legacy_data.get(), _rehasher) : 0;
@@ -2469,6 +2523,7 @@ inline void FullData::UnPackTo(FullDataT *_o, const ::flatbuffers::resolver_func
   (void)_resolver;
   { auto _e = enable(); _o->enable = _e; }
   { auto _e = interval(); _o->interval = _e; }
+  _o->flux_columns_present = flux_columns() != nullptr;
   { auto _e = flux_columns(); if (_e) { _o->flux_columns.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->flux_columns[_i] = _e->Get(_i)->str(); } } else { _o->flux_columns.resize(0); } }
   { auto _e = lineage_columns(); if (_e) { _o->lineage_columns.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->lineage_columns[_i] = _e->Get(_i)->str(); } } else { _o->lineage_columns.resize(0); } }
 }
@@ -2483,7 +2538,7 @@ inline ::flatbuffers::Offset<FullData> FullData::Pack(::flatbuffers::FlatBufferB
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FullDataT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _enable = _o->enable;
   auto _interval = _o->interval;
-  auto _flux_columns = _o->flux_columns.size() ? _fbb.CreateVectorOfStrings(_o->flux_columns) : 0;
+  auto _flux_columns = _o->has_flux_columns() ? _fbb.CreateVectorOfStrings(_o->flux_columns) : 0;
   auto _lineage_columns = _o->lineage_columns.size() ? _fbb.CreateVectorOfStrings(_o->lineage_columns) : 0;
   return physicell_api::CreateFullData(
       _fbb,
@@ -2665,13 +2720,15 @@ inline FieldOptionsT::FieldOptionsT(const FieldOptionsT &o)
       : calculate_gradients(o.calculate_gradients),
         track_internalized_substrates_in_each_agent(o.track_internalized_substrates_in_each_agent),
         initial_condition((o.initial_condition) ? new physicell_api::ExternalInputT(*o.initial_condition) : nullptr),
-        dirichlet_nodes((o.dirichlet_nodes) ? new physicell_api::YamlValueT(*o.dirichlet_nodes) : nullptr) {
+        legacy_dirichlet_nodes((o.legacy_dirichlet_nodes) ? new physicell_api::YamlValueT(*o.legacy_dirichlet_nodes) : nullptr),
+        dirichlet_nodes((o.dirichlet_nodes) ? new physicell_api::ExternalInputT(*o.dirichlet_nodes) : nullptr) {
 }
 
 inline FieldOptionsT &FieldOptionsT::operator=(FieldOptionsT o) FLATBUFFERS_NOEXCEPT {
   std::swap(calculate_gradients, o.calculate_gradients);
   std::swap(track_internalized_substrates_in_each_agent, o.track_internalized_substrates_in_each_agent);
   std::swap(initial_condition, o.initial_condition);
+  std::swap(legacy_dirichlet_nodes, o.legacy_dirichlet_nodes);
   std::swap(dirichlet_nodes, o.dirichlet_nodes);
   return *this;
 }
@@ -2688,7 +2745,8 @@ inline void FieldOptions::UnPackTo(FieldOptionsT *_o, const ::flatbuffers::resol
   { auto _e = calculate_gradients(); _o->calculate_gradients = _e; }
   { auto _e = track_internalized_substrates_in_each_agent(); _o->track_internalized_substrates_in_each_agent = _e; }
   { auto _e = initial_condition(); if (_e) { if(_o->initial_condition) { _e->UnPackTo(_o->initial_condition.get(), _resolver); } else { _o->initial_condition = std::unique_ptr<physicell_api::ExternalInputT>(_e->UnPack(_resolver)); } } else if (_o->initial_condition) { _o->initial_condition.reset(); } }
-  { auto _e = dirichlet_nodes(); if (_e) { if(_o->dirichlet_nodes) { _e->UnPackTo(_o->dirichlet_nodes.get(), _resolver); } else { _o->dirichlet_nodes = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->dirichlet_nodes) { _o->dirichlet_nodes.reset(); } }
+  { auto _e = legacy_dirichlet_nodes(); if (_e) { if(_o->legacy_dirichlet_nodes) { _e->UnPackTo(_o->legacy_dirichlet_nodes.get(), _resolver); } else { _o->legacy_dirichlet_nodes = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->legacy_dirichlet_nodes) { _o->legacy_dirichlet_nodes.reset(); } }
+  { auto _e = dirichlet_nodes(); if (_e) { if(_o->dirichlet_nodes) { _e->UnPackTo(_o->dirichlet_nodes.get(), _resolver); } else { _o->dirichlet_nodes = std::unique_ptr<physicell_api::ExternalInputT>(_e->UnPack(_resolver)); } } else if (_o->dirichlet_nodes) { _o->dirichlet_nodes.reset(); } }
 }
 
 inline ::flatbuffers::Offset<FieldOptions> CreateFieldOptions(::flatbuffers::FlatBufferBuilder &_fbb, const FieldOptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2702,12 +2760,14 @@ inline ::flatbuffers::Offset<FieldOptions> FieldOptions::Pack(::flatbuffers::Fla
   auto _calculate_gradients = _o->calculate_gradients;
   auto _track_internalized_substrates_in_each_agent = _o->track_internalized_substrates_in_each_agent;
   auto _initial_condition = _o->initial_condition ? physicell_api::CreateExternalInput(_fbb, _o->initial_condition.get(), _rehasher) : 0;
-  auto _dirichlet_nodes = _o->dirichlet_nodes ? physicell_api::CreateYamlValue(_fbb, _o->dirichlet_nodes.get(), _rehasher) : 0;
+  auto _legacy_dirichlet_nodes = _o->legacy_dirichlet_nodes ? physicell_api::CreateYamlValue(_fbb, _o->legacy_dirichlet_nodes.get(), _rehasher) : 0;
+  auto _dirichlet_nodes = _o->dirichlet_nodes ? physicell_api::CreateExternalInput(_fbb, _o->dirichlet_nodes.get(), _rehasher) : 0;
   return physicell_api::CreateFieldOptions(
       _fbb,
       _calculate_gradients,
       _track_internalized_substrates_in_each_agent,
       _initial_condition,
+      _legacy_dirichlet_nodes,
       _dirichlet_nodes);
 }
 
@@ -2759,6 +2819,7 @@ inline void MediumEvent::UnPackTo(MediumEventT *_o, const ::flatbuffers::resolve
   { auto _e = fraction(); _o->fraction = _e; }
   { auto _e = concentration(); _o->concentration = _e; }
   { auto _e = substrate(); if (_e) _o->substrate = _e->str(); }
+  _o->action_present = action() != nullptr;
   { auto _e = action(); if (_e) _o->action = _e->str(); }
 }
 
@@ -2774,7 +2835,7 @@ inline ::flatbuffers::Offset<MediumEvent> MediumEvent::Pack(::flatbuffers::FlatB
   auto _fraction = _o->fraction;
   auto _concentration = _o->concentration;
   auto _substrate = _o->substrate.empty() ? 0 : _fbb.CreateString(_o->substrate);
-  auto _action = _o->action.empty() ? 0 : _fbb.CreateString(_o->action);
+  auto _action = !_o->has_action() ? 0 : _fbb.CreateString(_o->action);
   return physicell_api::CreateMediumEvent(
       _fbb,
       _time,
@@ -2796,6 +2857,7 @@ inline void BoundaryEvent::UnPackTo(BoundaryEventT *_o, const ::flatbuffers::res
   { auto _e = time(); _o->time = _e; }
   { auto _e = concentration(); _o->concentration = _e; }
   { auto _e = substrate(); if (_e) _o->substrate = _e->str(); }
+  _o->face_present = face() != nullptr;
   { auto _e = face(); if (_e) _o->face = _e->str(); }
 }
 
@@ -2810,7 +2872,7 @@ inline ::flatbuffers::Offset<BoundaryEvent> BoundaryEvent::Pack(::flatbuffers::F
   auto _time = _o->time;
   auto _concentration = _o->concentration;
   auto _substrate = _o->substrate.empty() ? 0 : _fbb.CreateString(_o->substrate);
-  auto _face = _o->face.empty() ? 0 : _fbb.CreateString(_o->face);
+  auto _face = !_o->has_face() ? 0 : _fbb.CreateString(_o->face);
   return physicell_api::CreateBoundaryEvent(
       _fbb,
       _time,
@@ -2829,10 +2891,14 @@ inline void Ruleset::UnPackTo(RulesetT *_o, const ::flatbuffers::resolver_functi
   (void)_o;
   (void)_resolver;
   { auto _e = version(); _o->version = _e; }
+  _o->protocol_present = protocol() != nullptr;
   { auto _e = protocol(); if (_e) _o->protocol = _e->str(); }
+  _o->format_present = format() != nullptr;
   { auto _e = format(); if (_e) _o->format = _e->str(); }
+  _o->folder_present = folder() != nullptr;
   { auto _e = folder(); if (_e) _o->folder = _e->str(); }
   { auto _e = filename(); if (_e) _o->filename = _e->str(); }
+  _o->csv_data_present = csv_data() != nullptr;
   { auto _e = csv_data(); if (_e) _o->csv_data = _e->str(); }
   { auto _e = enabled(); _o->enabled = _e; }
 }
@@ -2846,11 +2912,11 @@ inline ::flatbuffers::Offset<Ruleset> Ruleset::Pack(::flatbuffers::FlatBufferBui
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RulesetT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _version = _o->version;
-  auto _protocol = _o->protocol.empty() ? 0 : _fbb.CreateString(_o->protocol);
-  auto _format = _o->format.empty() ? 0 : _fbb.CreateString(_o->format);
-  auto _folder = _o->folder.empty() ? 0 : _fbb.CreateString(_o->folder);
+  auto _protocol = !_o->has_protocol() ? 0 : _fbb.CreateString(_o->protocol);
+  auto _format = !_o->has_format() ? 0 : _fbb.CreateString(_o->format);
+  auto _folder = !_o->has_folder() ? 0 : _fbb.CreateString(_o->folder);
   auto _filename = _o->filename.empty() ? 0 : _fbb.CreateString(_o->filename);
-  auto _csv_data = _o->csv_data.empty() ? 0 : _fbb.CreateString(_o->csv_data);
+  auto _csv_data = !_o->has_csv_data() ? 0 : _fbb.CreateString(_o->csv_data);
   auto _enabled = _o->enabled;
   return physicell_api::CreateRuleset(
       _fbb,

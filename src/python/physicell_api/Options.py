@@ -73,8 +73,15 @@ class Options(object):
             return self._tab.String(o + self._tab.Pos)
         return None
 
+    # Options
+    def LegacyCellDefaultsCopy(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
+        if o != 0:
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
+        return None
+
 def OptionsStart(builder):
-    builder.StartObject(7)
+    builder.StartObject(8)
 
 def Start(builder):
     OptionsStart(builder)
@@ -121,6 +128,12 @@ def OptionsAddRandomSeed(builder, randomSeed):
 def AddRandomSeed(builder, randomSeed):
     OptionsAddRandomSeed(builder, randomSeed)
 
+def OptionsAddLegacyCellDefaultsCopy(builder, legacyCellDefaultsCopy):
+    builder.PrependBoolSlot(7, legacyCellDefaultsCopy, None)
+
+def AddLegacyCellDefaultsCopy(builder, legacyCellDefaultsCopy):
+    OptionsAddLegacyCellDefaultsCopy(builder, legacyCellDefaultsCopy)
+
 def OptionsEnd(builder):
     return builder.EndObject()
 
@@ -144,6 +157,7 @@ class OptionsT(object):
         gpuSpringDegree = None,
         gpuMechanicsWork = None,
         randomSeed = None,
+        legacyCellDefaultsCopy = None,
     ):
         self.legacyRandomPointsOnSphereInDivide = legacyRandomPointsOnSphereInDivide  # type: Optional[bool]
         self.disableAutomatedSpringAdhesions = disableAutomatedSpringAdhesions  # type: Optional[bool]
@@ -152,6 +166,7 @@ class OptionsT(object):
         self.gpuSpringDegree = gpuSpringDegree  # type: Optional[int]
         self.gpuMechanicsWork = gpuMechanicsWork  # type: Optional[str]
         self.randomSeed = randomSeed  # type: Optional[str]
+        self.legacyCellDefaultsCopy = legacyCellDefaultsCopy  # type: Optional[bool]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -181,6 +196,7 @@ class OptionsT(object):
         self.gpuSpringDegree = options.GpuSpringDegree()
         self.gpuMechanicsWork = options.GpuMechanicsWork()
         self.randomSeed = options.RandomSeed()
+        self.legacyCellDefaultsCopy = options.LegacyCellDefaultsCopy()
 
     # OptionsT
     def Pack(self, builder):
@@ -198,5 +214,6 @@ class OptionsT(object):
             OptionsAddGpuMechanicsWork(builder, gpuMechanicsWork)
         if self.randomSeed is not None:
             OptionsAddRandomSeed(builder, randomSeed)
+        OptionsAddLegacyCellDefaultsCopy(builder, self.legacyCellDefaultsCopy)
         options = OptionsEnd(builder)
         return options

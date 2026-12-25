@@ -94,8 +94,8 @@ class Mechanics(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.AdhesionAffinity import AdhesionAffinity
-            obj = AdhesionAffinity()
+            from physicell_api.NamedValue import NamedValue
+            obj = NamedValue()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -114,17 +114,17 @@ class Mechanics(object):
 
     # Mechanics
     def Options(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(24))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(26))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.YamlValue import YamlValue
-            obj = YamlValue()
+            from physicell_api.MechanicsOptions import MechanicsOptions
+            obj = MechanicsOptions()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
 
 def MechanicsStart(builder):
-    builder.StartObject(11)
+    builder.StartObject(12)
 
 def Start(builder):
     MechanicsStart(builder)
@@ -202,7 +202,7 @@ def CreateCellAdhesionAffinitiesVector(builder, data):
     return MechanicsCreateCellAdhesionAffinitiesVector(builder, data)
 
 def MechanicsAddOptions(builder, options):
-    builder.PrependUOffsetTRelativeSlot(10, flatbuffers.number_types.UOffsetTFlags.py_type(options), 0)
+    builder.PrependUOffsetTRelativeSlot(11, flatbuffers.number_types.UOffsetTFlags.py_type(options), 0)
 
 def AddOptions(builder, options):
     MechanicsAddOptions(builder, options)
@@ -213,8 +213,8 @@ def MechanicsEnd(builder):
 def End(builder):
     return MechanicsEnd(builder)
 
-import physicell_api.AdhesionAffinity
-import physicell_api.YamlValue
+import physicell_api.MechanicsOptions
+import physicell_api.NamedValue
 try:
     from typing import List, Optional
 except:
@@ -246,8 +246,8 @@ class MechanicsT(object):
         self.detachmentRate = detachmentRate  # type: Optional[float]
         self.relativeMaximumAdhesionDistance = relativeMaximumAdhesionDistance  # type: Optional[float]
         self.maximumNumberOfAttachments = maximumNumberOfAttachments  # type: Optional[int]
-        self.cellAdhesionAffinities = cellAdhesionAffinities  # type: Optional[List[physicell_api.AdhesionAffinity.AdhesionAffinityT]]
-        self.options = options  # type: Optional[physicell_api.YamlValue.YamlValueT]
+        self.cellAdhesionAffinities = cellAdhesionAffinities  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
+        self.options = options  # type: Optional[physicell_api.MechanicsOptions.MechanicsOptionsT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -285,10 +285,10 @@ class MechanicsT(object):
                 if mechanics.CellAdhesionAffinities(i) is None:
                     self.cellAdhesionAffinities.append(None)
                 else:
-                    adhesionAffinity_ = physicell_api.AdhesionAffinity.AdhesionAffinityT.InitFromObj(mechanics.CellAdhesionAffinities(i))
-                    self.cellAdhesionAffinities.append(adhesionAffinity_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(mechanics.CellAdhesionAffinities(i))
+                    self.cellAdhesionAffinities.append(namedValue_)
         if mechanics.Options() is not None:
-            self.options = physicell_api.YamlValue.YamlValueT.InitFromObj(mechanics.Options())
+            self.options = physicell_api.MechanicsOptions.MechanicsOptionsT.InitFromObj(mechanics.Options())
 
     # MechanicsT
     def Pack(self, builder):

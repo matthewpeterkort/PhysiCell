@@ -65,9 +65,10 @@
 ###############################################################################
 */
 
+#include "io/input/model_fields.h"
+#include "physicell_api/run_generated.h"
 #include "simulation/cell/input/rules/load.h"
 
-#include "io/input/yaml_config.h"
 #include "simulation/cell/model/cell_definitions.h"
 #include "simulation/cell/model/rules.h"
 #include "simulation/cell/model/signal_behavior.h"
@@ -178,7 +179,6 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
 void parse_csv_rules_v3(std::istream& file, const std::string& source,
                         const Signal_Behavior& signals, Cell_Definitions& definitions)
 {
-
     std::cout << "Processing rules from " << source << " ... " << std::endl;
     std::size_t line_number = 0;
     std::string line;
@@ -205,23 +205,23 @@ void parse_csv_rules_v3(std::istream& file, const std::string& source,
 }
 
 void setup_cell_rules(
-    Config_Node rules, const Signal_Behavior& signals, Cell_Definitions& definitions,
+    const Model_List<physicell_api::RulesetT>& rules, const Signal_Behavior& signals, Cell_Definitions& definitions,
     const std::function<void(const std::filesystem::path&)>& before_read)
 {
-	for (const auto rule : rules.items())
+	for (const auto& rule : rules)
 	{
-		if (!rule.get("enabled").as_bool())
+		if (!rule->enabled.value_or(false))
 			continue;
-		const std::string_view format = rule.get("format").as_string("csv");
-		const std::string_view protocol = rule.get("protocol").as_string("CBHG");
-		const auto version = rule.get("version").as_double(3.0);
+		const auto format = rule->has_format() ? std::string_view(rule->format) : "csv";
+		const auto protocol = rule->has_protocol() ? std::string_view(rule->protocol) : "CBHG";
+		const auto version = rule->version.value_or(3.0);
 		if ((format != "csv" && format != "CSV") || protocol != "CBHG" || version < 3.0 - 1e-10)
 			throw std::invalid_argument("Cell rules require CBHG v3 CSV");
-		const std::filesystem::path filename = rule.get("filename").as_string();
-		if (const auto csv = rule.get("csv_data"))
+		const std::filesystem::path filename = rule->filename;
+		if (const auto& csv = rule->csv_data; rule->has_csv_data())
 		{
-			const std::string data = csv.as_string();
-			if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || rule.get("folder"))
+			const std::string data = csv;
+			if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || rule->has_folder())
 				throw std::invalid_argument("Provide nonempty cell_rules.csv_data without a filename or folder");
 			std::istringstream stream(data);
 			parse_csv_rules_v3(stream, "cell_rules.csv_data", signals, definitions);
@@ -229,7 +229,7 @@ void setup_cell_rules(
 		}
 		if (filename.empty())
 			throw std::invalid_argument("An enabled cell ruleset requires a filename or csv_data");
-		const std::filesystem::path folder = rule.get("folder").as_string();
+		const std::filesystem::path folder = rule->folder;
 		const auto path = folder / filename;
 		before_read(path);
 		std::ifstream file(path);

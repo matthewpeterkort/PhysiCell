@@ -3,7 +3,7 @@ include "common.fbs";
 namespace physicell_api;
 
 table Metabolism {
-  uptake:[MichaelisMenten];
+  uptake:[MichaelisMenten] (preserve_empty);
   membrane:[MembraneExchange];
   glycolysis:Glycolysis;
   conversions:[Conversion];
@@ -31,13 +31,13 @@ table MembraneExchange {
   ingestion_transfer_fraction:double = null;
   transport_only:bool = null;
   carrier:ReversibleCarrier;
-  carriers:[ReversibleCarrierEntry];
+  carriers:[ReversibleCarrierEntry] (preserve_empty);
 }
 
 table ReversibleCarrier {
   capacity_fmol_per_min:double = null;
   half_mM:double = null;
-  competitor:string;
+  competitor:string (preserve_empty);
   competitor_half_mM:double = null;
 }
 
@@ -46,7 +46,7 @@ table Glycolysis {
   lactate:string;
   lactate_per_glucose:double = null;
   hypoxic_lactate_per_glucose:double = null;
-  acid:string;
+  acid:string (preserve_empty);
   acid_per_lactate:double = null;
 }
 
@@ -74,18 +74,18 @@ table ATPCoupling {
   maintenance_fmol_per_min:double = null;
   reference_volume_um3:double = null;
   max_recharges_per_carrier_per_min:double = null;
-  size_basis:string (allowed: "total,solid");
+  size_basis:string (allowed: "total,solid", preserve_empty);
   maintenance_memory_min:double = null;
 }
 
 table Biosynthesis {
-  stoichiometry:[BiomassStoichiometry];
-  maintenance:[MaintenanceDemand];
+  stoichiometry:[SubstrateCoefficient];
+  maintenance:[MaintenanceDemand] (preserve_empty);
   requested_biomass_rate:double = null;
   volume_per_biomass_fmol:double = null;
 }
 
-table BiomassStoichiometry {
+table SubstrateCoefficient {
   substrate:string;
   coefficient:double = null;
 }
@@ -115,41 +115,31 @@ table CarbonSpecies {
 
 table CarbonReaction {
   name:string;
-  inputs:[CarbonTerm];
-  outputs:[CarbonTerm];
+  inputs:[SubstrateCoefficient];
+  outputs:[SubstrateCoefficient];
   requested_rate:double = null;
-}
-
-table CarbonTerm {
-  substrate:string;
-  coefficient:double = null;
 }
 
 table GrowthControl {
   nutrient:MinimumSupply;
-  crowding:PressureInhibition;
-  biomass:MinimumBiomass;
+  crowding:ResponseCurve;
+  biomass:ResponseCurve;
 }
 
 table MinimumSupply {
   substrate:string;
   half_response:double = null;
-  source:string (allowed: "concentration,uptake");
+  source:string (allowed: "concentration,uptake", preserve_empty);
   power:double = null;
 }
 
-table PressureInhibition {
-  half_response:double = null;
-  power:double = null;
-}
-
-table MinimumBiomass {
+table ResponseCurve {
   half_response:double = null;
   power:double = null;
 }
 
 table HypoxiaResponse {
-  oxygen:string;
+  oxygen:string (preserve_empty);
   threshold:double = null;
   induction_time:double = null;
   recovery_time:double = null;

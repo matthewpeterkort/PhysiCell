@@ -65,12 +65,12 @@
 ###############################################################################
 */
  
+#include "io/input/model_fields.h"
 #include "settings.h"
 #include "physicell_api/model_generated.h"
 #include "physicell_api/run_generated.h"
 
 #include "simulation/population/setup/host_random.h"
-#include "io/input/yaml_config.h"
 
 #include "simulation/field/host/microenvironment.h"
 
@@ -88,66 +88,63 @@ namespace PhysiCell
 {
 namespace
 {
-static auto sheet_number(Config_Node node, const char* key, bool allow_zero = false)
+static auto sheet_number(std::optional<double> node, const char* key, bool allow_zero = false)
 {
-    const auto value = node.require(key).as_double();
+    const auto value = required(node, key);
     if (value < 0 || value > BioFVM::largest_real ||
         (!(allow_zero && value == 0) && !std::isnormal(BioFVM::real(value))))
         throw std::invalid_argument(std::string("Invalid finite_voronoi.") + key);
     return BioFVM::real(value);
 }
 
-static auto sheet_fraction(Config_Node node, const char* key)
+static auto sheet_fraction(std::optional<double> node, const char* key)
 {
-    if (node.require(key).as_double() > 1)
+    if (required(node, key) > 1)
         throw std::invalid_argument(std::string("finite_voronoi.") + key + " cannot exceed one");
     return sheet_number(node, key, true);
 }
 
-static BioFVM::voronoi::parameters read_sheet(Config_Node node)
+static BioFVM::voronoi::parameters read_sheet(const physicell_api::FiniteVoronoiT& node)
 {
-    node.check_keys(physicell_api::FiniteVoronoi::Traits::field_names, "finite_voronoi");
-    const auto read = [&](const char* key, bool allow_zero = false) {
-        return sheet_number(node, key, allow_zero);
-    };
-    const auto edge = node.get("edge_propulsion_fraction") ? sheet_fraction(node, "edge_propulsion_fraction") : BioFVM::real(0);
-    const auto drag = node.get("normal_drag_pN_min_per_um") ? read("normal_drag_pN_min_per_um", true) : BioFVM::real(0);
+    const auto edge = node.edge_propulsion_fraction ? sheet_fraction(node.edge_propulsion_fraction, "edge_propulsion_fraction") : BioFVM::real(0);
+    const auto drag = node.normal_drag_pN_min_per_um ? sheet_number(node.normal_drag_pN_min_per_um, "normal_drag_pN_min_per_um", true) : BioFVM::real(0);
     BioFVM::voronoi::fiber_parameters fibers{};
-    if (const auto f = node.get("basal_fibers"))
+    if (const auto& f = node.basal_fibers)
     {
-        f.check_keys(physicell_api::BasalFibers::Traits::field_names, "finite_voronoi.basal_fibers");
-        fibers = {sheet_number(f, "half_area_um2"), sheet_number(f, "area_hill"),
-                  sheet_fraction(f, "basal_fraction"), sheet_fraction(f, "polar_fraction"),
-                  sheet_fraction(f, "aligned_fraction")};
+        fibers = {sheet_number(f->half_area_um2, "half_area_um2"), sheet_number(f->area_hill, "area_hill"),
+                  sheet_fraction(f->basal_fraction, "basal_fraction"), sheet_fraction(f->polar_fraction, "polar_fraction"),
+                  sheet_fraction(f->aligned_fraction, "aligned_fraction")};
     }
-    const auto tension = node.get("area_tension_pN_per_um") ? read("area_tension_pN_per_um", true) : BioFVM::real(0);
+    const auto tension = node.area_tension_pN_per_um ? sheet_number(node.area_tension_pN_per_um, "area_tension_pN_per_um", true) : BioFVM::real(0);
     BioFVM::voronoi::anchorage_parameters anchor{};
-    const auto substrate_drag = read("drag_pN_min_per_um");
-    if (const auto a = node.get("anchorage"))
+    const auto substrate_drag = sheet_number(node.drag_pN_min_per_um, "drag_pN_min_per_um");
+    if (const auto& a = node.anchorage)
     {
-        a.check_keys(physicell_api::SheetAnchorage::Traits::field_names, "finite_voronoi.anchorage");
-        anchor = {sheet_number(a, "half_area_um2"), sheet_number(a, "area_hill"),
-                  sheet_number(a, "crowded_drag_ratio", true), sheet_number(a, "edge_drag_ratio", true)};
+        anchor = {sheet_number(a->half_area_um2, "half_area_um2"), sheet_number(a->area_hill, "area_hill"),
+                  sheet_number(a->crowded_drag_ratio, "crowded_drag_ratio", true), sheet_number(a->edge_drag_ratio, "edge_drag_ratio", true)};
         if ((1. + anchor.crowded_drag_ratio) * (1. + anchor.edge_drag_ratio) * substrate_drag > BioFVM::largest_real)
             throw std::invalid_argument("finite_voronoi.anchorage drag is out of range");
     }
-    return {read("radius_um"), read("preferred_height_um"), read("area_modulus_pN_per_um3", true),
-            read("perimeter_modulus_pN_per_um", true), read("preferred_shape_index"),
-            substrate_drag, read("alignment_per_min", true), edge, drag, fibers, tension, anchor};
+    return {sheet_number(node.radius_um, "radius_um"), sheet_number(node.preferred_height_um, "preferred_height_um"),
+            sheet_number(node.area_modulus_pN_per_um3, "area_modulus_pN_per_um3", true),
+            sheet_number(node.perimeter_modulus_pN_per_um, "perimeter_modulus_pN_per_um", true), sheet_number(node.preferred_shape_index, "preferred_shape_index"),
+            substrate_drag, sheet_number(node.alignment_per_min, "alignment_per_min", true), edge, drag, fibers, tension, anchor};
 }
 
 // Extra parameters still undergo type checking and appear in the run log.
 // Only the initial population and legacy seed override have engine readers.
-std::size_t read_user_parameters(Config_Node root, Host_Random& random)
+std::size_t read_user_parameters(const physicell_api::ModelT& root, Host_Random& random)
 {
     std::optional<std::size_t> count;
     std::optional<int> seed;
     std::ostringstream booleans, integers, numbers, strings;
-    for (const auto& [name, node] : root.get("user_parameters").members())
+    for (const auto& node_entry : root.user_parameters)
     {
-        const std::string_view type = node.get("type").as_string();
-        const std::string_view units = node.get("units").as_string();
-        const auto value = node.get("value");
+        const auto& name = node_entry->key;
+        const auto& node = *node_entry->value;
+        const std::string_view type = node.type;
+        const std::string_view units = node.units;
+        const auto& value = node.value;
         const auto log = [&](std::ostream& stream, const auto& data) {
             stream << name << ": " << data << " [" << (units.empty() ? "dimensionless" : units) << "]\n";
         };
@@ -155,24 +152,24 @@ std::size_t read_user_parameters(Config_Node root, Host_Random& random)
         {
             if (name == "number_of_cells")
             {
-                const auto number = value.as_size();
+                const auto number = parse_number<std::size_t>(value);
                 count = number;
                 log(integers, number);
             }
             else if (name == "random_seed")
             {
-                seed = value.as_int();
+                seed = parse_number<int>(value);
                 log(integers, *seed);
             }
             else
-                log(integers, value.as_int());
+                log(integers, parse_number<int>(value));
         }
         else if (type == "bool")
-            log(booleans, value.as_bool());
+            log(booleans, parse_flag(value));
         else if (type == "string")
-            log(strings, value.as_string());
+            log(strings, value);
         else
-            log(numbers, value.as_double());
+            log(numbers, parse_number(value));
     }
     std::cout << "User parameters in YAML config file: \n"
               << "Bool parameters:: \n" << booleans.str() << '\n'
@@ -186,32 +183,32 @@ std::size_t read_user_parameters(Config_Node root, Host_Random& random)
     return *count;
 }
 
-void configure_options(Config_Node options, PhysiCell_Settings& settings, Host_Random& random)
+void configure_options(const physicell_api::OptionsT* options, PhysiCell_Settings& settings, Host_Random& random)
 {
     if (!options)
         return;
-    options.check_keys(physicell_api::Options::Traits::field_names, "options");
-    if (const auto layout = options.get("gpu_mechanics_work"); layout &&
-        std::string_view(layout.as_string()) != "spatial")
+
+    if (const auto& layout = options->gpu_mechanics_work; options->has_gpu_mechanics_work() &&
+        std::string_view(layout) != "spatial")
         throw std::invalid_argument("Mechanics layout is automatic. Remove options.gpu_mechanics_work.");
-    const auto width = options.get("gpu_mechanics_bin_width").as_int(10);
+    const auto width = checked_integer(options->gpu_mechanics_bin_width.value_or(10));
     if (width != 10 && width != 15 && width != 30)
         throw std::invalid_argument("options.gpu_mechanics_bin_width must be 10, 15, or 30");
     settings.gpu_mechanics_bin_width = static_cast<unsigned int>(width);
-    if (const auto degree = options.get("gpu_spring_degree"))
+    if (const auto degree = options->gpu_spring_degree)
     {
-        const int value = degree.as_int();
+        const int value = checked_integer(*degree);
         if (value <= 0)
             throw std::invalid_argument("options.gpu_spring_degree must be positive");
         settings.gpu_spring_degree = static_cast<unsigned int>(value);
     }
-    if (options.get("legacy_random_points_on_sphere_in_divide").as_bool())
+    if (options->legacy_random_points_on_sphere_in_divide.value_or(false))
         throw std::invalid_argument("Legacy random division orientation is unsupported in resident CUDA mode");
-    settings.disable_automated_spring_adhesions = options.get("disable_automated_spring_adhesions").as_bool();
+    settings.disable_automated_spring_adhesions = options->disable_automated_spring_adhesions.value_or(false);
     if (settings.disable_automated_spring_adhesions)
         std::cout << "Disabling automated spring adhesions and detachments!\n";
 
-    const std::string_view text = options.get("random_seed").as_string();
+    const std::string_view text = options->random_seed;
     if (text.empty() || text == "random" || text == "system_clock")
     {
         std::cout << "Using system clock for random seed\n";
@@ -225,16 +222,15 @@ void configure_options(Config_Node options, PhysiCell_Settings& settings, Host_R
     random.set_seed(seed);
 }
 
-void configure_domain(Config_Node domain, BioFVM::Microenvironment_Options& field)
+void configure_domain(const physicell_api::DomainT& domain, BioFVM::Microenvironment_Options& field)
 {
-    domain.check_keys(physicell_api::Domain::Traits::field_names, "domain");
-    field.X_range = {domain.require("x_min").as_double(), domain.require("x_max").as_double()};
-    field.Y_range = {domain.require("y_min").as_double(), domain.require("y_max").as_double()};
-    field.Z_range = {domain.require("z_min").as_double(), domain.require("z_max").as_double()};
-    field.dx = domain.require("dx").as_double();
-    field.dy = domain.require("dy").as_double();
-    field.dz = domain.require("dz").as_double();
-    field.simulate_2D = domain.get("use_2D").as_bool();
+    field.X_range = {required(domain.x_min, "x_min"), required(domain.x_max, "x_max")};
+    field.Y_range = {required(domain.y_min, "y_min"), required(domain.y_max, "y_max")};
+    field.Z_range = {required(domain.z_min, "z_min"), required(domain.z_max, "z_max")};
+    field.dx = required(domain.dx, "dx");
+    field.dy = required(domain.dy, "dy");
+    field.dz = required(domain.dz, "dz");
+    field.simulate_2D = domain.use_2D.value_or(false);
     if (field.simulate_2D)
         field.Z_range = {-0.5 * field.dz, 0.5 * field.dz};
     if (field.dx <= 0 || field.dy <= 0 || field.dz <= 0 ||
@@ -247,53 +243,48 @@ void configure_domain(Config_Node domain, BioFVM::Microenvironment_Options& fiel
         throw std::invalid_argument("3D diffusion requires equal dx, dy, and dz");
 }
 
-void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& field)
+void configure_microenvironment(const physicell_api::ModelT& root, BioFVM::Microenvironment& field)
 {
-    const auto model = root.get("microenvironment_setup");
+    const auto& model = root.microenvironment_setup;
     if (!model)
         throw std::invalid_argument("Model configuration requires microenvironment_setup");
-    model.check_keys(physicell_api::Microenvironment::Traits::field_names, "microenvironment_setup");
 
     auto& options = field.options;
-    const auto substrates = model.get("substrates").items();
+    const auto& substrates = model->substrates;
     if (substrates.empty())
         throw std::invalid_argument("microenvironment_setup.substrates must contain at least one substrate");
 
     constexpr std::array<std::string_view, 6> faces{"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
     options.initial_condition_vector.clear();
     options.fixed_faces.clear();
-    for (const auto substrate : substrates)
+    for (const auto& substrate : substrates)
     {
-        substrate.check_keys(physicell_api::Substrate::Traits::field_names, "microenvironment_setup.substrates");
-        const auto name = substrate.get("name").as_string();
-        const auto units = substrate.get("units").as_string();
+        const auto& name = substrate->name;
+        const auto& units = substrate->units;
         if (options.initial_condition_vector.empty())
             field.set_density(0, name, units);
         else
             field.add_density(name, units);
-        const auto physical = substrate.get("physical_parameter_set");
-        physical.check_keys(physicell_api::Physical::Traits::field_names, "substrates.physical_parameter_set");
-        field.diffusion_coefficients.back() = physical.get("diffusion_coefficient").as_double();
-        field.decay_rates.back() = physical.get("decay_rate").as_double();
-        options.initial_condition_vector.push_back(substrate.get("initial_condition").as_double());
+        const auto& physical = or_empty(substrate->physical_parameter_set);
+        field.diffusion_coefficients.back() = physical.diffusion_coefficient.value_or(0);
+        field.decay_rates.back() = physical.decay_rate.value_or(0);
+        options.initial_condition_vector.push_back(substrate->initial_condition.value_or(0));
 
-        const auto boundary = substrate.get("Dirichlet_boundary_condition");
-        boundary.check_keys(physicell_api::FixedBoundary::Traits::field_names, "substrates.Dirichlet_boundary_condition");
-        const auto default_value = boundary.get("value").as_double();
+        const auto& boundary = or_empty(substrate->Dirichlet_boundary_condition);
+        const auto default_value = boundary.value.value_or(0);
         std::array<bool, faces.size()> enabled;
         std::array<double, faces.size()> values;
-        enabled.fill(boundary.get("enabled").as_bool());
+        enabled.fill(boundary.enabled.value_or(false));
         values.fill(default_value);
-        for (const auto override : substrate.get("Dirichlet_options").items())
+        for (const auto& override : substrate->Dirichlet_options)
         {
-            override.check_keys(physicell_api::FixedBoundary::Traits::field_names, "substrates.Dirichlet_options");
-            const std::string_view id = override.get("ID").as_string();
+            const std::string_view id = override->ID;
             const auto found = std::find(faces.begin(), faces.end(), id);
             if (found == faces.end())
                 throw std::invalid_argument("Unknown fixed field face: " + std::string(id));
             const auto face = found - faces.begin();
-            enabled[face] = override.get("enabled").as_bool();
-            values[face] = override.get("value").as_double(default_value);
+            enabled[face] = override->enabled.value_or(false);
+            values[face] = override->value.value_or(default_value);
         }
         const auto face_count = options.simulate_2D ? std::size_t{4} : faces.size();
         for (std::size_t face = 0; face < face_count; ++face)
@@ -306,45 +297,44 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
             }
     }
 
-    const auto field_options = model.get("options");
-    field_options.check_keys(physicell_api::FieldOptions::Traits::field_names, "microenvironment_setup.options");
-    if (field_options.get("dirichlet_nodes").get("enabled").as_bool())
+    const auto& field_options = or_empty(model->options);
+    if (or_empty(field_options.dirichlet_nodes).enabled.value_or(false))
         throw std::invalid_argument("Resident CUDA does not support fixed interior field nodes");
     options.track_internalized_substrates_in_each_agent =
-        field_options.get("track_internalized_substrates_in_each_agent").as_bool();
+        field_options.track_internalized_substrates_in_each_agent.value_or(false);
 
-    const auto initial = field_options.get("initial_condition");
-    if (initial.get("enabled").as_bool())
+    const auto& initial = or_empty(field_options.initial_condition);
+    if (initial.enabled.value_or(false))
     {
-        const std::string_view format = initial.get("type").as_string();
+        const std::string_view format = initial.type;
         if (format != "matlab" && format != "csv" && format != "CSV")
             throw std::invalid_argument("Unsupported initial field format " + std::string(format));
         options.initial_field_file = BioFVM::Initial_Field_File{
             format == "matlab" ? BioFVM::Initial_Field_Format::matlab : BioFVM::Initial_Field_Format::csv,
-            initial.get("filename").as_string()
+            initial.filename
         };
     }
 }
 } // namespace
 
-void configure_run(Config_Node root, PhysiCell_Settings& settings,
+void configure_run(const physicell_api::ModelT& root, PhysiCell_Settings& settings,
                    BioFVM::Microenvironment& field, Host_Random& random)
 {
     configure_schedule(root, settings);
-    configure_options(root.get("options"), settings, random);
-    configure_domain(root.require("domain"), field.options);
-    if (const auto sheet = root.get("finite_voronoi"))
+    configure_options(root.options.get(), settings, random);
+    configure_domain(required(root.domain, "domain"), field.options);
+    if (const auto& sheet = root.finite_voronoi)
     {
         if (!field.options.simulate_2D || settings.gpu_mechanics_bin_width == 30 ||
             settings.time_units != "min" || (settings.space_units != "micron" && settings.space_units != "um" &&
                                              settings.space_units != "µm"))
             throw std::invalid_argument("finite_voronoi requires 2D, minutes, microns and 10 or 15 micron bins");
-        settings.sheet = read_sheet(sheet);
+        settings.sheet = read_sheet(*sheet);
         if ((settings.sheet.edge_propulsion_fraction > 0 || settings.sheet.basal_fibers.half_area_um2 > 0) &&
-            !root.get("plate_surface"))
+            !root.plate_surface)
             throw std::invalid_argument("finite_voronoi active forces require plate_surface and spreading traction");
     }
-    if (root.get("well_fluid").get("geometry"))
+    if (or_empty(root.well_fluid).geometry)
     {
         // A shaped well requires whole pixels. Keep the existing Cartesian
         // ceiling from adding a dry row when a width rounds up by one ulp.
@@ -360,9 +350,9 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
         }
         field.options.dy = field.options.dx;
     }
-    if (const auto layers = root.get("well_fluid").get("layers"))
+    if (const auto layers = or_empty(root.well_fluid).layers)
     {
-        const auto n = layers.as_int();
+        const auto n = checked_integer(*layers);
         if (!field.options.simulate_2D || n < 1) throw std::invalid_argument("well_fluid layers require a planar well and positive count");
         field.options.fluid.layers = static_cast<unsigned int>(n);
         if (n > 1)

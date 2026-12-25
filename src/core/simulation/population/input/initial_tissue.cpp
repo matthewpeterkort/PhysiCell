@@ -65,10 +65,11 @@
 ###############################################################################
 */
 
+#include "io/input/model_fields.h"
+#include "physicell_api/model_generated.h"
 #include "initial_tissue.h"
 #include "physicell_api/plate_labels_generated.h"
 
-#include "io/input/yaml_config.h"
 #include "simulation/population/setup/initial_tissue.h"
 
 #include <algorithm>
@@ -89,54 +90,30 @@ bool valid_cell_name(std::string_view name)
 
 } // namespace
 
-std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::string_view path)
+std::vector<Initial_Cell_Record> read_named_cells(const Model_List<physicell_api::PlateCellT>& entries, const physicell_api::PlateDefaultsT* defaults, std::string_view path)
 {
-    const auto defaults = positions.get("defaults");
-    for (const auto& [key, value] : defaults.members())
-        if (key != plate::cell_type || !valid_cell_name(value.as_string()))
-            throw std::invalid_argument(std::string(path) + ".defaults accepts only a valid cell_type");
-    const auto* default_type = defaults.get(plate::cell_type).as_string();
+    const auto default_type = defaults ? defaults->cell_type : std::string{};
+    if (defaults && defaults->has_cell_type() && !valid_cell_name(default_type))
+        throw std::invalid_argument(std::string(path) + ".defaults accepts only a valid cell_type");
     std::vector<Initial_Cell_Record> records;
-    const auto entries = positions.require("cells").items();
     records.reserve(entries.size());
     for (const auto& row : entries)
     {
         const auto row_path = std::string(path) + ".cells[" + std::to_string(records.size() + 1) + "]";
-        const auto number = [](Config_Node node, std::string_view field) {
-            try
-            {
-                const std::string_view token = node.as_string();
-                if (token.find_first_not_of(plate::number_characters) != std::string_view::npos)
-                    throw std::invalid_argument("expected a finite decimal number");
-                return node.as_double();
-            }
-            catch (const std::invalid_argument& error)
-            {
-                throw std::invalid_argument(std::string(field) + ": " + error.what());
-            }
-        };
         try
         {
             auto& cell = records.emplace_back();
-            for (const auto& [key, value] : row.members())
+            for (const auto& field : plate::scalars)
+                if (const auto value = (*row).*field.member)
+                    cell.overrides.emplace_back(field.native_label, *value);
+            for (const auto& group : plate::groups)
             {
-                if (key == plate::cell_type || key == plate::position)
-                    continue;
-                const auto matches = [&](const auto& field) { return field.name == key; };
-                if (const auto scalar = std::find_if(plate::scalars.begin(), plate::scalars.end(), matches);
-                    scalar != plate::scalars.end())
+                for (const auto& entry : (*row).*group.member)
                 {
-                    cell.overrides.emplace_back(scalar->native_label, number(value, key));
-                    continue;
-                }
-                const auto group = std::find_if(plate::groups.begin(), plate::groups.end(), matches);
-                if (group == plate::groups.end())
-                    throw std::invalid_argument("Unknown cell field " + key);
-                for (const auto& [name, amount] : value.members())
-                {
+                    const auto& name = entry->key;
                     if (!valid_cell_name(name))
-                        throw std::invalid_argument("Invalid name in " + key);
-                    if (group->native_label.empty())
+                        throw std::invalid_argument("Invalid name in " + std::string(group.name));
+                    if (group.native_label.empty())
                     {
                         const bool scalar_reserved = std::any_of(
                             plate::scalars.begin(), plate::scalars.end(), [&](const auto& field) {
@@ -149,18 +126,18 @@ std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::st
                         if (scalar_reserved || prefix_reserved)
                             throw std::invalid_argument("Use the dedicated cell field for " + name);
                     }
-                    cell.overrides.emplace_back(std::string(group->native_label) + name, number(amount, key + "." + name));
+                    cell.overrides.emplace_back(std::string(group.native_label) + name, required(entry->value, "value"));
                 }
             }
-            cell.cell_type = row.get(plate::cell_type).as_string(default_type);
+            cell.cell_type = row->has_cell_type() ? row->cell_type : default_type;
             if (!valid_cell_name(cell.cell_type))
                 throw std::invalid_argument("Named cell requires cell_type");
-            const auto coordinates = row.require(plate::position).items();
+            const auto& coordinates = row->position_um;
             if (coordinates.size() != plate::coordinate_count)
                 throw std::invalid_argument(std::string(plate::position) + " requires exactly " +
                                             std::to_string(plate::coordinate_count) + " coordinates");
             for (std::size_t i = 0; i < coordinates.size(); ++i)
-                cell.position[i] = number(coordinates[i], plate::position);
+                cell.position[i] = coordinates[i];
         }
         catch (const std::invalid_argument& error)
         {
@@ -170,33 +147,31 @@ std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::st
     return records;
 }
 
-Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_type)
+Initial_Tissue configure_initial_tissue(const physicell_api::ModelT& root, std::size_t cells_per_type)
 {
 	Initial_Tissue tissue;
 	tissue.cells_per_type = cells_per_type;
-	const auto positions = root.get("initial_conditions").get("cell_positions");
-	if (positions.get("enabled").as_bool())
+	const auto& positions = or_empty(or_empty(root.initial_conditions).cell_positions);
+	if (positions.enabled.value_or(false))
 	{
-		if (positions.get("cells"))
+		if (positions.has_cells())
 		{
-			const auto& fields = plate::native_keys;
-			for (const auto& [key, value] : positions.members())
-				if (std::find(fields.begin(), fields.end(), key) == fields.end())
-					throw std::invalid_argument("Unexpected field " + key + " in named cell_positions");
-			tissue.named_cells = read_named_cells(positions, "initial_conditions.cell_positions");
+			if (positions.has_type() || positions.has_folder() || positions.has_filename() || positions.has_csv_data())
+				throw std::invalid_argument("Unexpected file setting in named cell_positions");
+			tissue.named_cells = read_named_cells(positions.cells, positions.defaults.get(), "initial_conditions.cell_positions");
 		}
 		else
 		{
-			if (positions.get("defaults") || positions.get("plate"))
+			if (positions.defaults)
 				throw std::invalid_argument("Native cell positions require cells alongside plate defaults");
-			const std::string_view type = positions.get("type").as_string("csv");
+			const auto type = positions.has_type() ? std::string_view(positions.type) : "csv";
 			if (type != "csv" && type != "CSV")
 				throw std::invalid_argument("Cell positions require CSV");
-			const std::filesystem::path filename = positions.get("filename").as_string();
-			if (const auto csv = positions.get("csv_data"))
+			const std::filesystem::path filename = positions.filename;
+			if (const auto& csv = positions.csv_data; positions.has_csv_data())
 			{
-				const std::string data = csv.as_string();
-				if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || positions.get("folder"))
+				const std::string data = csv;
+				if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || positions.has_folder())
 					throw std::invalid_argument("Provide nonempty cell_positions.csv_data without a filename or folder");
 				tissue.positions_csv = data;
 			}
@@ -204,24 +179,24 @@ Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_
 			{
 				if (filename.empty())
 					throw std::invalid_argument("Enabled cell_positions requires a filename or csv_data");
-				const std::filesystem::path folder = positions.get("folder").as_string();
+				const std::filesystem::path folder = positions.folder;
 				tissue.positions = (folder / filename).string();
 			}
 		}
 	}
-	for (const auto type : root.get("cell_definitions").items())
+	for (const auto& type : root.cell_definitions)
 	{
-		const auto group = type.get("initial_parameter_distributions");
-		if (!group || !group.get("enabled").as_bool(true))
+		const auto& group = type->initial_parameter_distributions;
+		if (!group || !group->enabled.value_or(true))
 			continue;
-		for (const auto distribution : group.get("distributions").items())
+		for (const auto& distribution : group->distributions)
 		{
-			if (!distribution.get("enabled").as_bool(true))
+			if (!distribution->enabled.value_or(true))
 				continue;
 			auto& value = tissue.distributions.emplace_back();
-			value.cell_type = type.get("name").as_string();
-			value.behavior = distribution.get("behavior").as_string();
-			const std::string_view kind = distribution.get("type").as_string();
+			value.cell_type = type->name;
+			value.behavior = distribution->behavior;
+			const std::string_view kind = distribution->type;
 			if (kind == "Uniform") value.kind = Distribution_Kind::uniform;
 			else if (kind == "LogUniform") value.kind = Distribution_Kind::log_uniform;
 			else if (kind == "Normal") value.kind = Distribution_Kind::normal;
@@ -230,15 +205,15 @@ Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_
 			else throw std::invalid_argument("Unknown initial parameter distribution " + std::string(kind));
 			if (value.behavior.empty())
 				throw std::invalid_argument("An initial parameter distribution requires a behavior");
-			value.check_base = distribution.get("check_base").as_bool(true);
-			value.min = distribution.get("min").as_double();
-			value.max = distribution.get("max").as_double();
-			value.mu = distribution.get("mu").as_double();
-			value.sigma = distribution.get("sigma").as_double();
-			if (const auto lower = distribution.get("lower_bound"))
-				value.lower = lower.as_double();
-			if (const auto upper = distribution.get("upper_bound"))
-				value.upper = upper.as_double();
+			value.check_base = distribution->check_base.value_or(true);
+			value.min = distribution->min.value_or(0);
+			value.max = distribution->max.value_or(0);
+			value.mu = distribution->mu.value_or(0);
+			value.sigma = distribution->sigma.value_or(0);
+			if (const auto lower = distribution->lower_bound)
+				value.lower = *lower;
+			if (const auto upper = distribution->upper_bound)
+				value.upper = *upper;
 			if (value.kind != Distribution_Kind::uniform && value.kind != Distribution_Kind::log_uniform)
 			{
 				if (!(value.sigma > 0))

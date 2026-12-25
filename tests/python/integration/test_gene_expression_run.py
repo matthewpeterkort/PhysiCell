@@ -11,7 +11,7 @@ CLI = ROOT / "project_gpu"
     {"on_rate_per_min": -1}, {"daughter_fraction": 1.1}, {"initial_molecules": 0.5},
     {"decay": "bind"}, {"initial": "stationary", "off_rate_per_min": 0, "on_rate_per_min": 0},
 ])
-def test_invalid_gene_inputs_use_both_paths(tmp_path, change):
+def test_invalid_gene_inputs_use_both_paths(tmp_path, change, native_extension):
     settings = yaml.safe_load((ROOT / "tests/fixtures/growing/model.yaml").read_text())
     gene = dict(transcript="RNA", synthesis="make", decay="lose", initial_molecules=1,
                 on_rate_per_min=1, off_rate_per_min=1, initial="on", daughter="inherit", daughter_fraction=0.5)
@@ -25,12 +25,20 @@ def test_invalid_gene_inputs_use_both_paths(tmp_path, change):
     )
     path = tmp_path / "gene.yaml"
     write_model(settings, path)
-    Model.from_yaml(path)
+    model = Model.from_yaml(path)
+    if native_extension:
+        model.validate_native()
     valid = launch(CLI, "--validate", path, timeout=30)
     assert valid.returncode == 0, valid.stderr
 
     gene.update(change)
     write_model(settings, path)
-    with pytest.raises(ValueError):
-        Model.from_yaml(path)
+    if "initial_molecules" in change:
+        with pytest.raises(ValueError, match="initial_molecules"):
+            Model.from_yaml(path)
+    else:
+        model = Model.from_yaml(path)
+        if native_extension:
+            with pytest.raises(ValueError):
+                model.validate_native()
     assert launch(CLI, "--validate", path, timeout=30).returncode != 0

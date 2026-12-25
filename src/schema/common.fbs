@@ -3,6 +3,7 @@ namespace physicell_api;
 attribute "allowed";
 attribute "column";
 attribute "mandatory";
+attribute "preserve_empty";
 
 table NumberEntry {
   key:string;
@@ -19,9 +20,9 @@ table NumberMap {
 }
 
 table YamlValue {
-  scalar:string;
-  sequence:[YamlValue];
-  mapping:[YamlEntry];
+  scalar:string (preserve_empty);
+  sequence:[YamlValue] (preserve_empty);
+  mapping:[YamlEntry] (preserve_empty);
 }
 
 table YamlEntry {

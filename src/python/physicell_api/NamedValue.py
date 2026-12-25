@@ -6,70 +6,70 @@ import flatbuffers
 from flatbuffers.compat import import_numpy
 np = import_numpy()
 
-class AdhesionAffinity(object):
+class NamedValue(object):
     __slots__ = ['_tab']
 
     @classmethod
     def GetRootAs(cls, buf, offset=0):
         n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, offset)
-        x = AdhesionAffinity()
+        x = NamedValue()
         x.Init(buf, n + offset)
         return x
 
     @classmethod
-    def GetRootAsAdhesionAffinity(cls, buf, offset=0):
+    def GetRootAsNamedValue(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
-    # AdhesionAffinity
+    # NamedValue
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
 
-    # AdhesionAffinity
+    # NamedValue
     def Value(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
-    # AdhesionAffinity
+    # NamedValue
     def Name(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
-def AdhesionAffinityStart(builder):
+def NamedValueStart(builder):
     builder.StartObject(2)
 
 def Start(builder):
-    AdhesionAffinityStart(builder)
+    NamedValueStart(builder)
 
-def AdhesionAffinityAddValue(builder, value):
+def NamedValueAddValue(builder, value):
     builder.PrependFloat64Slot(0, value, None)
 
 def AddValue(builder, value):
-    AdhesionAffinityAddValue(builder, value)
+    NamedValueAddValue(builder, value)
 
-def AdhesionAffinityAddName(builder, name):
+def NamedValueAddName(builder, name):
     builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(name), 0)
 
 def AddName(builder, name):
-    AdhesionAffinityAddName(builder, name)
+    NamedValueAddName(builder, name)
 
-def AdhesionAffinityEnd(builder):
+def NamedValueEnd(builder):
     return builder.EndObject()
 
 def End(builder):
-    return AdhesionAffinityEnd(builder)
+    return NamedValueEnd(builder)
 
 try:
     from typing import Optional
 except:
     pass
 
-class AdhesionAffinityT(object):
+class NamedValueT(object):
 
-    # AdhesionAffinityT
+    # NamedValueT
     def __init__(
         self,
         value = None,
@@ -80,9 +80,9 @@ class AdhesionAffinityT(object):
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
-        adhesionAffinity = AdhesionAffinity()
-        adhesionAffinity.Init(buf, pos)
-        return cls.InitFromObj(adhesionAffinity)
+        namedValue = NamedValue()
+        namedValue.Init(buf, pos)
+        return cls.InitFromObj(namedValue)
 
     @classmethod
     def InitFromPackedBuf(cls, buf, pos=0):
@@ -90,25 +90,25 @@ class AdhesionAffinityT(object):
         return cls.InitFromBuf(buf, pos+n)
 
     @classmethod
-    def InitFromObj(cls, adhesionAffinity):
-        x = AdhesionAffinityT()
-        x._UnPack(adhesionAffinity)
+    def InitFromObj(cls, namedValue):
+        x = NamedValueT()
+        x._UnPack(namedValue)
         return x
 
-    # AdhesionAffinityT
-    def _UnPack(self, adhesionAffinity):
-        if adhesionAffinity is None:
+    # NamedValueT
+    def _UnPack(self, namedValue):
+        if namedValue is None:
             return
-        self.value = adhesionAffinity.Value()
-        self.name = adhesionAffinity.Name()
+        self.value = namedValue.Value()
+        self.name = namedValue.Name()
 
-    # AdhesionAffinityT
+    # NamedValueT
     def Pack(self, builder):
         if self.name is not None:
             name = builder.CreateString(self.name)
-        AdhesionAffinityStart(builder)
-        AdhesionAffinityAddValue(builder, self.value)
+        NamedValueStart(builder)
+        NamedValueAddValue(builder, self.value)
         if self.name is not None:
-            AdhesionAffinityAddName(builder, name)
-        adhesionAffinity = AdhesionAffinityEnd(builder)
-        return adhesionAffinity
+            NamedValueAddName(builder, name)
+        namedValue = NamedValueEnd(builder)
+        return namedValue

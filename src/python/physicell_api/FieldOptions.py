@@ -51,17 +51,17 @@ class FieldOptions(object):
 
     # FieldOptions
     def DirichletNodes(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.YamlValue import YamlValue
-            obj = YamlValue()
+            from physicell_api.ExternalInput import ExternalInput
+            obj = ExternalInput()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
 
 def FieldOptionsStart(builder):
-    builder.StartObject(4)
+    builder.StartObject(5)
 
 def Start(builder):
     FieldOptionsStart(builder)
@@ -85,7 +85,7 @@ def AddInitialCondition(builder, initialCondition):
     FieldOptionsAddInitialCondition(builder, initialCondition)
 
 def FieldOptionsAddDirichletNodes(builder, dirichletNodes):
-    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(dirichletNodes), 0)
+    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(dirichletNodes), 0)
 
 def AddDirichletNodes(builder, dirichletNodes):
     FieldOptionsAddDirichletNodes(builder, dirichletNodes)
@@ -97,7 +97,6 @@ def End(builder):
     return FieldOptionsEnd(builder)
 
 import physicell_api.ExternalInput
-import physicell_api.YamlValue
 try:
     from typing import Optional
 except:
@@ -116,7 +115,7 @@ class FieldOptionsT(object):
         self.calculateGradients = calculateGradients  # type: Optional[bool]
         self.trackInternalizedSubstratesInEachAgent = trackInternalizedSubstratesInEachAgent  # type: Optional[bool]
         self.initialCondition = initialCondition  # type: Optional[physicell_api.ExternalInput.ExternalInputT]
-        self.dirichletNodes = dirichletNodes  # type: Optional[physicell_api.YamlValue.YamlValueT]
+        self.dirichletNodes = dirichletNodes  # type: Optional[physicell_api.ExternalInput.ExternalInputT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -144,7 +143,7 @@ class FieldOptionsT(object):
         if fieldOptions.InitialCondition() is not None:
             self.initialCondition = physicell_api.ExternalInput.ExternalInputT.InitFromObj(fieldOptions.InitialCondition())
         if fieldOptions.DirichletNodes() is not None:
-            self.dirichletNodes = physicell_api.YamlValue.YamlValueT.InitFromObj(fieldOptions.DirichletNodes())
+            self.dirichletNodes = physicell_api.ExternalInput.ExternalInputT.InitFromObj(fieldOptions.DirichletNodes())
 
     # FieldOptionsT
     def Pack(self, builder):

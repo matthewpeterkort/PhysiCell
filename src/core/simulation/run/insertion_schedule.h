@@ -6,12 +6,15 @@
 #include <cstdint>
 #include <vector>
 
+#include "io/input/model_fields.h"
+
+namespace physicell_api { struct InsertionT; }
+
 namespace BioFVM { class Microenvironment; }
 
 namespace PhysiCell
 {
 class Cell_Definitions;
-class Config_Node;
 class Resident_Population;
 class Run_Output;
 struct PhysiCell_Settings;
@@ -36,7 +39,7 @@ class Insertion_Schedule
     Insertion_Requirements needs;
 
 public:
-    static Insertion_Schedule load(Config_Node schedule, const BioFVM::Microenvironment& field,
+    static Insertion_Schedule load(const Model_List<physicell_api::InsertionT>& schedule, const BioFVM::Microenvironment& field,
                                    const Cell_Definitions& definitions, const PhysiCell_Settings& settings,
                                    checkpoint::Inputs* inputs);
     Insertion_Requirements requirements() const { return needs; }

@@ -65,12 +65,13 @@
 ###############################################################################
 */
 
+#include "io/input/model_fields.h"
 #include <string_view>
 #include "simulation/field/host/microenvironment.h"
 #include <sstream>
 
 #include "cell_config.h"
-#include "physicell_api/cell_generated.h"
+#include "physicell_api/model_generated.h"
 #include "simulation/cell/model/constants.h"
 #include "io/input/numeric_list.h"
 
@@ -91,19 +92,19 @@ static Cell_Definition& default_cell_definition(Cell_Definitions& definitions)
     return *definitions.ordered.front();
 }
 
-static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& config, Cell_Definitions& definitions)
+static void prebuild_cell_definition_index_maps(const Model_List<physicell_api::CellDefinitionT>& config, Cell_Definitions& definitions)
 {
 	for (std::size_t index = 0; index < config.size(); ++index)
 	{
-		const auto definition = config[index];
-		const int id = definition.require("ID").as_int();
-		const std::string name = definition.require("name").as_string();
-        definition.check_keys(physicell_api::CellDefinition::Traits::field_names, "cell definition", name);
+		const auto& definition = *config[index];
+		const int id = checked_integer(required(definition.ID, "ID"));
+		const std::string name = required(definition.name, "name");
+
         definitions.declare_type(name, id, static_cast<int>(index));
     }
 }
 
-static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool legacy_defaults,
+static Cell_Definition* initialize_cell_definition(const physicell_api::CellDefinitionT& cd_node, bool legacy_defaults,
                                                    Microenvironment& microenvironment, Cell_Definitions& definitions,
                                                    bool first_definition)
 {
@@ -115,19 +116,16 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 		pCD = &definitions.add(microenvironment);
 
 	// set the name
-	pCD->name = cd_node.get("name").as_string();
+	pCD->name = cd_node.name;
 
 	// set the ID
-	if( cd_node.get("ID" ) )
-	{ pCD->type = cd_node.get("ID").as_int(); }
-	else
-	{ pCD->type = -1; }
+	pCD->type = checked_integer(*cd_node.ID);
 
 	// get the parent definition (if any)
 	Cell_Definition* pParent = NULL;
-	if( cd_node.get( "parent_type" ) )
+	if( cd_node.has_parent_type() )
 	{
-        const std::string_view parent = cd_node.get("parent_type").as_string();
+        const std::string_view parent = cd_node.parent_type;
         pParent = first_definition && parent == pCD->name ? pCD : definitions.find_loaded(std::string(parent));
 	}
 	// if it's not the default and no parent stated, inherit from default
@@ -145,8 +143,8 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 		*pCD = *pParent;
 
 		// but recover the name and ID (type)
-		pCD->name = cd_node.get("name").as_string();
-		pCD->type = cd_node.get("ID").as_int();
+		pCD->name = cd_node.name;
+		pCD->type = checked_integer(*cd_node.ID);
 	}
 
 	/* bugfix on April 24, 2022 */
@@ -224,40 +222,33 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	pCD->phenotype.cycle.asymmetric_division.sync_to_cell_definitions(definitions);
 	pCD->phenotype.mechanics.sync_to_cell_definitions(definitions);
 
-	configure_cycle_and_death(*pCD, pParent, cd_node, definitions);
-	configure_volume_mechanics_motility(*pCD, cd_node, microenvironment, definitions);
-	configure_secretion_and_interactions(*pCD, cd_node, microenvironment, definitions);
-    const auto phenotype = cd_node.get("phenotype");
-    phenotype.check_keys(physicell_api::Phenotype::Traits::field_names, "phenotype", pCD->name);
-    configure_metabolism(*pCD, phenotype.get("metabolism"), microenvironment);
-    const auto chemistry_node = phenotype.get("intracellular_chemistry");
-    for (const auto species : chemistry_node.get("species").items())
+    const auto& phenotype = or_empty(cd_node.phenotype);
+	configure_cycle_and_death(*pCD, pParent, phenotype, definitions);
+	configure_volume_mechanics_motility(*pCD, phenotype, microenvironment, definitions);
+	configure_secretion_and_interactions(*pCD, phenotype, microenvironment, definitions);
+
+    configure_metabolism(*pCD, phenotype.metabolism.get(), microenvironment);
+    const auto& chemistry_node = phenotype.intracellular_chemistry;
+    for (const auto& species : or_empty(chemistry_node).species)
     {
-        const std::string_view measure = species.get("compartment").as_string();
+        const std::string_view measure = species->compartment;
         if (measure != "nucleus" && measure != "cytoplasm") continue;
-        const auto volume = phenotype.get("volume");
-        if (!volume.get("total") || !volume.get("nuclear"))
+        const auto& volume = phenotype.volume;
+        if (!or_empty(volume).total || !or_empty(volume).nuclear)
             throw std::invalid_argument("Local compartments require explicit total and nuclear volumes");
     }
-    configure_intracellular_chemistry(*pCD, chemistry_node);
-    configure_protein_synthesis(*pCD, phenotype.get("protein_synthesis"));
+    configure_intracellular_chemistry(*pCD, chemistry_node.get());
+    configure_protein_synthesis(*pCD, phenotype.protein_synthesis.get());
     configure_cell_biology(*pCD, phenotype, microenvironment);
 
 	// set up custom data
-	const auto node = cd_node.get( "custom_data" );
-	for (const auto& [name, node1] : node.members())
+	for (const auto& entry : cd_node.custom_data)
 	{
-
-		// units
-		std::string units = node1.get( "units").as_string();
-		std::vector<double> values; // ( length, 0.0 );
-
-		// conserved quantity
-		bool conserved = node1.get( "conserved").as_bool();
-
-		// get value(s)
-		std::string str_values = node1.get("value").as_string();
-		parse_numeric_list( str_values.c_str() , values );
+		const auto& name = entry->key;
+		const auto& units = entry->value->units;
+		const bool conserved = entry->value->conserved.value_or(false);
+		std::vector<double> values;
+		parse_numeric_list(entry->value->value.c_str(), values);
 
 		// add variable if cell defaults
 		// if the custom data is not yet found, add it
@@ -298,19 +289,19 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	return pCD;
 }
 
-void configure_cell_definitions(Config_Node root, Microenvironment& microenvironment, Cell_Definitions& definitions)
+void configure_cell_definitions(const physicell_api::ModelT& root, Microenvironment& microenvironment, Cell_Definitions& definitions)
 {
-	const auto options = root.get("options");
-	default_cell_definition(definitions).behavior.virtual_wall = options.get("virtual_wall_at_domain_edge").as_bool();
-	const bool legacy_defaults = options.get("legacy_cell_defaults_copy").as_bool();
-	const auto definitions_config = root.get("cell_definitions").items();
+	const auto& options = or_empty(root.options);
+	default_cell_definition(definitions).behavior.virtual_wall = options.virtual_wall_at_domain_edge.value_or(false);
+	const bool legacy_defaults = options.legacy_cell_defaults_copy.value_or(false);
+	const auto& definitions_config = root.cell_definitions;
 	if (definitions_config.empty())
 		throw std::invalid_argument("Model configuration requires at least one cell definition");
 	prebuild_cell_definition_index_maps(definitions_config, definitions);
 	for (std::size_t index = 0; index < definitions_config.size(); ++index)
 	{
-		const auto definition = definitions_config[index];
-		std::cout << "Processing " << definition.get("name").as_string() << " ... " << std::endl;
+		const auto& definition = *definitions_config[index];
+		std::cout << "Processing " << definition.name << " ... " << std::endl;
 		definitions.register_loaded(*initialize_cell_definition(
             definition, legacy_defaults, microenvironment, definitions, index == 0));
 	}

@@ -3,6 +3,8 @@
 import ctypes
 import os
 import subprocess
+import sys
+from importlib.util import module_from_spec, spec_from_file_location
 
 import pytest
 
@@ -50,3 +52,15 @@ def check_device_requirement(request):
         if request.config.getoption("--require-gpu"):
             pytest.fail(message)
         pytest.skip(message)
+
+
+@pytest.fixture
+def native_extension(monkeypatch):
+    path = os.environ.get("PHYSICELL_TEST_EXTENSION")
+    if path is not None:
+        name = f"physicell_{os.environ['PHYSICELL_BACKEND']}._native"
+        spec = spec_from_file_location(name, path)
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        monkeypatch.setitem(sys.modules, name, module)
+        return module

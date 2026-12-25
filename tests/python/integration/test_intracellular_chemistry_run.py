@@ -1,6 +1,6 @@
 import pytest
 import yaml
-from physicell import IntracellularChemistry, IntracellularReaction, IntracellularSpecies, Model, Snapshot
+from physicell import Model, Snapshot
 from resident_cases import ROOT, launch, write_model
 
 CLI = ROOT / "project_gpu"
@@ -12,20 +12,20 @@ def branching_model():
     model.settings["initial_conditions"]["cell_positions"]["cells"] = [{"position_um": [0, 0, 0]}]
     # Both reactions request 1 fmol. Only the combined reaction also needs B.
     weights = {"A": 1}
-    network = IntracellularChemistry(
+    network = dict(
         species=[
-            IntracellularSpecies(name="A", initial_fmol=1, inventory=weights),
-            IntracellularSpecies(name="B", initial_fmol=0.1, inventory={"B": 1}),
-            IntracellularSpecies(name="P", initial_fmol=0, inventory=weights),
-            IntracellularSpecies(name="Q", initial_fmol=0, inventory={"A": 1, "B": 1}),
+            dict(name="A", initial_fmol=1, inventory=weights),
+            dict(name="B", initial_fmol=0.1, inventory={"B": 1}),
+            dict(name="P", initial_fmol=0, inventory=weights),
+            dict(name="Q", initial_fmol=0, inventory={"A": 1, "B": 1}),
         ],
         reactions=[
-            IntracellularReaction(name="A_only", reactants={"A": 1}, products={"P": 1}, rate=4),
-            IntracellularReaction(name="A_and_B", reactants={"A": 1, "B": 1}, products={"Q": 1}, rate=4),
+            dict(law="constant", name="A_only", reactants={"A": 1}, products={"P": 1}, rate=4),
+            dict(law="constant", name="A_and_B", reactants={"A": 1, "B": 1}, products={"Q": 1}, rate=4),
         ],
         record_fluxes=True,
     )
-    model.get_cell_type("spheroid").configure(intracellular_chemistry=network)
+    model.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"] = network
     return model
 
 

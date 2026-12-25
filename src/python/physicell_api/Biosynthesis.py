@@ -31,8 +31,8 @@ class Biosynthesis(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.BiomassStoichiometry import BiomassStoichiometry
-            obj = BiomassStoichiometry()
+            from physicell_api.SubstrateCoefficient import SubstrateCoefficient
+            obj = SubstrateCoefficient()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -148,8 +148,8 @@ def BiosynthesisEnd(builder):
 def End(builder):
     return BiosynthesisEnd(builder)
 
-import physicell_api.BiomassStoichiometry
 import physicell_api.MaintenanceDemand
+import physicell_api.SubstrateCoefficient
 try:
     from typing import List, Optional
 except:
@@ -165,7 +165,7 @@ class BiosynthesisT(object):
         requestedBiomassRate = None,
         volumePerBiomassFmol = None,
     ):
-        self.stoichiometry = stoichiometry  # type: Optional[List[physicell_api.BiomassStoichiometry.BiomassStoichiometryT]]
+        self.stoichiometry = stoichiometry  # type: Optional[List[physicell_api.SubstrateCoefficient.SubstrateCoefficientT]]
         self.maintenance = maintenance  # type: Optional[List[physicell_api.MaintenanceDemand.MaintenanceDemandT]]
         self.requestedBiomassRate = requestedBiomassRate  # type: Optional[float]
         self.volumePerBiomassFmol = volumePerBiomassFmol  # type: Optional[float]
@@ -197,8 +197,8 @@ class BiosynthesisT(object):
                 if biosynthesis.Stoichiometry(i) is None:
                     self.stoichiometry.append(None)
                 else:
-                    biomassStoichiometry_ = physicell_api.BiomassStoichiometry.BiomassStoichiometryT.InitFromObj(biosynthesis.Stoichiometry(i))
-                    self.stoichiometry.append(biomassStoichiometry_)
+                    substrateCoefficient_ = physicell_api.SubstrateCoefficient.SubstrateCoefficientT.InitFromObj(biosynthesis.Stoichiometry(i))
+                    self.stoichiometry.append(substrateCoefficient_)
         if not biosynthesis.MaintenanceIsNone():
             self.maintenance = []
             for i in range(biosynthesis.MaintenanceLength()):

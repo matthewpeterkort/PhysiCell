@@ -12,8 +12,8 @@ table CellSpreading {
   relaxation_min:double = null;
   minimum_height_um:double = null;
   maximum_height_um:double = null;
-  division:string (allowed: "round,split");
-  detachment:string (allowed: "round,relax");
+  division:string (allowed: "round,split", preserve_empty);
+  detachment:string (allowed: "round,relax", preserve_empty);
   traction:BasalTraction;
 }
 
@@ -31,8 +31,8 @@ table PlateAttachment {
   settling_um_per_min:double = null;
   attachment_per_min:double = null;
   detachment_per_min:double = null;
-  division:string (allowed: "inherit,release");
-  death:string (allowed: "retain,release");
+  division:string (allowed: "inherit,release", preserve_empty);
+  death:string (allowed: "retain,release", preserve_empty);
   vertical_mobility:double = null;
   extrusion:LiveExtrusion;
 }
@@ -47,7 +47,7 @@ table LiveExtrusion {
 
 table WellFluid {
   initial_ml:double = null;
-  events:[LiquidEvent];
+  events:[LiquidEvent] (preserve_empty);
   layers:long = null;
   surface_gases:[SurfaceGas];
   circulation:[LiquidFlow];
@@ -60,12 +60,12 @@ table LiquidEvent {
   withdraw_ml:double = null;
   evaporate_ml:double = null;
   add_ml:double = null;
-  fresh_mM:[NumberEntry];
+  fresh_mM:[NumberEntry] (preserve_empty);
   return_sample:bool = null;
   duration_min:double = null;
-  withdrawal_mask:[double];
-  addition_mask:[double];
-  evaporation_mask:[double];
+  withdrawal_mask:[double] (preserve_empty);
+  addition_mask:[double] (preserve_empty);
+  evaporation_mask:[double] (preserve_empty);
 }
 
 table SurfaceGas {
@@ -82,9 +82,9 @@ table LiquidFlow {
 
 table WellGeometry {
   shape:string;
-  center_um:[double];
+  center_um:[double] (preserve_empty);
   radius_um:double = null;
-  depths_um:[double];
+  depths_um:[double] (preserve_empty);
 }
 
 table ExtracellularChemistry {
@@ -113,13 +113,13 @@ table SurfaceBinding {
   loss_per_min:double = null;
   capacity_fmol:double = null;
   capacity_fmol_per_um2:double = null;
-  site_weights:[double];
+  site_weights:[double] (preserve_empty);
 }
 
 table ExtracellularConversion {
   name:string;
   reactant:string;
-  products:[NumberEntry];
+  products:[NumberEntry] (preserve_empty);
   rate_per_min:double = null;
 }
 
@@ -134,7 +134,7 @@ table BufferModel {
 table BufferComponent {
   name:string;
   pka:double = null;
-  kind:string (allowed: "closed,open_co2");
+  kind:string (allowed: "closed,open_co2", preserve_empty);
   total_mM:double = null;
   co2_mM:double = null;
 }
@@ -176,5 +176,5 @@ table PlateWash {
 
 table InventoryEntry {
   key:string;
-  value:[NumberEntry];
+  value:[NumberEntry] (preserve_empty);
 }

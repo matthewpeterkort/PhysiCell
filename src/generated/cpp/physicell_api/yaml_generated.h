@@ -9,7 +9,7 @@ void visit(CellDefinitionT& object, Reader& read)
 {
     constexpr auto& keys = CellDefinition::Traits::field_names;
     read(keys[0], object.name);
-    read(keys[1], object.parent_type);
+    object.parent_type_present = read(keys[1], object.parent_type);
     read(keys[2], object.ID);
     read(keys[3], object.phenotype);
     read(keys[4], object.custom_data);
@@ -81,7 +81,23 @@ void visit(MechanicsT& object, Reader& read)
     read(keys[7], object.relative_maximum_adhesion_distance);
     read(keys[8], object.maximum_number_of_attachments);
     read(keys[9], object.cell_adhesion_affinities);
-    read(keys[10], object.options);
+    read(keys[11], object.options);
+}
+
+template<class Reader>
+void visit(MechanicsOptionsT& object, Reader& read)
+{
+    constexpr auto& keys = MechanicsOptions::Traits::field_names;
+    read(keys[0], object.set_relative_equilibrium_distance);
+    read(keys[1], object.set_absolute_equilibrium_distance);
+}
+
+template<class Reader>
+void visit(EquilibriumDistanceT& object, Reader& read)
+{
+    constexpr auto& keys = EquilibriumDistance::Traits::field_names;
+    read(keys[0], object.enabled);
+    read(keys[1], object.value);
 }
 
 template<class Reader>
@@ -123,9 +139,9 @@ void visit(MotilityT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(NamedRateT& object, Reader& read)
+void visit(NamedValueT& object, Reader& read)
 {
-    constexpr auto& keys = NamedRate::Traits::field_names;
+    constexpr auto& keys = NamedValue::Traits::field_names;
     read(keys[0], object.value);
     read(keys[1], object.name);
 }
@@ -205,7 +221,7 @@ void visit(DeathT& object, Reader& read)
     read(keys[2], object.name);
     read(keys[3], object.parameters);
     read(keys[4], object.phase_transition_rates);
-    read(keys[5], object.transition_rates);
+    object.transition_rates_present = read(keys[5], object.transition_rates);
     read(keys[6], object.phase_durations);
 }
 
@@ -235,14 +251,6 @@ void visit(CustomDatumT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(CustomDatumEntryT& object, Reader& read)
-{
-    constexpr auto& keys = CustomDatumEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
 void visit(ParameterDistributionsT& object, Reader& read)
 {
     constexpr auto& keys = ParameterDistributions::Traits::field_names;
@@ -263,14 +271,6 @@ void visit(CellIntegrityT& object, Reader& read)
     constexpr auto& keys = CellIntegrity::Traits::field_names;
     read(keys[0], object.damage_rate);
     read(keys[1], object.damage_repair_rate);
-}
-
-template<class Reader>
-void visit(AdhesionAffinityT& object, Reader& read)
-{
-    constexpr auto& keys = AdhesionAffinity::Traits::field_names;
-    read(keys[0], object.value);
-    read(keys[1], object.name);
 }
 
 template<class Reader>
@@ -308,7 +308,7 @@ void visit(IntracellularSpeciesT& object, Reader& read)
     read(keys[1], object.substrate);
     read(keys[2], object.initial_fmol);
     read(keys[3], object.inventory);
-    read(keys[4], object.compartment);
+    object.compartment_present = read(keys[4], object.compartment);
 }
 
 template<class Reader>
@@ -318,9 +318,9 @@ void visit(IntracellularReactionT& object, Reader& read)
     read(keys[0], object.name);
     read(keys[1], object.reactants);
     read(keys[2], object.products);
-    read(keys[3], object.law);
+    object.law_present = read(keys[3], object.law);
     read(keys[4], object.rate);
-    read(keys[5], object.driver);
+    object.driver_present = read(keys[5], object.driver);
     read(keys[6], object.half_mM);
     read(keys[7], object.inhibitor);
     read(keys[8], object.catalyst);
@@ -329,7 +329,7 @@ void visit(IntracellularReactionT& object, Reader& read)
     read(keys[11], object.external);
     read(keys[12], object.phase);
     read(keys[13], object.generation);
-    read(keys[14], object.cycle_state);
+    object.cycle_state_present = read(keys[14], object.cycle_state);
     read(keys[15], object.regulators);
 }
 
@@ -370,7 +370,7 @@ void visit(IntrinsicApoptosisT& object, Reader& read)
     read(keys[17], object.cleavage_per_mM_min);
     read(keys[18], object.mode);
     read(keys[19], object.target_sites);
-    read(keys[20], object.pore_counting);
+    object.pore_counting_present = read(keys[20], object.pore_counting);
     read(keys[21], object.caspase9_timer);
 }
 
@@ -389,9 +389,9 @@ void visit(DivisionPartitionT& object, Reader& read)
     read(keys[0], object.name);
     read(keys[1], object.pools);
     read(keys[2], object.fraction);
-    read(keys[3], object.shares);
-    read(keys[4], object.mode);
-    read(keys[5], object.orientation);
+    object.shares_present = read(keys[3], object.shares);
+    object.mode_present = read(keys[4], object.mode);
+    object.orientation_present = read(keys[5], object.orientation);
 }
 
 template<class Reader>
@@ -459,46 +459,6 @@ void visit(MitoticSlippageT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(NumberEntryT& object, Reader& read)
-{
-    constexpr auto& keys = NumberEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
-void visit(StringEntryT& object, Reader& read)
-{
-    constexpr auto& keys = StringEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
-void visit(NumberMapT& object, Reader& read)
-{
-    constexpr auto& keys = NumberMap::Traits::field_names;
-    read(keys[0], object.entries);
-}
-
-template<class Reader>
-void visit(YamlValueT& object, Reader& read)
-{
-    constexpr auto& keys = YamlValue::Traits::field_names;
-    read(keys[0], object.scalar);
-    read(keys[1], object.sequence);
-    read(keys[2], object.mapping);
-}
-
-template<class Reader>
-void visit(YamlEntryT& object, Reader& read)
-{
-    constexpr auto& keys = YamlEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
 void visit(ProteinSynthesisT& object, Reader& read)
 {
     constexpr auto& keys = ProteinSynthesis::Traits::field_names;
@@ -507,8 +467,8 @@ void visit(ProteinSynthesisT& object, Reader& read)
     read(keys[2], object.amino_acid_pool);
     read(keys[3], object.energy_pool);
     read(keys[4], object.spent_energy_pool);
-    read(keys[5], object.proteins);
-    read(keys[6], object.size_basis);
+    object.proteins_present = read(keys[5], object.proteins);
+    object.size_basis_present = read(keys[6], object.size_basis);
     read(keys[7], object.capacity_regulators);
     read(keys[8], object.solid_growth);
     read(keys[9], object.expression_capacities);
@@ -529,7 +489,7 @@ void visit(ProteinProductionT& object, Reader& read)
     read(keys[8], object.phase);
     read(keys[9], object.generation);
     read(keys[10], object.turnover_regulators);
-    read(keys[11], object.immature_pool);
+    object.immature_pool_present = read(keys[11], object.immature_pool);
     read(keys[12], object.maturation_per_min);
     read(keys[13], object.degradation_reactions);
     read(keys[14], object.translation_activity);
@@ -576,7 +536,7 @@ template<class Reader>
 void visit(MetabolismT& object, Reader& read)
 {
     constexpr auto& keys = Metabolism::Traits::field_names;
-    read(keys[0], object.uptake);
+    object.uptake_present = read(keys[0], object.uptake);
     read(keys[1], object.membrane);
     read(keys[2], object.glycolysis);
     read(keys[3], object.conversions);
@@ -610,7 +570,7 @@ void visit(MembraneExchangeT& object, Reader& read)
     read(keys[5], object.ingestion_transfer_fraction);
     read(keys[6], object.transport_only);
     read(keys[7], object.carrier);
-    read(keys[8], object.carriers);
+    object.carriers_present = read(keys[8], object.carriers);
 }
 
 template<class Reader>
@@ -619,7 +579,7 @@ void visit(ReversibleCarrierT& object, Reader& read)
     constexpr auto& keys = ReversibleCarrier::Traits::field_names;
     read(keys[0], object.capacity_fmol_per_min);
     read(keys[1], object.half_mM);
-    read(keys[2], object.competitor);
+    object.competitor_present = read(keys[2], object.competitor);
     read(keys[3], object.competitor_half_mM);
 }
 
@@ -631,7 +591,7 @@ void visit(GlycolysisT& object, Reader& read)
     read(keys[1], object.lactate);
     read(keys[2], object.lactate_per_glucose);
     read(keys[3], object.hypoxic_lactate_per_glucose);
-    read(keys[4], object.acid);
+    object.acid_present = read(keys[4], object.acid);
     read(keys[5], object.acid_per_lactate);
 }
 
@@ -668,7 +628,7 @@ void visit(ATPCouplingT& object, Reader& read)
     read(keys[2], object.maintenance_fmol_per_min);
     read(keys[3], object.reference_volume_um3);
     read(keys[4], object.max_recharges_per_carrier_per_min);
-    read(keys[5], object.size_basis);
+    object.size_basis_present = read(keys[5], object.size_basis);
     read(keys[6], object.maintenance_memory_min);
 }
 
@@ -677,15 +637,15 @@ void visit(BiosynthesisT& object, Reader& read)
 {
     constexpr auto& keys = Biosynthesis::Traits::field_names;
     read(keys[0], object.stoichiometry);
-    read(keys[1], object.maintenance);
+    object.maintenance_present = read(keys[1], object.maintenance);
     read(keys[2], object.requested_biomass_rate);
     read(keys[3], object.volume_per_biomass_fmol);
 }
 
 template<class Reader>
-void visit(BiomassStoichiometryT& object, Reader& read)
+void visit(SubstrateCoefficientT& object, Reader& read)
 {
-    constexpr auto& keys = BiomassStoichiometry::Traits::field_names;
+    constexpr auto& keys = SubstrateCoefficient::Traits::field_names;
     read(keys[0], object.substrate);
     read(keys[1], object.coefficient);
 }
@@ -736,14 +696,6 @@ void visit(CarbonReactionT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(CarbonTermT& object, Reader& read)
-{
-    constexpr auto& keys = CarbonTerm::Traits::field_names;
-    read(keys[0], object.substrate);
-    read(keys[1], object.coefficient);
-}
-
-template<class Reader>
 void visit(GrowthControlT& object, Reader& read)
 {
     constexpr auto& keys = GrowthControl::Traits::field_names;
@@ -758,22 +710,14 @@ void visit(MinimumSupplyT& object, Reader& read)
     constexpr auto& keys = MinimumSupply::Traits::field_names;
     read(keys[0], object.substrate);
     read(keys[1], object.half_response);
-    read(keys[2], object.source);
+    object.source_present = read(keys[2], object.source);
     read(keys[3], object.power);
 }
 
 template<class Reader>
-void visit(PressureInhibitionT& object, Reader& read)
+void visit(ResponseCurveT& object, Reader& read)
 {
-    constexpr auto& keys = PressureInhibition::Traits::field_names;
-    read(keys[0], object.half_response);
-    read(keys[1], object.power);
-}
-
-template<class Reader>
-void visit(MinimumBiomassT& object, Reader& read)
-{
-    constexpr auto& keys = MinimumBiomass::Traits::field_names;
+    constexpr auto& keys = ResponseCurve::Traits::field_names;
     read(keys[0], object.half_response);
     read(keys[1], object.power);
 }
@@ -782,19 +726,11 @@ template<class Reader>
 void visit(HypoxiaResponseT& object, Reader& read)
 {
     constexpr auto& keys = HypoxiaResponse::Traits::field_names;
-    read(keys[0], object.oxygen);
+    object.oxygen_present = read(keys[0], object.oxygen);
     read(keys[1], object.threshold);
     read(keys[2], object.induction_time);
     read(keys[3], object.recovery_time);
     read(keys[4], object.initial);
-}
-
-template<class Reader>
-void visit(ReversibleCarrierEntryT& object, Reader& read)
-{
-    constexpr auto& keys = ReversibleCarrierEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
 }
 
 template<class Reader>
@@ -877,19 +813,9 @@ void visit(InsertionT& object, Reader& read)
 {
     constexpr auto& keys = Insertion::Traits::field_names;
     read(keys[0], object.time);
-    read(keys[1], object.positions);
-    read(keys[2], object.cells);
+    object.positions_present = read(keys[1], object.positions);
+    object.cells_present = read(keys[2], object.cells);
     read(keys[3], object.defaults);
-}
-
-template<class Reader>
-void visit(StudyRecordT& object, Reader& read)
-{
-    constexpr auto& keys = StudyRecord::Traits::field_names;
-    read(keys[0], object.protocol);
-    read(keys[1], object.common);
-    read(keys[2], object.arms);
-    read(keys[3], object.initial_conditions);
 }
 
 template<class Reader>
@@ -897,7 +823,7 @@ void visit(PlateCellT& object, Reader& read)
 {
     constexpr auto& keys = PlateCell::Traits::field_names;
     read(keys[0], object.position_um);
-    read(keys[1], object.cell_type);
+    object.cell_type_present = read(keys[1], object.cell_type);
     read(keys[2], object.phase_index);
     read(keys[3], object.phase_elapsed_min);
     read(keys[4], object.volume_um3);
@@ -919,54 +845,10 @@ void visit(PlateCellT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(PlateT& object, Reader& read)
-{
-    constexpr auto& keys = Plate::Traits::field_names;
-    read(keys[0], object.defaults);
-    read(keys[1], object.cells);
-}
-
-template<class Reader>
-void visit(FounderFieldT& object, Reader& read)
-{
-    constexpr auto& keys = FounderField::Traits::field_names;
-    read(keys[0], object.unit);
-    read(keys[1], object.evidence);
-    read(keys[2], object.mean);
-    read(keys[3], object.cv);
-    read(keys[4], object.zero_fraction);
-    read(keys[5], object.compartment_volume_um3_column);
-}
-
-template<class Reader>
-void visit(ProtocolT& object, Reader& read)
-{
-    constexpr auto& keys = Protocol::Traits::field_names;
-    read(keys[0], object.reference);
-    read(keys[1], object.positions);
-    read(keys[2], object.plated_cells);
-    read(keys[3], object.replicate_inputs);
-}
-
-template<class Reader>
-void visit(StudyArmT& object, Reader& read)
-{
-    constexpr auto& keys = StudyArm::Traits::field_names;
-    read(keys[0], object.protocol);
-}
-
-template<class Reader>
-void visit(StudyInitialConditionsT& object, Reader& read)
-{
-    constexpr auto& keys = StudyInitialConditions::Traits::field_names;
-    read(keys[0], object.cell_positions);
-}
-
-template<class Reader>
 void visit(PlateDefaultsT& object, Reader& read)
 {
     constexpr auto& keys = PlateDefaults::Traits::field_names;
-    read(keys[0], object.cell_type);
+    object.cell_type_present = read(keys[0], object.cell_type);
 }
 
 template<class Reader>
@@ -975,91 +857,11 @@ void visit(CellPositionsT& object, Reader& read)
     constexpr auto& keys = CellPositions::Traits::field_names;
     read(keys[0], object.enabled);
     read(keys[1], object.defaults);
-    read(keys[2], object.cells);
-    read(keys[3], object.type);
-    read(keys[4], object.folder);
-    read(keys[5], object.filename);
-    read(keys[6], object.csv_data);
-}
-
-template<class Reader>
-void visit(ReplicateInputT& object, Reader& read)
-{
-    constexpr auto& keys = ReplicateInput::Traits::field_names;
-    read(keys[0], object.positions);
-}
-
-template<class Reader>
-void visit(PositionsT& object, Reader& read)
-{
-    constexpr auto& keys = Positions::Traits::field_names;
-    read(keys[0], object.plate);
-    read(keys[1], object.filename);
-    read(keys[2], object.csv_data);
-    read(keys[3], object.cells);
-    read(keys[4], object.defaults);
-    read(keys[5], object.distribution);
-    read(keys[6], object.cell_type);
-    read(keys[7], object.seed);
-    read(keys[8], object.g1_min);
-    read(keys[9], object.s_min);
-    read(keys[10], object.reserve_min);
-    read(keys[11], object.edge_margin_um);
-    read(keys[12], object.mesh_multipliers);
-    read(keys[13], object.lognormal_pools);
-}
-
-template<class Reader>
-void visit(StudyArmEntryT& object, Reader& read)
-{
-    constexpr auto& keys = StudyArmEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
-void visit(ReplicateInputEntryT& object, Reader& read)
-{
-    constexpr auto& keys = ReplicateInputEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
-void visit(FounderFieldEntryT& object, Reader& read)
-{
-    constexpr auto& keys = FounderFieldEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
-void visit(PlateEntryT& object, Reader& read)
-{
-    constexpr auto& keys = PlateEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
-void visit(StudyRecordEntryT& object, Reader& read)
-{
-    constexpr auto& keys = StudyRecordEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
-}
-
-template<class Reader>
-void visit(StudyT& object, Reader& read)
-{
-    constexpr auto& keys = Study::Traits::field_names;
-    read(keys[0], object.profiles);
-    read(keys[1], object.plates);
-    read(keys[2], object.records);
-    read(keys[3], object.protocol);
-    read(keys[4], object.common);
-    read(keys[5], object.arms);
-    read(keys[6], object.initial_conditions);
+    object.cells_present = read(keys[2], object.cells);
+    object.type_present = read(keys[3], object.type);
+    object.folder_present = read(keys[4], object.folder);
+    object.filename_present = read(keys[5], object.filename);
+    object.csv_data_present = read(keys[6], object.csv_data);
 }
 
 template<class Reader>
@@ -1067,7 +869,7 @@ void visit(ReactionRegulatorT& object, Reader& read)
 {
     constexpr auto& keys = ReactionRegulator::Traits::field_names;
     read(keys[0], object.source);
-    read(keys[1], object.name);
+    object.name_present = read(keys[1], object.name);
     read(keys[2], object.effect);
     read(keys[3], object.half);
     read(keys[4], object.units);
@@ -1232,7 +1034,7 @@ void visit(ForkRemodelingT& object, Reader& read)
     read(keys[15], object.atp_per_restoration);
     read(keys[16], object.nuclease_turnover_per_min);
     read(keys[17], object.obstruction);
-    read(keys[18], object.products);
+    object.products_present = read(keys[18], object.products);
     read(keys[19], object.regulators);
 }
 
@@ -1299,8 +1101,8 @@ void visit(LesionRepairT& object, Reader& read)
     read(keys[2], object.rate_per_min);
     read(keys[3], object.turnover_per_min);
     read(keys[4], object.phase);
-    read(keys[5], object.energy_pool);
-    read(keys[6], object.spent_energy_pool);
+    object.energy_pool_present = read(keys[5], object.energy_pool);
+    object.spent_energy_pool_present = read(keys[6], object.spent_energy_pool);
     read(keys[7], object.energy_per_lesion);
     read(keys[8], object.regulators);
 }
@@ -1342,15 +1144,16 @@ void visit(OptionsT& object, Reader& read)
     read(keys[2], object.virtual_wall_at_domain_edge);
     read(keys[3], object.gpu_mechanics_bin_width);
     read(keys[4], object.gpu_spring_degree);
-    read(keys[5], object.gpu_mechanics_work);
+    object.gpu_mechanics_work_present = read(keys[5], object.gpu_mechanics_work);
     read(keys[6], object.random_seed);
+    read(keys[7], object.legacy_cell_defaults_copy);
 }
 
 template<class Reader>
 void visit(SaveT& object, Reader& read)
 {
     constexpr auto& keys = Save::Traits::field_names;
-    read(keys[0], object.folder);
+    object.folder_present = read(keys[0], object.folder);
     read(keys[1], object.full_data);
     read(keys[2], object.SVG);
     read(keys[3], object.legacy_data);
@@ -1362,7 +1165,7 @@ void visit(FullDataT& object, Reader& read)
     constexpr auto& keys = FullData::Traits::field_names;
     read(keys[0], object.enable);
     read(keys[1], object.interval);
-    read(keys[2], object.flux_columns);
+    object.flux_columns_present = read(keys[2], object.flux_columns);
     read(keys[3], object.lineage_columns);
 }
 
@@ -1411,7 +1214,7 @@ void visit(FieldOptionsT& object, Reader& read)
     read(keys[0], object.calculate_gradients);
     read(keys[1], object.track_internalized_substrates_in_each_agent);
     read(keys[2], object.initial_condition);
-    read(keys[3], object.dirichlet_nodes);
+    read(keys[4], object.dirichlet_nodes);
 }
 
 template<class Reader>
@@ -1432,7 +1235,7 @@ void visit(MediumEventT& object, Reader& read)
     read(keys[1], object.fraction);
     read(keys[2], object.concentration);
     read(keys[3], object.substrate);
-    read(keys[4], object.action);
+    object.action_present = read(keys[4], object.action);
 }
 
 template<class Reader>
@@ -1442,7 +1245,7 @@ void visit(BoundaryEventT& object, Reader& read)
     read(keys[0], object.time);
     read(keys[1], object.concentration);
     read(keys[2], object.substrate);
-    read(keys[3], object.face);
+    object.face_present = read(keys[3], object.face);
 }
 
 template<class Reader>
@@ -1450,11 +1253,11 @@ void visit(RulesetT& object, Reader& read)
 {
     constexpr auto& keys = Ruleset::Traits::field_names;
     read(keys[0], object.version);
-    read(keys[1], object.protocol);
-    read(keys[2], object.format);
-    read(keys[3], object.folder);
+    object.protocol_present = read(keys[1], object.protocol);
+    object.format_present = read(keys[2], object.format);
+    object.folder_present = read(keys[3], object.folder);
     read(keys[4], object.filename);
-    read(keys[5], object.csv_data);
+    object.csv_data_present = read(keys[5], object.csv_data);
     read(keys[6], object.enabled);
 }
 
@@ -1465,14 +1268,6 @@ void visit(UserParameterT& object, Reader& read)
     read(keys[0], object.type);
     read(keys[1], object.units);
     read(keys[2], object.value);
-}
-
-template<class Reader>
-void visit(UserParameterEntryT& object, Reader& read)
-{
-    constexpr auto& keys = UserParameterEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
 }
 
 template<class Reader>
@@ -1491,8 +1286,8 @@ void visit(CellSpreadingT& object, Reader& read)
     read(keys[2], object.relaxation_min);
     read(keys[3], object.minimum_height_um);
     read(keys[4], object.maximum_height_um);
-    read(keys[5], object.division);
-    read(keys[6], object.detachment);
+    object.division_present = read(keys[5], object.division);
+    object.detachment_present = read(keys[6], object.detachment);
     read(keys[7], object.traction);
 }
 
@@ -1516,8 +1311,8 @@ void visit(PlateAttachmentT& object, Reader& read)
     read(keys[2], object.settling_um_per_min);
     read(keys[3], object.attachment_per_min);
     read(keys[4], object.detachment_per_min);
-    read(keys[5], object.division);
-    read(keys[6], object.death);
+    object.division_present = read(keys[5], object.division);
+    object.death_present = read(keys[6], object.death);
     read(keys[7], object.vertical_mobility);
     read(keys[8], object.extrusion);
 }
@@ -1538,7 +1333,7 @@ void visit(WellFluidT& object, Reader& read)
 {
     constexpr auto& keys = WellFluid::Traits::field_names;
     read(keys[0], object.initial_ml);
-    read(keys[1], object.events);
+    object.events_present = read(keys[1], object.events);
     read(keys[2], object.layers);
     read(keys[3], object.surface_gases);
     read(keys[4], object.circulation);
@@ -1554,12 +1349,12 @@ void visit(LiquidEventT& object, Reader& read)
     read(keys[1], object.withdraw_ml);
     read(keys[2], object.evaporate_ml);
     read(keys[3], object.add_ml);
-    read(keys[4], object.fresh_mM);
+    object.fresh_mM_present = read(keys[4], object.fresh_mM);
     read(keys[5], object.return_sample);
     read(keys[6], object.duration_min);
-    read(keys[7], object.withdrawal_mask);
-    read(keys[8], object.addition_mask);
-    read(keys[9], object.evaporation_mask);
+    object.withdrawal_mask_present = read(keys[7], object.withdrawal_mask);
+    object.addition_mask_present = read(keys[8], object.addition_mask);
+    object.evaporation_mask_present = read(keys[9], object.evaporation_mask);
 }
 
 template<class Reader>
@@ -1585,9 +1380,9 @@ void visit(WellGeometryT& object, Reader& read)
 {
     constexpr auto& keys = WellGeometry::Traits::field_names;
     read(keys[0], object.shape);
-    read(keys[1], object.center_um);
+    object.center_um_present = read(keys[1], object.center_um);
     read(keys[2], object.radius_um);
-    read(keys[3], object.depths_um);
+    object.depths_um_present = read(keys[3], object.depths_um);
 }
 
 template<class Reader>
@@ -1625,7 +1420,7 @@ void visit(SurfaceBindingT& object, Reader& read)
     read(keys[5], object.loss_per_min);
     read(keys[6], object.capacity_fmol);
     read(keys[7], object.capacity_fmol_per_um2);
-    read(keys[8], object.site_weights);
+    object.site_weights_present = read(keys[8], object.site_weights);
 }
 
 template<class Reader>
@@ -1634,7 +1429,7 @@ void visit(ExtracellularConversionT& object, Reader& read)
     constexpr auto& keys = ExtracellularConversion::Traits::field_names;
     read(keys[0], object.name);
     read(keys[1], object.reactant);
-    read(keys[2], object.products);
+    object.products_present = read(keys[2], object.products);
     read(keys[3], object.rate_per_min);
 }
 
@@ -1655,7 +1450,7 @@ void visit(BufferComponentT& object, Reader& read)
     constexpr auto& keys = BufferComponent::Traits::field_names;
     read(keys[0], object.name);
     read(keys[1], object.pka);
-    read(keys[2], object.kind);
+    object.kind_present = read(keys[2], object.kind);
     read(keys[3], object.total_mM);
     read(keys[4], object.co2_mM);
 }
@@ -1711,13 +1506,5 @@ void visit(PlateWashT& object, Reader& read)
     read(keys[1], object.remove_suspended);
     read(keys[2], object.remove_unbound);
     read(keys[3], object.remove_attached);
-}
-
-template<class Reader>
-void visit(InventoryEntryT& object, Reader& read)
-{
-    constexpr auto& keys = InventoryEntry::Traits::field_names;
-    read(keys[0], object.key);
-    read(keys[1], object.value);
 }
 }

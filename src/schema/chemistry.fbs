@@ -25,16 +25,16 @@ table IntracellularSpecies {
   substrate:string;
   initial_fmol:double = null;
   inventory:[NumberEntry];
-  compartment:string (allowed: "cell,nucleus,cytoplasm");
+  compartment:string (allowed: "cell,nucleus,cytoplasm", preserve_empty);
 }
 
 table IntracellularReaction {
   name:string;
   reactants:[NumberEntry];
   products:[NumberEntry];
-  law:string (allowed: "constant,first_order,saturation,mass_action,enzyme,permeation");
+  law:string (allowed: "constant,first_order,saturation,mass_action,enzyme,permeation", preserve_empty);
   rate:double = null;
-  driver:string;
+  driver:string (preserve_empty);
   half_mM:double = null;
   inhibitor:string;
   catalyst:string;
@@ -43,7 +43,7 @@ table IntracellularReaction {
   external:bool = null;
   phase:long = null;
   generation:long = null;
-  cycle_state:string (allowed: "quiescent,cycling");
+  cycle_state:string (allowed: "quiescent,cycling", preserve_empty);
   regulators:[ReactionRegulator];
 }
 
@@ -78,7 +78,7 @@ table IntrinsicApoptosis {
   cleavage_per_mM_min:double = null;
   mode:string (allowed: "observe,last_site_cleavage");
   target_sites:long = null;
-  pore_counting:string (allowed: "continuous,whole,stochastic");
+  pore_counting:string (allowed: "continuous,whole,stochastic", preserve_empty);
   caspase9_timer:Caspase9Timer;
 }
 
@@ -91,9 +91,9 @@ table DivisionPartition {
   name:string;
   pools:[string];
   fraction:double = null;
-  shares:[NumberMap];
-  mode:string (allowed: "fixed_fraction,empirical,binomial");
-  orientation:string (allowed: "random_sister");
+  shares:[NumberMap] (preserve_empty);
+  mode:string (allowed: "fixed_fraction,empirical,binomial", preserve_empty);
+  orientation:string (allowed: "random_sister", preserve_empty);
 }
 
 table ChromatinLocus {

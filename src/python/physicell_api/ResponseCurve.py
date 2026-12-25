@@ -6,70 +6,70 @@ import flatbuffers
 from flatbuffers.compat import import_numpy
 np = import_numpy()
 
-class PressureInhibition(object):
+class ResponseCurve(object):
     __slots__ = ['_tab']
 
     @classmethod
     def GetRootAs(cls, buf, offset=0):
         n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, offset)
-        x = PressureInhibition()
+        x = ResponseCurve()
         x.Init(buf, n + offset)
         return x
 
     @classmethod
-    def GetRootAsPressureInhibition(cls, buf, offset=0):
+    def GetRootAsResponseCurve(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
-    # PressureInhibition
+    # ResponseCurve
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
 
-    # PressureInhibition
+    # ResponseCurve
     def HalfResponse(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
-    # PressureInhibition
+    # ResponseCurve
     def Power(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
-def PressureInhibitionStart(builder):
+def ResponseCurveStart(builder):
     builder.StartObject(2)
 
 def Start(builder):
-    PressureInhibitionStart(builder)
+    ResponseCurveStart(builder)
 
-def PressureInhibitionAddHalfResponse(builder, halfResponse):
+def ResponseCurveAddHalfResponse(builder, halfResponse):
     builder.PrependFloat64Slot(0, halfResponse, None)
 
 def AddHalfResponse(builder, halfResponse):
-    PressureInhibitionAddHalfResponse(builder, halfResponse)
+    ResponseCurveAddHalfResponse(builder, halfResponse)
 
-def PressureInhibitionAddPower(builder, power):
+def ResponseCurveAddPower(builder, power):
     builder.PrependFloat64Slot(1, power, None)
 
 def AddPower(builder, power):
-    PressureInhibitionAddPower(builder, power)
+    ResponseCurveAddPower(builder, power)
 
-def PressureInhibitionEnd(builder):
+def ResponseCurveEnd(builder):
     return builder.EndObject()
 
 def End(builder):
-    return PressureInhibitionEnd(builder)
+    return ResponseCurveEnd(builder)
 
 try:
     from typing import Optional
 except:
     pass
 
-class PressureInhibitionT(object):
+class ResponseCurveT(object):
 
-    # PressureInhibitionT
+    # ResponseCurveT
     def __init__(
         self,
         halfResponse = None,
@@ -80,9 +80,9 @@ class PressureInhibitionT(object):
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
-        pressureInhibition = PressureInhibition()
-        pressureInhibition.Init(buf, pos)
-        return cls.InitFromObj(pressureInhibition)
+        responseCurve = ResponseCurve()
+        responseCurve.Init(buf, pos)
+        return cls.InitFromObj(responseCurve)
 
     @classmethod
     def InitFromPackedBuf(cls, buf, pos=0):
@@ -90,22 +90,22 @@ class PressureInhibitionT(object):
         return cls.InitFromBuf(buf, pos+n)
 
     @classmethod
-    def InitFromObj(cls, pressureInhibition):
-        x = PressureInhibitionT()
-        x._UnPack(pressureInhibition)
+    def InitFromObj(cls, responseCurve):
+        x = ResponseCurveT()
+        x._UnPack(responseCurve)
         return x
 
-    # PressureInhibitionT
-    def _UnPack(self, pressureInhibition):
-        if pressureInhibition is None:
+    # ResponseCurveT
+    def _UnPack(self, responseCurve):
+        if responseCurve is None:
             return
-        self.halfResponse = pressureInhibition.HalfResponse()
-        self.power = pressureInhibition.Power()
+        self.halfResponse = responseCurve.HalfResponse()
+        self.power = responseCurve.Power()
 
-    # PressureInhibitionT
+    # ResponseCurveT
     def Pack(self, builder):
-        PressureInhibitionStart(builder)
-        PressureInhibitionAddHalfResponse(builder, self.halfResponse)
-        PressureInhibitionAddPower(builder, self.power)
-        pressureInhibition = PressureInhibitionEnd(builder)
-        return pressureInhibition
+        ResponseCurveStart(builder)
+        ResponseCurveAddHalfResponse(builder, self.halfResponse)
+        ResponseCurveAddPower(builder, self.power)
+        responseCurve = ResponseCurveEnd(builder)
+        return responseCurve

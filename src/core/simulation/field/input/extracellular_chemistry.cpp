@@ -1,6 +1,6 @@
+#include "io/input/model_fields.h"
 #include "extracellular_chemistry.h"
 #include "physicell_api/well_generated.h"
-#include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
 
 #include <algorithm>
@@ -16,9 +16,9 @@ namespace
 {
 using inventory = std::map<std::string, double>;
 
-double nonnegative(Config_Node row, const char* key)
+double nonnegative(std::optional<double> row, const char* key)
 {
-    const auto value = row.require(key).as_double();
+    const auto value = required(row, key);
     if (value < 0 || !std::isfinite(value))
         throw std::invalid_argument(std::string("Invalid extracellular parameter ") + key);
     return value;
@@ -38,22 +38,22 @@ void conserve(const inventory& before, const inventory& after)
     throw std::invalid_argument("Extracellular reaction does not conserve the declared inventories");
 }
 
-void append_capacity(Config_Node row, const BioFVM::fluid_program& fluid,
+void append_capacity(const physicell_api::SurfaceBindingT& row, const BioFVM::fluid_program& fluid,
                      std::size_t plane, BioFVM::extracellular_program& out)
 {
-    if (bool(row.get("capacity_fmol")) == bool(row.get("capacity_fmol_per_um2")))
+    if (bool(row.capacity_fmol) == bool(row.capacity_fmol_per_um2))
         throw std::invalid_argument("Declare one adsorption capacity, total or per unit area");
-    const auto total = row.get("capacity_fmol") ? nonnegative(row, "capacity_fmol") :
-                       fluid.area_um2 * nonnegative(row, "capacity_fmol_per_um2");
-    const auto weights = row.get("site_weights").items();
-    if (row.get("site_weights") && weights.size() != plane)
+    const auto total = row.capacity_fmol ? nonnegative(row.capacity_fmol, "capacity_fmol") :
+                       fluid.area_um2 * nonnegative(row.capacity_fmol_per_um2, "capacity_fmol_per_um2");
+    const auto& weights = row.site_weights;
+    if (row.has_site_weights() && weights.size() != plane)
         throw std::invalid_argument("One site weight required per well column");
     const auto offset = out.capacity.size();
     double sum{};
     for (std::size_t i = 0; i < plane; ++i)
     {
         const bool wet = !fluid.floor.wet_columns || fluid.column_fraction[i] > 0;
-        const double value = weights.empty() ? double(wet) : weights[i].as_double();
+        const double value = weights.empty() ? double(wet) : weights[i];
         if (value < 0 || (!wet && value))
             throw std::invalid_argument("Adsorption sites must lie on wet plate area");
         out.capacity.push_back(value);
@@ -63,34 +63,38 @@ void append_capacity(Config_Node row, const BioFVM::fluid_program& fluid,
         throw std::invalid_argument("Invalid adsorption site distribution");
     for (auto i = offset; i < out.capacity.size(); ++i)
         out.capacity[i] = total * (out.capacity[i] / sum);
-    const auto fraction = nonnegative(row, "initial_occupancy");
+    const auto fraction = nonnegative(row.initial_occupancy, "initial_occupancy");
     if (fraction > 1) throw std::invalid_argument("Adsorption occupancy must be in [0, 1]");
     out.initial_fraction.push_back(fraction);
 }
 }
 
-void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironment& field)
+void configure_extracellular_chemistry(const physicell_api::ExtracellularChemistryT* node, BioFVM::Microenvironment& field)
 {
     if (!node) return;
-    node.check_keys(physicell_api::ExtracellularChemistry::Traits::field_names, "extracellular chemistry");
+
     auto& fluid = field.options.fluid;
     auto& out = fluid.chemistry;
-    const auto substeps = node.require("substeps").as_int();
+    const auto substeps = checked_integer(required(node->substeps, "substeps"));
     if (substeps <= 0) throw std::invalid_argument("Extracellular chemistry requires positive substeps");
     out.substeps = static_cast<unsigned int>(substeps);
     const auto plane = field.mesh.x_coordinates.size() * field.mesh.y_coordinates.size();
     std::vector<inventory> composition;
     std::map<std::string, unsigned int> species;
-    for (const auto& [name, counts] : node.require("inventories").members())
+    for (const auto& counts_entry : node->inventories)
     {
+        const auto& name = counts_entry->key;
+        const auto& counts = counts_entry->value;
         const auto index = field.find_density_index(name);
         if (index < 0 || field.decay_rates[index] || !species.emplace(name, species.size()).second)
             throw std::invalid_argument("Expected distinct extracellular substrates with zero untracked decay");
         out.species.push_back({static_cast<unsigned int>(index), fluid.field_units_per_mM[index]});
         auto& tags = composition.emplace_back();
-        for (const auto& [tag, value] : counts.members())
+        for (const auto& value_entry : counts)
         {
-            const auto n = value.as_double();
+            const auto& tag = value_entry->key;
+            const auto& value = value_entry->value;
+            const auto n = required(value, "value");
             if (tag.empty() || !(n > 0) || !tags.emplace(tag, n).second)
                 throw std::invalid_argument("Invalid extracellular inventory for " + name);
         }
@@ -102,51 +106,51 @@ void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironmen
         return it->second;
     };
     std::set<std::string> names;
-    const auto label = [&](Config_Node row) {
-        std::string name = row.require("name").as_string();
+    const auto label = [&](const auto& row) {
+        std::string name = required(row->name, "name");
         if (name.empty() || !names.insert(name).second)
             throw std::invalid_argument("Distinct extracellular reaction names required");
         return name;
     };
-    for (const auto row : node.get("binding").items())
+    for (const auto& row : node->binding)
     {
-        row.check_keys(physicell_api::MobileBinding::Traits::field_names, "extracellular chemistry");
-        const auto a = find(row.require("solute").as_string());
-        const auto b = find(row.require("partner").as_string());
-        const auto c = find(row.require("complex").as_string());
+        const auto a = find(required(row->solute, "solute"));
+        const auto b = find(required(row->partner, "partner"));
+        const auto c = find(required(row->complex, "complex"));
         if (a == b || a == c || b == c)
             throw std::invalid_argument("Mobile binding requires three different species");
         auto components = composition[a];
         add(components, composition[b]);
         conserve(components, composition[c]);
-        out.binding.push_back({a, b, c, nonnegative(row, "association_per_mM_min"), nonnegative(row, "dissociation_per_min")});
+        out.binding.push_back({a, b, c, nonnegative(row->association_per_mM_min, "association_per_mM_min"), nonnegative(row->dissociation_per_min, "dissociation_per_min")});
         out.channels.push_back(label(row));
     }
-    for (const auto row : node.get("conversions").items())
+    for (const auto& row : node->conversions)
     {
-        row.check_keys(physicell_api::ExtracellularConversion::Traits::field_names, "extracellular chemistry");
-        const auto source = find(row.require("reactant").as_string());
+        const auto source = find(required(row->reactant, "reactant"));
         const auto start = out.products.size();
         inventory formed;
-        for (const auto& [name, coefficient] : row.require("products").members())
+        if (!row->has_products()) throw std::invalid_argument("missing required field products");
+        for (const auto& coefficient_entry : row->products)
         {
+            const auto& name = coefficient_entry->key;
+            const auto& coefficient = coefficient_entry->value;
             const auto index = find(name);
-            const auto yield = coefficient.as_double();
+            const auto yield = required(coefficient, "value");
             if (!(yield > 0) || index == source)
                 throw std::invalid_argument("Invalid extracellular conversion product");
             add(formed, composition[index], yield);
             out.products.push_back({index, yield});
         }
         if (!formed.empty()) conserve(composition[source], formed);
-        out.conversions.push_back({source, start, out.products.size(), nonnegative(row, "rate_per_min")});
+        out.conversions.push_back({source, start, out.products.size(), nonnegative(row->rate_per_min, "rate_per_min")});
         out.channels.push_back(label(row));
     }
-    for (const auto row : node.get("adsorption").items())
+    for (const auto& row : node->adsorption)
     {
-        row.check_keys(physicell_api::SurfaceBinding::Traits::field_names, "extracellular chemistry");
-        append_capacity(row, fluid, plane, out);
-        out.adsorption.push_back({find(row.require("solute").as_string()), nonnegative(row, "association_per_mM_min"),
-                                  nonnegative(row, "dissociation_per_min"), nonnegative(row, "loss_per_min")});
+        append_capacity(*row, fluid, plane, out);
+        out.adsorption.push_back({find(required(row->solute, "solute")), nonnegative(row->association_per_mM_min, "association_per_mM_min"),
+                                  nonnegative(row->dissociation_per_min, "dissociation_per_min"), nonnegative(row->loss_per_min, "loss_per_min")});
         out.sites.push_back(label(row));
     }
     if (names.empty()) throw std::invalid_argument("Empty extracellular chemistry program");

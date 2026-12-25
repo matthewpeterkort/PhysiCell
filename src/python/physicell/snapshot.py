@@ -335,21 +335,18 @@ class Snapshot:
 
     def _exact_id_column(self, name: str) -> NDArray[uint64]:
         values = self._cell_column_values(name)
+        max_exact = self._scalar_format()["exact_id_max"]
         exact = self.metadata["cells"].get("exact_ids", {})
         if not isinstance(exact, dict) or any(key not in ("ID", "attack_target") for key in exact):
             raise ValueError(f"{self.path}: invalid exact ID metadata")
         layout = exact.get(name)
-        if name == "ID":
-            if layout is None:
-                return _legacy_ids(values, name, self.path)
-            if not isinstance(layout, dict) or not isinstance(layout.get("file"), str):
-                raise ValueError(f"{self.path}: invalid exact cell ID metadata")
-            return _mapped_cell_ids(self.path.parent / layout["file"], layout, values, self.cell_count, self.path)
         if layout is None:
-            return _legacy_ids(values, name, self.path)
+            return _legacy_ids(values, name, self.path, max_exact)
         if not isinstance(layout, dict) or not isinstance(layout.get("file"), str):
-            raise ValueError(f"{self.path}: invalid exact attack target metadata")
-        return _mapped_attack_target_ids(self.path.parent / layout["file"], layout, values, self.cell_count, self.path)
+            label = "cell ID" if name == "ID" else "attack target"
+            raise ValueError(f"{self.path}: invalid exact {label} metadata")
+        read = _mapped_cell_ids if name == "ID" else _mapped_attack_target_ids
+        return read(self.path.parent / layout["file"], layout, values, self.cell_count, self.path, max_exact)
 
     def _validate_id_columns(self) -> None:
         self._exact_id_column("ID")
@@ -575,10 +572,8 @@ class Snapshot:
         scalar = self._scalar_format()
         suffix = "f32-le" if scalar["size"] == 4 else "f64-le"
         itemsize = scalar["size"]
-        stored = 1 if layout == "uniform-f64-le" else count
+        stored = 1 if layout == f"uniform-{suffix}" else count
         with path.open("rb") as stream:
-            if layout == "uniform-f32-le":
-                stored = 1
             supported = (f"uniform-{suffix}", f"substrate-major-{suffix}", f"voxel-major-{suffix}")
             if (layout not in supported or count < 1 or width < 1
                     or fstat(stream.fileno()).st_size != itemsize * stored * width):
@@ -657,11 +652,10 @@ _NO_TARGET_ID = (1 << 64) - 1
 _ID_BATCH_ROWS = 65_536
 
 
-def _legacy_ids(values, name: str, manifest: Path):
+def _legacy_ids(values, name: str, manifest: Path, max_exact: int):
     import numpy as np
 
     result = np.empty(len(values), dtype="<u8")
-    max_exact = _SCALAR_TYPES["f32-le"]["exact_id_max"] if values.dtype.itemsize == 4 else _SCALAR_TYPES["f64-le"]["exact_id_max"]
     for first in range(0, len(values), _ID_BATCH_ROWS):
         stop = min(first + _ID_BATCH_ROWS, len(values))
         block = values[first:stop]
@@ -678,17 +672,16 @@ def _legacy_ids(values, name: str, manifest: Path):
     return result
 
 
-def _mapped_cell_ids(path: Path, layout, values, count: int, manifest: Path):
+def _mapped_cell_ids(path: Path, layout, values, count: int, manifest: Path, max_exact: int):
     import numpy as np
 
-    if (not isinstance(layout, dict) or layout.get("layout") != "u64-le"
+    if (layout.get("layout") != "u64-le"
             or layout.get("count") != count or path.stat().st_size != count * 8):
         raise ValueError(f"{path}: exact cell ID payload does not match the manifest")
     if count == 0:
         ids = np.empty(0, dtype="<u8")
     else:
         ids = np.memmap(path, dtype="<u8", mode="r", shape=(count,))
-    max_exact = _SCALAR_TYPES["f32-le"]["exact_id_max"] if values.dtype.itemsize == 4 else _SCALAR_TYPES["f64-le"]["exact_id_max"]
     for first in range(0, count, _ID_BATCH_ROWS):
         stop = min(first + _ID_BATCH_ROWS, count)
         id_block = ids[first:stop]
@@ -704,14 +697,13 @@ def _mapped_cell_ids(path: Path, layout, values, count: int, manifest: Path):
     return ids
 
 
-def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: Path):
+def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: Path, max_exact: int):
     import numpy as np
 
-    target_count = layout.get("count") if isinstance(layout, dict) else None
+    target_count = layout.get("count")
     record_dtype = np.dtype({"names": ["row", "id"], "formats": ["<u4", "<u8"],
                              "offsets": [0, 4], "itemsize": 12})
-    max_exact = _SCALAR_TYPES["f32-le"]["exact_id_max"] if values.dtype.itemsize == 4 else _SCALAR_TYPES["f64-le"]["exact_id_max"]
-    if (not isinstance(layout, dict) or layout.get("layout") != "row-u32-id-u64-le"
+    if (layout.get("layout") != "row-u32-id-u64-le"
             or not isinstance(target_count, int) or target_count < 1
             or path.stat().st_size != target_count * record_dtype.itemsize):
         raise ValueError(f"{path}: exact attack target payload does not match the manifest")

@@ -13,9 +13,9 @@ on:
       - MANIFEST.in
       - pyproject.toml
       - src/**
-      - extensions/**
       - tests/**
       - examples/**
+      - scripts/check_gpu_wheel.py
       - scripts/repair_wheel.sh
 
 permissions:
@@ -35,7 +35,14 @@ jobs:
           python -m build
           python -m twine check --strict dist/*
           python -m pip install dist/*.whl
-          python -I -c 'from physicell import Model, Snapshot'
+          python -I - <<'PYTHON'
+          from physicell import Model, Snapshot
+          import physicell_api as api
+
+          model = Model.from_yaml("examples/metabolism/model.yaml")
+          packed = model.to_bytes()
+          assert Model.from_object(api.Model.InitFromPackedBuf(packed)).to_bytes() == packed
+          PYTHON
       - uses: actions/upload-artifact@v7
         with:
           name: physicell
@@ -121,7 +128,16 @@ jobs:
             ln -sf /usr/local/cuda/lib64/stubs/libcuda.so /tmp/cuda-driver-stub/libcuda.so.1
             export LD_LIBRARY_PATH=/tmp/cuda-driver-stub
           fi
-          /tmp/wheel-smoke/bin/python -I -c "from physicell_${PHYSICELL_BACKEND} import _native; assert callable(_native.simulate) and callable(_native.check_device)"
+          /tmp/wheel-smoke/bin/python -I - "$GITHUB_WORKSPACE/examples/metabolism/model.yaml" <<'PYTHON'
+          import os
+          import sys
+          from importlib import import_module
+          from physicell import Model
+
+          native = import_module(f"physicell_{os.environ['PHYSICELL_BACKEND']}._native")
+          assert callable(native.simulate_flatbuffer) and callable(native.check_device)
+          Model.from_yaml(sys.argv[1]).validate_native()
+          PYTHON
       - name: Import the XPU wheel from a user install
         if: matrix.backend == 'xpu'
         working-directory: /tmp
@@ -129,7 +145,7 @@ jobs:
           PYTHONUSERBASE: /tmp/xpu-user-install
         run: |
           /tmp/wheel-env/bin/pip --python /usr/bin/python3 install --user --break-system-packages /tmp/core/*.whl /tmp/package/wheelhouse/*.whl
-          python3 -c 'from physicell_xpu import _native; assert callable(_native.simulate)'
+          python3 -c 'from physicell_xpu import _native; assert callable(_native.simulate_flatbuffer) and callable(_native.validate_flatbuffer)'
       - uses: actions/upload-artifact@v7
         with:
           name: physicell-${{ matrix.backend }}-linux-x86_64
