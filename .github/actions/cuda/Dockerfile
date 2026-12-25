@@ -1,8 +1,14 @@
 FROM nvidia/cuda:13.0.2-devel-ubuntu24.04@sha256:5dc1bca23d05bd37b011be68ec470c03b403a5da07ec3a86e41af9470e9d0cc6
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ccache g++ cmake git ca-certificates make libyaml-dev pkg-config python3-pytest python3-yaml \
+    ccache g++ cmake git ca-certificates make libyaml-dev pkg-config python3-venv \
     && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml /tmp/pyproject.toml
+ENV PATH="/opt/validation/bin:${PATH}"
+RUN python3 -m venv /opt/validation && \
+    python -c "import tomllib; print(*tomllib.load(open('/tmp/pyproject.toml', 'rb'))['project']['dependencies'], sep='\\n')" > /tmp/runtime.txt && \
+    python -m pip install --no-cache-dir -r /tmp/runtime.txt pytest && python -m pip check
 
 # The host-only validator never calls the driver. Satisfy the executable's
 # dynamic link dependency on a GitHub runner without an NVIDIA driver.
