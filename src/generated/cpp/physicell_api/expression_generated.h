@@ -13,7 +13,17 @@ static_assert(FLATBUFFERS_VERSION_MAJOR == 26 &&
               FLATBUFFERS_VERSION_REVISION == 11,
              "Non-compatible flatbuffers version included");
 
+#include "regulation_generated.h"
+
 namespace physicell_api {
+
+struct ProteinSynthesis;
+struct ProteinSynthesisBuilder;
+struct ProteinSynthesisT;
+
+struct ProteinProduction;
+struct ProteinProductionBuilder;
+struct ProteinProductionT;
 
 struct TranslationActivity;
 struct TranslationActivityBuilder;
@@ -22,6 +32,575 @@ struct TranslationActivityT;
 struct CountedProtein;
 struct CountedProteinBuilder;
 struct CountedProteinT;
+
+struct SolidGrowth;
+struct SolidGrowthBuilder;
+struct SolidGrowthT;
+
+struct ExpressionCapacity;
+struct ExpressionCapacityBuilder;
+struct ExpressionCapacityT;
+
+struct ProteinSynthesisT : public ::flatbuffers::NativeTable {
+  typedef ProteinSynthesis TableType;
+  ::flatbuffers::Optional<double> reference_volume_um3 = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> capacity_fmol_residues_per_min = ::flatbuffers::nullopt;
+  std::string amino_acid_pool{};
+  std::string energy_pool{};
+  std::string spent_energy_pool{};
+  std::vector<std::unique_ptr<physicell_api::ProteinProductionT>> proteins{};
+  std::string size_basis{};
+  std::vector<std::unique_ptr<physicell_api::ReactionRegulatorT>> capacity_regulators{};
+  std::unique_ptr<physicell_api::SolidGrowthT> solid_growth{};
+  std::vector<std::unique_ptr<physicell_api::ExpressionCapacityT>> expression_capacities{};
+  ProteinSynthesisT() = default;
+  ProteinSynthesisT(const ProteinSynthesisT &o);
+  ProteinSynthesisT(ProteinSynthesisT&&) FLATBUFFERS_NOEXCEPT = default;
+  ProteinSynthesisT &operator=(ProteinSynthesisT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct ProteinSynthesis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ProteinSynthesisT NativeTableType;
+  typedef ProteinSynthesisBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_REFERENCE_VOLUME_UM3 = 4,
+    VT_CAPACITY_FMOL_RESIDUES_PER_MIN = 6,
+    VT_AMINO_ACID_POOL = 8,
+    VT_ENERGY_POOL = 10,
+    VT_SPENT_ENERGY_POOL = 12,
+    VT_PROTEINS = 14,
+    VT_SIZE_BASIS = 16,
+    VT_CAPACITY_REGULATORS = 18,
+    VT_SOLID_GROWTH = 20,
+    VT_EXPRESSION_CAPACITIES = 22
+  };
+  ::flatbuffers::Optional<double> reference_volume_um3() const {
+    return GetOptional<double, double>(VT_REFERENCE_VOLUME_UM3);
+  }
+  ::flatbuffers::Optional<double> capacity_fmol_residues_per_min() const {
+    return GetOptional<double, double>(VT_CAPACITY_FMOL_RESIDUES_PER_MIN);
+  }
+  const ::flatbuffers::String *amino_acid_pool() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_AMINO_ACID_POOL);
+  }
+  const ::flatbuffers::String *energy_pool() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_ENERGY_POOL);
+  }
+  const ::flatbuffers::String *spent_energy_pool() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SPENT_ENERGY_POOL);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ProteinProduction>> *proteins() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ProteinProduction>> *>(VT_PROTEINS);
+  }
+  const ::flatbuffers::String *size_basis() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SIZE_BASIS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *capacity_regulators() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *>(VT_CAPACITY_REGULATORS);
+  }
+  const physicell_api::SolidGrowth *solid_growth() const {
+    return GetPointer<const physicell_api::SolidGrowth *>(VT_SOLID_GROWTH);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>> *expression_capacities() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>> *>(VT_EXPRESSION_CAPACITIES);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return reference_volume_um3();
+    else if constexpr (Index == 1) return capacity_fmol_residues_per_min();
+    else if constexpr (Index == 2) return amino_acid_pool();
+    else if constexpr (Index == 3) return energy_pool();
+    else if constexpr (Index == 4) return spent_energy_pool();
+    else if constexpr (Index == 5) return proteins();
+    else if constexpr (Index == 6) return size_basis();
+    else if constexpr (Index == 7) return capacity_regulators();
+    else if constexpr (Index == 8) return solid_growth();
+    else if constexpr (Index == 9) return expression_capacities();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<double>(verifier, VT_REFERENCE_VOLUME_UM3, 8) &&
+           VerifyField<double>(verifier, VT_CAPACITY_FMOL_RESIDUES_PER_MIN, 8) &&
+           VerifyOffset(verifier, VT_AMINO_ACID_POOL) &&
+           verifier.VerifyString(amino_acid_pool()) &&
+           VerifyOffset(verifier, VT_ENERGY_POOL) &&
+           verifier.VerifyString(energy_pool()) &&
+           VerifyOffset(verifier, VT_SPENT_ENERGY_POOL) &&
+           verifier.VerifyString(spent_energy_pool()) &&
+           VerifyOffset(verifier, VT_PROTEINS) &&
+           verifier.VerifyVector(proteins()) &&
+           verifier.VerifyVectorOfTables(proteins()) &&
+           VerifyOffset(verifier, VT_SIZE_BASIS) &&
+           verifier.VerifyString(size_basis()) &&
+           VerifyOffset(verifier, VT_CAPACITY_REGULATORS) &&
+           verifier.VerifyVector(capacity_regulators()) &&
+           verifier.VerifyVectorOfTables(capacity_regulators()) &&
+           VerifyOffset(verifier, VT_SOLID_GROWTH) &&
+           verifier.VerifyTable(solid_growth()) &&
+           VerifyOffset(verifier, VT_EXPRESSION_CAPACITIES) &&
+           verifier.VerifyVector(expression_capacities()) &&
+           verifier.VerifyVectorOfTables(expression_capacities()) &&
+           verifier.EndTable();
+  }
+  ProteinSynthesisT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ProteinSynthesisT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ProteinSynthesis> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinSynthesisT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ProteinSynthesisBuilder {
+  typedef ProteinSynthesis Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_reference_volume_um3(double reference_volume_um3) {
+    fbb_.AddElement<double>(ProteinSynthesis::VT_REFERENCE_VOLUME_UM3, reference_volume_um3);
+  }
+  void add_capacity_fmol_residues_per_min(double capacity_fmol_residues_per_min) {
+    fbb_.AddElement<double>(ProteinSynthesis::VT_CAPACITY_FMOL_RESIDUES_PER_MIN, capacity_fmol_residues_per_min);
+  }
+  void add_amino_acid_pool(::flatbuffers::Offset<::flatbuffers::String> amino_acid_pool) {
+    fbb_.AddOffset(ProteinSynthesis::VT_AMINO_ACID_POOL, amino_acid_pool);
+  }
+  void add_energy_pool(::flatbuffers::Offset<::flatbuffers::String> energy_pool) {
+    fbb_.AddOffset(ProteinSynthesis::VT_ENERGY_POOL, energy_pool);
+  }
+  void add_spent_energy_pool(::flatbuffers::Offset<::flatbuffers::String> spent_energy_pool) {
+    fbb_.AddOffset(ProteinSynthesis::VT_SPENT_ENERGY_POOL, spent_energy_pool);
+  }
+  void add_proteins(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ProteinProduction>>> proteins) {
+    fbb_.AddOffset(ProteinSynthesis::VT_PROTEINS, proteins);
+  }
+  void add_size_basis(::flatbuffers::Offset<::flatbuffers::String> size_basis) {
+    fbb_.AddOffset(ProteinSynthesis::VT_SIZE_BASIS, size_basis);
+  }
+  void add_capacity_regulators(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> capacity_regulators) {
+    fbb_.AddOffset(ProteinSynthesis::VT_CAPACITY_REGULATORS, capacity_regulators);
+  }
+  void add_solid_growth(::flatbuffers::Offset<physicell_api::SolidGrowth> solid_growth) {
+    fbb_.AddOffset(ProteinSynthesis::VT_SOLID_GROWTH, solid_growth);
+  }
+  void add_expression_capacities(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>>> expression_capacities) {
+    fbb_.AddOffset(ProteinSynthesis::VT_EXPRESSION_CAPACITIES, expression_capacities);
+  }
+  explicit ProteinSynthesisBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ProteinSynthesis> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ProteinSynthesis>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ProteinSynthesis> CreateProteinSynthesis(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> reference_volume_um3 = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> capacity_fmol_residues_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::String> amino_acid_pool = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> energy_pool = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> spent_energy_pool = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ProteinProduction>>> proteins = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> size_basis = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> capacity_regulators = 0,
+    ::flatbuffers::Offset<physicell_api::SolidGrowth> solid_growth = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>>> expression_capacities = 0) {
+  ProteinSynthesisBuilder builder_(_fbb);
+  if(capacity_fmol_residues_per_min) { builder_.add_capacity_fmol_residues_per_min(*capacity_fmol_residues_per_min); }
+  if(reference_volume_um3) { builder_.add_reference_volume_um3(*reference_volume_um3); }
+  builder_.add_expression_capacities(expression_capacities);
+  builder_.add_solid_growth(solid_growth);
+  builder_.add_capacity_regulators(capacity_regulators);
+  builder_.add_size_basis(size_basis);
+  builder_.add_proteins(proteins);
+  builder_.add_spent_energy_pool(spent_energy_pool);
+  builder_.add_energy_pool(energy_pool);
+  builder_.add_amino_acid_pool(amino_acid_pool);
+  return builder_.Finish();
+}
+
+struct ProteinSynthesis::Traits {
+  using type = ProteinSynthesis;
+  static auto constexpr Create = CreateProteinSynthesis;
+  static constexpr auto name = "ProteinSynthesis";
+  static constexpr auto fully_qualified_name = "physicell_api.ProteinSynthesis";
+  static constexpr size_t fields_number = 10;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "reference_volume_um3",
+    "capacity_fmol_residues_per_min",
+    "amino_acid_pool",
+    "energy_pool",
+    "spent_energy_pool",
+    "proteins",
+    "size_basis",
+    "capacity_regulators",
+    "solid_growth",
+    "expression_capacities"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<ProteinSynthesis> CreateProteinSynthesisDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> reference_volume_um3 = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> capacity_fmol_residues_per_min = ::flatbuffers::nullopt,
+    const char *amino_acid_pool = nullptr,
+    const char *energy_pool = nullptr,
+    const char *spent_energy_pool = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::ProteinProduction>> *proteins = nullptr,
+    const char *size_basis = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *capacity_regulators = nullptr,
+    ::flatbuffers::Offset<physicell_api::SolidGrowth> solid_growth = 0,
+    const std::vector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>> *expression_capacities = nullptr) {
+  auto amino_acid_pool__ = amino_acid_pool ? _fbb.CreateString(amino_acid_pool) : 0;
+  auto energy_pool__ = energy_pool ? _fbb.CreateString(energy_pool) : 0;
+  auto spent_energy_pool__ = spent_energy_pool ? _fbb.CreateString(spent_energy_pool) : 0;
+  auto proteins__ = proteins ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ProteinProduction>>(*proteins) : 0;
+  auto size_basis__ = size_basis ? _fbb.CreateString(size_basis) : 0;
+  auto capacity_regulators__ = capacity_regulators ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>(*capacity_regulators) : 0;
+  auto expression_capacities__ = expression_capacities ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>>(*expression_capacities) : 0;
+  return physicell_api::CreateProteinSynthesis(
+      _fbb,
+      reference_volume_um3,
+      capacity_fmol_residues_per_min,
+      amino_acid_pool__,
+      energy_pool__,
+      spent_energy_pool__,
+      proteins__,
+      size_basis__,
+      capacity_regulators__,
+      solid_growth,
+      expression_capacities__);
+}
+
+::flatbuffers::Offset<ProteinSynthesis> CreateProteinSynthesis(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinSynthesisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ProteinProductionT : public ::flatbuffers::NativeTable {
+  typedef ProteinProduction TableType;
+  std::string name{};
+  ::flatbuffers::Optional<double> synthesis_fmol_per_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<int64_t> residues_per_protein = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> energy_per_protein = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> half_life_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> recycling_fraction = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<int64_t> priority = ::flatbuffers::nullopt;
+  std::vector<std::unique_ptr<physicell_api::ReactionRegulatorT>> regulators{};
+  ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<int64_t> generation = ::flatbuffers::nullopt;
+  std::vector<std::unique_ptr<physicell_api::ReactionRegulatorT>> turnover_regulators{};
+  std::string immature_pool{};
+  ::flatbuffers::Optional<double> maturation_per_min = ::flatbuffers::nullopt;
+  std::vector<std::string> degradation_reactions{};
+  std::unique_ptr<physicell_api::TranslationActivityT> translation_activity{};
+  std::unique_ptr<physicell_api::CountedProteinT> counting{};
+  ProteinProductionT() = default;
+  ProteinProductionT(const ProteinProductionT &o);
+  ProteinProductionT(ProteinProductionT&&) FLATBUFFERS_NOEXCEPT = default;
+  ProteinProductionT &operator=(ProteinProductionT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct ProteinProduction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ProteinProductionT NativeTableType;
+  typedef ProteinProductionBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_SYNTHESIS_FMOL_PER_MIN = 6,
+    VT_RESIDUES_PER_PROTEIN = 8,
+    VT_ENERGY_PER_PROTEIN = 10,
+    VT_HALF_LIFE_MIN = 12,
+    VT_RECYCLING_FRACTION = 14,
+    VT_PRIORITY = 16,
+    VT_REGULATORS = 18,
+    VT_PHASE = 20,
+    VT_GENERATION = 22,
+    VT_TURNOVER_REGULATORS = 24,
+    VT_IMMATURE_POOL = 26,
+    VT_MATURATION_PER_MIN = 28,
+    VT_DEGRADATION_REACTIONS = 30,
+    VT_TRANSLATION_ACTIVITY = 32,
+    VT_COUNTING = 34
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  ::flatbuffers::Optional<double> synthesis_fmol_per_min() const {
+    return GetOptional<double, double>(VT_SYNTHESIS_FMOL_PER_MIN);
+  }
+  ::flatbuffers::Optional<int64_t> residues_per_protein() const {
+    return GetOptional<int64_t, int64_t>(VT_RESIDUES_PER_PROTEIN);
+  }
+  ::flatbuffers::Optional<double> energy_per_protein() const {
+    return GetOptional<double, double>(VT_ENERGY_PER_PROTEIN);
+  }
+  ::flatbuffers::Optional<double> half_life_min() const {
+    return GetOptional<double, double>(VT_HALF_LIFE_MIN);
+  }
+  ::flatbuffers::Optional<double> recycling_fraction() const {
+    return GetOptional<double, double>(VT_RECYCLING_FRACTION);
+  }
+  ::flatbuffers::Optional<int64_t> priority() const {
+    return GetOptional<int64_t, int64_t>(VT_PRIORITY);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *regulators() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *>(VT_REGULATORS);
+  }
+  ::flatbuffers::Optional<int64_t> phase() const {
+    return GetOptional<int64_t, int64_t>(VT_PHASE);
+  }
+  ::flatbuffers::Optional<int64_t> generation() const {
+    return GetOptional<int64_t, int64_t>(VT_GENERATION);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *turnover_regulators() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *>(VT_TURNOVER_REGULATORS);
+  }
+  const ::flatbuffers::String *immature_pool() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_IMMATURE_POOL);
+  }
+  ::flatbuffers::Optional<double> maturation_per_min() const {
+    return GetOptional<double, double>(VT_MATURATION_PER_MIN);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *degradation_reactions() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_DEGRADATION_REACTIONS);
+  }
+  const physicell_api::TranslationActivity *translation_activity() const {
+    return GetPointer<const physicell_api::TranslationActivity *>(VT_TRANSLATION_ACTIVITY);
+  }
+  const physicell_api::CountedProtein *counting() const {
+    return GetPointer<const physicell_api::CountedProtein *>(VT_COUNTING);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return name();
+    else if constexpr (Index == 1) return synthesis_fmol_per_min();
+    else if constexpr (Index == 2) return residues_per_protein();
+    else if constexpr (Index == 3) return energy_per_protein();
+    else if constexpr (Index == 4) return half_life_min();
+    else if constexpr (Index == 5) return recycling_fraction();
+    else if constexpr (Index == 6) return priority();
+    else if constexpr (Index == 7) return regulators();
+    else if constexpr (Index == 8) return phase();
+    else if constexpr (Index == 9) return generation();
+    else if constexpr (Index == 10) return turnover_regulators();
+    else if constexpr (Index == 11) return immature_pool();
+    else if constexpr (Index == 12) return maturation_per_min();
+    else if constexpr (Index == 13) return degradation_reactions();
+    else if constexpr (Index == 14) return translation_activity();
+    else if constexpr (Index == 15) return counting();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<double>(verifier, VT_SYNTHESIS_FMOL_PER_MIN, 8) &&
+           VerifyField<int64_t>(verifier, VT_RESIDUES_PER_PROTEIN, 8) &&
+           VerifyField<double>(verifier, VT_ENERGY_PER_PROTEIN, 8) &&
+           VerifyField<double>(verifier, VT_HALF_LIFE_MIN, 8) &&
+           VerifyField<double>(verifier, VT_RECYCLING_FRACTION, 8) &&
+           VerifyField<int64_t>(verifier, VT_PRIORITY, 8) &&
+           VerifyOffset(verifier, VT_REGULATORS) &&
+           verifier.VerifyVector(regulators()) &&
+           verifier.VerifyVectorOfTables(regulators()) &&
+           VerifyField<int64_t>(verifier, VT_PHASE, 8) &&
+           VerifyField<int64_t>(verifier, VT_GENERATION, 8) &&
+           VerifyOffset(verifier, VT_TURNOVER_REGULATORS) &&
+           verifier.VerifyVector(turnover_regulators()) &&
+           verifier.VerifyVectorOfTables(turnover_regulators()) &&
+           VerifyOffset(verifier, VT_IMMATURE_POOL) &&
+           verifier.VerifyString(immature_pool()) &&
+           VerifyField<double>(verifier, VT_MATURATION_PER_MIN, 8) &&
+           VerifyOffset(verifier, VT_DEGRADATION_REACTIONS) &&
+           verifier.VerifyVector(degradation_reactions()) &&
+           verifier.VerifyVectorOfStrings(degradation_reactions()) &&
+           VerifyOffset(verifier, VT_TRANSLATION_ACTIVITY) &&
+           verifier.VerifyTable(translation_activity()) &&
+           VerifyOffset(verifier, VT_COUNTING) &&
+           verifier.VerifyTable(counting()) &&
+           verifier.EndTable();
+  }
+  ProteinProductionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ProteinProductionT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ProteinProduction> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinProductionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ProteinProductionBuilder {
+  typedef ProteinProduction Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(ProteinProduction::VT_NAME, name);
+  }
+  void add_synthesis_fmol_per_min(double synthesis_fmol_per_min) {
+    fbb_.AddElement<double>(ProteinProduction::VT_SYNTHESIS_FMOL_PER_MIN, synthesis_fmol_per_min);
+  }
+  void add_residues_per_protein(int64_t residues_per_protein) {
+    fbb_.AddElement<int64_t>(ProteinProduction::VT_RESIDUES_PER_PROTEIN, residues_per_protein);
+  }
+  void add_energy_per_protein(double energy_per_protein) {
+    fbb_.AddElement<double>(ProteinProduction::VT_ENERGY_PER_PROTEIN, energy_per_protein);
+  }
+  void add_half_life_min(double half_life_min) {
+    fbb_.AddElement<double>(ProteinProduction::VT_HALF_LIFE_MIN, half_life_min);
+  }
+  void add_recycling_fraction(double recycling_fraction) {
+    fbb_.AddElement<double>(ProteinProduction::VT_RECYCLING_FRACTION, recycling_fraction);
+  }
+  void add_priority(int64_t priority) {
+    fbb_.AddElement<int64_t>(ProteinProduction::VT_PRIORITY, priority);
+  }
+  void add_regulators(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> regulators) {
+    fbb_.AddOffset(ProteinProduction::VT_REGULATORS, regulators);
+  }
+  void add_phase(int64_t phase) {
+    fbb_.AddElement<int64_t>(ProteinProduction::VT_PHASE, phase);
+  }
+  void add_generation(int64_t generation) {
+    fbb_.AddElement<int64_t>(ProteinProduction::VT_GENERATION, generation);
+  }
+  void add_turnover_regulators(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> turnover_regulators) {
+    fbb_.AddOffset(ProteinProduction::VT_TURNOVER_REGULATORS, turnover_regulators);
+  }
+  void add_immature_pool(::flatbuffers::Offset<::flatbuffers::String> immature_pool) {
+    fbb_.AddOffset(ProteinProduction::VT_IMMATURE_POOL, immature_pool);
+  }
+  void add_maturation_per_min(double maturation_per_min) {
+    fbb_.AddElement<double>(ProteinProduction::VT_MATURATION_PER_MIN, maturation_per_min);
+  }
+  void add_degradation_reactions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> degradation_reactions) {
+    fbb_.AddOffset(ProteinProduction::VT_DEGRADATION_REACTIONS, degradation_reactions);
+  }
+  void add_translation_activity(::flatbuffers::Offset<physicell_api::TranslationActivity> translation_activity) {
+    fbb_.AddOffset(ProteinProduction::VT_TRANSLATION_ACTIVITY, translation_activity);
+  }
+  void add_counting(::flatbuffers::Offset<physicell_api::CountedProtein> counting) {
+    fbb_.AddOffset(ProteinProduction::VT_COUNTING, counting);
+  }
+  explicit ProteinProductionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ProteinProduction> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ProteinProduction>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ProteinProduction> CreateProteinProduction(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    ::flatbuffers::Optional<double> synthesis_fmol_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> residues_per_protein = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> energy_per_protein = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_life_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> recycling_fraction = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> priority = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> regulators = 0,
+    ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> generation = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> turnover_regulators = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> immature_pool = 0,
+    ::flatbuffers::Optional<double> maturation_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> degradation_reactions = 0,
+    ::flatbuffers::Offset<physicell_api::TranslationActivity> translation_activity = 0,
+    ::flatbuffers::Offset<physicell_api::CountedProtein> counting = 0) {
+  ProteinProductionBuilder builder_(_fbb);
+  if(maturation_per_min) { builder_.add_maturation_per_min(*maturation_per_min); }
+  if(generation) { builder_.add_generation(*generation); }
+  if(phase) { builder_.add_phase(*phase); }
+  if(priority) { builder_.add_priority(*priority); }
+  if(recycling_fraction) { builder_.add_recycling_fraction(*recycling_fraction); }
+  if(half_life_min) { builder_.add_half_life_min(*half_life_min); }
+  if(energy_per_protein) { builder_.add_energy_per_protein(*energy_per_protein); }
+  if(residues_per_protein) { builder_.add_residues_per_protein(*residues_per_protein); }
+  if(synthesis_fmol_per_min) { builder_.add_synthesis_fmol_per_min(*synthesis_fmol_per_min); }
+  builder_.add_counting(counting);
+  builder_.add_translation_activity(translation_activity);
+  builder_.add_degradation_reactions(degradation_reactions);
+  builder_.add_immature_pool(immature_pool);
+  builder_.add_turnover_regulators(turnover_regulators);
+  builder_.add_regulators(regulators);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+struct ProteinProduction::Traits {
+  using type = ProteinProduction;
+  static auto constexpr Create = CreateProteinProduction;
+  static constexpr auto name = "ProteinProduction";
+  static constexpr auto fully_qualified_name = "physicell_api.ProteinProduction";
+  static constexpr size_t fields_number = 16;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "name",
+    "synthesis_fmol_per_min",
+    "residues_per_protein",
+    "energy_per_protein",
+    "half_life_min",
+    "recycling_fraction",
+    "priority",
+    "regulators",
+    "phase",
+    "generation",
+    "turnover_regulators",
+    "immature_pool",
+    "maturation_per_min",
+    "degradation_reactions",
+    "translation_activity",
+    "counting"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<ProteinProduction> CreateProteinProductionDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    ::flatbuffers::Optional<double> synthesis_fmol_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> residues_per_protein = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> energy_per_protein = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_life_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> recycling_fraction = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> priority = ::flatbuffers::nullopt,
+    const std::vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *regulators = nullptr,
+    ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> generation = ::flatbuffers::nullopt,
+    const std::vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *turnover_regulators = nullptr,
+    const char *immature_pool = nullptr,
+    ::flatbuffers::Optional<double> maturation_per_min = ::flatbuffers::nullopt,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *degradation_reactions = nullptr,
+    ::flatbuffers::Offset<physicell_api::TranslationActivity> translation_activity = 0,
+    ::flatbuffers::Offset<physicell_api::CountedProtein> counting = 0) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto regulators__ = regulators ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>(*regulators) : 0;
+  auto turnover_regulators__ = turnover_regulators ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>(*turnover_regulators) : 0;
+  auto immature_pool__ = immature_pool ? _fbb.CreateString(immature_pool) : 0;
+  auto degradation_reactions__ = degradation_reactions ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*degradation_reactions) : 0;
+  return physicell_api::CreateProteinProduction(
+      _fbb,
+      name__,
+      synthesis_fmol_per_min,
+      residues_per_protein,
+      energy_per_protein,
+      half_life_min,
+      recycling_fraction,
+      priority,
+      regulators__,
+      phase,
+      generation,
+      turnover_regulators__,
+      immature_pool__,
+      maturation_per_min,
+      degradation_reactions__,
+      translation_activity,
+      counting);
+}
+
+::flatbuffers::Offset<ProteinProduction> CreateProteinProduction(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinProductionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct TranslationActivityT : public ::flatbuffers::NativeTable {
   typedef TranslationActivity TableType;
@@ -34,6 +613,7 @@ struct TranslationActivityT : public ::flatbuffers::NativeTable {
 struct TranslationActivity FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef TranslationActivityT NativeTableType;
   typedef TranslationActivityBuilder Builder;
+  struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_ON_RATE_PER_MIN = 4,
     VT_OFF_RATE_PER_MIN = 6,
@@ -51,6 +631,14 @@ struct TranslationActivity FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   }
   const ::flatbuffers::String *daughter() const {
     return GetPointer<const ::flatbuffers::String *>(VT_DAUGHTER);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return on_rate_per_min();
+    else if constexpr (Index == 1) return off_rate_per_min();
+    else if constexpr (Index == 2) return initial();
+    else if constexpr (Index == 3) return daughter();
+    else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -111,6 +699,22 @@ inline ::flatbuffers::Offset<TranslationActivity> CreateTranslationActivity(
   return builder_.Finish();
 }
 
+struct TranslationActivity::Traits {
+  using type = TranslationActivity;
+  static auto constexpr Create = CreateTranslationActivity;
+  static constexpr auto name = "TranslationActivity";
+  static constexpr auto fully_qualified_name = "physicell_api.TranslationActivity";
+  static constexpr size_t fields_number = 4;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "on_rate_per_min",
+    "off_rate_per_min",
+    "initial",
+    "daughter"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
 inline ::flatbuffers::Offset<TranslationActivity> CreateTranslationActivityDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<double> on_rate_per_min = ::flatbuffers::nullopt,
@@ -137,11 +741,17 @@ struct CountedProteinT : public ::flatbuffers::NativeTable {
 struct CountedProtein FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef CountedProteinT NativeTableType;
   typedef CountedProteinBuilder Builder;
+  struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_INITIAL_MOLECULES = 4
   };
   ::flatbuffers::Optional<uint32_t> initial_molecules() const {
     return GetOptional<uint32_t, uint32_t>(VT_INITIAL_MOLECULES);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return initial_molecules();
+    else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -180,10 +790,461 @@ inline ::flatbuffers::Offset<CountedProtein> CreateCountedProtein(
   return builder_.Finish();
 }
 
+struct CountedProtein::Traits {
+  using type = CountedProtein;
+  static auto constexpr Create = CreateCountedProtein;
+  static constexpr auto name = "CountedProtein";
+  static constexpr auto fully_qualified_name = "physicell_api.CountedProtein";
+  static constexpr size_t fields_number = 1;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "initial_molecules"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
 ::flatbuffers::Offset<CountedProtein> CreateCountedProtein(::flatbuffers::FlatBufferBuilder &_fbb, const CountedProteinT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct SolidGrowthT : public ::flatbuffers::NativeTable {
+  typedef SolidGrowth TableType;
+  std::vector<std::string> proteins{};
+  ::flatbuffers::Optional<double> solid_um3_per_fmol_residue = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> nuclear_fraction = ::flatbuffers::nullopt;
+};
+
+struct SolidGrowth FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef SolidGrowthT NativeTableType;
+  typedef SolidGrowthBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_PROTEINS = 4,
+    VT_SOLID_UM3_PER_FMOL_RESIDUE = 6,
+    VT_NUCLEAR_FRACTION = 8
+  };
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *proteins() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_PROTEINS);
+  }
+  ::flatbuffers::Optional<double> solid_um3_per_fmol_residue() const {
+    return GetOptional<double, double>(VT_SOLID_UM3_PER_FMOL_RESIDUE);
+  }
+  ::flatbuffers::Optional<double> nuclear_fraction() const {
+    return GetOptional<double, double>(VT_NUCLEAR_FRACTION);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return proteins();
+    else if constexpr (Index == 1) return solid_um3_per_fmol_residue();
+    else if constexpr (Index == 2) return nuclear_fraction();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_PROTEINS) &&
+           verifier.VerifyVector(proteins()) &&
+           verifier.VerifyVectorOfStrings(proteins()) &&
+           VerifyField<double>(verifier, VT_SOLID_UM3_PER_FMOL_RESIDUE, 8) &&
+           VerifyField<double>(verifier, VT_NUCLEAR_FRACTION, 8) &&
+           verifier.EndTable();
+  }
+  SolidGrowthT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(SolidGrowthT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<SolidGrowth> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SolidGrowthT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct SolidGrowthBuilder {
+  typedef SolidGrowth Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_proteins(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> proteins) {
+    fbb_.AddOffset(SolidGrowth::VT_PROTEINS, proteins);
+  }
+  void add_solid_um3_per_fmol_residue(double solid_um3_per_fmol_residue) {
+    fbb_.AddElement<double>(SolidGrowth::VT_SOLID_UM3_PER_FMOL_RESIDUE, solid_um3_per_fmol_residue);
+  }
+  void add_nuclear_fraction(double nuclear_fraction) {
+    fbb_.AddElement<double>(SolidGrowth::VT_NUCLEAR_FRACTION, nuclear_fraction);
+  }
+  explicit SolidGrowthBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<SolidGrowth> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<SolidGrowth>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<SolidGrowth> CreateSolidGrowth(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> proteins = 0,
+    ::flatbuffers::Optional<double> solid_um3_per_fmol_residue = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> nuclear_fraction = ::flatbuffers::nullopt) {
+  SolidGrowthBuilder builder_(_fbb);
+  if(nuclear_fraction) { builder_.add_nuclear_fraction(*nuclear_fraction); }
+  if(solid_um3_per_fmol_residue) { builder_.add_solid_um3_per_fmol_residue(*solid_um3_per_fmol_residue); }
+  builder_.add_proteins(proteins);
+  return builder_.Finish();
+}
+
+struct SolidGrowth::Traits {
+  using type = SolidGrowth;
+  static auto constexpr Create = CreateSolidGrowth;
+  static constexpr auto name = "SolidGrowth";
+  static constexpr auto fully_qualified_name = "physicell_api.SolidGrowth";
+  static constexpr size_t fields_number = 3;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "proteins",
+    "solid_um3_per_fmol_residue",
+    "nuclear_fraction"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<SolidGrowth> CreateSolidGrowthDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *proteins = nullptr,
+    ::flatbuffers::Optional<double> solid_um3_per_fmol_residue = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> nuclear_fraction = ::flatbuffers::nullopt) {
+  auto proteins__ = proteins ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*proteins) : 0;
+  return physicell_api::CreateSolidGrowth(
+      _fbb,
+      proteins__,
+      solid_um3_per_fmol_residue,
+      nuclear_fraction);
+}
+
+::flatbuffers::Offset<SolidGrowth> CreateSolidGrowth(::flatbuffers::FlatBufferBuilder &_fbb, const SolidGrowthT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ExpressionCapacityT : public ::flatbuffers::NativeTable {
+  typedef ExpressionCapacity TableType;
+  std::string name{};
+  std::vector<std::string> targets{};
+  ::flatbuffers::Optional<double> log_sigma = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> rho = ::flatbuffers::nullopt;
+};
+
+struct ExpressionCapacity FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ExpressionCapacityT NativeTableType;
+  typedef ExpressionCapacityBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_TARGETS = 6,
+    VT_LOG_SIGMA = 8,
+    VT_RHO = 10
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *targets() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_TARGETS);
+  }
+  ::flatbuffers::Optional<double> log_sigma() const {
+    return GetOptional<double, double>(VT_LOG_SIGMA);
+  }
+  ::flatbuffers::Optional<double> rho() const {
+    return GetOptional<double, double>(VT_RHO);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return name();
+    else if constexpr (Index == 1) return targets();
+    else if constexpr (Index == 2) return log_sigma();
+    else if constexpr (Index == 3) return rho();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyOffset(verifier, VT_TARGETS) &&
+           verifier.VerifyVector(targets()) &&
+           verifier.VerifyVectorOfStrings(targets()) &&
+           VerifyField<double>(verifier, VT_LOG_SIGMA, 8) &&
+           VerifyField<double>(verifier, VT_RHO, 8) &&
+           verifier.EndTable();
+  }
+  ExpressionCapacityT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ExpressionCapacityT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ExpressionCapacity> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ExpressionCapacityT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ExpressionCapacityBuilder {
+  typedef ExpressionCapacity Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(ExpressionCapacity::VT_NAME, name);
+  }
+  void add_targets(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> targets) {
+    fbb_.AddOffset(ExpressionCapacity::VT_TARGETS, targets);
+  }
+  void add_log_sigma(double log_sigma) {
+    fbb_.AddElement<double>(ExpressionCapacity::VT_LOG_SIGMA, log_sigma);
+  }
+  void add_rho(double rho) {
+    fbb_.AddElement<double>(ExpressionCapacity::VT_RHO, rho);
+  }
+  explicit ExpressionCapacityBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<ExpressionCapacity> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<ExpressionCapacity>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<ExpressionCapacity> CreateExpressionCapacity(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> targets = 0,
+    ::flatbuffers::Optional<double> log_sigma = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> rho = ::flatbuffers::nullopt) {
+  ExpressionCapacityBuilder builder_(_fbb);
+  if(rho) { builder_.add_rho(*rho); }
+  if(log_sigma) { builder_.add_log_sigma(*log_sigma); }
+  builder_.add_targets(targets);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+struct ExpressionCapacity::Traits {
+  using type = ExpressionCapacity;
+  static auto constexpr Create = CreateExpressionCapacity;
+  static constexpr auto name = "ExpressionCapacity";
+  static constexpr auto fully_qualified_name = "physicell_api.ExpressionCapacity";
+  static constexpr size_t fields_number = 4;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "name",
+    "targets",
+    "log_sigma",
+    "rho"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<ExpressionCapacity> CreateExpressionCapacityDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *targets = nullptr,
+    ::flatbuffers::Optional<double> log_sigma = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> rho = ::flatbuffers::nullopt) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto targets__ = targets ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*targets) : 0;
+  return physicell_api::CreateExpressionCapacity(
+      _fbb,
+      name__,
+      targets__,
+      log_sigma,
+      rho);
+}
+
+::flatbuffers::Offset<ExpressionCapacity> CreateExpressionCapacity(::flatbuffers::FlatBufferBuilder &_fbb, const ExpressionCapacityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+inline ProteinSynthesisT::ProteinSynthesisT(const ProteinSynthesisT &o)
+      : reference_volume_um3(o.reference_volume_um3),
+        capacity_fmol_residues_per_min(o.capacity_fmol_residues_per_min),
+        amino_acid_pool(o.amino_acid_pool),
+        energy_pool(o.energy_pool),
+        spent_energy_pool(o.spent_energy_pool),
+        size_basis(o.size_basis),
+        solid_growth((o.solid_growth) ? new physicell_api::SolidGrowthT(*o.solid_growth) : nullptr) {
+  proteins.reserve(o.proteins.size());
+  for (const auto &proteins_ : o.proteins) { proteins.emplace_back((proteins_) ? new physicell_api::ProteinProductionT(*proteins_) : nullptr); }
+  capacity_regulators.reserve(o.capacity_regulators.size());
+  for (const auto &capacity_regulators_ : o.capacity_regulators) { capacity_regulators.emplace_back((capacity_regulators_) ? new physicell_api::ReactionRegulatorT(*capacity_regulators_) : nullptr); }
+  expression_capacities.reserve(o.expression_capacities.size());
+  for (const auto &expression_capacities_ : o.expression_capacities) { expression_capacities.emplace_back((expression_capacities_) ? new physicell_api::ExpressionCapacityT(*expression_capacities_) : nullptr); }
+}
+
+inline ProteinSynthesisT &ProteinSynthesisT::operator=(ProteinSynthesisT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(reference_volume_um3, o.reference_volume_um3);
+  std::swap(capacity_fmol_residues_per_min, o.capacity_fmol_residues_per_min);
+  std::swap(amino_acid_pool, o.amino_acid_pool);
+  std::swap(energy_pool, o.energy_pool);
+  std::swap(spent_energy_pool, o.spent_energy_pool);
+  std::swap(proteins, o.proteins);
+  std::swap(size_basis, o.size_basis);
+  std::swap(capacity_regulators, o.capacity_regulators);
+  std::swap(solid_growth, o.solid_growth);
+  std::swap(expression_capacities, o.expression_capacities);
+  return *this;
+}
+
+inline ProteinSynthesisT *ProteinSynthesis::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<ProteinSynthesisT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ProteinSynthesis::UnPackTo(ProteinSynthesisT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = reference_volume_um3(); _o->reference_volume_um3 = _e; }
+  { auto _e = capacity_fmol_residues_per_min(); _o->capacity_fmol_residues_per_min = _e; }
+  { auto _e = amino_acid_pool(); if (_e) _o->amino_acid_pool = _e->str(); }
+  { auto _e = energy_pool(); if (_e) _o->energy_pool = _e->str(); }
+  { auto _e = spent_energy_pool(); if (_e) _o->spent_energy_pool = _e->str(); }
+  { auto _e = proteins(); if (_e) { _o->proteins.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->proteins[_i]) { _e->Get(_i)->UnPackTo(_o->proteins[_i].get(), _resolver); } else { _o->proteins[_i] = std::unique_ptr<physicell_api::ProteinProductionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->proteins.resize(0); } }
+  { auto _e = size_basis(); if (_e) _o->size_basis = _e->str(); }
+  { auto _e = capacity_regulators(); if (_e) { _o->capacity_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->capacity_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->capacity_regulators[_i].get(), _resolver); } else { _o->capacity_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->capacity_regulators.resize(0); } }
+  { auto _e = solid_growth(); if (_e) { if(_o->solid_growth) { _e->UnPackTo(_o->solid_growth.get(), _resolver); } else { _o->solid_growth = std::unique_ptr<physicell_api::SolidGrowthT>(_e->UnPack(_resolver)); } } else if (_o->solid_growth) { _o->solid_growth.reset(); } }
+  { auto _e = expression_capacities(); if (_e) { _o->expression_capacities.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->expression_capacities[_i]) { _e->Get(_i)->UnPackTo(_o->expression_capacities[_i].get(), _resolver); } else { _o->expression_capacities[_i] = std::unique_ptr<physicell_api::ExpressionCapacityT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->expression_capacities.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<ProteinSynthesis> CreateProteinSynthesis(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinSynthesisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ProteinSynthesis::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ProteinSynthesis> ProteinSynthesis::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinSynthesisT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ProteinSynthesisT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _reference_volume_um3 = _o->reference_volume_um3;
+  auto _capacity_fmol_residues_per_min = _o->capacity_fmol_residues_per_min;
+  auto _amino_acid_pool = _o->amino_acid_pool.empty() ? 0 : _fbb.CreateString(_o->amino_acid_pool);
+  auto _energy_pool = _o->energy_pool.empty() ? 0 : _fbb.CreateString(_o->energy_pool);
+  auto _spent_energy_pool = _o->spent_energy_pool.empty() ? 0 : _fbb.CreateString(_o->spent_energy_pool);
+  auto _proteins = _o->proteins.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ProteinProduction>> (_o->proteins.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateProteinProduction(*__va->__fbb, __va->__o->proteins[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _size_basis = _o->size_basis.empty() ? 0 : _fbb.CreateString(_o->size_basis);
+  auto _capacity_regulators = _o->capacity_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->capacity_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->capacity_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _solid_growth = _o->solid_growth ? physicell_api::CreateSolidGrowth(_fbb, _o->solid_growth.get(), _rehasher) : 0;
+  auto _expression_capacities = _o->expression_capacities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>> (_o->expression_capacities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateExpressionCapacity(*__va->__fbb, __va->__o->expression_capacities[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return physicell_api::CreateProteinSynthesis(
+      _fbb,
+      _reference_volume_um3,
+      _capacity_fmol_residues_per_min,
+      _amino_acid_pool,
+      _energy_pool,
+      _spent_energy_pool,
+      _proteins,
+      _size_basis,
+      _capacity_regulators,
+      _solid_growth,
+      _expression_capacities);
+}
+
+inline ProteinProductionT::ProteinProductionT(const ProteinProductionT &o)
+      : name(o.name),
+        synthesis_fmol_per_min(o.synthesis_fmol_per_min),
+        residues_per_protein(o.residues_per_protein),
+        energy_per_protein(o.energy_per_protein),
+        half_life_min(o.half_life_min),
+        recycling_fraction(o.recycling_fraction),
+        priority(o.priority),
+        phase(o.phase),
+        generation(o.generation),
+        immature_pool(o.immature_pool),
+        maturation_per_min(o.maturation_per_min),
+        degradation_reactions(o.degradation_reactions),
+        translation_activity((o.translation_activity) ? new physicell_api::TranslationActivityT(*o.translation_activity) : nullptr),
+        counting((o.counting) ? new physicell_api::CountedProteinT(*o.counting) : nullptr) {
+  regulators.reserve(o.regulators.size());
+  for (const auto &regulators_ : o.regulators) { regulators.emplace_back((regulators_) ? new physicell_api::ReactionRegulatorT(*regulators_) : nullptr); }
+  turnover_regulators.reserve(o.turnover_regulators.size());
+  for (const auto &turnover_regulators_ : o.turnover_regulators) { turnover_regulators.emplace_back((turnover_regulators_) ? new physicell_api::ReactionRegulatorT(*turnover_regulators_) : nullptr); }
+}
+
+inline ProteinProductionT &ProteinProductionT::operator=(ProteinProductionT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(name, o.name);
+  std::swap(synthesis_fmol_per_min, o.synthesis_fmol_per_min);
+  std::swap(residues_per_protein, o.residues_per_protein);
+  std::swap(energy_per_protein, o.energy_per_protein);
+  std::swap(half_life_min, o.half_life_min);
+  std::swap(recycling_fraction, o.recycling_fraction);
+  std::swap(priority, o.priority);
+  std::swap(regulators, o.regulators);
+  std::swap(phase, o.phase);
+  std::swap(generation, o.generation);
+  std::swap(turnover_regulators, o.turnover_regulators);
+  std::swap(immature_pool, o.immature_pool);
+  std::swap(maturation_per_min, o.maturation_per_min);
+  std::swap(degradation_reactions, o.degradation_reactions);
+  std::swap(translation_activity, o.translation_activity);
+  std::swap(counting, o.counting);
+  return *this;
+}
+
+inline ProteinProductionT *ProteinProduction::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<ProteinProductionT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ProteinProduction::UnPackTo(ProteinProductionT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = name(); if (_e) _o->name = _e->str(); }
+  { auto _e = synthesis_fmol_per_min(); _o->synthesis_fmol_per_min = _e; }
+  { auto _e = residues_per_protein(); _o->residues_per_protein = _e; }
+  { auto _e = energy_per_protein(); _o->energy_per_protein = _e; }
+  { auto _e = half_life_min(); _o->half_life_min = _e; }
+  { auto _e = recycling_fraction(); _o->recycling_fraction = _e; }
+  { auto _e = priority(); _o->priority = _e; }
+  { auto _e = regulators(); if (_e) { _o->regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->regulators[_i]) { _e->Get(_i)->UnPackTo(_o->regulators[_i].get(), _resolver); } else { _o->regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->regulators.resize(0); } }
+  { auto _e = phase(); _o->phase = _e; }
+  { auto _e = generation(); _o->generation = _e; }
+  { auto _e = turnover_regulators(); if (_e) { _o->turnover_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->turnover_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->turnover_regulators[_i].get(), _resolver); } else { _o->turnover_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->turnover_regulators.resize(0); } }
+  { auto _e = immature_pool(); if (_e) _o->immature_pool = _e->str(); }
+  { auto _e = maturation_per_min(); _o->maturation_per_min = _e; }
+  { auto _e = degradation_reactions(); if (_e) { _o->degradation_reactions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->degradation_reactions[_i] = _e->Get(_i)->str(); } } else { _o->degradation_reactions.resize(0); } }
+  { auto _e = translation_activity(); if (_e) { if(_o->translation_activity) { _e->UnPackTo(_o->translation_activity.get(), _resolver); } else { _o->translation_activity = std::unique_ptr<physicell_api::TranslationActivityT>(_e->UnPack(_resolver)); } } else if (_o->translation_activity) { _o->translation_activity.reset(); } }
+  { auto _e = counting(); if (_e) { if(_o->counting) { _e->UnPackTo(_o->counting.get(), _resolver); } else { _o->counting = std::unique_ptr<physicell_api::CountedProteinT>(_e->UnPack(_resolver)); } } else if (_o->counting) { _o->counting.reset(); } }
+}
+
+inline ::flatbuffers::Offset<ProteinProduction> CreateProteinProduction(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinProductionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ProteinProduction::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ProteinProduction> ProteinProduction::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ProteinProductionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ProteinProductionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
+  auto _synthesis_fmol_per_min = _o->synthesis_fmol_per_min;
+  auto _residues_per_protein = _o->residues_per_protein;
+  auto _energy_per_protein = _o->energy_per_protein;
+  auto _half_life_min = _o->half_life_min;
+  auto _recycling_fraction = _o->recycling_fraction;
+  auto _priority = _o->priority;
+  auto _regulators = _o->regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _phase = _o->phase;
+  auto _generation = _o->generation;
+  auto _turnover_regulators = _o->turnover_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->turnover_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->turnover_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _immature_pool = _o->immature_pool.empty() ? 0 : _fbb.CreateString(_o->immature_pool);
+  auto _maturation_per_min = _o->maturation_per_min;
+  auto _degradation_reactions = _o->degradation_reactions.size() ? _fbb.CreateVectorOfStrings(_o->degradation_reactions) : 0;
+  auto _translation_activity = _o->translation_activity ? physicell_api::CreateTranslationActivity(_fbb, _o->translation_activity.get(), _rehasher) : 0;
+  auto _counting = _o->counting ? physicell_api::CreateCountedProtein(_fbb, _o->counting.get(), _rehasher) : 0;
+  return physicell_api::CreateProteinProduction(
+      _fbb,
+      _name,
+      _synthesis_fmol_per_min,
+      _residues_per_protein,
+      _energy_per_protein,
+      _half_life_min,
+      _recycling_fraction,
+      _priority,
+      _regulators,
+      _phase,
+      _generation,
+      _turnover_regulators,
+      _immature_pool,
+      _maturation_per_min,
+      _degradation_reactions,
+      _translation_activity,
+      _counting);
+}
+
 inline TranslationActivityT *TranslationActivity::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::unique_ptr<TranslationActivityT>(new TranslationActivityT());
+  auto _o = std::make_unique<TranslationActivityT>();
   UnPackTo(_o.get(), _resolver);
   return _o.release();
 }
@@ -218,7 +1279,7 @@ inline ::flatbuffers::Offset<TranslationActivity> TranslationActivity::Pack(::fl
 }
 
 inline CountedProteinT *CountedProtein::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::unique_ptr<CountedProteinT>(new CountedProteinT());
+  auto _o = std::make_unique<CountedProteinT>();
   UnPackTo(_o.get(), _resolver);
   return _o.release();
 }
@@ -241,6 +1302,73 @@ inline ::flatbuffers::Offset<CountedProtein> CountedProtein::Pack(::flatbuffers:
   return physicell_api::CreateCountedProtein(
       _fbb,
       _initial_molecules);
+}
+
+inline SolidGrowthT *SolidGrowth::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<SolidGrowthT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void SolidGrowth::UnPackTo(SolidGrowthT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = proteins(); if (_e) { _o->proteins.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->proteins[_i] = _e->Get(_i)->str(); } } else { _o->proteins.resize(0); } }
+  { auto _e = solid_um3_per_fmol_residue(); _o->solid_um3_per_fmol_residue = _e; }
+  { auto _e = nuclear_fraction(); _o->nuclear_fraction = _e; }
+}
+
+inline ::flatbuffers::Offset<SolidGrowth> CreateSolidGrowth(::flatbuffers::FlatBufferBuilder &_fbb, const SolidGrowthT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return SolidGrowth::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<SolidGrowth> SolidGrowth::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SolidGrowthT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SolidGrowthT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _proteins = _o->proteins.size() ? _fbb.CreateVectorOfStrings(_o->proteins) : 0;
+  auto _solid_um3_per_fmol_residue = _o->solid_um3_per_fmol_residue;
+  auto _nuclear_fraction = _o->nuclear_fraction;
+  return physicell_api::CreateSolidGrowth(
+      _fbb,
+      _proteins,
+      _solid_um3_per_fmol_residue,
+      _nuclear_fraction);
+}
+
+inline ExpressionCapacityT *ExpressionCapacity::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<ExpressionCapacityT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void ExpressionCapacity::UnPackTo(ExpressionCapacityT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = name(); if (_e) _o->name = _e->str(); }
+  { auto _e = targets(); if (_e) { _o->targets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->targets[_i] = _e->Get(_i)->str(); } } else { _o->targets.resize(0); } }
+  { auto _e = log_sigma(); _o->log_sigma = _e; }
+  { auto _e = rho(); _o->rho = _e; }
+}
+
+inline ::flatbuffers::Offset<ExpressionCapacity> CreateExpressionCapacity(::flatbuffers::FlatBufferBuilder &_fbb, const ExpressionCapacityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ExpressionCapacity::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<ExpressionCapacity> ExpressionCapacity::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ExpressionCapacityT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ExpressionCapacityT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
+  auto _targets = _o->targets.size() ? _fbb.CreateVectorOfStrings(_o->targets) : 0;
+  auto _log_sigma = _o->log_sigma;
+  auto _rho = _o->rho;
+  return physicell_api::CreateExpressionCapacity(
+      _fbb,
+      _name,
+      _targets,
+      _log_sigma,
+      _rho);
 }
 
 }  // namespace physicell_api

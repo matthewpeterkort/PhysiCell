@@ -1,0 +1,149 @@
+include "common.fbs";
+include "regulation.fbs";
+include "replication.fbs";
+
+namespace physicell_api;
+
+table IntracellularChemistry {
+  species:[IntracellularSpecies];
+  reactions:[IntracellularReaction];
+  substeps:long = null;
+  replication:Replication;
+  dna_damage:DNADamage;
+  lesion_classes:[LesionClass];
+  molecular_checkpoint:MolecularCheckpoint;
+  intrinsic_apoptosis:IntrinsicApoptosis;
+  record_fluxes:bool = null;
+  division_partition:[DivisionPartition];
+  chromatin:[ChromatinLocus];
+  gene_expression:[GeneExpression];
+  mitosis:Mitosis;
+}
+
+table IntracellularSpecies {
+  name:string;
+  substrate:string;
+  initial_fmol:double = null;
+  inventory:[NumberEntry];
+  compartment:string (allowed: "cell,nucleus,cytoplasm");
+}
+
+table IntracellularReaction {
+  name:string;
+  reactants:[NumberEntry];
+  products:[NumberEntry];
+  law:string (allowed: "constant,first_order,saturation,mass_action,enzyme,permeation");
+  rate:double = null;
+  driver:string;
+  half_mM:double = null;
+  inhibitor:string;
+  catalyst:string;
+  inhibition_half_mM:double = null;
+  area_um2:double = null;
+  external:bool = null;
+  phase:long = null;
+  generation:long = null;
+  cycle_state:string (allowed: "quiescent,cycling");
+  regulators:[ReactionRegulator];
+}
+
+table MolecularCheckpoint {
+  phase:long = null;
+  next_phase:long = null;
+  activity:string;
+  pause_mM:double = null;
+  resume_mM:double = null;
+  commit_mM:double = null;
+  mode:string (allowed: "molecular,gated_clock");
+}
+
+table IntrinsicApoptosis {
+  pore:string;
+  mitochondrial_c:string;
+  cytosolic_c:string;
+  apaf:string;
+  loaded_apaf:string;
+  pro9:string;
+  active9:string;
+  pro3:string;
+  active3:string;
+  mitochondrial_fraction:double = null;
+  cytosolic_fraction:double = null;
+  conductance_um3_per_pore_min:double = null;
+  assembly_per_mM_min:double = null;
+  activation9_per_mM_min:double = null;
+  activation3_per_mM_min:double = null;
+  apaf_subunits:long = null;
+  cleavage_target:string;
+  cleavage_per_mM_min:double = null;
+  mode:string (allowed: "observe,last_site_cleavage");
+  target_sites:long = null;
+  pore_counting:string (allowed: "continuous,whole,stochastic");
+  caspase9_timer:Caspase9Timer;
+}
+
+table Caspase9Timer {
+  released9:string;
+  release_per_min:double = null;
+}
+
+table DivisionPartition {
+  name:string;
+  pools:[string];
+  fraction:double = null;
+  shares:[NumberMap];
+  mode:string (allowed: "fixed_fraction,empirical,binomial");
+  orientation:string (allowed: "random_sister");
+}
+
+table ChromatinLocus {
+  name:string;
+  transcription:[string];
+  initial_accessible:double = null;
+  initial_reversible:double = null;
+  initial_persistent:double = null;
+  write_per_min:double = null;
+  lock_per_min:double = null;
+  reopen_per_min:double = null;
+  erase_per_min:double = null;
+  accessible_output:double = null;
+  reversible_output:double = null;
+  persistent_output:double = null;
+  maintenance:double = null;
+  writer:[ReactionRegulator];
+  eraser:[ReactionRegulator];
+}
+
+table GeneExpression {
+  transcript:string;
+  synthesis:string;
+  decay:string;
+  initial_molecules:long = null;
+  on_rate_per_min:double = null;
+  off_rate_per_min:double = null;
+  initial:string (allowed: "on,off,stationary");
+  daughter:string (allowed: "inherit,stationary");
+  daughter_fraction:double = null;
+}
+
+table Mitosis {
+  phase:long = null;
+  reference_units:long = null;
+  attachment_per_min:double = null;
+  detachment_per_min:double = null;
+  merotelic_probability:double = null;
+  correction_per_min:double = null;
+  nondisjunction_probability:double = null;
+  daughter_gain_probability:double = null;
+  cytokinesis_failure_probability:double = null;
+  attachment_regulators:[ReactionRegulator];
+  merotely_regulators:[ReactionRegulator];
+  correction_regulators:[ReactionRegulator];
+  failure_regulators:[ReactionRegulator];
+  slippage:MitoticSlippage;
+}
+
+table MitoticSlippage {
+  cyclin:string;
+  below_mM:double = null;
+}

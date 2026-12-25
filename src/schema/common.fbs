@@ -1,0 +1,30 @@
+namespace physicell_api;
+
+attribute "allowed";
+attribute "column";
+attribute "mandatory";
+
+table NumberEntry {
+  key:string;
+  value:double = null;
+}
+
+table StringEntry {
+  key:string;
+  value:string;
+}
+
+table NumberMap {
+  entries:[NumberEntry];
+}
+
+table YamlValue {
+  scalar:string;
+  sequence:[YamlValue];
+  mapping:[YamlEntry];
+}
+
+table YamlEntry {
+  key:string;
+  value:YamlValue;
+}

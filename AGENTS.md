@@ -11,6 +11,8 @@ To make the following upstream skills available after cloning or switching branc
 
 ## Source layout
 
+[FlatBuffers schemas](src/schema/README.md) in `src/schema/*.fbs` define the configuration API. Regenerate bindings with `make flatbuffers`.
+
 Use [Where to change the code](docs/engine-architecture.md#where-to-change-the-code) to locate model configuration, cell behavior, field updates, CUDA scheduling, and extension hooks.
 
 ## Fast iteration

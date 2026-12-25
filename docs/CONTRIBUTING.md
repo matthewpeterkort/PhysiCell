@@ -16,6 +16,8 @@ ruff check src/python scripts tests examples
 python scripts/check_links.py
 ```
 
+After editing the [configuration schemas](../src/schema/README.md), run `make flatbuffers`. [The installer](../scripts/install_flatc.sh) finds or installs the [pinned `flatc`](../third_party/flatbuffers/VERSION) for [the generator](../scripts/generate_flatbuffers.py). When `flatc` is available, `make lint` checks for stale generated files.
+
 `make tidy-unused` uses clang-tidy on host sources, the Python binding, and host test sources. CI rejects unused declarations, dead stores, and reads after a move. The check works per translation unit, so it cannot identify an externally visible function with no callers across the program.
 
 Backend compiler rules enable the unused-variable and set-but-unused-variable checks as errors. CUDA passes the flags to its host compiler. The SYCL compiler applies them directly. The existing backend build jobs run these checks.

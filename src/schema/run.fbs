@@ -1,0 +1,125 @@
+include "common.fbs";
+
+namespace physicell_api;
+
+table Domain {
+  x_min:double = null;
+  x_max:double = null;
+  y_min:double = null;
+  y_max:double = null;
+  z_min:double = null;
+  z_max:double = null;
+  dx:double = null;
+  dy:double = null;
+  dz:double = null;
+  use_2D:bool = null;
+}
+
+table Overall {
+  max_time:double = null;
+  dt_diffusion:double = null;
+  dt_mechanics:double = null;
+  dt_phenotype:double = null;
+  time_units:string;
+  space_units:string;
+}
+
+table Options {
+  legacy_random_points_on_sphere_in_divide:bool = null;
+  disable_automated_spring_adhesions:bool = null;
+  virtual_wall_at_domain_edge:bool = null;
+  gpu_mechanics_bin_width:long = null;
+  gpu_spring_degree:long = null;
+  gpu_mechanics_work:string;
+  random_seed:string;
+}
+
+table Save {
+  folder:string;
+  full_data:FullData;
+  SVG:YamlValue;
+  legacy_data:YamlValue;
+}
+
+table FullData {
+  enable:bool = null;
+  interval:double = null;
+  flux_columns:[string];
+  lineage_columns:[string];
+}
+
+table Microenvironment {
+  substrates:[Substrate];
+  options:FieldOptions;
+}
+
+table Substrate {
+  name:string;
+  units:string;
+  ID:long = null;
+  initial_condition:double = null;
+  physical_parameter_set:Physical;
+  Dirichlet_boundary_condition:FixedBoundary;
+  Dirichlet_options:[FixedBoundary];
+}
+
+table Physical {
+  diffusion_coefficient:double = null;
+  decay_rate:double = null;
+}
+
+table FixedBoundary {
+  ID:string;
+  enabled:bool = null;
+  value:double = null;
+}
+
+table FieldOptions {
+  calculate_gradients:bool = null;
+  track_internalized_substrates_in_each_agent:bool = null;
+  initial_condition:ExternalInput;
+  dirichlet_nodes:YamlValue;
+}
+
+table ExternalInput {
+  type:string;
+  folder:string;
+  filename:string;
+  enabled:bool = null;
+}
+
+table MediumEvent {
+  time:double = null;
+  fraction:double = null;
+  concentration:double = null;
+  substrate:string;
+  action:string;
+}
+
+table BoundaryEvent {
+  time:double = null;
+  concentration:double = null;
+  substrate:string;
+  face:string;
+}
+
+table Ruleset {
+  version:double = null;
+  protocol:string;
+  format:string;
+  folder:string;
+  filename:string;
+  csv_data:string;
+  enabled:bool = null;
+}
+
+table UserParameter {
+  type:string;
+  units:string;
+  value:string;
+}
+
+table UserParameterEntry {
+  key:string;
+  value:UserParameter;
+}

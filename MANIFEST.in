@@ -4,6 +4,6 @@ include src/python/README.md
 include src/python/native/pyproject.toml src/python/native/setup.py
 recursive-include src/core *.cpp *.h
 recursive-include src/schema *.fbs *.md
-recursive-include src/generated *.h
+recursive-include src/generated/cpp/physicell_api *.h
 graft third_party/flatbuffers
 include scripts/generate_flatbuffers.py

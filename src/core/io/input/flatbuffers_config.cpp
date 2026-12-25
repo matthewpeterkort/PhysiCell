@@ -1,5 +1,4 @@
 #include "io/input/flatbuffers_config.h"
-#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/primitives/quantities/molecules.h"
 
@@ -25,7 +24,7 @@ bool valid_activity(const physicell_api::TranslationActivityT& activity)
 
 physicell_api::TranslationActivityT translation_activity(Config_Node node, const std::string& protein)
 {
-    node.check_keys(model_fields::TranslationActivity, "translation activity");
+    node.check_keys(physicell_api::TranslationActivity::Traits::field_names, "translation activity");
     physicell_api::TranslationActivityT activity;
     if (node.get("on_rate_per_min"))
         activity.on_rate_per_min = chemistry_input::number(node, "on_rate_per_min");
@@ -40,7 +39,7 @@ physicell_api::TranslationActivityT translation_activity(Config_Node node, const
 
 physicell_api::CountedProteinT counted_protein(Config_Node node)
 {
-    node.check_keys(model_fields::CountedProtein, "counted protein");
+    node.check_keys(physicell_api::CountedProtein::Traits::field_names, "counted protein");
     node.require("initial_molecules");
     physicell_api::CountedProteinT counting;
     counting.initial_molecules = chemistry_input::integer(node, "initial_molecules", 0,

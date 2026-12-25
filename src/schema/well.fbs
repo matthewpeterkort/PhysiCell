@@ -1,0 +1,180 @@
+include "common.fbs";
+
+namespace physicell_api;
+
+table ContactGuidance {
+  strength:double = null;
+}
+
+table CellSpreading {
+  initial_area_um2:double = null;
+  target_area_um2:double = null;
+  relaxation_min:double = null;
+  minimum_height_um:double = null;
+  maximum_height_um:double = null;
+  division:string (allowed: "round,split");
+  detachment:string (allowed: "round,relax");
+  traction:BasalTraction;
+}
+
+table BasalTraction {
+  cell_modulus_kPa:double = null;
+  contractile_strain:double = null;
+  ligand_half_per_um2:double = null;
+  relaxation_min:double = null;
+  initial_pN:string;
+}
+
+table PlateAttachment {
+  initial_gap_um:double = null;
+  initially_attached:bool = null;
+  settling_um_per_min:double = null;
+  attachment_per_min:double = null;
+  detachment_per_min:double = null;
+  division:string (allowed: "inherit,release");
+  death:string (allowed: "retain,release");
+  vertical_mobility:double = null;
+  extrusion:LiveExtrusion;
+}
+
+table LiveExtrusion {
+  initiation_per_min:double = null;
+  pressure_half:double = null;
+  hill:double = null;
+  stroke_um:double = null;
+  speed_um_per_min:double = null;
+}
+
+table WellFluid {
+  initial_ml:double = null;
+  events:[LiquidEvent];
+  layers:long = null;
+  surface_gases:[SurfaceGas];
+  circulation:[LiquidFlow];
+  geometry:WellGeometry;
+  chemistry:ExtracellularChemistry;
+}
+
+table LiquidEvent {
+  time:double = null;
+  withdraw_ml:double = null;
+  evaporate_ml:double = null;
+  add_ml:double = null;
+  fresh_mM:[NumberEntry];
+  return_sample:bool = null;
+  duration_min:double = null;
+  withdrawal_mask:[double];
+  addition_mask:[double];
+  evaporation_mask:[double];
+}
+
+table SurfaceGas {
+  substrate:string;
+  equilibrium_mM:double = null;
+  velocity_um_per_min:double = null;
+}
+
+table LiquidFlow {
+  from_voxel:long = null;
+  to_voxel:long = null;
+  flux_um3_per_min:double = null;
+}
+
+table WellGeometry {
+  shape:string;
+  center_um:[double];
+  radius_um:double = null;
+  depths_um:[double];
+}
+
+table ExtracellularChemistry {
+  substeps:long = null;
+  inventories:[InventoryEntry];
+  binding:[MobileBinding];
+  adsorption:[SurfaceBinding];
+  conversions:[ExtracellularConversion];
+}
+
+table MobileBinding {
+  name:string;
+  solute:string;
+  partner:string;
+  complex:string;
+  association_per_mM_min:double = null;
+  dissociation_per_min:double = null;
+}
+
+table SurfaceBinding {
+  name:string;
+  solute:string;
+  initial_occupancy:double = null;
+  association_per_mM_min:double = null;
+  dissociation_per_min:double = null;
+  loss_per_min:double = null;
+  capacity_fmol:double = null;
+  capacity_fmol_per_um2:double = null;
+  site_weights:[double];
+}
+
+table ExtracellularConversion {
+  name:string;
+  reactant:string;
+  products:[NumberEntry];
+  rate_per_min:double = null;
+}
+
+table BufferModel {
+  acid_field:string;
+  initial_ph:double = null;
+  water_p_kw:double = null;
+  components:[BufferComponent];
+  share_voxel_response:bool = null;
+}
+
+table BufferComponent {
+  name:string;
+  pka:double = null;
+  kind:string (allowed: "closed,open_co2");
+  total_mM:double = null;
+  co2_mM:double = null;
+}
+
+table FiberMatrix {
+  geometry:string;
+}
+
+table PerfusedVessels {
+  geometry:string;
+  exchange:[VesselExchange];
+}
+
+table VesselExchange {
+  substrate:string;
+  blood_concentration:double = null;
+  permeability:double = null;
+}
+
+table CoatingDisk {
+  center_x_um:double = null (mandatory);
+  center_y_um:double = null (mandatory);
+  radius_um:double = null (mandatory);
+  exterior_fraction:double = null (mandatory);
+}
+
+table PlateSurface {
+  stiffness_kPa:double = null;
+  ligand_sites_per_um2:double = null;
+  coating_disk:CoatingDisk;
+}
+
+table PlateWash {
+  time:double = null;
+  remove_suspended:double = null;
+  remove_unbound:double = null;
+  remove_attached:double = null;
+}
+
+table InventoryEntry {
+  key:string;
+  value:[NumberEntry];
+}

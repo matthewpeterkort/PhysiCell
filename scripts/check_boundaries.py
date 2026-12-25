@@ -39,7 +39,10 @@ def includes(root):
             quote, header = match.groups()
             local = os.path.normpath(os.path.join(os.path.dirname(name), header))
             target = local if quote == '"' and local in files else os.path.normpath(header)
-            if target in files:
+            if target.startswith(("physicell_api/", "flatbuffers/")):
+                graph[name][target] = line
+                graph.setdefault(target, {})
+            elif target in files:
                 graph[name][target] = line
             elif name.startswith(PRIMITIVES) and (quote == '"' or header not in MATH_HEADERS):
                 raise ValueError(f"{name}:{line} unexpected primitive dependency {header}")
@@ -47,6 +50,8 @@ def includes(root):
 
 
 def forbidden(owner, target):
+    if target.startswith(("physicell_api/", "flatbuffers/")) and not owner.startswith(HOST_INPUT + HOST_SETUP):
+        return "FlatBuffers configuration is host-only"
     cell_mechanism = owner.startswith(CELL_MECHANISMS) and not owner.startswith(HOST_SETUP + HOST_INPUT + MODEL)
     if owner.startswith(PRIMITIVES):
         if target not in BASE_HEADERS and not target.startswith(PRIMITIVES):

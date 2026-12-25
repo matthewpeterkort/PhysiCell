@@ -2,8 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.check_simulation import violations
-from scripts.generate_config_fields import model_records
+from scripts.check_simulation import model_records, violations
 
 
 def check(source):
@@ -12,11 +11,11 @@ def check(source):
 
 def test_native_reads_use_the_checked_record():
     source = """
-    node.check_keys(model_fields::Outer, "outer");
+    node.check_keys(physicell_api::Outer::Traits::field_names, "outer");
     node.require("rate");
     other.get("time");
     {
-        node.check_keys(model_fields::Inner, "inner");
+        node.check_keys(physicell_api::Inner::Traits::field_names, "inner");
         node.get("time");
         node.require("rate");
     }
@@ -27,14 +26,14 @@ def test_native_reads_use_the_checked_record():
 
 
 def test_reader_matches_generated_fields():
-    source = """node.check_keys(model_fields::LiveExtrusion, "extrusion");
+    source = """node.check_keys(physicell_api::LiveExtrusion::Traits::field_names, "extrusion");
     node.require("initiation_per_min");
     node.get("initiation_per_mim");
-    item.check_keys(model_fields::Missing, "item");
+    item.check_keys(physicell_api::Missing::Traits::field_names, "item");
     """
     assert list(violations(Path("input.cpp"), source, dict(model_records()))) == [
         "input.cpp:3: initiation_per_mim is not a field of LiveExtrusion",
-        "input.cpp:4: unknown model_fields::Missing",
+        "input.cpp:4: unknown physicell_api::Missing",
     ]
 
 
@@ -88,7 +87,7 @@ def test_host_math_and_portable_device_calls():
 
 def test_ignore_comments_and_literals():
     assert not check(r'''
-        node.check_keys(model_fields::Outer, "outer");
+        node.check_keys(physicell_api::Outer::Traits::field_names, "outer");
         // node.get("typo");
         PC_HOST_DEVICE void f() {
             /* } std::sqrt(x); */

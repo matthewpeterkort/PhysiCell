@@ -1,7 +1,7 @@
 #include "well_fluid.h"
 #include "well_geometry.h"
 #include "extracellular_chemistry.h"
-#include "io/input/model_fields.h"
+#include "physicell_api/well_generated.h"
 #include "io/input/yaml_config.h"
 #include "simulation/run/run_settings.h"
 #include "simulation/field/host/microenvironment.h"
@@ -61,7 +61,7 @@ void configure_flow(Config_Node links, BioFVM::fluid_program& program, std::size
     std::map<unsigned int, region> regions;
     for (const auto link : links.items())
     {
-        link.check_keys(model_fields::LiquidFlow, "well_fluid");
+        link.check_keys(physicell_api::LiquidFlow::Traits::field_names, "well_fluid");
         const auto source = link.require("from_voxel").as_size();
         const auto target = link.require("to_voxel").as_size();
         const auto flux = link.require("flux_um3_per_min").as_double();
@@ -90,7 +90,7 @@ void configure_flow(Config_Node links, BioFVM::fluid_program& program, std::size
 void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, const PhysiCell_Settings& settings)
 {
     if (!node) return;
-    node.check_keys(model_fields::WellFluid, "well_fluid");
+    node.check_keys(physicell_api::WellFluid::Traits::field_names, "well_fluid");
     if (!field.options.simulate_2D || !field.options.medium_schedule.empty() ||
         !field.options.fixed_faces.empty() || settings.time_units != "min" ||
         (settings.space_units != "micron" && settings.space_units != "um" && settings.space_units != "µm"))
@@ -105,7 +105,7 @@ void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, con
         throw std::invalid_argument("well_fluid layer count differs from the mesh");
     for (const auto entry : node.get("surface_gases").items())
     {
-        entry.check_keys(model_fields::SurfaceGas, "well_fluid");
+        entry.check_keys(physicell_api::SurfaceGas::Traits::field_names, "well_fluid");
         const auto field_id = field.find_density_index(entry.require("substrate").as_string());
         if (field_id < 0 || std::any_of(program.gases.begin(), program.gases.end(),
             [field_id](const auto& item) { return item.substrate == static_cast<unsigned int>(field_id); }))
@@ -123,7 +123,7 @@ void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, con
     double current = amount;
     for (const auto row : node.require("events").items())
     {
-        row.check_keys(model_fields::LiquidEvent, "well_fluid");
+        row.check_keys(physicell_api::LiquidEvent::Traits::field_names, "well_fluid");
         const double time = row.require("time").as_double();
         const auto step = std::round(time / dt);
         if (time < 0 || time > settings.max_time || !std::isfinite(step) || std::abs(time / dt - step) > 1e-7 ||

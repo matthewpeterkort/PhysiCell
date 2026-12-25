@@ -133,13 +133,13 @@ python3 -m venv .venv
 .venv/bin/python -c 'from physicell import Snapshot'
 ```
 
-The install includes NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
+The install includes FlatBuffers, NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
 
 The base package supports model authoring and snapshot analysis. Simulation also requires a native backend. The [wheel workflow](../.github/workflows/wheels.yml) builds three distributions from the same source revision. All three use the same `import physicell` interface.
 
 | Python requirement | What it installs | System requirements |
 | --- | --- | --- |
-| `physicell` | Python interface, NumPy and PyYAML | Python 3.10 or newer |
+| `physicell` | Python interface, FlatBuffers, NumPy and PyYAML | Python 3.10 or newer |
 | `physicell[cuda]` | Base package and `physicell-cuda` | NVIDIA driver compatible with CUDA 13.0.2 |
 | `physicell[xpu]` | Base package, `physicell-xpu` and Intel SYCL runtime | Intel GPU driver and Level Zero |
 
@@ -212,7 +212,9 @@ For nutrient uptake, configure `Metabolism` with a `MichaelisMenten` value for e
 
 The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
 
-Use a new output directory for each simulation. The directory contains `model.yaml` with the settings passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved YAML records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint.
+Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Python checkpoints now fingerprint the packed bytes. Resume older YAML-based runs with their original inputs and runner.
+
+To inspect a saved run, use `Model.from_object(physicell_api.ModelT.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
 
 For a native YAML model with cycle gates, hypoxia memory, lineage, fiber guidance and perfused vessels, see the [coupled tumor biology example](../examples/tumor_biology/README.md).
 

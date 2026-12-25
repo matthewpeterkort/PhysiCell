@@ -1,5 +1,5 @@
 #include "extracellular_chemistry.h"
-#include "io/input/model_fields.h"
+#include "physicell_api/well_generated.h"
 #include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
 
@@ -72,7 +72,7 @@ void append_capacity(Config_Node row, const BioFVM::fluid_program& fluid,
 void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironment& field)
 {
     if (!node) return;
-    node.check_keys(model_fields::ExtracellularChemistry, "extracellular chemistry");
+    node.check_keys(physicell_api::ExtracellularChemistry::Traits::field_names, "extracellular chemistry");
     auto& fluid = field.options.fluid;
     auto& out = fluid.chemistry;
     const auto substeps = node.require("substeps").as_int();
@@ -110,7 +110,7 @@ void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironmen
     };
     for (const auto row : node.get("binding").items())
     {
-        row.check_keys(model_fields::MobileBinding, "extracellular chemistry");
+        row.check_keys(physicell_api::MobileBinding::Traits::field_names, "extracellular chemistry");
         const auto a = find(row.require("solute").as_string());
         const auto b = find(row.require("partner").as_string());
         const auto c = find(row.require("complex").as_string());
@@ -124,7 +124,7 @@ void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironmen
     }
     for (const auto row : node.get("conversions").items())
     {
-        row.check_keys(model_fields::ExtracellularConversion, "extracellular chemistry");
+        row.check_keys(physicell_api::ExtracellularConversion::Traits::field_names, "extracellular chemistry");
         const auto source = find(row.require("reactant").as_string());
         const auto start = out.products.size();
         inventory formed;
@@ -143,7 +143,7 @@ void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironmen
     }
     for (const auto row : node.get("adsorption").items())
     {
-        row.check_keys(model_fields::SurfaceBinding, "extracellular chemistry");
+        row.check_keys(physicell_api::SurfaceBinding::Traits::field_names, "extracellular chemistry");
         append_capacity(row, fluid, plane, out);
         out.adsorption.push_back({find(row.require("solute").as_string()), nonnegative(row, "association_per_mM_min"),
                                   nonnegative(row, "dissociation_per_min"), nonnegative(row, "loss_per_min")});

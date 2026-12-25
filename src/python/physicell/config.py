@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import fields
 from math import isfinite
 from os import PathLike
 from typing import Any, Literal
 
+import physicell_api as api
+
+from . import messages
+from ._records import record
 from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
 from .chemistry import IntracellularChemistry
 from .plate import CellSpreading, PlateAttachment
@@ -24,14 +28,37 @@ _CYCLE_MODELS = {
 }
 
 
-def _specified(config: Any) -> dict[str, Any]:
-    return {
-        item.name: value for item in fields(config)
-        if (value := getattr(config, item.name)) is not None
-    }
+_CYCLE_NAMES = {code: name for name, (code, _) in _CYCLE_MODELS.items()}
+_DEATH_CODES = {"apoptosis": 100, "necrosis": 101}
+_DEATH_NAMES = {code: name for name, code in _DEATH_CODES.items()}
 
 
-@dataclass(kw_only=True)
+def _validate_phases(transitions, durations):
+    starts = {row.start_index for row in transitions or ()}
+    overlap = starts & {row.index for row in durations or ()}
+    if overlap:
+        raise ValueError(f"Specify a rate or duration for each phase. Both were supplied for {sorted(overlap)}.")
+
+
+def _division(values):
+    return api.DivisionProbabilitiesT(enabled=bool(values), probabilities=[
+        api.NamedRateT(name=name, value=value) for name, value in values.items()
+    ])
+
+
+def _probabilities(division):
+    return {row.name: row.value for row in division.probabilities}
+
+
+def _sensitivities(values):
+    return [api.SensitivityT(substrate=name, value=value) for name, value in values.items()]
+
+
+def _affinities(values):
+    return [api.AdhesionAffinityT(name=name, value=value) for name, value in values.items()]
+
+
+@record(api.PhaseTransitionT, frozen=False, rate="value")
 class PhaseTransition:
     """Set a transition rate between two phase indices."""
 
@@ -40,12 +67,8 @@ class PhaseTransition:
     rate: float
     fixed_duration: bool = False
 
-    def _settings(self) -> dict[str, Any]:
-        return {"start_index": self.start_index, "end_index": self.end_index,
-                "value": self.rate, "fixed_duration": self.fixed_duration}
 
-
-@dataclass(kw_only=True)
+@record(api.PhaseDurationT, frozen=False, duration="value")
 class PhaseDuration:
     """Set a phase duration, or its mean for a stochastic phase."""
 
@@ -63,29 +86,10 @@ class PhaseDuration:
             if not isfinite(self.duration) or self.duration <= 0:
                 raise ValueError("Erlang mean duration must be finite and positive")
 
-    def _settings(self) -> dict[str, Any]:
-        settings = {"index": self.index, "value": self.duration, "fixed_duration": self.fixed_duration}
-        if self.erlang_stages is not None:
-            settings["erlang_stages"] = self.erlang_stages
-        return settings
 
-
-def _phases(
-    transitions: Sequence[PhaseTransition] | None, durations: Sequence[PhaseDuration] | None
-) -> dict[str, Any]:
-    if transitions is not None and durations is not None:
-        overlap = {transition.start_index for transition in transitions} & {duration.index for duration in durations}
-        if overlap:
-            raise ValueError(f"Specify a rate or duration for each phase. Both were supplied for {sorted(overlap)}.")
-    settings = {}
-    if transitions is not None:
-        settings["phase_transition_rates"] = [transition._settings() for transition in transitions]
-    if durations is not None:
-        settings["phase_durations"] = [duration._settings() for duration in durations]
-    return settings
-
-
-@dataclass(kw_only=True)
+@record(api.CycleT, frozen=False, model=("code", lambda name: _CYCLE_MODELS[name][0], lambda code: _CYCLE_NAMES[code]),
+        transitions="phase_transition_rates", durations="phase_durations",
+        asymmetric_division=("standard_asymmetric_division", _division, _probabilities))
 class Cycle:
     """Select a cell cycle and optionally customize its transitions."""
 
@@ -97,25 +101,11 @@ class Cycle:
     initial_phase: int | None = None
     initial_elapsed: float | None = None
 
-    def _settings(self) -> dict[str, Any]:
-        settings = _phases(self.transitions, self.durations)
-        settings["code"] = _CYCLE_MODELS[self.model][0]
-        if self.initial_phase is not None:
-            settings["initial_phase"] = self.initial_phase
-        if self.initial_elapsed is not None:
-            settings["initial_elapsed"] = self.initial_elapsed
-        if self.asymmetric_division is not None:
-            settings["standard_asymmetric_division"] = {
-                "enabled": bool(self.asymmetric_division),
-                "probabilities": [
-                    {"name": name, "value": probability}
-                    for name, probability in self.asymmetric_division.items()
-                ],
-            }
-        return settings
+    def __post_init__(self):
+        _validate_phases(self.transitions, self.durations)
 
 
-@dataclass(kw_only=True)
+@record(api.DeathParametersT, frozen=False)
 class DeathParameters:
     """Volume, calcification, and rupture settings during cell death."""
 
@@ -127,7 +117,8 @@ class DeathParameters:
     relative_rupture_volume: float | None = None
 
 
-@dataclass(kw_only=True)
+@record(api.DeathT, frozen=False, model=("code", _DEATH_CODES.__getitem__, _DEATH_NAMES.__getitem__),
+        rate="death_rate", transitions="phase_transition_rates", durations="phase_durations")
 class DeathModel:
     """Configure apoptosis or necrosis for a cell type."""
 
@@ -137,15 +128,11 @@ class DeathModel:
     durations: Sequence[PhaseDuration] | None = None
     parameters: DeathParameters | None = None
 
-    def _settings(self) -> dict[str, Any]:
-        settings = _phases(self.transitions, self.durations)
-        settings.update(code={"apoptosis": 100, "necrosis": 101}[self.model], death_rate=self.rate)
-        if self.parameters is not None:
-            settings["parameters"] = _specified(self.parameters)
-        return settings
+    def __post_init__(self):
+        _validate_phases(self.transitions, self.durations)
 
 
-@dataclass(kw_only=True)
+@record(api.ChemotaxisT, frozen=False)
 class Chemotaxis:
     """Bias migration along or against a single substrate gradient."""
 
@@ -154,7 +141,8 @@ class Chemotaxis:
     enabled: bool = True
 
 
-@dataclass(kw_only=True)
+@record(api.AdvancedChemotaxisT, frozen=False,
+        sensitivities=("chemotactic_sensitivities", _sensitivities, lambda rows: {r.substrate: r.value for r in rows}))
 class AdvancedChemotaxis:
     """Bias migration using weighted gradients from multiple substrates."""
 
@@ -162,15 +150,9 @@ class AdvancedChemotaxis:
     normalize_each_gradient: bool | None = None
     enabled: bool = True
 
-    def _settings(self) -> dict[str, Any]:
-        settings = _specified(self)
-        settings["chemotactic_sensitivities"] = [
-            {"substrate": name, "value": weight} for name, weight in settings.pop("sensitivities").items()
-        ]
-        return settings
 
-
-@dataclass(kw_only=True)
+@record(api.MotilityT, frozen=False, enabled="options.enabled", use_2d="options.use_2D",
+        chemotaxis="options.chemotaxis", advanced_chemotaxis="options.advanced_chemotaxis")
 class Motility:
     """Configure migration speed, persistence, and bias."""
 
@@ -182,24 +164,12 @@ class Motility:
     chemotaxis: Chemotaxis | None = None
     advanced_chemotaxis: AdvancedChemotaxis | None = None
 
-    def _settings(self) -> dict[str, Any]:
+    def __post_init__(self):
         if self.chemotaxis is not None and self.advanced_chemotaxis is not None:
             raise ValueError("Select either chemotaxis or advanced_chemotaxis")
-        settings = _specified(self)
-        options = {}
-        for field_name, yaml_key in (("enabled", "enabled"), ("use_2d", "use_2D")):
-            if field_name in settings:
-                options[yaml_key] = settings.pop(field_name)
-        if self.chemotaxis is not None:
-            options["chemotaxis"] = _specified(settings.pop("chemotaxis"))
-        if self.advanced_chemotaxis is not None:
-            options["advanced_chemotaxis"] = settings.pop("advanced_chemotaxis")._settings()
-        if options:
-            settings["options"] = options
-        return settings
 
 
-@dataclass(kw_only=True)
+@record(api.CellVolumeT, frozen=False)
 class Volume:
     """Configure initial cell volumes and live-cell volume dynamics."""
 
@@ -214,7 +184,42 @@ class Volume:
     calcification_rate: float | None = None
 
 
-@dataclass(kw_only=True)
+def _distance(name):
+    """Equilibrium overrides share Mechanics.options with legacy YAML options."""
+    parents = ("options", f"set_{name}")
+    key = "value"
+
+    def get(record):
+        if "_object" not in vars(record):
+            return vars(record)[name]
+        value = messages.Settings(record._object)
+        for part in parents:
+            value = value.get(part, {})
+        result = value.get(key)
+        return float(result) if result is not None else None
+
+    def set_value(record, value):
+        if "_object" not in vars(record):
+            vars(record)[name] = value
+            return
+        target = messages.Settings(record._object)
+        for part in parents:
+            if value is None and part not in target:
+                return
+            target = target.setdefault(part, {})
+        if value is None:
+            target.pop(key, None)
+        else:
+            target[key] = value
+        target["enabled"] = value is not None
+
+    return property(get, set_value)
+
+
+@record(api.MechanicsT, frozen=False,
+        cell_adhesion_affinities=("cell_adhesion_affinities", _affinities, lambda rows: {r.name: r.value for r in rows}),
+        absolute_equilibrium_distance=_distance("absolute_equilibrium_distance"),
+        relative_equilibrium_distance=_distance("relative_equilibrium_distance"))
 class Mechanics:
     """Configure cell forces, adhesion affinities, and automatic springs."""
 
@@ -229,32 +234,20 @@ class Mechanics:
     relative_equilibrium_distance: float | None = None
     absolute_equilibrium_distance: float | None = None
 
-    def _settings(self) -> dict[str, Any]:
+    def __post_init__(self):
         if sum(value is not None for value in (
             self.cell_cell_adhesion_strength, self.relative_equilibrium_distance, self.absolute_equilibrium_distance
         )) > 1:
             raise ValueError("Specify adhesion strength or one equilibrium distance")
-        settings = _specified(self)
-        if any(value is not None for value in (
-            self.cell_cell_adhesion_strength, self.relative_equilibrium_distance, self.absolute_equilibrium_distance
-        )):
-            settings["options"] = {
-                f"set_{key}": {"enabled": False} if value is None else {"enabled": True, "value": value}
-                for key, value in (
-                    ("relative_equilibrium_distance", self.relative_equilibrium_distance),
-                    ("absolute_equilibrium_distance", self.absolute_equilibrium_distance),
-                )
-            }
-            settings.pop("relative_equilibrium_distance", None)
-            settings.pop("absolute_equilibrium_distance", None)
-        if self.cell_adhesion_affinities is not None:
-            settings["cell_adhesion_affinities"] = [
-                {"name": name, "value": affinity} for name, affinity in self.cell_adhesion_affinities.items()
-            ]
-        return settings
+
+    def _bound(self):
+        if self._object.options or self.cell_cell_adhesion_strength is not None:
+            options = messages.Settings(self._object).setdefault("options", {})
+            for mode in ("absolute", "relative"):
+                options.setdefault(f"set_{mode}_equilibrium_distance", {"enabled": False})
 
 
-@dataclass(kw_only=True)
+@record(api.SecretionT, frozen=False)
 class Secretion:
     """Set secretion, uptake, and net export for a named substrate."""
 
@@ -265,7 +258,7 @@ class Secretion:
     net_export_rate: float | None = None
 
 
-@dataclass(kw_only=True)
+@record(api.PhenotypeT, frozen=False)
 class Phenotype:
     """Describe how a cell type divides, dies, moves, and interacts with fields."""
 
@@ -284,23 +277,8 @@ class Phenotype:
     plate_attachment: PlateAttachment | None = None
     spreading: CellSpreading | None = None
 
-    def _settings(self) -> dict[str, Any]:
-        settings = _specified(self)
-        for key in ("cycle", "motility", "mechanics", "metabolism", "growth", "intracellular_chemistry",
-                    "protein_synthesis", "spreading", "plate_attachment"):
-            if key in settings:
-                settings[key] = settings[key]._settings()
-        if self.death is not None:
-            settings["death"] = [model._settings() for model in self.death]
-        for key in ("volume", "adaptation", "matrix_response"):
-            if key in settings:
-                settings[key] = _specified(settings[key])
-        if self.secretion is not None:
-            settings["secretion"] = [_specified(substrate) for substrate in self.secretion]
-        return settings
 
-
-@dataclass(frozen=True)
+@record(api.CellPositionsT, kw_only=False)
 class InlinePositions:
     """Starting cell positions and per-cell state in native CSV column order."""
 
@@ -311,13 +289,53 @@ class InlinePositions:
             raise ValueError("Inline positions require nonempty CSV text")
 
 
-@dataclass(kw_only=True)
 class InitialConditions:
-    """Set the generated cell count per type and optionally load a positions CSV."""
+    """A starting population spans Model.user_parameters and Model.initial_conditions."""
 
-    cells_per_type: int | None = None
-    positions: str | PathLike[str] | InlinePositions | CellPlate | None = None
-    load_positions: bool | None = None
+    def __init__(self, *, cells_per_type: int | None = None,
+                 positions: str | PathLike[str] | InlinePositions | CellPlate | None = None,
+                 load_positions: bool | None = None):
+        self._object = api.ModelT()
+        if cells_per_type is not None:
+            self._object.userParameters = [api.UserParameterEntryT(
+                key="number_of_cells", value=api.UserParameterT(type="int", value=str(cells_per_type))
+            )]
+        if positions is not None or load_positions is not None:
+            source = api.CellPositionsT(enabled=load_positions)
+            if isinstance(positions, CellPlate):
+                plate = positions.to_object()
+                source.cells, source.defaults = plate.cells, plate.defaults
+            elif isinstance(positions, InlinePositions):
+                source.type, source.csvData = "csv", positions.csv_data
+            elif positions is not None:
+                source.type, source.filename = "csv", str(positions)
+            self._object.initialConditions = api.InitialConditionsT(cellPositions=source)
+
+    def to_object(self):
+        return self._object
+
+    @property
+    def cells_per_type(self):
+        if self._object.userParameters:
+            return int(self._object.userParameters[0].value.value)
+        return None
+
+    @property
+    def load_positions(self):
+        if self._object.initialConditions:
+            return self._object.initialConditions.cellPositions.enabled
+        return None
+
+    @property
+    def positions(self):
+        if not self._object.initialConditions:
+            return None
+        source = self._object.initialConditions.cellPositions
+        if source.cells is not None:
+            return CellPlate._wrap(api.PlateT(cells=source.cells, defaults=source.defaults))
+        if source.csvData is not None:
+            return InlinePositions._wrap(source)
+        return source.filename
 
 
 def _number_fields(config_type, settings, *, omit=(), integers=()):

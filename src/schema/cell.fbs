@@ -1,0 +1,209 @@
+include "chemistry.fbs";
+include "common.fbs";
+include "expression.fbs";
+include "metabolism.fbs";
+include "well.fbs";
+
+namespace physicell_api;
+
+table CellDefinition {
+  name:string;
+  parent_type:string;
+  ID:long = null;
+  phenotype:Phenotype;
+  custom_data:[CustomDatumEntry];
+  initial_parameter_distributions:ParameterDistributions;
+}
+
+table Phenotype {
+  intracellular_chemistry:IntracellularChemistry;
+  metabolism:Metabolism;
+  protein_synthesis:ProteinSynthesis;
+  volume:CellVolume;
+  cycle:Cycle;
+  death:[Death];
+  secretion:[Secretion];
+  motility:Motility;
+  mechanics:Mechanics;
+  cell_interactions:CellInteractions;
+  cell_transformations:CellTransformations;
+  cell_integrity:CellIntegrity;
+  plate_attachment:PlateAttachment;
+  spreading:CellSpreading;
+  growth:GrowthControl;
+  adaptation:HypoxiaResponse;
+  matrix_response:ContactGuidance;
+}
+
+table CellVolume {
+  total:double = null;
+  nuclear:double = null;
+  fluid_fraction:double = null;
+  fluid_change_rate:double = null;
+  cytoplasmic_biomass_change_rate:double = null;
+  nuclear_biomass_change_rate:double = null;
+  calcified_fraction:double = null;
+  calcification_rate:double = null;
+  relative_rupture_volume:double = null;
+}
+
+table Cycle {
+  code:long = null;
+  initial_phase:long = null;
+  name:string;
+  phase_transition_rates:[PhaseTransition];
+  phase_durations:[PhaseDuration];
+  standard_asymmetric_division:DivisionProbabilities;
+  initial_elapsed:double = null;
+}
+
+table Mechanics {
+  attachment_elastic_constant:double = null;
+  attachment_rate:double = null;
+  cell_BM_adhesion_strength:double = null;
+  cell_BM_repulsion_strength:double = null;
+  cell_cell_adhesion_strength:double = null;
+  cell_cell_repulsion_strength:double = null;
+  detachment_rate:double = null;
+  relative_maximum_adhesion_distance:double = null;
+  maximum_number_of_attachments:long = null;
+  cell_adhesion_affinities:[AdhesionAffinity];
+  options:YamlValue;
+}
+
+table Chemotaxis {
+  direction:long = null;
+  substrate:string;
+  enabled:bool = null;
+}
+
+table AdvancedChemotaxis {
+  enabled:bool = null;
+  normalize_each_gradient:bool = null;
+  chemotactic_sensitivities:[Sensitivity];
+}
+
+table MotilityOptions {
+  enabled:bool = null;
+  use_2D:bool = null;
+  chemotaxis:Chemotaxis;
+  advanced_chemotaxis:AdvancedChemotaxis;
+}
+
+table Motility {
+  speed:double = null;
+  persistence_time:double = null;
+  migration_bias:double = null;
+  options:MotilityOptions;
+}
+
+table NamedRate {
+  value:double = null;
+  name:string;
+}
+
+table Secretion {
+  secretion_rate:double = null;
+  secretion_target:double = null;
+  uptake_rate:double = null;
+  net_export_rate:double = null;
+  name:string;
+}
+
+table CellInteractions {
+  dead_phagocytosis_rate:double = null;
+  apoptotic_phagocytosis_rate:double = null;
+  necrotic_phagocytosis_rate:double = null;
+  other_dead_phagocytosis_rate:double = null;
+  attack_damage_rate:double = null;
+  attack_duration:double = null;
+  live_phagocytosis_rates:[NamedRate];
+  attack_rates:[NamedRate];
+  fusion_rates:[NamedRate];
+}
+
+table PhaseTransition {
+  value:double = null;
+  start_index:long = null;
+  end_index:long = null;
+  fixed_duration:bool = null;
+}
+
+table PhaseDuration {
+  value:double = null;
+  index:long = null;
+  erlang_stages:long = null;
+  fixed_duration:bool = null;
+}
+
+table DivisionProbabilities {
+  enabled:bool = null;
+  probabilities:[NamedRate];
+}
+
+table DeathParameters {
+  unlysed_fluid_change_rate:double = null;
+  lysed_fluid_change_rate:double = null;
+  cytoplasmic_biomass_change_rate:double = null;
+  nuclear_biomass_change_rate:double = null;
+  calcification_rate:double = null;
+  relative_rupture_volume:double = null;
+}
+
+table Death {
+  death_rate:double = null;
+  code:long = null;
+  name:string;
+  parameters:DeathParameters;
+  phase_transition_rates:[PhaseTransition];
+  transition_rates:[PhaseTransition];
+  phase_durations:[PhaseDuration];
+}
+
+table Distribution {
+  min:double = null;
+  max:double = null;
+  mu:double = null;
+  sigma:double = null;
+  lower_bound:double = null;
+  upper_bound:double = null;
+  behavior:string;
+  type:string;
+  enabled:bool = null;
+  check_base:bool = null;
+}
+
+table CustomDatum {
+  units:string;
+  conserved:bool = null;
+  value:string;
+}
+
+table CustomDatumEntry {
+  key:string;
+  value:CustomDatum;
+}
+
+table ParameterDistributions {
+  enabled:bool = null;
+  distributions:[Distribution];
+}
+
+table CellTransformations {
+  transformation_rates:[NamedRate];
+}
+
+table CellIntegrity {
+  damage_rate:double = null;
+  damage_repair_rate:double = null;
+}
+
+table AdhesionAffinity {
+  value:double = null;
+  name:string;
+}
+
+table Sensitivity {
+  value:double = null;
+  substrate:string;
+}

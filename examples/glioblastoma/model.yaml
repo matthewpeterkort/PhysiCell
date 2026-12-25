@@ -1,4 +1,3 @@
-# yaml-language-server: $schema=../../src/python/physicell/schemas/model-v1.schema.json
 # Synthetic built-in attack demo using the PBT025-inspired tissue and dosing inputs.
 # Attack, apoptosis and oxygen-response coefficients are illustrative, not fitted.
 cell_rules:

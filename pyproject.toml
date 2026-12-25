@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Agent-based tissue simulation with PhysiCell and Kokkos"
 readme = "src/python/README.md"
 requires-python = ">=3.10"
-dependencies = ["flatbuffers>=26.12.11", "jsonschema>=3.2", "numpy>=1.24", "PyYAML>=6"]
+dependencies = ["flatbuffers>=26.12.11", "numpy>=1.24", "PyYAML>=6"]
 
 [project.optional-dependencies]
 cuda = ["physicell-cuda==0.1.0"]
@@ -36,6 +36,7 @@ target-version = "py310"
 select = ["E4", "E7", "E9", "F", "I", "UP"]
 
 [tool.setuptools]
+include-package-data = false
 package-dir = {"" = "src/python"}
 
 [tool.setuptools.packages.find]
@@ -44,5 +45,4 @@ namespaces = false
 include = ["physicell", "physicell.*", "physicell_api"]
 
 [tool.setuptools.package-data]
-physicell = ["schemas/*.json"]
 physicell_api = ["py.typed"]

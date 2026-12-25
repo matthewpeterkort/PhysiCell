@@ -1,0 +1,65 @@
+include "cell.fbs";
+include "common.fbs";
+include "plate.fbs";
+include "run.fbs";
+include "well.fbs";
+
+namespace physicell_api;
+
+table FiniteVoronoi {
+  radius_um:double = null (mandatory);
+  preferred_height_um:double = null (mandatory);
+  area_modulus_pN_per_um3:double = null (mandatory);
+  perimeter_modulus_pN_per_um:double = null (mandatory);
+  preferred_shape_index:double = null (mandatory);
+  drag_pN_min_per_um:double = null (mandatory);
+  alignment_per_min:double = null (mandatory);
+  edge_propulsion_fraction:double = null;
+  normal_drag_pN_min_per_um:double = null;
+  basal_fibers:BasalFibers;
+  area_tension_pN_per_um:double = null;
+  anchorage:SheetAnchorage;
+}
+
+table SheetAnchorage {
+  half_area_um2:double = null (mandatory);
+  area_hill:double = null (mandatory);
+  crowded_drag_ratio:double = null (mandatory);
+  edge_drag_ratio:double = null (mandatory);
+}
+
+table BasalFibers {
+  half_area_um2:double = null (mandatory);
+  area_hill:double = null (mandatory);
+  basal_fraction:double = null (mandatory);
+  polar_fraction:double = null (mandatory);
+  aligned_fraction:double = null (mandatory);
+}
+
+table Model {
+  domain:Domain;
+  overall:Overall;
+  options:Options;
+  save:Save;
+  microenvironment_setup:Microenvironment;
+  initial_conditions:InitialConditions;
+  cell_definitions:[CellDefinition];
+  user_parameters:[UserParameterEntry];
+  buffer_model:BufferModel;
+  matrix:FiberMatrix;
+  vascular_supply:PerfusedVessels;
+  plate_surface:PlateSurface;
+  finite_voronoi:FiniteVoronoi;
+  cell_rules:[Ruleset];
+  cell_insertions:[Insertion];
+  medium_schedule:[MediumEvent];
+  boundary_schedule:[BoundaryEvent];
+  plate_washes:[PlateWash];
+  well_fluid:WellFluid;
+  track_lineage:bool = null;
+  track_medium:bool = null;
+  custom_metadata:YamlValue;
+  settings:YamlValue;
+}
+
+root_type Model;

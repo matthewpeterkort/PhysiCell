@@ -4,7 +4,13 @@ import re
 import sys
 from pathlib import Path
 
-from scripts.generate_config_fields import ROOT, model_records
+from scripts.generate_flatbuffers import ROOT, read_contract
+
+
+def model_records():
+    tables, *_ = read_contract()
+    return tables.items()
+
 
 MATH = r"(?:sqrt|pow|exp|expm1|log|log1p|sin|cos|tan|fabs|fmin|fmax)"
 
@@ -12,7 +18,7 @@ MATH = r"(?:sqrt|pow|exp|expm1|log|log1p|sin|cos|tan|fabs|fmin|fmax)"
 TOKEN = re.compile(
     r'//[^\n]*|/\*[\s\S]*?\*/|R"(?P<delimiter>\w*)\([\s\S]*?\)(?P=delimiter)"'
     r'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|[{};]'''
-    r'|\b(?P<node>\w+)\s*\.\s*(?:check_keys\s*\(\s*model_fields::(?P<record>\w+)'
+    r'|\b(?P<node>\w+)\s*\.\s*(?:check_keys\s*\(\s*physicell_api::(?P<record>\w+)::Traits::field_names'
     r'|(?:get|require)\s*\(\s*"(?P<key>\w+)")'
     r'|\b(?P<device>PC_HOST_DEVICE|KOKKOS_(?:LAMBDA|(?:INLINE_|FORCEINLINE_)?FUNCTION))\b'
     rf'|\b(?P<math>std\s*::\s*{MATH}f?|{MATH}f)\s*\('
@@ -53,7 +59,7 @@ def violations(path: Path, source, records):
         elif record := match["record"]:
             scopes[-1][match["node"]] = record
             if record not in records:
-                reason = f"unknown model_fields::{record}"
+                reason = f"unknown physicell_api::{record}"
         elif key := match["key"]:
             # Only associate reads on the same receiver in the same lexical block.
             record = scopes[-1].get(match["node"])

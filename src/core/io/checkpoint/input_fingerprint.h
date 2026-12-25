@@ -7,8 +7,8 @@
 
 namespace PhysiCell::checkpoint
 {
-// Record timestamps before the loaders read their inputs. Only checkpoint
-// users pay to hash input bytes.
+// Hash the borrowed model immediately. Record file timestamps before loading
+// and defer reading external files for the digest until a checkpoint needs it.
 class Inputs
 {
     struct Source
@@ -17,10 +17,16 @@ class Inputs
         std::filesystem::file_time_type modified;
         std::string record;
     };
+    Digest model;
     std::vector<Source> files;
     std::optional<std::uint64_t> signature;
 
   public:
+    void add_model(std::span<const std::uint8_t> bytes)
+    {
+        model.update(std::as_bytes(bytes));
+    }
+
     void add(const std::filesystem::path& path, std::string_view record = {})
     {
         std::error_code error;
@@ -32,7 +38,7 @@ class Inputs
     {
         if (!signature)
         {
-            Digest digest;
+            auto digest = model;
             for (const auto& input : files)
             {
                 digest.include(input.path);

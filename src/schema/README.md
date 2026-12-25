@@ -1,12 +1,17 @@
-# Expression bindings
+# Configuration contracts
 
-[expression.fbs](expression.fbs) defines two independent tables in the `physicell_api` namespace. The caller selects the table for each buffer. C++ uses `flatbuffers::GetRoot<Table>` and Python uses `Table.GetRootAs`. The generated object types have a `T` suffix in both languages.
+[Model](model.fbs) is the root for a concrete model. It includes [run controls](run.fbs), [cell definitions](cell.fbs), [plates and starting cells](plate.fbs) and [well settings](well.fbs). Cell phenotypes refer to [chemistry](chemistry.fbs), [replication](replication.fbs), [expression](expression.fbs) and [metabolism](metabolism.fbs). [Regulation](regulation.fbs) supplies shared regulators. [Common types](common.fbs) represent named entries and arbitrary metadata.
 
-The [host adapter](../core/io/input/flatbuffers_config.cpp) reads each present YAML block into a generated object and converts it to the existing protein settings during model preparation. It can also emit a YAML mapping from an unpacked object. Ordinary YAML loading needs no binary buffer. The public `physicell.Model` API and device records are unchanged.
+## Editing and generation
 
-- `translation_activity` requires two positive rates in inverse minutes. The initial state is `on`, `off` or `stationary`. The daughter policy is `inherit` or `stationary`.
-- `counting` requires an integer `initial_molecules` between zero and one million inclusive. Omitting the block disables counting. An explicit zero enables an empty counted pool.
+Edit the tables here. Run `make generate-flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell_api) together. Run `python scripts/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
 
-Scalar defaults of `null` distinguish missing values from zero in both bindings. Missing scalars read as empty C++ optionals or Python `None`. The YAML loader enforces the required fields and ranges. The two policy strings are required on the wire.
+The generator reads one declaration per line and passes the same files to FlatBuffers. Keep YAML identifiers and units case sensitive. Append new fields to retain wire order. Use `= null` for scalars, including flags and counts. A missing value then differs from false or zero. Vectors of key/value tables represent ordered mappings. Keep configuration defaults and inheritance in the public constructors and model preparation code.
 
-Follow the [regeneration instructions](../../third_party/flatbuffers/README.md) after editing the schema. The generator uses `--gen-object-api` for both languages and `--scoped-enums` for C++. The check compares the generated files byte for byte.
+FlatBuffers attributes carry input constraints. Use `mandatory` for a field required in YAML and `allowed` for the accepted spellings of a string policy. The plate reader uses `coordinates`, `type_column` and `column` to identify coordinates, cell types and native override columns. The generator derives Python field bindings and C++ visitors from these same declarations.
+
+## Host boundary
+
+The [native adapter](../core/io/input/model_config.cpp) binds a selected YAML record to a generated `ModelT`. The YAML document retains source locations, explicit empty lists, aliases and raw tokens for legacy coercions and diagnostics. Domain readers validate keys against FlatBuffers static reflection and apply semantic checks before packing the existing simulation records. Omitted metabolism inherits the parent's block. An explicit empty block clears it. No generated type crosses into a kernel or checkpoint.
+
+The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. The [typed wrappers](../python/physicell/_records.py) provide constructor defaults and domain validation. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.

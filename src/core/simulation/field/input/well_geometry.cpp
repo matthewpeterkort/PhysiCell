@@ -1,5 +1,5 @@
 #include "well_geometry.h"
-#include "io/input/model_fields.h"
+#include "physicell_api/well_generated.h"
 #include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
 
@@ -27,7 +27,7 @@ void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& fie
     {
         const std::string_view kind = geometry.require("shape").as_string();
         if (kind != "disk" && kind != "measured") throw std::invalid_argument("Unknown well geometry shape");
-        geometry.check_keys(model_fields::WellGeometry, "well geometry");
+        geometry.check_keys(physicell_api::WellGeometry::Traits::field_names, "well geometry");
         if (kind == "disk" && geometry.get("depths_um"))
             throw std::invalid_argument("Disk geometry cannot specify measured depths_um");
         if (kind == "measured" && (geometry.get("center_um") || geometry.get("radius_um")))

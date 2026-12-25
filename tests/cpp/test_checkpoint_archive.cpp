@@ -110,6 +110,18 @@ TEST(CheckpointArchive, ProtectsInputsAndDetectsModifications)
 
 }
 
+TEST(CheckpointArchive, PackedModelFingerprintIncludesEmbeddedZeros)
+{
+    Inputs first, repeated, changed;
+    std::array<std::uint8_t, 3> bytes{1, 0, 2};
+    first.add_model(bytes);
+    repeated.add_model(bytes);
+    bytes.back() = 3;
+    changed.add_model(bytes);
+    EXPECT_EQ(first.fingerprint(), repeated.fingerprint());
+    EXPECT_NE(first.fingerprint(), changed.fingerprint());
+}
+
 TEST(CheckpointArchive, NamedModelsShareAFileButHaveDistinctInputs)
 {
     const Directory dir;

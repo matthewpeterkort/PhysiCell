@@ -1,0 +1,162 @@
+include "common.fbs";
+
+namespace physicell_api;
+
+table Metabolism {
+  uptake:[MichaelisMenten];
+  membrane:[MembraneExchange];
+  glycolysis:Glycolysis;
+  conversions:[Conversion];
+  atp:ATPAccounting;
+  biosynthesis:Biosynthesis;
+  oxidation:Oxidation;
+  carbon_entry:CarbonEntry;
+  share_voxel_response:bool = null;
+  support_footprint:bool = null;
+}
+
+table MichaelisMenten {
+  substrate:string;
+  max_rate:double = null;
+  half_saturation:double = null;
+  hypoxic_uptake_factor:double = null;
+}
+
+table MembraneExchange {
+  substrate:string;
+  kin:double = null;
+  kout:double = null;
+  initial_concentration:double = null;
+  lysis_release_fraction:double = null;
+  ingestion_transfer_fraction:double = null;
+  transport_only:bool = null;
+  carrier:ReversibleCarrier;
+  carriers:[ReversibleCarrierEntry];
+}
+
+table ReversibleCarrier {
+  capacity_fmol_per_min:double = null;
+  half_mM:double = null;
+  competitor:string;
+  competitor_half_mM:double = null;
+}
+
+table Glycolysis {
+  glucose:string;
+  lactate:string;
+  lactate_per_glucose:double = null;
+  hypoxic_lactate_per_glucose:double = null;
+  acid:string;
+  acid_per_lactate:double = null;
+}
+
+table Conversion {
+  substrate:string;
+  product:string;
+  yield_per_uptake:double = null;
+  hypoxic_yield_per_uptake:double = null;
+}
+
+table ATPAccounting {
+  oxygen:string;
+  lactate:string;
+  p_to_o2:double = null;
+  leak_weight:double = null;
+  atp_linked_fraction:double = null;
+  leak_fraction:double = null;
+  glycolytic_atp_per_lactate:double = null;
+  coupling:ATPCoupling;
+}
+
+table ATPCoupling {
+  energy_pool:string;
+  spent_energy_pool:string;
+  maintenance_fmol_per_min:double = null;
+  reference_volume_um3:double = null;
+  max_recharges_per_carrier_per_min:double = null;
+  size_basis:string (allowed: "total,solid");
+  maintenance_memory_min:double = null;
+}
+
+table Biosynthesis {
+  stoichiometry:[BiomassStoichiometry];
+  maintenance:[MaintenanceDemand];
+  requested_biomass_rate:double = null;
+  volume_per_biomass_fmol:double = null;
+}
+
+table BiomassStoichiometry {
+  substrate:string;
+  coefficient:double = null;
+}
+
+table MaintenanceDemand {
+  substrate:string;
+  rate:double = null;
+}
+
+table Oxidation {
+  substrate:string;
+  oxygen:string;
+  product:string;
+  oxygen_per_substrate:double = null;
+  product_per_substrate:double = null;
+}
+
+table CarbonEntry {
+  species:[CarbonSpecies];
+  reactions:[CarbonReaction];
+}
+
+table CarbonSpecies {
+  substrate:string;
+  carbon_atoms:long = null;
+}
+
+table CarbonReaction {
+  name:string;
+  inputs:[CarbonTerm];
+  outputs:[CarbonTerm];
+  requested_rate:double = null;
+}
+
+table CarbonTerm {
+  substrate:string;
+  coefficient:double = null;
+}
+
+table GrowthControl {
+  nutrient:MinimumSupply;
+  crowding:PressureInhibition;
+  biomass:MinimumBiomass;
+}
+
+table MinimumSupply {
+  substrate:string;
+  half_response:double = null;
+  source:string (allowed: "concentration,uptake");
+  power:double = null;
+}
+
+table PressureInhibition {
+  half_response:double = null;
+  power:double = null;
+}
+
+table MinimumBiomass {
+  half_response:double = null;
+  power:double = null;
+}
+
+table HypoxiaResponse {
+  oxygen:string;
+  threshold:double = null;
+  induction_time:double = null;
+  recovery_time:double = null;
+  initial:double = null;
+}
+
+table ReversibleCarrierEntry {
+  key:string;
+  value:ReversibleCarrier;
+}

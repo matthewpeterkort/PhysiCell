@@ -36,3 +36,27 @@ def test_spreading_and_force_survive_configuration_and_explicit_zero(tmp_path, i
     cell.configure(spreading=replace(spreading, traction=None))
     with pytest.raises(ValueError, match="plate_surface"):
         model.validate()
+
+
+def test_plate_embedded_in_each_native_call(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from physicell import CellPlate, InitialConditions, runner
+    from physicell_api import ModelT
+
+    native = Mock()
+    monkeypatch.setattr(runner, "_select_backend", lambda: native)
+    monkeypatch.setattr(runner, "_read_result", lambda *_: None)
+    for well in (1, 2):
+        plate = CellPlate(defaults={"cell_type": "founder"}, cells=[{"position_um": [well, 0, 0]}])
+        model = Model(initial_conditions=InitialConditions(positions=plate))
+        output = tmp_path / str(well)
+        model.simulate(output_dir=output)
+        packed = native.simulate_flatbuffer.call_args.args[0]
+        assert packed == (output / "model.bin").read_bytes()
+        positions = ModelT.InitFromPackedBuf(packed).initialConditions.cellPositions
+        assert positions.defaults.cellType == b"founder"
+        assert list(positions.cells[0].positionUm) == [well, 0, 0]
+    assert native.simulate_flatbuffer.call_count == 2
+    native.simulate.assert_not_called()
+    assert not list(tmp_path.rglob("*.yaml"))

@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
-from dataclasses import asdict, dataclass
+from copy import copy, deepcopy
 from os import PathLike
 from pathlib import Path, PurePath
 from typing import Any, Literal
 
+import flatbuffers
+import physicell_api as api
 import yaml
+from physicell_api._contract import NATIVE_KEYS as NATIVE_PLATE_FIELDS
 
-from ._plate_fields import NATIVE_PLATE_FIELDS
-from ._settings import native_settings
+from . import messages
+from ._records import record
 from ._xml import xml_to_yaml
 from .biology import (
     BoundaryChange,
@@ -31,7 +33,6 @@ from .config import (
     Cycle,
     DeathModel,
     InitialConditions,
-    InlinePositions,
     Mechanics,
     Motility,
     Phenotype,
@@ -39,7 +40,6 @@ from .config import (
     Volume,
     _read_phenotype,
 )
-from .config_schema import validate_config
 from .fluid import WellFluid, validate_fluid
 from .plate import CellSpreading, FiniteVoronoi, PlateAttachment, PlateSurface, PlateWash, validate_plate
 from .plating import CellPlate
@@ -49,14 +49,6 @@ from .runner import RunResult, _simulate
 
 def _valid_seed(seed: int) -> bool:
     return type(seed) is int and 0 <= seed < 2**32
-
-
-class _ModelLoader(getattr(yaml, "CBaseLoader", yaml.BaseLoader)):
-    def construct_mapping(self, node, deep=False):
-        mapping = super().construct_mapping(node, deep=deep)
-        if len(mapping) != len(node.value):
-            raise ValueError(f"{node.start_mark}: duplicate model setting")
-        return mapping
 
 
 class _ModelDumper(yaml.SafeDumper):
@@ -71,7 +63,7 @@ _ModelDumper.add_multi_representer(
 )
 
 
-@dataclass(kw_only=True)
+@record(api.DomainT, frozen=False, use_2d="use_2D")
 class Domain:
     """Spatial bounds and voxel spacing in model length units."""
 
@@ -86,13 +78,8 @@ class Domain:
     dz: float = 20
     use_2d: bool = False
 
-    def _settings(self) -> dict[str, Any]:
-        settings = asdict(self)
-        settings["use_2D"] = settings.pop("use_2d")
-        return settings
 
-
-@dataclass(kw_only=True)
+@record(api.OverallT, frozen=False, duration="max_time")
 class TimeSettings:
     """Duration, time steps, and unit labels."""
 
@@ -103,13 +90,10 @@ class TimeSettings:
     dt_mechanics: float = 0.1
     dt_phenotype: float = 6
 
-    def _settings(self) -> dict[str, Any]:
-        settings = asdict(self)
-        settings["max_time"] = settings.pop("duration")
-        return settings
 
-
-@dataclass(kw_only=True)
+@record(api.SubstrateT, frozen=False, initial_concentration="initial_condition",
+        diffusion_coefficient="physical_parameter_set.diffusion_coefficient",
+        decay_rate="physical_parameter_set.decay_rate")
 class Substrate:
     """A named field with an initial concentration and transport coefficients."""
 
@@ -119,21 +103,10 @@ class Substrate:
     decay_rate: float = 0
     units: str = "dimensionless"
 
-    def _settings(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "units": self.units,
-            "initial_condition": self.initial_concentration,
-            "physical_parameter_set": {
-                "diffusion_coefficient": self.diffusion_coefficient,
-                "decay_rate": self.decay_rate,
-            },
-        }
-
 
 def _merge_settings(target: dict[str, Any], updates: dict[str, Any]) -> None:
     for key, value in updates.items():
-        if isinstance(target.get(key), dict) and isinstance(value, dict):
+        if isinstance(target.get(key), Mapping) and isinstance(value, dict):
             _merge_settings(target[key], value)
         else:
             target[key] = value
@@ -152,22 +125,26 @@ class CellType:
         parent_type: str | None = None,
         initial_parameter_distributions: Mapping[str, Any] | None = None,
     ):
-        phenotype_settings = phenotype._settings() if isinstance(phenotype, Phenotype) else dict(phenotype or {})
-        self._definition: dict[str, Any] = {
-            "name": name,
-            "ID": id,
-            "phenotype": deepcopy(phenotype_settings),
-            "custom_data": deepcopy(dict(custom_data or {})),
-        }
-        if parent_type is not None:
-            self._definition["parent_type"] = parent_type
-        if initial_parameter_distributions:
-            self._definition["initial_parameter_distributions"] = deepcopy(dict(initial_parameter_distributions))
+        self._object = api.CellDefinitionT(
+            name=name, id=id, parentType=parent_type,
+            phenotype=messages.to_object(phenotype or {}, "Phenotype"),
+            customData=messages.to_object(custom_data or {}, "[CustomDatumEntry]"),
+            initialParameterDistributions=messages.to_object(
+                initial_parameter_distributions, "ParameterDistributions"
+            ),
+        )
+
+    def to_object(self) -> api.CellDefinitionT:
+        return self._object
+
+    @property
+    def _definition(self):
+        return messages.Settings(self._object)
 
     @classmethod
-    def _from_settings(cls, definition: dict[str, Any]) -> CellType:
+    def _from_object(cls, definition: api.CellDefinitionT) -> CellType:
         cell_type = cls.__new__(cls)
-        cell_type._definition = definition
+        cell_type._object = definition
         return cell_type
 
     @property
@@ -181,7 +158,7 @@ class CellType:
     @property
     def phenotype(self) -> Phenotype:
         """Read configured fields as a detached value. Use configure() to apply edits."""
-        return _read_phenotype(self._definition.get("phenotype", {}))
+        return _read_phenotype(messages.plain(self._definition.get("phenotype", {})))
 
     def configure(
         self,
@@ -209,18 +186,22 @@ class CellType:
             protein_synthesis=protein_synthesis,
             adaptation=adaptation, matrix_response=matrix_response, plate_attachment=plate_attachment,
             spreading=spreading,
-        )._settings()
+        ).to_object()
         existing = self._definition.setdefault("phenotype", {})
-        for key in ("cycle", "metabolism", "intracellular_chemistry", "protein_synthesis",
-                    "growth", "adaptation", "matrix_response", "plate_attachment", "spreading"):
-            if key in updates:
-                existing[key] = updates.pop(key)
-        motility_options = updates.get("motility", {}).get("options", {})
-        existing_options = existing.get("motility", {}).get("options", {})
-        for selected, other in (("chemotaxis", "advanced_chemotaxis"), ("advanced_chemotaxis", "chemotaxis")):
-            if motility_options.get(selected, {}).get("enabled"):
-                existing_options.pop(other, None)
-        _merge_settings(existing, updates)
+        for key, (attr, kind) in messages.members("Phenotype").items():
+            value = getattr(updates, attr)
+            if value is None:
+                continue
+            if key in ("volume", "mechanics", "motility") and key in existing:
+                patch = messages.from_object(value, kind)
+                options = patch.get("options", {})
+                current = existing[key].get("options", {})
+                for selected, other in (("chemotaxis", "advanced_chemotaxis"), ("advanced_chemotaxis", "chemotaxis")):
+                    if options.get(selected, {}).get("enabled"):
+                        current.pop(other, None)
+                _merge_settings(existing[key], patch)
+            else:
+                setattr(self._object.phenotype, attr, value)
 
 
 def _resolve_filename(section: Any, root: Path, *, key: str = "filename", use_folder: bool = False) -> None:
@@ -273,58 +254,27 @@ class Model:
         input_root: str | PathLike[str] | None = None,
     ):
         self.input_root = Path(input_root).resolve() if input_root is not None else Path.cwd()
-        self.settings: dict[str, Any] = deepcopy(dict(settings)) if settings is not None else {}
-        if matrix is not None:
-            self.settings["matrix"] = asdict(matrix)
-        if vascular_supply is not None:
-            self.settings["vascular_supply"] = {
-                "geometry": vascular_supply.geometry,
-                "exchange": [asdict(item) for item in vascular_supply.exchange],
-            }
-        if boundary_schedule is not None:
-            self.settings["boundary_schedule"] = [asdict(change) for change in boundary_schedule]
-        if well_fluid is not None:
-            if not isinstance(well_fluid, WellFluid):
-                raise TypeError("Expected WellFluid")
-            self.settings["well_fluid"] = well_fluid._settings()
-        if medium_schedule is not None:
-            events = []
-            for change in medium_schedule:
-                event = asdict(change)
-                if change.action != "replace":
-                    del event["concentration"]
-                events.append(event)
-            self.settings["medium_schedule"] = events
-        if buffer_model is not None:
-            if not isinstance(buffer_model, BufferModel):
-                raise TypeError("buffer_model must be a BufferModel")
-            self.settings["buffer_model"] = buffer_model._settings()
-        if plate_surface is not None:
-            self.settings["plate_surface"] = plate_surface._settings()
-        if finite_voronoi is not None:
-            self.settings["finite_voronoi"] = native_settings(finite_voronoi)
-        if plate_washes is not None:
-            self.settings["plate_washes"] = [asdict(wash) for wash in plate_washes]
+        self._object = messages.to_object(settings if settings is not None else {})
+        if well_fluid is not None and not isinstance(well_fluid, WellFluid):
+            raise TypeError("Expected WellFluid")
+        if buffer_model is not None and not isinstance(buffer_model, BufferModel):
+            raise TypeError("buffer_model must be a BufferModel")
+        for key, value in (
+            ("matrix", matrix), ("vascular_supply", vascular_supply), ("boundary_schedule", boundary_schedule),
+            ("well_fluid", well_fluid), ("medium_schedule", medium_schedule), ("buffer_model", buffer_model),
+            ("plate_surface", plate_surface), ("finite_voronoi", finite_voronoi), ("plate_washes", plate_washes),
+            ("domain", domain), ("overall", time), ("cell_definitions", cell_types),
+        ):
+            if value is not None:
+                self.settings[key] = value
         if track_medium is not None:
             if type(track_medium) is not bool:
                 raise TypeError("track_medium must be a boolean")
             self.settings["track_medium"] = track_medium
         if track_lineage is not None:
             self.settings["track_lineage"] = track_lineage
-        if domain is not None:
-            self.settings.setdefault("domain", {}).update(domain._settings())
-        if time is not None:
-            self.settings.setdefault("overall", {}).update(time._settings())
         if substrates is not None:
-            self.settings.setdefault("microenvironment_setup", {})["substrates"] = [
-                item._settings() if isinstance(item, Substrate) else deepcopy(dict(item))
-                for item in substrates
-            ]
-        if cell_types is not None:
-            self.settings["cell_definitions"] = [
-                item._definition if isinstance(item, CellType) else deepcopy(dict(item))
-                for item in cell_types
-            ]
+            self.settings.setdefault("microenvironment_setup", {})["substrates"] = substrates
         if initial_conditions is not None:
             self.configure_initial_conditions(initial_conditions)
         if seed is not None:
@@ -337,9 +287,14 @@ class Model:
             self.settings.setdefault("options", {})["random_seed"] = seed
 
     @property
+    def settings(self):
+        """Editable YAML names over the live model."""
+        return messages.Settings(self._object)
+
+    @property
     def cell_types(self) -> tuple[CellType, ...]:
         """Cell types in model order."""
-        return tuple(CellType._from_settings(definition) for definition in self.settings.get("cell_definitions", ()))
+        return tuple(CellType._from_object(definition) for definition in self._object.cellDefinitions or ())
 
     def get_cell_type(self, name: str) -> CellType:
         """Find a cell type by name."""
@@ -352,30 +307,21 @@ class Model:
 
     def configure_initial_conditions(self, conditions: InitialConditions) -> None:
         """Change the starting population or positions file."""
-        if conditions.cells_per_type is not None:
-            self.settings.setdefault("user_parameters", {})["number_of_cells"] = {
-                "type": "int",
-                "value": conditions.cells_per_type,
-            }
-        elif conditions.positions is not None:
-            self.settings.setdefault("user_parameters", {}).setdefault(
-                "number_of_cells", {"type": "int", "value": 0}
-            )
-        if conditions.positions is not None or conditions.load_positions is not None:
-            positions = self.settings.setdefault("initial_conditions", {}).setdefault("cell_positions", {})
-            if conditions.positions is not None:
-                for key in ("cells", "defaults", "csv_data", "filename", "folder", "type"):
-                    positions.pop(key, None)
-                source = conditions.positions
-                if isinstance(source, CellPlate):
-                    positions.update(asdict(source))
-                elif isinstance(source, InlinePositions):
-                    positions.update(type="csv", csv_data=source.csv_data)
-                else:
-                    positions.update(type="csv", filename=Path(source))
-                positions["enabled"] = True
-            if conditions.load_positions is not None:
-                positions["enabled"] = conditions.load_positions
+        patch = conditions.to_object()
+        if patch.userParameters:
+            self.settings.setdefault("user_parameters", {})["number_of_cells"] = patch.userParameters[0].value
+        if patch.initialConditions:
+            source = patch.initialConditions.cellPositions
+            if source.cells is not None or source.filename is not None or source.csvData is not None:
+                self.settings.setdefault("user_parameters", {}).setdefault(
+                    "number_of_cells", {"type": "int", "value": 0}
+                )
+                self._object.initialConditions = deepcopy(patch.initialConditions)
+                if source.enabled is None:
+                    self._object.initialConditions.cellPositions.enabled = True
+            elif source.enabled is not None:
+                initial = self.settings.setdefault("initial_conditions", {})
+                initial.setdefault("cell_positions", {})["enabled"] = source.enabled
 
     @property
     def duration(self) -> float:
@@ -390,8 +336,7 @@ class Model:
         """Report the active allocation policy and estimates for internal pools and row scratch."""
         from .composition.inspection import inspect_model
 
-        self.validate()
-        return inspect_model(self.settings, capacity=capacity, precision=precision)
+        return inspect_model(self._validated_settings(), capacity=capacity, precision=precision)
 
     @classmethod
     def from_yaml(
@@ -411,17 +356,52 @@ class Model:
 
     @classmethod
     def _from_text(cls, text: str, source: Path, input_root: str | PathLike[str] | None) -> Model:
-        settings = yaml.load(text, Loader=_ModelLoader)
+        settings = yaml.load(text, Loader=messages.SettingsLoader)
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
         model = cls(settings=settings, input_root=source.parent if input_root is None else input_root)
         model.validate()
         return model
 
+    def to_object(self) -> api.ModelT:
+        """Return the live FlatBuffers model after validation."""
+        self.validate()
+        return self._object
+
+    @classmethod
+    def from_object(cls, obj: api.ModelT, *, input_root: str | PathLike[str] | None = None) -> Model:
+        """Import a generated object, including objects unpacked from a binary buffer."""
+        if not isinstance(obj, api.ModelT):
+            raise TypeError("Expected ModelT")
+        model = cls(input_root=input_root)
+        model._object = obj
+        model.validate()
+        return model
+
     def to_yaml(self) -> str:
         """Serialize the model with absolute paths for standalone input files."""
-        self.validate()
-        settings = deepcopy(self.settings)
+        settings = self._validated_settings()
+        self._resolve_paths(settings)
+        return yaml.dump(settings, Dumper=_ModelDumper, sort_keys=False, allow_unicode=True)
+
+    def to_bytes(self) -> bytes:
+        """Pack validated engine input with absolute paths, leaving authored paths intact."""
+        settings = self._validated_settings()
+        obj = self._object
+        # Only replace sections whose filenames need resolution. Pack all other
+        # fields directly from the live object, including explicitly empty vectors.
+        self._resolve_paths(settings)
+        for key in ("initial_conditions", "microenvironment_setup", "cell_rules", "matrix",
+                    "vascular_supply", "cell_insertions"):
+            if key in settings and settings[key] != self.settings[key]:
+                if obj is self._object:
+                    obj = copy(obj)
+                messages.Settings(obj)[key] = settings[key]
+        builder = flatbuffers.Builder(1024)
+        builder.Finish(obj.Pack(builder))
+        return bytes(builder.Output())
+
+    def _resolve_paths(self, settings):
         initial = settings.get("initial_conditions", {})
         if isinstance(initial, dict):
             _resolve_filename(initial.get("cell_positions"), self.input_root, use_folder=True)
@@ -440,17 +420,19 @@ class Model:
         if isinstance(insertions, (list, tuple)):
             for insertion in insertions:
                 _resolve_filename(insertion, self.input_root, key="positions")
-        return yaml.dump(settings, Dumper=_ModelDumper, sort_keys=False, allow_unicode=True)
 
     def validate(self) -> None:
         """Validate ATP coupling and protein references on effective cell definitions."""
-        if "extensions" in self.settings:
-            raise ValueError("Compiled model extensions have been removed. Remove extensions and use built-in model settings.")
-        for definition in self.settings.get("cell_definitions", ()):
+        self._validated_settings()
+
+    def _validated_settings(self):
+        messages.validate(self._object)
+        settings = messages.from_object(self._object)
+        for definition in settings.get("cell_definitions", ()):
             chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
             if chemistry and "substeps" in chemistry:
                 _substeps(chemistry["substeps"])
-        initial = self.settings.get("initial_conditions")
+        initial = settings.get("initial_conditions")
         if isinstance(initial, dict):
             positions = initial.get("cell_positions")
             _validate_inline_csv(positions, "cell_positions")
@@ -461,17 +443,25 @@ class Model:
                     CellPlate(cells=positions["cells"], defaults=positions.get("defaults", {}))
                 elif "defaults" in positions or "plate" in positions:
                     raise ValueError("Native cell positions require cells alongside plate defaults")
-        rules = self.settings.get("cell_rules")
+        for index, insertion in enumerate(settings.get("cell_insertions", ())):
+            if "positions" in insertion:
+                if "cells" in insertion or "defaults" in insertion:
+                    raise ValueError(f"cell_insertions[{index}]: positions conflicts with cells or defaults")
+            elif not insertion.get("cells"):
+                raise ValueError(f"cell_insertions[{index}]: supply positions or nonempty cells")
+            else:
+                CellPlate(cells=insertion["cells"], defaults=insertion.get("defaults", {}))
+        rules = settings.get("cell_rules")
         if isinstance(rules, (list, tuple)):
             for rule in rules:
                 _validate_inline_csv(rule, "cell_rules")
-        validate_fluid(self.settings)
-        validate_plate(self.settings)
-        validate_model_settings(self.settings)
-        validate_config(self.settings, "model", "modelShape", source="native model")
-        if "flux_columns" in self.settings.get("save", {}).get("full_data", {}):
+        validate_fluid(settings)
+        validate_plate(settings)
+        validate_model_settings(settings)
+        if "flux_columns" in settings.get("save", {}).get("full_data", {}):
             from .composition.inspection import validate_flux_columns
-            validate_flux_columns(self.settings)
+            validate_flux_columns(settings)
+        return settings
 
     def simulate(
         self,
@@ -488,7 +478,7 @@ class Model:
     ) -> RunResult:
         """Simulate the model and save the settings and results in a new directory."""
         return _simulate(
-            self.to_yaml(),
+            self.to_bytes(),
             output_dir=output_dir,
             snapshots=snapshots,
             snapshot_format=snapshot_format,
