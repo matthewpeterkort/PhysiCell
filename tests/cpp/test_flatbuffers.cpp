@@ -1,3 +1,5 @@
+#include "io/input/model_config.h"
+#include "physicell_api/model_generated.h"
 #include "io/input/flatbuffers_config.h"
 #include "simulation/intracellular/input/read.h"
 
@@ -130,5 +132,64 @@ TEST(FlatBuffers, YamlValidation)
     {
         EXPECT_STREQ(error.what(), "Invalid translation_activity settings for p");
     }
+}
+
+TEST(FlatBuffers, ModelPreparation)
+{
+    const auto yaml = parse(R"(
+records:
+  selected:
+    domain: {use_2D: false}
+    overall: {max_time: 0}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        cells: [{cell_type: parent, position_um: [1, 2, 3], pools_fmol: {a: 0}}]
+    cell_definitions:
+      - name: parent
+        phenotype:
+          metabolism: {uptake: [{substrate: a, max_rate: 1.25}]}
+          protein_synthesis: {proteins: [{name: p, counting: {initial_molecules: 0}}]}
+          intracellular_chemistry:
+            replication: {forks: {licensed_origins: 3}}
+            reactions: [{regulators: [{source: pressure}]}]
+      - {name: inherited, parent_type: parent, phenotype: {}}
+      - {name: cleared, parent_type: parent, phenotype: {metabolism: {uptake: []}}}
+    well_fluid: {events: [{fresh_mM: {a: 2.5}}]}
+    custom_metadata: {id: '00123'}
+)");
+    const Model_Config input(yaml.root("selected"));
+    const auto& model = input.object();
+    ASSERT_TRUE(model.domain);
+    EXPECT_EQ(model.domain->use_2D, false);
+    EXPECT_EQ(model.overall->max_time, 0.0);
+    EXPECT_FALSE(model.overall->dt_phenotype);
+    const auto& cell = model.initial_conditions->cell_positions->cells.at(0);
+    EXPECT_EQ(cell->position_um.at(2), 3);
+    EXPECT_EQ(cell->pools_fmol.at(0)->value, 0);
+    const auto& parent = model.cell_definitions.at(0)->phenotype;
+    EXPECT_EQ(parent->metabolism->uptake.at(0)->max_rate, 1.25);
+    EXPECT_EQ(parent->protein_synthesis->proteins.at(0)->counting->initial_molecules, 0u);
+    const auto& chemistry = parent->intracellular_chemistry;
+    EXPECT_EQ(chemistry->replication->forks->licensed_origins, 3);
+    EXPECT_EQ(chemistry->reactions.at(0)->regulators.at(0)->source, "pressure");
+    EXPECT_FALSE(model.cell_definitions.at(1)->phenotype->metabolism);
+    ASSERT_TRUE(model.cell_definitions.at(2)->phenotype->metabolism);
+    EXPECT_TRUE(model.cell_definitions.at(2)->phenotype->metabolism->uptake.empty());
+    EXPECT_EQ(model.well_fluid->events.at(0)->fresh_mM.at(0)->value, 2.5);
+    EXPECT_EQ(model.custom_metadata->mapping.at(0)->value->scalar, "00123");
+    const auto root = input.root();
+    EXPECT_FALSE(root.require("domain").require("use_2D").as_bool(true));
+    EXPECT_EQ(root.require("overall").require("max_time").as_double(10), 0);
+    EXPECT_TRUE(root.get("cell_definitions").items().at(2).require("phenotype").require("metabolism").get("uptake"));
+}
+
+TEST(FlatBuffers, PreserveNativeDiagnostics)
+{
+    const auto yaml = parse("domain: {x_min: bad, y_maxx: 2}\n");
+    const Model_Config input(yaml.root());
+    const auto domain = input.root().require("domain");
+    EXPECT_THROW(domain.get("x_min").as_double(), std::invalid_argument);
+    EXPECT_THROW(domain.check_keys(physicell_api::Domain::Traits::field_names, "domain"), std::invalid_argument);
 }
 }

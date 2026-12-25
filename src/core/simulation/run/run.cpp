@@ -17,7 +17,7 @@
 #include "io/checkpoint/input_fingerprint.h"
 #include "simulation/run/input/settings.h"
 #include "simulation/population/setup/host_random.h"
-#include "io/input/yaml_config.h"
+#include "io/input/model_config.h"
 #include "simulation/population/input/initial_tissue.h"
 #include "simulation/population/setup/initial_tissue.h"
 #include "simulation/cell/input/configure_cell_model.h"
@@ -113,7 +113,8 @@ struct Run_Model
         const auto [filename, record] = model_location(path);
         if (inputs) inputs->add(filename, record);
         Config_File config(filename);
-        const auto model = config.root(record);
+        const Model_Config input(config.root(record));
+        const auto model = input.root();
         if (model.get("extensions"))
             throw std::invalid_argument("Compiled model extensions have been removed. Remove extensions and use built-in model settings.");
         configure_run(model, settings, field, random);

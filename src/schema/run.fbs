@@ -1,0 +1,125 @@
+include "common.fbs";
+
+namespace physicell_api;
+
+table Domain { // {"editor":"model.domain"}
+  x_min:double = null;
+  x_max:double = null;
+  y_min:double = null;
+  y_max:double = null;
+  z_min:double = null;
+  z_max:double = null;
+  dx:double = null;
+  dy:double = null;
+  dz:double = null;
+  use_2D:bool = null; // {"flag":true}
+}
+
+table Overall { // {"editor":"model.overall"}
+  max_time:double = null;
+  dt_diffusion:double = null;
+  dt_mechanics:double = null;
+  dt_phenotype:double = null;
+  time_units:string;
+  space_units:string;
+}
+
+table Options { // {"editor":"model.options"}
+  legacy_random_points_on_sphere_in_divide:bool = null; // {"flag":true}
+  disable_automated_spring_adhesions:bool = null; // {"flag":true}
+  virtual_wall_at_domain_edge:bool = null; // {"flag":true}
+  gpu_mechanics_bin_width:long = null;
+  gpu_spring_degree:long = null;
+  gpu_mechanics_work:string;
+  random_seed:string; // {"schema":{"anyOf":[{"$ref":"#/definitions/integerInput"},{"anyOf":[{"enum":["random","system_clock",""]},{"$ref":"#/definitions/parameter"},{"type":"null"}]}]}}
+}
+
+table Save { // {"editor":"model.save"}
+  folder:string;
+  full_data:FullData;
+  SVG:YamlValue;
+  legacy_data:YamlValue;
+}
+
+table FullData { // {"editor":"model.fullData"}
+  enable:bool = null; // {"flag":true}
+  interval:double = null;
+  flux_columns:[string];
+  lineage_columns:[string];
+}
+
+table Microenvironment { // {"editor":"model.microenvironment"}
+  substrates:[Substrate];
+  options:FieldOptions;
+}
+
+table Substrate { // {"editor":"model.substrate"}
+  name:string;
+  units:string;
+  ID:long = null;
+  initial_condition:double = null;
+  physical_parameter_set:Physical;
+  Dirichlet_boundary_condition:FixedBoundary;
+  Dirichlet_options:[FixedBoundary];
+}
+
+table Physical { // {"editor":"model.physical"}
+  diffusion_coefficient:double = null;
+  decay_rate:double = null;
+}
+
+table FixedBoundary { // {"editor":"model.fixedBoundary"}
+  ID:string;
+  enabled:bool = null; // {"flag":true}
+  value:double = null;
+}
+
+table FieldOptions { // {"editor":"model.fieldOptions"}
+  calculate_gradients:bool = null; // {"flag":true}
+  track_internalized_substrates_in_each_agent:bool = null; // {"flag":true}
+  initial_condition:ExternalInput;
+  dirichlet_nodes:YamlValue;
+}
+
+table ExternalInput { // {"editor":"model.externalInput"}
+  type:string; // {"schema":{"type":"string"}}
+  folder:string; // {"schema":{"type":"string"}}
+  filename:string; // {"schema":{"type":"string"}}
+  enabled:bool = null; // {"schema":{"anyOf":[{"type":"boolean"},{"enum":["true","TRUE","True","false","FALSE","False"]}]}}
+}
+
+table MediumEvent { // {"editor":"model.mediumEvent"}
+  time:double = null;
+  fraction:double = null;
+  concentration:double = null;
+  substrate:string;
+  action:string;
+}
+
+table BoundaryEvent { // {"editor":"model.boundaryEvent"}
+  time:double = null;
+  concentration:double = null;
+  substrate:string;
+  face:string;
+}
+
+table Ruleset { // {"editor":"model.ruleset"}
+  version:double = null;
+  protocol:string;
+  format:string;
+  folder:string;
+  filename:string;
+  csv_data:string;
+  enabled:bool = null;
+}
+
+table UserParameter {
+  type:string;
+  units:string;
+  value:string; // {"schema":{"anyOf":[{"$ref":"#/definitions/numberInput"},{"$ref":"#/definitions/stringInput"},{"$ref":"#/definitions/booleanInput"}]}}
+}
+
+table UserParameterEntry {
+  key:string;
+  value:UserParameter;
+}

@@ -1,4 +1,4 @@
-#include "io/input/model_fields.h"
+#include "physicell_api/replication_generated.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
@@ -10,7 +10,7 @@ namespace PhysiCell::chemistry_input
 {
 DNA_Damage_Config read_damage(Config_Node node, bool named)
 {
-    node.check_keys(model_fields::LesionClass, "lesion class");
+    node.check_keys(physicell_api::LesionClass::Traits::field_names, "lesion class");
     DNA_Damage_Config result{
         number(node, "initial_lesions"), number(node, "lesions_per_min"), number(node, "repair_per_min"),
         number(node, "daughter_fraction", 0.5), number(node, "synthesis_lesions_per_fmol"),
@@ -27,7 +27,7 @@ DNA_Damage_Config read_damage(Config_Node node, bool named)
         std::set<std::string> routes;
         for (auto row : node.get("repair_routes").items())
         {
-            row.check_keys(model_fields::LesionRepair, "lesion repair");
+            row.check_keys(physicell_api::LesionRepair::Traits::field_names, "lesion repair");
             auto& route = result.routes.emplace_back();
             route.name = name(row, "name");
             route.enzyme = name(row, "enzyme");

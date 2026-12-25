@@ -24,7 +24,7 @@ def test_phenotype_controls_are_editable_and_have_a_schema():
 
 
 def test_plate_fields_match_generated_names():
-    from physicell._plate_fields import CELL_TYPE_FIELD, GROUP_FIELDS, POSITION_FIELD, SCALAR_FIELDS
+    from physicell.plating import CELL_TYPE_FIELD, GROUP_FIELDS, POSITION_FIELD, SCALAR_FIELDS
 
     schema = json.loads((ROOT / "src/python/physicell/schemas/plates-v1.schema.json").read_text())
     fields = schema["definitions"]["cell"]["properties"]

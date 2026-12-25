@@ -1,5 +1,6 @@
 #include "cell_config.h"
-#include "io/input/model_fields.h"
+#include "physicell_api/metabolism_generated.h"
+#include "physicell_api/well_generated.h"
 #include "simulation/field/host/microenvironment.h"
 
 #include <cmath>
@@ -29,7 +30,7 @@ BioFVM::real positive(Config_Node node, const char* name, double fallback = 0)
 
 BioFVM::extrusion_parameters read_extrusion(Config_Node node)
 {
-    node.check_keys(model_fields::LiveExtrusion, "extrusion");
+    node.check_keys(physicell_api::LiveExtrusion::Traits::field_names, "extrusion");
     const auto rate = node.require("initiation_per_min");
     return {rate.as_double() == 0 ? BioFVM::real(0) : positive(rate, "extrusion initiation_per_min"),
             positive(node.require("pressure_half"), "extrusion pressure_half"),
@@ -41,7 +42,7 @@ BioFVM::extrusion_parameters read_extrusion(Config_Node node)
 BioFVM::plate_parameters read_attachment(Config_Node node)
 {
     if (node.members().empty()) return {};
-    node.check_keys(model_fields::PlateAttachment, "plate_attachment");
+    node.check_keys(physicell_api::PlateAttachment::Traits::field_names, "plate_attachment");
     const auto amount = [&](const char* key) {
         const double value = node.require(key).as_double();
         if (!std::isfinite(value) || value < 0 || value > BioFVM::largest_real || (value && !std::isnormal(BioFVM::real(value))))
@@ -75,7 +76,7 @@ BioFVM::plate_parameters read_attachment(Config_Node node)
 BioFVM::spreading_parameters read_spreading(Config_Node node)
 {
     if (node.members().empty()) return {};
-    node.check_keys(model_fields::CellSpreading, "spreading");
+    node.check_keys(physicell_api::CellSpreading::Traits::field_names, "spreading");
     BioFVM::spreading_parameters p;
     p.initial_area = positive(node.require("initial_area_um2"), "initial_area_um2");
     p.target_area = positive(node.require("target_area_um2"), "target_area_um2");
@@ -91,7 +92,7 @@ BioFVM::spreading_parameters read_spreading(Config_Node node)
         throw std::invalid_argument("Invalid spreading height, division or detachment policy");
     if (const auto traction = node.get("traction"))
     {
-        traction.check_keys(model_fields::BasalTraction, "traction");
+        traction.check_keys(physicell_api::BasalTraction::Traits::field_names, "traction");
         const auto nonnegative = [&](const char* key) {
             const auto x = traction.require(key);
             return x.as_double() == 0 ? BioFVM::real(0) : positive(x, key);
@@ -128,11 +129,11 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
         p.plate.spreading = read_spreading(spreading);
     if (const auto growth = phenotype.get("growth"))
     {
-        growth.check_keys(model_fields::GrowthControl, "growth", cell.name);
+        growth.check_keys(physicell_api::GrowthControl::Traits::field_names, "growth", cell.name);
         p.growth = {};
         if (const auto nutrient = growth.get("nutrient"))
         {
-            nutrient.check_keys(model_fields::MinimumSupply, "growth.nutrient", cell.name);
+            nutrient.check_keys(physicell_api::MinimumSupply::Traits::field_names, "growth.nutrient", cell.name);
             p.growth.nutrient = curve(nutrient);
             p.growth.input = substrate_index(field, nutrient.require("substrate"));
             const std::string_view source = nutrient.get("source").as_string("concentration");
@@ -145,12 +146,12 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
         }
         if (const auto crowding = growth.get("crowding"))
         {
-            crowding.check_keys(model_fields::PressureInhibition, "growth.crowding", cell.name);
+            crowding.check_keys(physicell_api::PressureInhibition::Traits::field_names, "growth.crowding", cell.name);
             p.growth.crowding = curve(crowding);
         }
         if (const auto biomass = growth.get("biomass"))
         {
-            biomass.check_keys(model_fields::MinimumBiomass, "growth.biomass", cell.name);
+            biomass.check_keys(physicell_api::MinimumBiomass::Traits::field_names, "growth.biomass", cell.name);
             p.growth.biomass = curve(biomass);
             if (!p.metabolism.biosynthesis)
                 throw std::invalid_argument("Growth biomass control requires biosynthesis for " + cell.name);
@@ -171,7 +172,7 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
 
     if (const auto adaptation = phenotype.get("adaptation"))
     {
-        adaptation.check_keys(model_fields::HypoxiaResponse, "adaptation", cell.name);
+        adaptation.check_keys(physicell_api::HypoxiaResponse::Traits::field_names, "adaptation", cell.name);
         if (adaptation.members().empty())
             p.hypoxia = {};
         else
@@ -191,7 +192,7 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
 
     if (const auto guidance = phenotype.get("matrix_response"))
     {
-        guidance.check_keys(model_fields::ContactGuidance, "matrix_response", cell.name);
+        guidance.check_keys(physicell_api::ContactGuidance::Traits::field_names, "matrix_response", cell.name);
         const auto strength = guidance.require("strength").as_double();
         if (strength < 0 || strength > 1)
             throw std::invalid_argument("Contact guidance strength must be between zero and one");

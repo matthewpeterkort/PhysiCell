@@ -138,6 +138,8 @@ The [runtime](../src/core/gpu/context.cpp) initializes Kokkos on the first simul
 
 ## Where to change the code
 
+Edit the [FlatBuffers contracts](../src/schema/README.md) for configuration fields and YAML authoring rules. The [host reader](../src/core/io/input/model_config.cpp) and [Python adapter](../src/python/physicell/messages.py) consume generated objects.
+
 The source tree groups simulated systems under [simulation](../src/core/simulation).
 [I/O](../src/core/io) owns shared readers and file formats.
 [GPU](../src/core/gpu) owns backend operations.

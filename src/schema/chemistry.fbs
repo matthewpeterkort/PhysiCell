@@ -1,0 +1,151 @@
+include "common.fbs";
+include "regulation.fbs";
+include "replication.fbs";
+
+namespace physicell_api;
+
+// @document chemistry {"$schema":"http://json-schema.org/draft-07/schema#","title":"PhysiCell chemistry configuration v1"}
+
+table IntracellularChemistry { // {"editor":"chemistry.IntracellularChemistry"}
+  species:[IntracellularSpecies];
+  reactions:[IntracellularReaction];
+  substeps:long = null;
+  replication:Replication; // {"nullable":true}
+  dna_damage:DNADamage; // {"nullable":true}
+  lesion_classes:[LesionClass];
+  molecular_checkpoint:MolecularCheckpoint; // {"nullable":true}
+  intrinsic_apoptosis:IntrinsicApoptosis; // {"nullable":true}
+  record_fluxes:bool = null;
+  division_partition:[DivisionPartition];
+  chromatin:[ChromatinLocus];
+  gene_expression:[GeneExpression];
+  mitosis:Mitosis; // {"nullable":true}
+}
+
+table IntracellularSpecies { // {"editor":"chemistry.IntracellularSpecies"}
+  name:string;
+  substrate:string; // {"nullable":true}
+  initial_fmol:double = null; // {"nullable":true}
+  inventory:[NumberEntry];
+  compartment:string; // {"nullable":true,"choices":["cell","nucleus","cytoplasm"]}
+}
+
+table IntracellularReaction { // {"editor":"chemistry.IntracellularReaction"}
+  name:string;
+  reactants:[NumberEntry];
+  products:[NumberEntry];
+  law:string; // {"choices":["constant","first_order","saturation","mass_action","enzyme","permeation"]}
+  rate:double = null;
+  driver:string; // {"nullable":true}
+  half_mM:double = null; // {"nullable":true}
+  inhibitor:string; // {"nullable":true}
+  catalyst:string; // {"nullable":true}
+  inhibition_half_mM:double = null; // {"nullable":true}
+  area_um2:double = null; // {"nullable":true}
+  external:bool = null;
+  phase:long = null; // {"nullable":true}
+  generation:long = null; // {"nullable":true}
+  cycle_state:string; // {"nullable":true,"choices":["quiescent","cycling"]}
+  regulators:[ReactionRegulator];
+}
+
+table MolecularCheckpoint { // {"editor":"chemistry.MolecularCheckpoint"}
+  phase:long = null;
+  next_phase:long = null;
+  activity:string;
+  pause_mM:double = null;
+  resume_mM:double = null;
+  commit_mM:double = null;
+  mode:string; // {"choices":["molecular","gated_clock"]}
+}
+
+table IntrinsicApoptosis { // {"editor":"chemistry.IntrinsicApoptosis"}
+  pore:string;
+  mitochondrial_c:string;
+  cytosolic_c:string;
+  apaf:string;
+  loaded_apaf:string;
+  pro9:string;
+  active9:string;
+  pro3:string;
+  active3:string;
+  mitochondrial_fraction:double = null;
+  cytosolic_fraction:double = null;
+  conductance_um3_per_pore_min:double = null;
+  assembly_per_mM_min:double = null;
+  activation9_per_mM_min:double = null;
+  activation3_per_mM_min:double = null;
+  apaf_subunits:long = null;
+  cleavage_target:string;
+  cleavage_per_mM_min:double = null;
+  mode:string; // {"choices":["observe","last_site_cleavage"]}
+  target_sites:long = null; // {"nullable":true}
+  pore_counting:string; // {"nullable":true,"choices":["continuous","whole","stochastic"]}
+  caspase9_timer:Caspase9Timer; // {"nullable":true}
+}
+
+table Caspase9Timer { // {"editor":"chemistry.Caspase9Timer"}
+  released9:string;
+  release_per_min:double = null;
+}
+
+table DivisionPartition { // {"editor":"chemistry.DivisionPartition"}
+  name:string;
+  pools:[string];
+  fraction:double = null; // {"nullable":true}
+  shares:[NumberMap];
+  mode:string; // {"choices":["fixed_fraction","empirical","binomial"]}
+  orientation:string; // {"choices":["random_sister"]}
+}
+
+table ChromatinLocus { // {"editor":"chemistry.ChromatinLocus"}
+  name:string;
+  transcription:[string];
+  initial_accessible:double = null;
+  initial_reversible:double = null;
+  initial_persistent:double = null;
+  write_per_min:double = null;
+  lock_per_min:double = null;
+  reopen_per_min:double = null;
+  erase_per_min:double = null;
+  accessible_output:double = null;
+  reversible_output:double = null;
+  persistent_output:double = null;
+  maintenance:double = null;
+  writer:[ReactionRegulator];
+  eraser:[ReactionRegulator];
+}
+
+table GeneExpression { // {"editor":"chemistry.GeneExpression"}
+  transcript:string;
+  synthesis:string;
+  decay:string;
+  initial_molecules:long = null;
+  on_rate_per_min:double = null;
+  off_rate_per_min:double = null;
+  initial:string; // {"choices":["on","off","stationary"]}
+  daughter:string; // {"choices":["inherit","stationary"]}
+  daughter_fraction:double = null;
+}
+
+table Mitosis { // {"editor":"chemistry.Mitosis"}
+  phase:long = null;
+  reference_units:long = null;
+  attachment_per_min:double = null;
+  detachment_per_min:double = null;
+  merotelic_probability:double = null;
+  correction_per_min:double = null;
+  nondisjunction_probability:double = null;
+  daughter_gain_probability:double = null;
+  cytokinesis_failure_probability:double = null;
+  attachment_regulators:[ReactionRegulator];
+  merotely_regulators:[ReactionRegulator];
+  correction_regulators:[ReactionRegulator];
+  failure_regulators:[ReactionRegulator];
+  slippage:MitoticSlippage; // {"nullable":true}
+}
+
+table MitoticSlippage { // {"editor":"chemistry.MitoticSlippage"}
+  cyclin:string;
+  below_mM:double = null;
+}

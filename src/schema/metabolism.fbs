@@ -1,0 +1,162 @@
+namespace physicell_api;
+
+// @document metabolism {"$schema":"http://json-schema.org/draft-07/schema#","title":"PhysiCell metabolism configuration v1"}
+
+table Metabolism { // {"editor":"metabolism.Metabolism"}
+  uptake:[MichaelisMenten];
+  membrane:[MembraneExchange];
+  glycolysis:Glycolysis; // {"nullable":true}
+  conversions:[Conversion];
+  atp:ATPAccounting; // {"nullable":true}
+  biosynthesis:Biosynthesis; // {"nullable":true}
+  oxidation:Oxidation; // {"nullable":true}
+  carbon_entry:CarbonEntry; // {"nullable":true}
+  share_voxel_response:bool = null;
+  support_footprint:bool = null;
+}
+
+table MichaelisMenten { // {"editor":"metabolism.MichaelisMenten"}
+  substrate:string;
+  max_rate:double = null;
+  half_saturation:double = null;
+  hypoxic_uptake_factor:double = null;
+}
+
+table MembraneExchange { // {"editor":"metabolism.MembraneExchange","not":{"required":["carrier","carriers"]}}
+  substrate:string;
+  kin:double = null;
+  kout:double = null;
+  initial_concentration:double = null;
+  lysis_release_fraction:double = null;
+  ingestion_transfer_fraction:double = null;
+  transport_only:bool = null;
+  carrier:ReversibleCarrier; // {"nullable":true}
+  carriers:[ReversibleCarrierEntry]; // {"propertyNames":{"pattern":"\\S"}}
+}
+
+table ReversibleCarrier { // {"editor":"metabolism.ReversibleCarrier"}
+  capacity_fmol_per_min:double = null;
+  half_mM:double = null;
+  competitor:string; // {"nullable":true}
+  competitor_half_mM:double = null; // {"nullable":true}
+}
+
+table Glycolysis { // {"editor":"metabolism.Glycolysis"}
+  glucose:string;
+  lactate:string;
+  lactate_per_glucose:double = null;
+  hypoxic_lactate_per_glucose:double = null; // {"nullable":true}
+  acid:string; // {"nullable":true}
+  acid_per_lactate:double = null; // {"nullable":true}
+}
+
+table Conversion { // {"editor":"metabolism.Conversion"}
+  substrate:string;
+  product:string;
+  yield_per_uptake:double = null;
+  hypoxic_yield_per_uptake:double = null; // {"nullable":true}
+}
+
+table ATPAccounting { // {"editor":"metabolism.ATPAccounting"}
+  oxygen:string;
+  lactate:string;
+  p_to_o2:double = null;
+  leak_weight:double = null;
+  atp_linked_fraction:double = null;
+  leak_fraction:double = null;
+  glycolytic_atp_per_lactate:double = null;
+  coupling:ATPCoupling; // {"nullable":true}
+}
+
+table ATPCoupling { // {"editor":"metabolism.ATPCoupling"}
+  energy_pool:string;
+  spent_energy_pool:string;
+  maintenance_fmol_per_min:double = null;
+  reference_volume_um3:double = null;
+  max_recharges_per_carrier_per_min:double = null;
+  size_basis:string; // {"choices":["total","solid"]}
+  maintenance_memory_min:double = null; // {"nullable":true}
+}
+
+table Biosynthesis { // {"editor":"metabolism.Biosynthesis"}
+  stoichiometry:[BiomassStoichiometry];
+  maintenance:[MaintenanceDemand];
+  requested_biomass_rate:double = null;
+  volume_per_biomass_fmol:double = null; // {"nullable":true}
+}
+
+table BiomassStoichiometry { // {"editor":"metabolism.BiomassStoichiometry"}
+  substrate:string;
+  coefficient:double = null;
+}
+
+table MaintenanceDemand { // {"editor":"metabolism.MaintenanceDemand"}
+  substrate:string;
+  rate:double = null;
+}
+
+table Oxidation { // {"editor":"metabolism.Oxidation"}
+  substrate:string;
+  oxygen:string;
+  product:string;
+  oxygen_per_substrate:double = null;
+  product_per_substrate:double = null;
+}
+
+table CarbonEntry { // {"editor":"metabolism.CarbonEntry"}
+  species:[CarbonSpecies];
+  reactions:[CarbonReaction];
+}
+
+table CarbonSpecies { // {"editor":"metabolism.CarbonSpecies"}
+  substrate:string;
+  carbon_atoms:long = null;
+}
+
+table CarbonReaction { // {"editor":"metabolism.CarbonReaction"}
+  name:string;
+  inputs:[CarbonTerm];
+  outputs:[CarbonTerm];
+  requested_rate:double = null;
+}
+
+table CarbonTerm { // {"editor":"metabolism.CarbonTerm"}
+  substrate:string;
+  coefficient:double = null;
+}
+
+table GrowthControl { // {"editor":"metabolism.GrowthControl"}
+  nutrient:MinimumSupply; // {"nullable":true}
+  crowding:PressureInhibition; // {"nullable":true}
+  biomass:MinimumBiomass; // {"nullable":true}
+}
+
+table MinimumSupply { // {"editor":"metabolism.MinimumSupply"}
+  substrate:string;
+  half_response:double = null;
+  source:string; // {"choices":["concentration","uptake"]}
+  power:double = null;
+}
+
+table PressureInhibition { // {"editor":"metabolism.PressureInhibition"}
+  half_response:double = null;
+  power:double = null;
+}
+
+table MinimumBiomass { // {"editor":"metabolism.MinimumBiomass"}
+  half_response:double = null;
+  power:double = null;
+}
+
+table HypoxiaResponse { // {"editor":"metabolism.HypoxiaResponse"}
+  oxygen:string;
+  threshold:double = null;
+  induction_time:double = null;
+  recovery_time:double = null;
+  initial:double = null;
+}
+
+table ReversibleCarrierEntry {
+  key:string;
+  value:ReversibleCarrier;
+}

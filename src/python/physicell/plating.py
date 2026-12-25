@@ -8,14 +8,17 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from ._plate_fields import (
-    CELL_TYPE_FIELD,
-    COORDINATE_COUNT,
-    GROUP_FIELDS,
-    NUMBER_PATTERN,
-    POSITION_FIELD,
-    SCALAR_FIELDS,
-)
+from .config_schema import _schemas
+
+_plate = _schemas()["plates-v1.schema.json"]["definitions"]
+_fields = _plate["cell"]["properties"]
+POSITION_FIELD, = (k for k, v in _fields.items() if v["x-native-kind"] == "coordinates")
+CELL_TYPE_FIELD, = (k for k, v in _fields.items() if v["x-native-kind"] == "cell_type")
+COORDINATE_COUNT = _fields[POSITION_FIELD]["minItems"]
+SCALAR_FIELDS = {k: v["x-native-label"] for k, v in _fields.items() if v["x-native-kind"] == "scalar"}
+GROUP_FIELDS = {k: v["x-native-label"] for k, v in _fields.items() if v["x-native-kind"] == "group"}
+NUMBER_PATTERN = _plate["number"]["anyOf"][1]["pattern"]
+NATIVE_PLATE_FIELDS = tuple(_plate["initialConditions"]["properties"]["cell_positions"]["then"]["properties"])
 
 _POSITION_NUMBER = re.compile(NUMBER_PATTERN)
 _RESERVED_LABELS = SCALAR_FIELDS.keys() | SCALAR_FIELDS.values()

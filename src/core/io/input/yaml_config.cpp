@@ -138,6 +138,14 @@ std::string Config_Node::location() const
     return PhysiCell::location(yaml_document_get_node(document_, index_)->start_mark);
 }
 
+Config_Node::Kind Config_Node::kind() const
+{
+    const auto type = yaml_document_get_node(document_, index_)->type;
+    if (type == YAML_MAPPING_NODE) return Kind::mapping;
+    if (type == YAML_SEQUENCE_NODE) return Kind::sequence;
+    return Kind::scalar;
+}
+
 Config_Node Config_Node::get(std::string_view key) const
 {
     if (!*this)
@@ -147,7 +155,7 @@ Config_Node Config_Node::get(std::string_view key) const
         throw std::invalid_argument(location() + ": expected a mapping when reading " + std::string(key));
     for (auto* pair = node->data.mapping.pairs.start; pair != node->data.mapping.pairs.top; ++pair)
         if (scalar(*yaml_document_get_node(document_, pair->key)) == key)
-            return {document_, pair->value};
+            return {document_, pair->value, values_};
     return {};
 }
 
@@ -159,7 +167,7 @@ Config_Node Config_Node::require(std::string_view key) const
                                 ": missing required field " + std::string(key));
 }
 
-void Config_Node::check_keys(std::span<const std::string_view> allowed, std::string_view section,
+void Config_Node::check_keys(std::span<const char* const> allowed, std::string_view section,
                              std::string_view context) const
 {
     for (const auto& [key, value] : members())
@@ -181,7 +189,7 @@ std::vector<Config_Node> Config_Node::items() const
     std::vector<Config_Node> result;
     result.reserve(node->data.sequence.items.top - node->data.sequence.items.start);
     for (auto* item = node->data.sequence.items.start; item != node->data.sequence.items.top; ++item)
-        result.push_back(Config_Node(document_, *item));
+        result.push_back(Config_Node(document_, *item, values_));
     return result;
 }
 
@@ -195,7 +203,7 @@ std::vector<std::pair<std::string, Config_Node>> Config_Node::members() const
     std::vector<std::pair<std::string, Config_Node>> result;
     for (auto* pair = node->data.mapping.pairs.start; pair != node->data.mapping.pairs.top; ++pair)
         result.emplace_back(scalar(*yaml_document_get_node(document_, pair->key)),
-                            Config_Node(document_, pair->value));
+                            Config_Node(document_, pair->value, values_));
     return result;
 }
 
@@ -203,6 +211,7 @@ const char* Config_Node::as_string(const char* fallback) const
 {
     if (!*this)
         return fallback;
+    if (auto text = this->value<std::string>()) return text->c_str();
     const auto* node = yaml_document_get_node(document_, index_);
     if (node->type != YAML_SCALAR_NODE)
         throw std::invalid_argument(location() + ": expected a scalar");
@@ -213,6 +222,9 @@ double Config_Node::as_double(double fallback) const
 {
     if (!*this)
         return fallback;
+    if (auto number = this->value<double>()) return *number;
+    if (auto integer = this->value<std::int64_t>()) return static_cast<double>(*integer);
+    if (auto count = this->value<std::uint32_t>()) return *count;
     const auto* text = as_string();
     char* end = nullptr;
     errno = 0;
@@ -226,6 +238,8 @@ int Config_Node::as_int(int fallback) const
 {
     if (!*this)
         return fallback;
+    if (auto integer = this->value<std::int64_t>(); integer && std::in_range<int>(*integer))
+        return static_cast<int>(*integer);
     const std::string_view text = as_string();
     int value{};
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -238,6 +252,8 @@ std::size_t Config_Node::as_size(std::size_t fallback) const
 {
     if (!*this)
         return fallback;
+    if (auto integer = this->value<std::int64_t>(); integer && std::in_range<std::size_t>(*integer))
+        return static_cast<std::size_t>(*integer);
     const std::string_view text = as_string();
     std::size_t value{};
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -250,6 +266,7 @@ bool Config_Node::as_bool(bool fallback) const
 {
     if (!*this)
         return fallback;
+    if (auto flag = this->value<bool>()) return *flag;
     const std::string_view text = as_string();
     if (text == "true" || text == "True" || text == "TRUE")
         return true;

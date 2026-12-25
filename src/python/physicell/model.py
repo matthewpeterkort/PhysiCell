@@ -11,8 +11,9 @@ from pathlib import Path, PurePath
 from typing import Any, Literal
 
 import yaml
+from physicell_api import ModelT
 
-from ._plate_fields import NATIVE_PLATE_FIELDS
+from . import messages
 from ._settings import native_settings
 from ._xml import xml_to_yaml
 from .biology import (
@@ -42,7 +43,7 @@ from .config import (
 from .config_schema import validate_config
 from .fluid import WellFluid, validate_fluid
 from .plate import CellSpreading, FiniteVoronoi, PlateAttachment, PlateSurface, PlateWash, validate_plate
-from .plating import CellPlate
+from .plating import NATIVE_PLATE_FIELDS, CellPlate
 from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
 
@@ -415,13 +416,24 @@ class Model:
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
         model = cls(settings=settings, input_root=source.parent if input_root is None else input_root)
+        model.settings = messages.from_object(model.to_object(), source=settings)
+        return model
+
+    def to_object(self) -> ModelT:
+        """Build a detached FlatBuffers model from the current editable settings."""
+        self.validate()
+        return messages.to_object(self.settings)
+
+    @classmethod
+    def from_object(cls, obj: ModelT, *, input_root: str | PathLike[str] | None = None) -> Model:
+        """Import a generated object, including objects unpacked from a binary buffer."""
+        model = cls(settings=messages.from_object(obj), input_root=input_root)
         model.validate()
         return model
 
     def to_yaml(self) -> str:
         """Serialize the model with absolute paths for standalone input files."""
-        self.validate()
-        settings = deepcopy(self.settings)
+        settings = messages.from_object(self.to_object(), source=self.settings)
         initial = settings.get("initial_conditions", {})
         if isinstance(initial, dict):
             _resolve_filename(initial.get("cell_positions"), self.input_root, use_folder=True)

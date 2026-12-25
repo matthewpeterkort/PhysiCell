@@ -1,4 +1,4 @@
-#include "io/input/model_fields.h"
+#include "physicell_api/chemistry_generated.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
@@ -11,7 +11,7 @@ namespace PhysiCell::chemistry_input
 {
 Intrinsic_Apoptosis_Config read_apoptosis(Config_Node node)
 {
-    node.check_keys(model_fields::IntrinsicApoptosis, "intrinsic apoptosis");
+    node.check_keys(physicell_api::IntrinsicApoptosis::Traits::field_names, "intrinsic apoptosis");
     for (const auto key : {"conductance_um3_per_pore_min", "assembly_per_mM_min", "activation9_per_mM_min",
                            "activation3_per_mM_min", "cleavage_per_mM_min"})
         node.require(key);
@@ -32,7 +32,7 @@ Intrinsic_Apoptosis_Config read_apoptosis(Config_Node node)
         counting == "stochastic" ? Pore_Counting::stochastic : Pore_Counting::continuous, std::nullopt};
     if (const auto timer = node.get("caspase9_timer"))
     {
-        timer.check_keys(model_fields::Caspase9Timer, "caspase-9 timer");
+        timer.check_keys(physicell_api::Caspase9Timer::Traits::field_names, "caspase-9 timer");
         result.caspase9_timer = Caspase9_Timer_Config{name(timer, "released9"), number(timer, "release_per_min")};
         if (!result.caspase9_timer->release_per_min)
             throw std::invalid_argument("Caspase-9 timer requires a positive release rate");

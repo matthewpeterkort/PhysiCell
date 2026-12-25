@@ -66,7 +66,7 @@
 */
 
 #include "initial_tissue.h"
-#include "plate_fields.h"
+#include "physicell_api/plate_labels_generated.h"
 
 #include "io/input/yaml_config.h"
 #include "simulation/population/setup/initial_tissue.h"
@@ -79,7 +79,7 @@ namespace PhysiCell
 {
 namespace
 {
-static_assert(plate_fields::coordinate_count == std::tuple_size_v<decltype(Initial_Cell_Record::position)>);
+static_assert(plate::coordinate_count == std::tuple_size_v<decltype(Initial_Cell_Record::position)>);
 
 bool valid_cell_name(std::string_view name)
 {
@@ -93,9 +93,9 @@ std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::st
 {
     const auto defaults = positions.get("defaults");
     for (const auto& [key, value] : defaults.members())
-        if (key != plate_fields::cell_type || !valid_cell_name(value.as_string()))
+        if (key != plate::cell_type || !valid_cell_name(value.as_string()))
             throw std::invalid_argument(std::string(path) + ".defaults accepts only a valid cell_type");
-    const auto* default_type = defaults.get(plate_fields::cell_type).as_string();
+    const auto* default_type = defaults.get(plate::cell_type).as_string();
     std::vector<Initial_Cell_Record> records;
     const auto entries = positions.require("cells").items();
     records.reserve(entries.size());
@@ -106,7 +106,7 @@ std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::st
             try
             {
                 const std::string_view token = node.as_string();
-                if (token.find_first_not_of(plate_fields::number_characters) != std::string_view::npos)
+                if (token.find_first_not_of(plate::number_characters) != std::string_view::npos)
                     throw std::invalid_argument("expected a finite decimal number");
                 return node.as_double();
             }
@@ -120,17 +120,17 @@ std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::st
             auto& cell = records.emplace_back();
             for (const auto& [key, value] : row.members())
             {
-                if (key == plate_fields::cell_type || key == plate_fields::position)
+                if (key == plate::cell_type || key == plate::position)
                     continue;
                 const auto matches = [&](const auto& field) { return field.name == key; };
-                if (const auto scalar = std::find_if(plate_fields::scalars.begin(), plate_fields::scalars.end(), matches);
-                    scalar != plate_fields::scalars.end())
+                if (const auto scalar = std::find_if(plate::scalars.begin(), plate::scalars.end(), matches);
+                    scalar != plate::scalars.end())
                 {
                     cell.overrides.emplace_back(scalar->native_label, number(value, key));
                     continue;
                 }
-                const auto group = std::find_if(plate_fields::groups.begin(), plate_fields::groups.end(), matches);
-                if (group == plate_fields::groups.end())
+                const auto group = std::find_if(plate::groups.begin(), plate::groups.end(), matches);
+                if (group == plate::groups.end())
                     throw std::invalid_argument("Unknown cell field " + key);
                 for (const auto& [name, amount] : value.members())
                 {
@@ -139,11 +139,11 @@ std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::st
                     if (group->native_label.empty())
                     {
                         const bool scalar_reserved = std::any_of(
-                            plate_fields::scalars.begin(), plate_fields::scalars.end(), [&](const auto& field) {
+                            plate::scalars.begin(), plate::scalars.end(), [&](const auto& field) {
                                 return field.name == name || field.native_label == name;
                             });
                         const bool prefix_reserved = std::any_of(
-                            plate_fields::groups.begin(), plate_fields::groups.end(), [&](const auto& field) {
+                            plate::groups.begin(), plate::groups.end(), [&](const auto& field) {
                                 return !field.native_label.empty() && name.starts_with(field.native_label);
                             });
                         if (scalar_reserved || prefix_reserved)
@@ -152,15 +152,15 @@ std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::st
                     cell.overrides.emplace_back(std::string(group->native_label) + name, number(amount, key + "." + name));
                 }
             }
-            cell.cell_type = row.get(plate_fields::cell_type).as_string(default_type);
+            cell.cell_type = row.get(plate::cell_type).as_string(default_type);
             if (!valid_cell_name(cell.cell_type))
                 throw std::invalid_argument("Named cell requires cell_type");
-            const auto coordinates = row.require(plate_fields::position).items();
-            if (coordinates.size() != plate_fields::coordinate_count)
-                throw std::invalid_argument(std::string(plate_fields::position) + " requires exactly " +
-                                            std::to_string(plate_fields::coordinate_count) + " coordinates");
+            const auto coordinates = row.require(plate::position).items();
+            if (coordinates.size() != plate::coordinate_count)
+                throw std::invalid_argument(std::string(plate::position) + " requires exactly " +
+                                            std::to_string(plate::coordinate_count) + " coordinates");
             for (std::size_t i = 0; i < coordinates.size(); ++i)
-                cell.position[i] = number(coordinates[i], plate_fields::position);
+                cell.position[i] = number(coordinates[i], plate::position);
         }
         catch (const std::invalid_argument& error)
         {
@@ -179,7 +179,7 @@ Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_
 	{
 		if (positions.get("cells"))
 		{
-			const auto& fields = plate_fields::native_plate_fields;
+			const auto& fields = plate::native_keys;
 			for (const auto& [key, value] : positions.members())
 				if (std::find(fields.begin(), fields.end(), key) == fields.end())
 					throw std::invalid_argument("Unexpected field " + key + " in named cell_positions");
