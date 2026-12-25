@@ -12,6 +12,7 @@
 #include "simulation/population/phenotype/metabolism/biosynthesis.h"
 #include "simulation/population/phenotype/metabolism/buffer.h"
 #include "simulation/population/storage/carbon_entry.h"
+#include "simulation/intracellular/storage/chromatin.h"
 #include "transport/diagnostics.h"
 #include "simulation/population/phenotype/metabolism/hypoxia.h"
 #include "simulation/population/phenotype/metabolism/fluxes.h"
@@ -257,13 +258,7 @@ struct partition_workspace
     bool active(cell_slot rows) const { return minimum_rows && rows >= minimum_rows; }
 };
 
-// Uploaded programs have population lifetime but no per-cell lifecycle.
-struct population_parameter_storage
-{
-    carbon_entry_storage<> carbon_entry;
-};
-
-struct gpu_resident_cells : population_parameter_storage
+struct gpu_resident_cells
 {
     explicit gpu_resident_cells(gpu_field& source);
     ~gpu_resident_cells();
@@ -305,8 +300,8 @@ struct gpu_resident_cells : population_parameter_storage
     device_buffer<lesion_parameters> lesion_classes;
     device_buffer<repair_parameters> repairs;
     std::vector<std::string> lesion_columns;
-    device_buffer<chromatin_parameters> loci;
-    std::vector<std::string> locus_names;
+    chromatin_storage<> chromatin;
+    carbon_entry_storage<> carbon_entry;
     device_buffer<real> chemical_partition_shares;
     device_buffer<double> removed_chemistry;
     device_buffer<real> chemical_scratch;

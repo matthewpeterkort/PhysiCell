@@ -127,6 +127,14 @@ def test_wiring_follows_registered_owners(tmp_path):
     resident.write_text(resident.read_text() + "\npersistent.mark.relocate();")
     (issue,) = check_state.check_wiring(tmp_path)
     assert "resident.h:3: PC402" in issue
+    resident.write_text(files["intracellular/state/resident.h"] + " persistent.mark.relocate();")
+    setup = root / "population/storage/column_setup.h"
+    bind = "view.chemistry.persistent.mark = mark_binding<>::bind(program.mark, p.mark, columns, slots);"
+    setup.write_text(bind)
+    assert not list(check_state.check_wiring(tmp_path))
+    setup.write_text(bind + files["population/storage/column_setup.h"])
+    issue, = check_state.check_wiring(tmp_path)
+    assert "column_setup.h:1: PC402" in issue
 
 
 def test_duplicate_snapshot_operation_fails_at_the_added_copy():
@@ -145,7 +153,6 @@ def test_new_system_owner_and_all_shared_transitions(tmp_path):
     operations = {
         "storage/column_setup.h": "allocate",
         "storage/columns.h": "seed",
-        "lifecycle/seeding/initialize.cpp": "seed",
         "lifecycle/division/daughter.h": "inherit",
         "lifecycle/removal/relocate.h": "relocate",
         "phenotype/cycle/type_change.h": "change_type",
@@ -165,6 +172,11 @@ def test_new_system_owner_and_all_shared_transitions(tmp_path):
             issue, = check_state.check_wiring(tmp_path, ["immune"])
             assert f"{file}:{line}: PC402" in issue and "immune." in issue and "\nFix:" in issue
         path.write_text(call)
+    duplicate = tmp_path / POP / "lifecycle/seeding/initialize.cpp"
+    duplicate.parent.mkdir(parents=True)
+    duplicate.write_text("view.immune.seed();")
+    issue, = check_state.check_wiring(tmp_path, ["immune"])
+    assert "initialize.cpp:1: PC402" in issue
 
 
 def test_snapshot_visits_follow_registered_groups():

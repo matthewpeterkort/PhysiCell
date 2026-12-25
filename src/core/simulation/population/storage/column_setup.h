@@ -264,13 +264,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             view.chemistry.lesion_width = static_cast<unsigned int>(p.lesion_columns.size());
             view.chemistry.lesions = columns.allocate<lesion_value>(slots, false, view.chemistry.lesion_width);
         }
-        p.locus_names = chemistry.locus_names;
-        if (!p.locus_names.empty())
-        {
-            p.loci.upload(chemistry.loci);
-            view.chemistry.persistent.chromatin.allocate(columns, slots, p.loci.data(),
-                                                        static_cast<unsigned int>(p.locus_names.size()));
-        }
+        static_assert(PersistentBinding<chromatin_binding<>, column_storage, cell_slot>);
+        view.chemistry.persistent.chromatin =
+            chromatin_binding<>::bind(chemistry.chromatin, p.chromatin, columns, slots);
         view.chemistry.partition_shares = p.chemical_partition_shares.data();
         if (chemistry.tracks_labels)
             view.chemistry.labels = columns.allocate<fork_label>(slots);

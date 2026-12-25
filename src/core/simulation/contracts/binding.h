@@ -27,6 +27,14 @@ concept ParameterBinding = BorrowedDeviceView<typename B::view_type> &&
         { B::bind(program, storage) } -> std::same_as<typename B::view_type>;
     };
 
+template<class B, class Columns, class Slot>
+concept PersistentBinding = BorrowedDeviceView<typename B::view_type> &&
+    requires(const typename B::program_type& program, typename B::storage_type& storage,
+             Columns& columns, Slot slots) {
+        { program.enabled() } -> std::same_as<bool>;
+        { B::bind(program, storage, columns, slots) } -> std::same_as<typename B::view_type>;
+    };
+
 struct table_range
 {
     unsigned int first, count;

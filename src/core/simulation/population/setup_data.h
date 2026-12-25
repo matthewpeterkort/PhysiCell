@@ -7,6 +7,7 @@
 #include "simulation/cell/metabolism/parameters.h"
 #include "simulation/cell/metabolism/carbon_entry_program.h"
 #include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/chromatin_program.h"
 #include "simulation/population/lifecycle/seeding/initial_measurement.h"
 #include "simulation/mechanics/plate/parameters.h"
 #include "simulation/mechanics/voronoi/parameters.h"
@@ -51,8 +52,7 @@ struct chemistry_program
     std::vector<lesion_parameters> lesion_classes;
     std::vector<repair_parameters> repairs;
     std::vector<std::string> lesion_columns;
-    std::vector<chromatin_parameters> loci;
-    std::vector<std::string> locus_names;
+    chromatin_program chromatin;
     std::vector<std::string> pool_names;
     const auto& flux_names() const { return flux_names_; }
     std::vector<production_target> variation_targets;

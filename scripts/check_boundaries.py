@@ -164,8 +164,9 @@ def violations(graph, exceptions=EXCEPTIONS):
     unused = set(exceptions)
     for owner in sorted(graph):
         limit = HEADER_LIMITS.get(owner, 20)
+        # Population composition includes one header per resident or storage owner.
         dependencies = [line for header, line in graph[owner].items()
-                        if owner != "simulation/population/state.h" or not layer(header, "state")]
+                        if owner != "simulation/population/state.h" or not layer(header, "state", "storage")]
         if owner.endswith((".h", ".hpp", ".cuh", ".hh", ".hxx", ".inl", ".ipp")) and len(dependencies) > limit:
             line = sorted(dependencies)[limit]
             yield (f"src/core/{owner}:{line}: PC501 {len(dependencies)} direct project includes (limit {limit})\n"
