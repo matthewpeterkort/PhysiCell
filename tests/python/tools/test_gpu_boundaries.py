@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from scripts.cpp_lint import SUFFIXES
+
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src/core"
 GPU = SRC / "gpu"
@@ -32,7 +34,7 @@ def test_gpu_boundaries():
     violations = []
     for directory in (GPU, *PORTABLE_SOURCE):
         for path in sorted(directory.rglob("*")):
-            if path.suffix not in {".cpp", ".h", ".cu", ".cuh", ".hpp"}:
+            if path.suffix not in SUFFIXES:
                 continue
             for number, line in enumerate(path.read_text().splitlines(), 1):
                 location = f"{path.relative_to(ROOT)}:{number}"

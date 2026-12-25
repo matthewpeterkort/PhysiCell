@@ -73,12 +73,11 @@ check: $(addprefix $(BUILD)/,$(CHECKS))
 check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 	@set -e; for test in $^; do "$$test" --gtest_fail_if_no_test_linked; done
 
-.PHONY: lint check-includes check-boundaries
-lint: check-includes
+.PHONY: lint check-includes check-boundaries check-architecture check-native-contracts check-native-with-bindings
+lint: check-architecture
 	@if [ -n "$(FLATC)" ] || [ -x "$(LOCAL_FLATC)" ] || command -v flatc >/dev/null; then \
 	    $(PYTHON) scripts/generate_flatbuffers.py --check; \
 	else echo "Skipping FlatBuffers check (flatc unavailable)"; fi
-	$(PYTHON) -m scripts.check_simulation
 	$(PYTHON) scripts/check_links.py
 	$(PYTHON) -m ruff check src/python scripts tests examples
 
@@ -87,11 +86,19 @@ check-includes:
 		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) $(CORE)/python_module.cpp \
 		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
 
-check-boundaries: check-includes
+check-architecture: check-includes
+	$(PYTHON) -m scripts.check_simulation
+	$(PYTHON) -m scripts.check_mechanisms
+	$(PYTHON) -m scripts.check_python_api
+	$(PYTEST) -q --collect-only --native-contracts -m 'native and not gpu' $(CONTRACT_SUITES)
+
+CONTRACT_SUITES := tests/python/integration tests/python/api/test_python_bindings.py
+
+check-boundaries: check-architecture
 	@set -e; for header in $$(find $(CORE)/simulation/primitives -name '*.h'); do \
 		for fp32 in 0 1; do printf '#include "%s"\n' "$$header" | \
 			$(CXX) $(CPPFLAGS) -std=c++20 -I$(CORE) -DPHYSICELL_FP32=$$fp32 -x c++ -fsyntax-only -; done; done
-	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test_boundaries.py tests/python/tools/test_gpu_boundaries.py
+	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test*boundaries.py tests/python/tools/test_simulation_lint.py
 
 check-analysis:
 	$(PYTEST) tests/python/api/test_snapshot.py tests/python/tools/test_lattice.py tests/python/tools/test_converter.py
@@ -106,11 +113,18 @@ $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/cpp/test_repeated_runs.o $(APP) 
 check-kokkos: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))); do "$$test" --gtest_fail_if_no_test_linked; done
 
-check-gpu:
-	$(MAKE) check-gpu-with-bindings BUILD="$(BUILD)/gpu-tests" CXXFLAGS="$(CXXFLAGS) -fPIC" \
+check-native-contracts: binding_target := check-native-with-bindings
+check-gpu: binding_target := check-gpu-with-bindings
+check-gpu check-native-contracts:
+	$(MAKE) $(binding_target) BUILD="$(BUILD)/gpu-tests" CXXFLAGS="$(CXXFLAGS) -fPIC" \
 		NVCC_FLAGS="$(NVCC_FLAGS) -Xcompiler=-fPIC" \
 		SYCL_FLAGS="$(SYCL_FLAGS) -fPIC" \
 		PYTHON_CFLAGS="$(PYTHON_LIMITED_FLAGS)"
+
+check-native-with-bindings: project_gpu python-extension
+	SLOT_BITS=$(SLOT_BITS) PHYSICELL_TEST_EXTENSION="$(abspath $(BUILD)/_native.so)" \
+		$(PYTEST) --require-native --native-contracts -m 'native and not gpu' $(CONTRACT_SUITES)
+	SLOT_BITS=$(SLOT_BITS) $(PYTEST) --require-native -m 'native_yaml and not native' tests/python/integration
 
 .PHONY: check-gpu-with-bindings
 check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-extension

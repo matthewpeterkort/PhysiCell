@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.check_boundaries import includes, source_errors, violations
+from scripts.check_boundaries import includes, schema_errors, source_errors, violations
 
 PRIMITIVE = "simulation/primitives/regulation/response.h"
 STORAGE = "simulation/intracellular/state/resident.h"
@@ -116,3 +116,51 @@ def test_yaml_stays_in_loader(tmp_path):
     reader.parent.mkdir(parents=True)
     reader.write_text("#include <yaml.h>")
     assert any("libyaml" in error for error in violations(includes(tmp_path)))
+
+
+@pytest.mark.parametrize("dependency", [
+    '#include "../../generated/cpp/physicell_api/model_generated.h"',
+    '#include <src/generated/cpp/physicell_api/model_generated.h>',
+    '#include "../../../third_party/flatbuffers/include/flatbuffers/flatbuffers.h"',
+    '#include <flatbuffers/../flatbuffers/flatbuffers.h>',
+    '#include <yaml.h>',
+    "void run(const physicell_api::Model& model);",
+    "flatbuffers :: Builder* config;",
+    "void parse(yaml_parser_t* parser);",
+])
+def test_configuration_bridges(tmp_path, dependency):
+    core = tmp_path / "src/core"
+    bridge = core / "bridge/helpers.inl"
+    device = core / "simulation/population/kernel.cu"
+    bridge.parent.mkdir(parents=True)
+    device.parent.mkdir(parents=True)
+    device.write_text('#include "bridge/helpers.inl"')
+    bridge.write_text(f"/*\n{dependency}\n*/\n" + 'R"(flatbuffers::Table)"')
+    assert not list(violations(includes(core)))
+    bridge.write_text("\n" + dependency)
+    assert any("kernel.cu:1" in issue and "helpers.inl:2" in issue and "PC501" in issue
+               and "\nFix: " in issue for issue in violations(includes(core)))
+
+
+def test_schemas_must_reach_generator_and_model(tmp_path):
+    model = tmp_path / "model.fbs"
+    other = tmp_path / "other.fbs"
+    other.touch()
+    model.write_text('// include "other.fbs";')
+    issue, = schema_errors(tmp_path, [model, other])
+    assert f"{other}:1: PC701" in issue and "\nFix: " in issue
+    model.write_text('include "other.fbs";')
+    assert not list(schema_errors(tmp_path, [model, other]))
+    assert list(schema_errors(tmp_path, [model]))
+    nested = tmp_path / "nested/new.fbs"
+    nested.parent.mkdir()
+    nested.touch()
+    other.write_text('include "nested/new.fbs";')
+    issue, = schema_errors(tmp_path, [model, other])
+    assert str(nested) in issue
+
+
+def test_unregistered_core_source_diagnostic():
+    issue, = source_errors({"simulation/new.cpp": {}}, [], [], "cuda")
+    assert "src/core/simulation/new.cpp:1: PC702" in issue
+    assert "\nFix: " in issue and "make/engine.mk" in issue

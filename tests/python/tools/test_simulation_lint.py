@@ -67,3 +67,16 @@ def test_ignore_comments_and_literals():
             log(R"msg(" } rate_per_min = 1; expf(x);)msg");
         }
     ''')
+
+
+@pytest.mark.parametrize("expr", ["std::cout << x", "std :: cerr << x", 'printf("value")'])
+def test_raw_device_output(expr):
+    for path, source in [
+        (Path("kernel.cpp"), f"KOKKOS_LAMBDA(int i) {{ {expr}; }}"),
+        (Path("device/step.inl"), expr),
+        (Path("helper.cuh"), expr),
+    ]:
+        issue, = violations(path, "\n" + source)
+        assert f"{path}:2: PC502" in issue and "\nFix: " in issue
+    assert not check(f"void host() {{ {expr}; }}")
+    assert not check(f'KOKKOS_FUNCTION void f() {{ /* {expr} */ R"({expr})"; }}')

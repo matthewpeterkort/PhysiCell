@@ -4,14 +4,20 @@ import re
 import sys
 from pathlib import Path
 
+if __package__:
+    from .cpp_lint import LITERAL, SUFFIXES
+else:
+    from cpp_lint import LITERAL, SUFFIXES
+
 ROOT = Path(__file__).resolve().parents[1]
 
 MATH = r"(?:sqrt|pow|exp|expm1|log|log1p|sin|cos|tan|fabs|fmin|fmax)"
 
 # Consume comments and literals before looking for code, including scope delimiters.
 TOKEN = re.compile(
-    r'//[^\n]*|/\*[\s\S]*?\*/|R"(?P<delimiter>\w*)\([\s\S]*?\)(?P=delimiter)"'
-    r'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|[{};]'''
+    LITERAL
+    + r'|[{};]'
+    r'|\b(?P<output>std\s*::\s*(?:cout|cerr)\b|printf\s*\()'
     r'|\b(?P<device>PC_HOST_DEVICE|KOKKOS_(?:LAMBDA|(?:INLINE_|FORCEINLINE_)?FUNCTION))\b'
     rf'|\b(?P<math>std\s*::\s*{MATH}f?|{MATH}f)\s*\('
     r'|\b(?P<parameter>\w+(?:_per_min|_per_mM_min|_km_mM))\b'
@@ -45,6 +51,9 @@ def violations(path: Path, source):
             pending_device = False
         elif match["device"]:
             pending_device = True
+        elif match["output"] and (device_depth or "device" in path.parts or path.suffix in {".cu", ".cuh"}):
+            reason = (f"PC502 raw output {token} in device code\n"
+                      "Fix: Return a status to the host and report it in src/core/simulation/run/run.cpp.")
         elif match["math"] and device_depth:
             reason = f"use precision-generic device math instead of {match['math']}"
         elif parameter := match["parameter"]:
@@ -59,7 +68,7 @@ def violations(path: Path, source):
 def main():
     issues = []
     for path in sorted((ROOT / "src/core/simulation").rglob("*")):
-        if path.suffix in {".cpp", ".h", ".hpp", ".cuh", ".inl"}:
+        if path.suffix in SUFFIXES:
             issues.extend(violations(path.relative_to(ROOT), path.read_text()))
     if issues:
         sys.exit("\n".join(issues))
