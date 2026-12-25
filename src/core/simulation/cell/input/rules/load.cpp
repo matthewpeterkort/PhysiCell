@@ -142,6 +142,7 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     if (source->kind == Signal_Kind::metabolic_uptake && !metabolism.uptake.contains(source->target))
         throw std::invalid_argument("No " + signal + " configured for " + cell_type);
     if (source->kind == Signal_Kind::metabolic_release &&
+        (!metabolism.oxidation || metabolism.oxidation->product != source->target) &&
         (!metabolism.glycolysis ||
          (metabolism.glycolysis->lactate != source->target &&
           (!metabolism.glycolysis->has_acid || metabolism.glycolysis->acid != source->target))) &&

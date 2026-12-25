@@ -97,7 +97,7 @@ check-analysis:
 	$(PYTEST) tests/python/api/test_snapshot.py tests/python/tools/test_lattice.py tests/python/tools/test_converter.py
 
 check-models: project_gpu
-	SLOT_BITS=$(SLOT_BITS) $(PYTEST) tests/python/integration/test_validation.py
+	SLOT_BITS=$(SLOT_BITS) $(PYTEST) --require-native -m native_yaml tests/python/integration
 
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/cpp/test_repeated_runs.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
@@ -116,7 +116,7 @@ check-gpu:
 check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-extension
 	./project_gpu
 	PHYSICELL_TEST_EXTENSION="$(abspath $(BUILD)/_native.so)" \
-		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/python/integration tests/python/api/test_python_bindings.py \
+		$(PYTEST) --require-native --require-gpu --build-dir $(BUILD) tests/python/integration tests/python/api/test_python_bindings.py \
 			--ignore=tests/python/integration/test_validation.py --ignore=tests/python/integration/test_multi_gpu.py
 
 check-gpu-memcheck: project_gpu

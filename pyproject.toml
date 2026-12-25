@@ -25,7 +25,11 @@ Documentation = "https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/us
 testpaths = ["tests/python"]
 pythonpath = ["src/python", ".", "tests/python"]
 tmp_path_retention_policy = "failed"
-markers = ["gpu: needs a Kokkos executable and a visible device (peers=True for multiple GPUs)"]
+markers = [
+    "native: native validation contract (use --require-native to require all readers)",
+    "native_yaml: requires the CLI for native YAML input checks",
+    "gpu: needs a Kokkos executable and a visible device (peers=True for multiple GPUs)",
+]
 
 [tool.ruff]
 extend-exclude = ["src/python/physicell_api"]

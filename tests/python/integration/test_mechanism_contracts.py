@@ -1,0 +1,165 @@
+"""Native preparation, resource accounting and stable-ID lifecycle contracts."""
+
+from copy import deepcopy
+from math import exp
+
+import physicell_api as api
+import pytest
+from mechanism_cases import (
+    DT,
+    assert_column,
+    assert_same_observations,
+    by_id,
+    frames,
+    lifecycle_model,
+    limited_resource,
+    one_voxel,
+    run_yaml,
+)
+from physicell import Snapshot, composition
+
+UPTAKE = "metabolic_uptake_glucose"
+RELEASE = "metabolic_release_product"
+MEMORY = "hypoxia_memory"
+POOL = "chemical_pool_marker"
+
+
+def add_product(model):
+    product = deepcopy(composition.require_substrate(model, "glucose"))
+    product.name = "product"
+    product.initialCondition = 0
+    composition.add_named(model.to_object().microenvironmentSetup.substrates, product)
+
+
+def rule(model, directory, cell, signal):
+    path = directory / "rules.csv"
+    path.write_text(f"{cell},{signal},increases,cycle entry,1,1,1,0\n")
+    model.settings["cell_rules"] = [{"enabled": True, "filename": str(path)}]
+
+
+@pytest.mark.native
+def test_oxidation_release_rule(tmp_path, validate_input):
+    model = one_voxel()
+    add_product(model)
+    metabolism = model.settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["membrane"] = [dict(substrate="glucose", kin=1, kout=1)]
+    metabolism["oxidation"] = dict(
+        substrate="glucose", oxygen="oxygen", product="product", oxygen_per_substrate=1, product_per_substrate=2
+    )
+    rule(model, tmp_path, "HCT116", "metabolic release of product")
+    validate_input(model)
+    rule(model, tmp_path, "HCT116", "metabolic release of oxygen")
+    validate_input(model, "No metabolic release of oxygen configured")
+    del metabolism["oxidation"]
+    rule(model, tmp_path, "HCT116", "metabolic release of product")
+    validate_input(model, "No metabolic release of product configured")
+
+
+@pytest.mark.native
+def test_inherit_replace_or_clear_metabolism(tmp_path, validate_input):
+    model = one_voxel()
+    child = api.CellDefinition(name="child", id=1, parentType="HCT116", phenotype=api.Phenotype())
+    model.to_object().cellDefinitions.append(child)
+    rule(model, tmp_path, "child", "metabolic uptake of glucose")
+    validate_input(model)
+    child.phenotype.metabolism = api.Metabolism(uptake=[])
+    validate_input(model, "No metabolic uptake of glucose configured")
+    del model.settings["cell_rules"]
+    validate_input(model)
+    child.phenotype.metabolism = api.Metabolism()
+    validate_input(model, "missing required field uptake")
+
+
+def composed_model():
+    model = limited_resource()
+    add_product(model)
+    cell = composition.require_cell(model, "HCT116")
+    cell.phenotype.intracellularChemistry = api.IntracellularChemistry()
+    composition.extend_chemistry(model, cell, species=[api.IntracellularSpecies(name="A", initialFmol=2)])
+    composition.require_species(cell, "A", compartment="cell")
+    composition.extend_chemistry(
+        model, cell, species=[api.IntracellularSpecies(name="B", initialFmol=0)],
+        reactions=[api.IntracellularReaction(
+            name="transfer", law="constant", rate=1,
+            reactants=[api.NumberEntry(key="A", value=1)], products=[api.NumberEntry(key="B", value=1)],
+        )],
+    )
+    composition.add_conversion(model, cell, api.Conversion(
+        substrate="glucose", product="product", yieldPerUptake=1.5
+    ))
+    return model
+
+
+@pytest.mark.native
+def test_composed_inputs(validate_input):
+    validate_input(composed_model())
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("native_extension")
+@pytest.mark.parametrize("enabled", [True, False])
+def test_limited_supply_both_readers(tmp_path, enabled):
+    model = composed_model()
+    if not enabled:
+        composition.require_cell(model, "HCT116").phenotype.metabolism.conversions = None
+    cli = run_yaml(model, tmp_path)
+    run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
+    columns = [UPTAKE, "chemical_pool_A", "chemical_pool_B"]
+    if enabled:
+        columns.append(RELEASE)
+    assert_same_observations(frames(cli), frames(run.directory), columns)
+    initial = Snapshot(cli / "initial.json")
+    final = run.final_snapshot
+    scale = initial.mesh.voxel_volume / 1000
+    supply = initial.substrate("glucose").item() * scale
+    assert supply == pytest.approx(2)
+    assert final.substrate("glucose").item() == pytest.approx(0)
+    assert_column(final, UPTAKE, "fmol/min", {0: supply / (2 * DT), 1: supply / (2 * DT)})
+    assert_column(final, "chemical_pool_A", "fmol", {0: 2 - DT, 1: 2 - DT})
+    assert_column(final, "chemical_pool_B", "fmol", {0: DT, 1: DT})
+    assert final.substrate("product").item() * scale == pytest.approx(1.5 * supply if enabled else 0)
+    if enabled:
+        assert_column(final, RELEASE, "fmol/min", {0: 6, 1: 6})
+
+
+@pytest.mark.native
+def test_lifecycle_inputs(validate_input):
+    validate_input(lifecycle_model())
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("native_extension")
+@pytest.mark.parametrize("layout", ["legacy", "compact"])
+def test_compaction_reuse_restart_and_division(tmp_path, layout):
+    model = lifecycle_model()
+    options = dict(snapshots=True, snapshot_format=layout, cell_capacity=8)
+    run = model.simulate(output_dir=tmp_path / "original", checkpoint_interval=1, **options)
+    initial = Snapshot(run.directory / "initial.json")
+    assert_column(initial, MEMORY, "none", {0: 0.1, 1: 0.4, 2: 0.9, 3: 0.4})
+    assert_column(initial, POOL, "fmol", {0: 1, 1: 4, 2: 9, 3: 4})
+    assert_column(initial, UPTAKE, "fmol/min", dict.fromkeys(range(4), 0))
+    saved = frames(run.directory)
+    moved = saved[DT]
+    assert moved.cell_column("ID").tolist() == [0, 2]
+    assert_column(moved, POOL, "fmol", {0: 1, 2: 9 + DT})
+    assert_column(moved, MEMORY, "none", {0: 0.1 * exp(-DT), 2: 0.9 * exp(-DT)})
+    assert_column(moved, UPTAKE, "fmol/min", {0: 1 / 1.092, 2: 3 * 1.9 / 1.092})
+    assert_column(saved[0.75], POOL, "fmol", {0: 1, 2: 9.75, 4: 2})
+    assert by_id(saved[0.75], MEMORY)[4] == pytest.approx(0.2 * exp(-DT))
+    divided = saved[1.25]
+    share = (9 + divided.simulation_time) / 2
+    assert_column(divided, POOL, "fmol", {0: 1, 2: share, 4: 2, 5: share})
+    memory = by_id(divided, MEMORY)
+    assert memory[2] == memory[5] == pytest.approx(0.9 * exp(-1.25))
+    rates = by_id(divided, UPTAKE)
+    glucose = saved[1].substrate("glucose").item()
+    expected = 3 * (1 + 0.9 * exp(-1)) * glucose / (0.092 + glucose)
+    assert rates[2] == pytest.approx(expected)
+    assert rates[5] == 0
+    assert by_id(saved[1.5], UPTAKE)[5] > 0
+
+    assert run.checkpoint_path is not None
+    resumed = model.simulate(output_dir=tmp_path / "restored", resume_from=run.checkpoint_path, **options)
+    assert_same_observations(
+        {t: frame for t, frame in saved.items() if t > 1}, frames(resumed.directory), [POOL, MEMORY, UPTAKE]
+    )

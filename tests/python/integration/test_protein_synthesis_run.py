@@ -42,13 +42,17 @@ def protein_model(influx):
 
 
 @pytest.mark.parametrize("influx", [20, 0])
-def test_protein_model_inputs(influx, native_extension):
+def test_protein_model_inputs(influx):
     model = protein_model(influx)
     metabolism = model.to_object().cellDefinitions[0].phenotype.metabolism
     assert metabolism.uptake == []
     assert metabolism.membrane[0].kin == influx
-    if native_extension:
-        model.validate_native()
+
+
+@pytest.mark.native
+@pytest.mark.parametrize("influx", [20, 0])
+def test_protein_native_inputs(influx, validate_input):
+    validate_input(protein_model(influx))
 
 
 @pytest.mark.gpu

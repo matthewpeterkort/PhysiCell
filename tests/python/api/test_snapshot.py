@@ -5,6 +5,7 @@ import struct
 
 import numpy as np
 import pytest
+from mechanism_cases import assert_column, assert_same_observations, frames
 from physicell import Snapshot
 
 from examples.metabolism.glucose_report import glucose_rows
@@ -73,6 +74,25 @@ class TestSnapshot:
         path = self.root / "state.json"
         path.write_text(json.dumps(self.meta))
         return Snapshot(path)
+
+    def test_mechanism_sentinels_follow_time_and_identity(self):
+        self.meta["schema_version"] = 1
+        self.meta["cells"]["columns"][-1].update(name="hypoxia_memory", units="none")
+        self.cells[:, -1] = [0.1, 0.4, 0.9]
+        write_mat(self.root / "cells.mat", self.cells)
+        write_mat(self.root / "field", self.field)
+        reference = self.snapshot()
+        self.meta["cells"]["file"] = "moved.mat"
+        write_mat(self.root / "moved.mat", self.cells[::-1])
+        (self.root / "output00000008.json").write_text(json.dumps(self.meta))
+        moved = frames(self.root)
+        assert_same_observations({6.125: reference}, moved, ["hypoxia_memory"])
+        expected = {501: 0.1, 19: 0.4, 9: 0.9}
+        assert_column(moved[6.125], "hypoxia_memory", "none", expected)
+        with pytest.raises(AssertionError):
+            assert_column(reference, "missing", "none", expected)
+        with pytest.raises(AssertionError):
+            assert_column(reference, "hypoxia_memory", "none", {**expected, 19: 0})
 
     def test_projected_flux_totals_include_omitted_extent(self):
         totals = {"spheroid.readout": {"rate_fmol_per_min": 1.0, "extent_fmol": 2.5}}
