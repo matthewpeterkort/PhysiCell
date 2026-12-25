@@ -22,8 +22,13 @@ struct reaction_batch
     const chemical_reaction* reactions;
     const chemical_term* terms;
     unsigned int count, species;
-    origin_licensing loading{};
-    primitives::AllocationPolicy allocation = primitives::AllocationPolicy::redistribute;
+    origin_licensing loading;
+    const primitives::AllocationPolicy allocation;
+
+    PC_HOST_DEVICE reaction_batch(const chemical_reaction* records, const chemical_term* coefficients,
+                                  unsigned int size, unsigned int pools, origin_licensing origins,
+                                  primitives::AllocationPolicy policy)
+        : reactions(records), terms(coefficients), count(size), species(pools), loading(origins), allocation(policy) {}
 
     PC_HOST_DEVICE primitives::Requests<chemical_reaction> requests() const
     {

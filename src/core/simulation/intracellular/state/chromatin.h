@@ -10,9 +10,18 @@ namespace BioFVM
 // high-water mark of first-pass coverage are dimensionless and persistent.
 struct resident_chromatin
 {
+    using parameters_type = chromatin_parameters;
+  private:
     const chromatin_parameters* loci{};
     chromatin_state* states{};
     unsigned int width{};
+
+  public:
+    resident_chromatin() = default;
+    resident_chromatin(const chromatin_parameters* parameters, chromatin_state* captured, unsigned int count)
+        : loci(parameters), states(captured), width(count) {}
+
+    PC_HOST_DEVICE const chromatin_parameters* parameters() const { return loci; }
 
     template<class Columns>
     void allocate(Columns& columns, cell_slot slots, const chromatin_parameters* parameters, unsigned int count)
@@ -24,7 +33,7 @@ struct resident_chromatin
 
     PC_HOST_DEVICE chromatin_state* row(std::size_t slot) const
     {
-        return states + slot * width;
+        return width ? states + slot * width : nullptr;
     }
 
     PC_HOST_DEVICE void seed(std::size_t slot, const chemical_profile& profile) const

@@ -139,6 +139,10 @@ def violations(graph, exceptions=EXCEPTIONS):
                     unused.discard(edge)
                     continue
                 trace = f"{chain}{source}:{line} -> "
+                if owner.startswith("io/checkpoint/") and target.startswith("simulation/"):
+                    yield (f"src/core/{source}:{line}: PC402 checkpoint archive depends on simulation state ({trace}{target})\n"
+                           "Fix: Delegate serialization to the state owner from population/output/restart/.")
+                    continue
                 reason = forbidden(owner, target)
                 if target == owner:
                     reason = "project include cycle"

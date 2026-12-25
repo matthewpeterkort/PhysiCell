@@ -77,8 +77,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                     {
                         const auto slot = slots[i];
                         const auto product = yields[cells[slot].type];
-                        const auto uptake = fluxes.at(slot, product.source_column);
-                        const auto rate = product.release(uptake, hypoxia.value(slot));
+                        const auto rate = product.release(fluxes.row(slot), hypoxia.value(slot));
                         fluxes.at(slot, column) = rate;
                         total += rate;
                         if (internalized)

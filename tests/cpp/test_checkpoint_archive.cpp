@@ -1,9 +1,12 @@
-#include "simulation/intracellular/state/chromatin.h"
+#include "simulation/intracellular/state/owners.h"
 #include "io/checkpoint/archive.h"
 #include "io/checkpoint/input_fingerprint.h"
 #include "io/input/model_config.h"
 
 #include <array>
+#include <algorithm>
+#include <cstring>
+#include <vector>
 #include <gtest/gtest.h>
 #include <chrono>
 #include <cstdlib>
@@ -143,46 +146,128 @@ TEST(CheckpointArchive, NamedModelsShareAFileButHaveDistinctInputs)
     EXPECT_TRUE(PhysiCell::model_location(path + "#control").second.empty());
 }
 
-TEST(Chromatin, SharedNamesSurviveTypeChangeRelocationAndRestart)
+namespace
 {
-    using namespace BioFVM;
-    const chromatin_parameters loci[]{{0, .25, .5}, {1, .5, .25}, {2, .125, .25}, {0, .125, .125}};
-    const chemical_profile profiles[]{{.locus_first = 0, .locus_end = 2}, {.locus_first = 2, .locus_end = 4}, {}};
-    std::array<chromatin_state, 9> rows{};
-    const resident_chromatin owner{loci, rows.data(), 3};
-    owner.seed(2, profiles[0]);
-    owner.row(2)[0] = {.375, .25, .75};
-    owner.change_type(2, profiles, 0, 1);
-    owner.relocate(2, 0);
-    EXPECT_EQ(owner.row(0)[1].reversible, 0);
-    EXPECT_EQ(owner.row(0)[2].reversible, .125);
-    const Directory dir;
-    struct HostStream
+using namespace BioFVM;
+
+struct HostStream
+{
+    Archive archive;
+    std::size_t elements{};
+
+    template<class T> void column(T* data, std::size_t count)
     {
-        Archive archive;
-        void column(chromatin_state* data, std::size_t count)
-        {
-            archive.transfer(std::as_writable_bytes(std::span(data, count)));
-        }
-    };
-    for (auto mode : {Archive::Mode::write, Archive::Mode::read})
-    {
-        if (mode == Archive::Mode::read) rows.fill({});
-        HostStream stream{{dir.path / "chromatin", mode}};
-        owner.check_format(stream.archive);
-        owner.checkpoint(stream, 1);
-        stream.archive.finish();
+        elements += count;
+        archive.transfer(std::as_writable_bytes(std::span(data, count)));
     }
-    EXPECT_EQ(owner.row(0)[0].covered, .75);
-    EXPECT_EQ(owner.row(0)[0].reversible, .375);
-    owner.divide(0, 1);
-    EXPECT_EQ(owner.row(0)[0].covered, 0);
-    EXPECT_EQ(owner.row(1)[0].covered, 0);
-    EXPECT_EQ(owner.row(1)[0].persistent, .25);
-    EXPECT_EQ(owner.row(1)[0].reversible, .375);
-    owner.change_type(1, profiles, 1, 2);
-    EXPECT_EQ(owner.row(1)[0].persistent, 0);
-    owner.seed(1, profiles[0]);
-    EXPECT_EQ(owner.row(1)[0].persistent, .5);
-    resident_chromatin{}.change_type(0, nullptr, 0, 1);
+};
+
+template<class Owner> struct Lifecycle;
+
+template<> struct Lifecycle<resident_chromatin>
+{
+    using Value = chromatin_state;
+    static constexpr unsigned width = 3;
+    static constexpr std::uint32_t format = 0x43485201;
+    const chromatin_parameters loci[4]{{0, .25, .5}, {1, .5, .25}, {2, .125, .25}, {0, .125, .125}};
+    const chemical_profile profiles[3]{{.locus_first = 0, .locus_end = 2}, {.locus_first = 2, .locus_end = 4}, {}};
+    std::vector<Value> rows;
+
+    template<class T> T* allocate(cell_slot slots, bool, unsigned columns)
+    {
+        rows.resize(slots * columns);
+        return rows.data();
+    }
+
+    void mutate(resident_chromatin& state)
+    {
+        state.row(2)[0] = {.375, .25, .75};
+        state.row(2)[1] = {.125, .5, .625};
+        state.row(0)[2] = {.5, .25, .25};
+    }
+
+    static void expect(const resident_chromatin& state, cell_slot slot, std::array<Value, width> expected)
+    {
+        for (unsigned i = 0; i < width; ++i)
+        {
+            EXPECT_EQ(state.row(slot)[i].reversible, expected[i].reversible);
+            EXPECT_EQ(state.row(slot)[i].persistent, expected[i].persistent);
+            EXPECT_EQ(state.row(slot)[i].covered, expected[i].covered);
+        }
+    }
+
+    void before_save(resident_chromatin& state)
+    {
+        state.row(0)[0].covered = .875;
+    }
+
+    const std::array<Value, width> restored{{{.375, .25, .875}, {.125, .5}, {}}};
+    const std::array<Value, width> seeded{{{.25, .5}, {.5, .25}, {}}};
+    const std::array<Value, width> moved{{{.375, .25, .75}, {.125, .5, .625}, {}}};
+    const std::array<Value, width> inherited{{{.375, .25}, {.125, .5}, {}}};
+    const std::array<Value, width> changed{{{.375, .25}, {}, {.125, .25}}};
+};
+
+TEST(StateOwners, IntensiveInheritanceCompactionCaptureAndRestart)
+{
+    chemistry_owners::each([]<class Owner> {
+        Lifecycle<Owner> fixture;
+        Owner state{};
+        state.allocate(fixture, 3, nullptr, 0);
+        state.change_type(0, nullptr, 0, 1);
+        EXPECT_TRUE(fixture.rows.empty());
+        state.allocate(fixture, 3, fixture.loci, fixture.width);
+        state.seed(2, fixture.profiles[0]);
+        fixture.expect(state, 2, fixture.seeded);
+        fixture.mutate(state);
+        state.relocate(2, 0);
+        state.seed(2, fixture.profiles[0]);
+        fixture.expect(state, 2, fixture.seeded);
+        fixture.expect(state, 0, fixture.moved);
+        state.seed(1, fixture.profiles[1]);
+        state.divide(0, 1);
+        fixture.expect(state, 0, fixture.inherited);
+        fixture.expect(state, 1, fixture.inherited);
+        state.change_type(1, fixture.profiles, 0, 1);
+        fixture.expect(state, 1, fixture.changed);
+
+        fixture.before_save(state);
+        const Directory dir;
+        const auto path = dir.path / "owner";
+        for (auto mode : {Archive::Mode::write, Archive::Mode::read})
+        {
+            if (mode == Archive::Mode::read) std::ranges::fill(fixture.rows, typename Lifecycle<Owner>::Value{});
+            HostStream stream{{path, mode}};
+            state.check_format(stream.archive);
+            state.checkpoint(stream, 2);
+            EXPECT_EQ(stream.elements, 2 * fixture.width);
+            stream.archive.finish();
+        }
+        fixture.expect(state, 0, fixture.restored);
+        fixture.expect(state, 1, fixture.changed);
+        fixture.expect(state, 2, {});
+        std::vector<typename Lifecycle<Owner>::Value> captured;
+        state.capture(captured, 2, [](void* dst, const void* src, std::size_t n) { std::memcpy(dst, src, n); });
+        ASSERT_EQ(captured.size(), 2 * fixture.width);
+        EXPECT_EQ(std::memcmp(captured.data(), fixture.rows.data(), captured.size() * sizeof(captured[0])), 0);
+
+        {
+            Archive header{path, Archive::Mode::read};
+            header.expect<std::uint32_t>(fixture.format, "owner format");
+            header.expect<std::uint32_t>(fixture.width, "owner width");
+        }
+        const auto invalid = dir.path / "invalid";
+        {
+            Archive writer{invalid, Archive::Mode::write};
+            writer.expect<std::uint32_t>(fixture.format + 1, "incompatible owner format");
+            writer.finish();
+        }
+        Archive wrong_format{invalid, Archive::Mode::read};
+        EXPECT_THROW(state.check_format(wrong_format), std::runtime_error);
+        Archive reader{path, Archive::Mode::read};
+        Owner incompatible{};
+        incompatible.allocate(fixture, 3, fixture.loci, fixture.width + 1);
+        EXPECT_THROW(incompatible.check_format(reader), std::runtime_error);
+    });
+}
 }

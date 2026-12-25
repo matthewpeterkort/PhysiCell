@@ -229,6 +229,7 @@ def check_operations():
     source = path.read_text()
     match = re.search(r"enum class Release_Kind\s*\{([^}]*)}", source)
     kinds = {item.strip() for item in match[1].split(",") if item.strip()} if match else set()
+    kinds.discard("count")  # Compile-time extent, never a configured producer.
     if kinds != RELEASES.keys():
         line = source[:match.start()].count("\n") + 1 if match else 1
         raise pytest.UsageError(

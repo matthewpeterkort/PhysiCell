@@ -12,7 +12,8 @@
 #include <fstream>
 #include <limits>
 #include <string>
-#include <tuple>
+#include <utility>
+#include <vector>
 
 TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
 {
@@ -63,35 +64,102 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     std::filesystem::remove_all(directory);
 }
 
-TEST(SnapshotObservations, LabelsMatchDistinctSecondRowValues)
+namespace
 {
-    using namespace BioFVM;
+using namespace BioFVM;
+using PhysiCell::observation_group;
+struct ExpectedColumn
+{
+    std::string label, units;
+    real first, second;
+};
+
+template<class Family> struct Sentinels;
+
+template<> struct Sentinels<PhysiCell::metabolic_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot)
+    {
+        snapshot.metabolic_columns = {{1, 1, metabolic_direction::release}, {0, 1, metabolic_direction::uptake},
+                                      {2, 1, metabolic_direction::consumption}};
+        snapshot.metabolic_rates = {1, 2, 3, 4, 5, 6};
+        return {{"metabolic_release_B", "fmol/min", 1, 4}, {"metabolic_uptake_A", "fmol/min", 2, 5},
+                {"metabolic_consumption_C", "fmol/min", 3, 6}};
+    }
+};
+
+template<> struct Sentinels<PhysiCell::chromatin_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot)
+    {
+        snapshot.locus_names = {"X", "Y"};
+        snapshot.chromatin = {{.25, .125}, {.0625, .5}, {.375, .5}, {.125, .25}};
+        return {{"chromatin_accessible_X", "none", .625, .125}, {"chromatin_reversible_X", "none", .25, .375},
+                {"chromatin_persistent_X", "none", .125, .5}, {"chromatin_accessible_Y", "none", .4375, .625},
+                {"chromatin_reversible_Y", "none", .0625, .125}, {"chromatin_persistent_Y", "none", .5, .25}};
+    }
+};
+
+template<> struct Sentinels<PhysiCell::hypoxia_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot)
+    {
+        snapshot.tracks_hypoxia = true;
+        snapshot.hypoxia_memory = {.25, .75};
+        return {{"hypoxia_memory", "none", .25, .75}};
+    }
+};
+
+template<observation_group Group> void check_columns()
+{
     resident_snapshot snapshot{};
-    snapshot.metabolic_columns = {{1, 1, metabolic_direction::release}, {0, 1, metabolic_direction::uptake}};
-    snapshot.metabolic_rates = {1, 2, 3, 4};
-    snapshot.locus_names = {"site"};
-    snapshot.chromatin = {{}, {.25, .125, .5}};
-    snapshot.tracks_hypoxia = true;
-    snapshot.hypoxia_memory = {0, .75};
     const PhysiCell::Snapshot_Observations observations{snapshot};
-    const std::vector<std::string> fields{"A", "B"};
-    using Column = std::tuple<std::string, std::string, real>;
-    std::vector<Column> columns;
-    const auto collect = [&](auto name, const char* units, auto read) {
-        columns.emplace_back(name(fields), units, read(1));
+    observations.visit<Group>([](auto, auto, auto) { ADD_FAILURE() << "Disabled column"; });
+    std::vector<ExpectedColumn> expected;
+    observations.each<Group>([&]<class Family> {
+        auto columns = Sentinels<Family>::setup(snapshot);
+        ASSERT_FALSE(columns.empty());
+        expected.insert(expected.end(), columns.begin(), columns.end());
+    });
+    ASSERT_FALSE(expected.empty());
+    const std::vector<std::string> fields{"A", "B", "C"};
+    std::size_t labels = 0;
+    observations.visit<Group>([&](auto name, const char* units, auto) {
+        const auto& column = expected.at(labels++);
+        EXPECT_EQ(column.label, name(fields));
+        EXPECT_EQ(column.units, units);
+    });
+    EXPECT_EQ(labels, expected.size());
+    const auto check_row = [&](unsigned slot) {
+        std::size_t values = 0;
+        observations.visit<Group>([&](auto, auto, auto read) {
+            const auto& column = expected.at(values++);
+            EXPECT_EQ(slot ? column.second : column.first, read(slot)) << column.label;
+        });
+        EXPECT_EQ(values, labels);
     };
-    observations.metabolic_fluxes(collect);
-    observations.chromatin(collect);
-    observations.hypoxia(collect);
-    EXPECT_EQ(columns, (std::vector<Column>{{"metabolic_release_B", "fmol/min", 3},
-        {"metabolic_uptake_A", "fmol/min", 4}, {"chromatin_accessible_site", "none", .625},
-        {"chromatin_reversible_site", "none", .25}, {"chromatin_persistent_site", "none", .125},
-        {"hypoxia_memory", "none", .75}}));
-    columns.clear();
-    snapshot.tracks_hypoxia = false;
-    snapshot.metabolic_rates.clear();
-    observations.hypoxia(collect);
-    observations.metabolic_fluxes(collect);
-    ASSERT_EQ(columns.size(), 2);
-    EXPECT_EQ(std::get<2>(columns[0]), 0);
+    snapshot.cells.resize(2);
+    check_row(0);
+    check_row(1);
+    snapshot.projected.resize(2);
+    snapshot.profile_indices = {0, 0};
+    check_row(1);
+    snapshot.projected.clear();
+    snapshot.imports.types = {1, 0};
+    snapshot.seed_types.resize(2);
+    check_row(0);
+    check_row(1);
+    if constexpr (Group == observation_group::metabolism)
+    {
+        snapshot.metabolic_rates.clear();
+        observations.visit<Group>([](auto, auto, auto read) { EXPECT_EQ(read(1), 0); });
+    }
+}
+}
+
+TEST(SnapshotObservations, EveryGroupHasIndependentLabelsUnitsAndRows)
+{
+    []<std::size_t... I>(std::index_sequence<I...>) {
+        (check_columns<static_cast<observation_group>(I)>(), ...);
+    }(std::make_index_sequence<static_cast<unsigned>(observation_group::count)>{});
 }

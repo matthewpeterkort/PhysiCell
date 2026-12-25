@@ -298,6 +298,13 @@ This changes earlier mixed runs where enabling synthesis or counting redistribut
 
 [Resident chromatin](../src/core/simulation/intracellular/state/chromatin.h) preserves dimensionless reversible and persistent occupancy through division and resets first-pass coverage for the new round. Relocation and restart preserve all three values. Type changes retain common locus names, clear retired names and seed new names from the destination. [Snapshot declarations](../src/core/io/snapshot/observations.h) pair labels with accessors for metabolic fluxes, hypoxia memory and occupancy. Accessible occupancy is derived. Coverage stays in the checkpoint.
 
+### Extending the contracts
+
+- Emit reactions with [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h). Its private identities are scoped to a cell type. Replication terms use global pool columns. The [producer table](../src/core/simulation/cell/metabolism/setup/producers.h) resolves the phase and realized source of each release. PC203 checks the scheduler calls that publish these resources.
+- Register persistent chemistry views in [chemistry_owners](../src/core/simulation/intracellular/state/owners.h). Supply an independent [lifecycle fixture](../tests/cpp/test_checkpoint_archive.cpp). PC401 checks shared storage and PC402 checks lifecycle delegation, including checkpoint and capture.
+- Register each [observation family](../src/core/io/snapshot/observations.h) once in its legacy output group. Add [sentinel data](../tests/cpp/test_snapshot_ids.cpp) for every column. PC403 checks label and value ownership.
+- When migrating legacy storage or output, delete the matching entries from the [legacy baseline](../scripts/architecture_legacy.json). Each entry covers one occurrence in a specific record or function. PC601 rejects stale entries and additions. Local checks compare against HEAD and pull requests compare against the target branch.
+
 ### Diagnostics
 
 - `PHYSICELL_REPORT_PHASE_TIMES=1` reports startup, capture, writer waits and drain times. It also records per-device work, selected scratch allocations, the budget for growth and page usage. Device mapping totals exclude small tables, local scratch and the GPU context. Concurrent intervals can overlap.

@@ -90,12 +90,12 @@ def test_mechanism_regressions(rule, path, source):
             SETUP + "reaction_builder.h",
             "void emit(){auto f = [&](){program.terms.push_back(x);}; program.reactions.push_back(r);}",
         ),
-        (SETUP + "replication/forks.cpp", "void pack_response(){program.terms.push_back(x);}"),
+        (SETUP + "replication/forks.cpp", "void pack_response(){Reaction_Builder::append_replication_term(program, col, amount);}"),
         ("intracellular/input/read_network.cpp", "chemistry.reactions.push_back(authored);"),
-        (LOWER, "builder.emit(name,r,a,b); program.reactions[profile.reaction_first+i].locus = locus;"),
+        (LOWER, "builder.emit(name,r,a,b); builder.pack_chromatin(profile);"),
         (
             SETUP + "pack_network.cpp",
-            "void pack_intracellular_chemistry(){program.flux_names.push_back(label);}",
+            "void pack_intracellular_chemistry(){builder.finish(profile, cell, labels);}",
         ),
         (METABOLISM + "producers.h", "void exchange(){return product_release{column,y,h};}"),
         (

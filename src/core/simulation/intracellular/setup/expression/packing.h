@@ -31,6 +31,5 @@ struct Protein_Packing
 
 Protein_Packing prepare_protein_synthesis(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs,
                                           const Cell_Definition& definition, BioFVM::chemical_profile& profile);
-void pack_gene_expression(Reaction_Builder& builder, BioFVM::chemical_profile& profile);
 void append_protein_reactions(Reaction_Builder& builder, Protein_Packing& proteins, BioFVM::chemical_profile& profile);
 }

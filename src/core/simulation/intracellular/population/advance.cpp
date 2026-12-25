@@ -29,8 +29,8 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
         w.opening[s] = chemistry.pool(slot, profile.species_first + s, membrane);
     if (profile.locus_first != profile.locus_end)
     {
-        inputs.chromatin = chemistry.chromatin.row(slot);
-        inputs.loci = chemistry.chromatin.loci;
+        inputs.chromatin = chemistry.persistent.chromatin.row(slot);
+        inputs.loci = chemistry.persistent.chromatin.parameters();
     }
     inputs.pools = w.opening;
     if (profile.synthesis.memory_min > 0)

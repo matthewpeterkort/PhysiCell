@@ -296,7 +296,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto label = [&](auto name, const char* units, auto) {
         add(name(field.density_names), units, 1, projected);
     };
-    observations.metabolic_fluxes(label);
+    observations.visit<observation_group::metabolism>(label);
     if (!snapshot.membrane_release.empty())
         for (const auto& column : snapshot.metabolic_columns)
             if (column.direction == metabolic_direction::consumption)
@@ -319,7 +319,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     for (const auto& column : snapshot.lesion_columns)
         add(column, column.starts_with("repair_carrier_") ? "fmol" : "lesions", 1);
-    observations.chromatin(label);
+    observations.visit<observation_group::expression>(label);
     for (const auto& target : snapshot.production_variation_targets)
     {
         if (target.transcript_column != no_chemical_index)
@@ -456,7 +456,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("biomass_maintenance_satisfied", "none", 1);
         add("biomass_maintenance_shortfall", "fmol/min", 1);
     }
-    observations.hypoxia(label);
+    observations.visit<observation_group::adaptation>(label);
     if (snapshot.tracks_plate)
     {
         add("plate_gap_um", "micron", 1);

@@ -3,7 +3,7 @@
 #include "simulation/intracellular/device/profile.h"
 
 #include "simulation/cell/replication/repair/lesions.h"
-#include "simulation/intracellular/state/chromatin.h"
+#include "simulation/intracellular/state/owners.h"
 #include "simulation/cell/expression/variation.h"
 
 #include "simulation/intracellular/state/membrane.h"
@@ -59,7 +59,7 @@ struct resident_chemistry
     {
         return {classes + p.lesion_first, routes, counts(slot), p.lesion_end - p.lesion_first};
     }
-    resident_chromatin chromatin;
+    chemistry_state persistent;
     fork_label* labels{};
     fork_response_state* response{};
     fork_handoff_state* handoff{};
@@ -259,7 +259,7 @@ struct resident_chemistry
         }
         if (forks)
             forks[slot] = replication_forks::seed(profile.forks, phase == profile.replication.phase);
-        chromatin.seed(slot, profile);
+        persistent.chromatin.seed(slot, profile);
         if (lesions)
         {
             for (unsigned i = 0; i < lesion_width; ++i) counts(slot)[i] = {};
@@ -292,7 +292,7 @@ struct resident_chemistry
         const auto& profile = profiles[type];
         replication[slot].start_round();
         if (roundoff) roundoff[slot] = {};
-        chromatin.retain_genome(slot);
+        persistent.chromatin.retain_genome(slot);
         const auto& f = profile.forks;
         if (!f.enabled()) return;
         if (f.loading.enabled())
@@ -411,7 +411,7 @@ struct resident_chemistry
         }
         if (forks)
             forks[to] = forks[from].split(profiles[type].forks, reverse);
-        chromatin.divide(from, to);
+        persistent.chromatin.divide(from, to);
         if (lesions)
         {
             for (unsigned i = 0; i < lesion_width; ++i) counts(to)[i] = {};
@@ -470,7 +470,7 @@ struct resident_chemistry
             damage[to] = damage[from];
         if (forks)
             forks[to] = forks[from];
-        chromatin.relocate(from, to);
+        persistent.chromatin.relocate(from, to);
         for (unsigned i = 0; i < lesion_width; ++i)
             counts(to)[i] = counts(from)[i];
         if (labels) labels[to] = labels[from];
@@ -519,7 +519,7 @@ struct resident_chemistry
             stream.column(growth, count);
         if (maintenance)
             stream.column(maintenance, count);
-        chromatin.checkpoint(stream, count);
+        persistent.chromatin.checkpoint(stream, count);
         if (lesions) stream.column(lesions, static_cast<std::size_t>(count) * lesion_width);
         if (labels) stream.column(labels, count);
         if (response) stream.column(response, count);
