@@ -47,6 +47,7 @@ $(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
 $(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/$(CORE)/simulation/numerics/vector_math.o
 $(BUILD)/test_flatbuffers: $(BUILD)/tests/cpp/test_flatbuffers.o \
     $(BUILD)/$(CORE)/io/input/flatbuffers_config.o $(BUILD)/$(CORE)/io/input/model_config.o $(BUILD)/$(CORE)/io/input/yaml_config.o \
+    $(BUILD)/$(CORE)/simulation/run/input/output_schedule.o \
     $(BUILD)/$(CORE)/simulation/cell/input/expression/translation.o \
     $(BUILD)/$(CORE)/simulation/intracellular/input/values.o \
     $(BUILD)/$(CORE)/simulation/intracellular/input/regulation.o $(HOST_LINK_STAMP)
@@ -74,7 +75,7 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 
 .PHONY: lint check-includes check-boundaries
 lint: check-includes
-	@if [ -n "$(FLATC)" ] || command -v flatc >/dev/null; then \
+	@if [ -n "$(FLATC)" ] || [ -x "$(LOCAL_FLATC)" ] || command -v flatc >/dev/null; then \
 	    $(PYTHON) scripts/generate_flatbuffers.py --check; \
 	else echo "Skipping FlatBuffers check (flatc unavailable)"; fi
 	$(PYTHON) -m scripts.check_simulation

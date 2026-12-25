@@ -41,6 +41,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace PhysiCell
 {
@@ -78,6 +79,8 @@ struct Prepared_Model
     Insertion_Schedule insertions;
 };
 
+using Model_Source = std::variant<std::string, std::span<const std::uint8_t>>;
+
 struct Run_Model
 {
     Microenvironment field;
@@ -103,18 +106,28 @@ struct Run_Model
         phase_start = now;
     }
 
-    Prepared_Model prepare_model(const std::string& path, checkpoint::Inputs* inputs = nullptr)
+    Prepared_Model prepare_model(const Model_Source& source, checkpoint::Inputs* inputs = nullptr)
     {
         run_started = phase_start = clock::now();
+        if (const auto* buffer = std::get_if<std::span<const std::uint8_t>>(&source))
+        {
+            const Model_Config input(*buffer);
+            if (inputs) inputs->add_model(*buffer);
+            return configure(input.root(), inputs);
+        }
+        const auto [filename, record] = model_location(std::get<std::string>(source));
+        if (inputs) inputs->add(filename, record);
+        Config_File config(filename);
+        const Model_Config input(config.root(record));
+        return configure(input.root(), inputs);
+    }
+
+    Prepared_Model configure(Config_Node model, checkpoint::Inputs* inputs)
+    {
         const auto before_read = [inputs](const std::filesystem::path& input) {
             if (inputs)
                 inputs->add(input);
         };
-        const auto [filename, record] = model_location(path);
-        if (inputs) inputs->add(filename, record);
-        Config_File config(filename);
-        const Model_Config input(config.root(record));
-        const auto model = input.root();
         if (model.get("extensions"))
             throw std::invalid_argument("Compiled model extensions have been removed. Remove extensions and use built-in model settings.");
         configure_run(model, settings, field, random);
@@ -142,7 +155,7 @@ struct Run_Model
 
 struct Simulation::State : Run_Model
 {
-    const std::string path;
+    const Model_Source source;
     const Run_Options options;
     Run_Output output;
     checkpoint::Inputs inputs;
@@ -153,8 +166,8 @@ struct Simulation::State : Run_Model
     enum class Lifecycle { fresh, in_progress, active, failed, finished };
     Lifecycle lifecycle = Lifecycle::fresh;
 
-    State(std::string model, const Run_Options& requested)
-        : Run_Model(gpu_options(requested)), path(std::move(model)), options(requested)
+    State(Model_Source model, const Run_Options& requested)
+        : Run_Model(gpu_options(requested)), source(std::move(model)), options(requested)
     {
         if (options.checkpoint_interval.has_value() != options.checkpoint_path.has_value() ||
             (options.checkpoint_interval &&
@@ -169,7 +182,7 @@ struct Simulation::State : Run_Model
         if (lifecycle != Lifecycle::fresh)
             throw std::logic_error("Simulation is closed");
         lifecycle = Lifecycle::in_progress;
-        auto prepared = prepare_model(path, &inputs);
+        auto prepared = prepare_model(source, &inputs);
         apply_output_options(settings, options);
         if (options.checkpoint_path)
             output.check_checkpoint_path(*options.checkpoint_path, settings, options.output_directory.has_value());
@@ -268,6 +281,11 @@ struct Simulation::State : Run_Model
 
 Simulation::Simulation(std::string path, const Run_Options& options)
     : state(std::make_unique<State>(std::move(path), options))
+{
+}
+
+Simulation::Simulation(std::span<const std::uint8_t> buffer, const Run_Options& options)
+    : state(std::make_unique<State>(buffer, options))
 {
 }
 
@@ -382,12 +400,21 @@ void Simulation::finish()
     state->finish();
 }
 
-void run_simulation(const std::string& path, const Run_Options& options)
+static void complete(Simulation&& simulation, const Run_Options& options)
 {
-    Simulation simulation(path, options);
     if (options.resume_from)
         simulation.restore(*options.resume_from);
     simulation.finish();
+}
+
+void run_simulation(const std::string& path, const Run_Options& options)
+{
+    complete(Simulation(path, options), options);
+}
+
+void run_simulation(std::span<const std::uint8_t> buffer, const Run_Options& options)
+{
+    complete(Simulation(buffer, options), options);
 }
 
 void validate_model(const std::string& path, const Run_Options& options)

@@ -66,7 +66,7 @@ def _select_backend():
 
 
 def _simulate(
-    model_yaml: str,
+    model_buffer: bytes,
     *,
     output_dir: str | PathLike[str],
     snapshots: bool | None = None,
@@ -117,10 +117,10 @@ def _simulate(
     native = _select_backend()
 
     directory.mkdir(parents=True)
-    model_path = directory / "model.yaml"
-    model_path.write_text(model_yaml, encoding="utf-8")
-    native.simulate(
-        fsencode(model_path),
+    # Keep the exact input as a run artifact, even if the engine fails.
+    (directory / "model.bin").write_bytes(model_buffer)
+    native.simulate_flatbuffer(
+        model_buffer,
         fsencode(directory),
         fsencode(source) if source is not None else None,
         checkpoint_interval or 0.0,

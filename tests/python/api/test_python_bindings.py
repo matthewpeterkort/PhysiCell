@@ -390,5 +390,5 @@ class TestPythonBindings:
         output = tmp_path / "failed"
         with pytest.raises(ValueError, match="Invalid simulation time"):
             model.simulate(output_dir=output)
-        assert (output / "model.yaml").is_file()
+        assert (output / "model.bin").read_bytes() == model.to_bytes()
         assert not (output / "run.json").exists()

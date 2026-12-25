@@ -12,13 +12,16 @@ class Model_Config
 {
 public:
     explicit Model_Config(Config_Node source);
+    explicit Model_Config(std::span<const std::uint8_t> buffer);
     ~Model_Config();
     Config_Node root() const { return root_; }
     const physicell_api::ModelT& object() const { return *model_; }
 
 private:
+    void bind(Config_Node source);
     std::unique_ptr<physicell_api::ModelT> model_;
     Config_Values values_;
+    std::unique_ptr<Binary_Node> binary_;
     Config_Node root_;
 };
 

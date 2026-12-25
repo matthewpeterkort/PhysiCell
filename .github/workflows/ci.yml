@@ -34,15 +34,22 @@ jobs:
           node-version: '24'
       - name: Precision comparison
         run: make -j3 check-precision
+      - uses: actions/cache@v5
+        with:
+          path: build/flatbuffers/bin
+          key: flatc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/flatbuffers/VERSION', 'scripts/install_flatc.sh') }}
+      - name: Install pinned FlatBuffers compiler
+        run: |
+          compiler=$(scripts/install_flatc.sh)
+          echo "FLATC=$compiler" >> "$GITHUB_ENV"
       - name: Python tests and lint
         run: |
-          ruff check src/python scripts tests examples
+          make lint
           python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
       - name: C++ unused code and move safety
         run: make -j3 tidy-unused
       - name: Documentation checks
         run: |
-          python scripts/check_links.py
           git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2 --config .github/.markdownlint-cli2.jsonc
 
   cuda-build:

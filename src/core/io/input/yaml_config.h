@@ -19,13 +19,15 @@ std::pair<std::string, std::string> model_location(const std::string& path);
 
 using Config_Scalar = std::variant<const double*, const std::int64_t*, const std::uint32_t*,
                                    const bool*, const std::string*>;
-using Config_Values = std::unordered_map<int, Config_Scalar>;
+struct Binary_Node;
+using Config_Key = std::variant<int, const Binary_Node*>;
+using Config_Values = std::unordered_map<Config_Key, Config_Scalar>;
 
 class Config_Node
 {
 public:
     Config_Node() = default;
-    explicit operator bool() const { return index_ != 0; }
+    explicit operator bool() const { return binary_ || index_ != 0; }
 
     enum class Kind { scalar, sequence, mapping };
     Config_Node get(std::string_view key) const;
@@ -45,6 +47,9 @@ private:
     friend class Config_File;
     friend class Model_Config;
     friend class Model_Reader;
+    explicit Config_Node(const Binary_Node* node, const Config_Values* values = nullptr)
+        : binary_(node), values_(values) {}
+    Config_Key key() const { return binary_ ? Config_Key(binary_) : Config_Key(index_); }
     Kind kind() const;
     Config_Node(yaml_document_s* document, int index, const Config_Values* values = nullptr)
         : document_(document), index_(index), values_(values) {}
@@ -53,7 +58,7 @@ private:
     const T* value() const
     {
         if (!values_) return nullptr;
-        const auto it = values_->find(index_);
+        const auto it = values_->find(key());
         if (it == values_->end()) return nullptr;
         const auto ptr = std::get_if<const T*>(&it->second);
         return ptr ? *ptr : nullptr;
@@ -61,9 +66,18 @@ private:
 
     std::string location() const;
 
+    const Binary_Node* binary_ = nullptr;
     yaml_document_s* document_ = nullptr;
     int index_ = 0;
     const Config_Values* values_ = nullptr;
+};
+
+// Owned by Model_Config. Sequence items have no key.
+struct Binary_Node
+{
+    Config_Node::Kind kind = Config_Node::Kind::mapping;
+    std::string key, text;
+    std::vector<Binary_Node> children;
 };
 
 class Config_File

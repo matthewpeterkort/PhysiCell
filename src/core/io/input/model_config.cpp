@@ -2,9 +2,11 @@
 #include "physicell_api/yaml_generated.h"
 
 #include <charconv>
+#include <cmath>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_set>
 
 namespace PhysiCell {
 
@@ -31,7 +33,7 @@ private:
     {
         if (node.kind() != Config_Node::Kind::scalar) return;
         text = node.as_string();
-        values_.emplace(node.index_, &text);
+        values_.emplace(node.key(), &text);
     }
 
     template<class T>
@@ -58,7 +60,7 @@ private:
             }
             catch (const std::invalid_argument&) { return; }
         }
-        values_.emplace(node.index_, &*field);
+        values_.emplace(node.key(), &*field);
     }
 
     template<class T>
@@ -115,16 +117,132 @@ private:
         if (node.kind() != Config_Node::Kind::scalar) return;
         try { number = node.as_double(); }
         catch (const std::invalid_argument&) { return; }
-        values_.emplace(node.index_, &number);
+        values_.emplace(node.key(), &number);
     }
 };
 
 Model_Config::Model_Config(Config_Node source)
-    : model_(std::make_unique<physicell_api::ModelT>()), root_(source)
 {
+    bind(source);
+}
+
+void Model_Config::bind(Config_Node source)
+{
+    model_ = std::make_unique<physicell_api::ModelT>();
+    root_ = source;
     Model_Reader reader(source, values_);
     visit(*model_, reader);
     root_.values_ = &values_;
+}
+
+namespace
+{
+// Read presence from the wire. UnPack alone merges missing strings and
+// vectors with explicit empty ones, which can clear inherited settings.
+using Kind = Config_Node::Kind;
+
+void read_binary(Binary_Node& node, const auto* table);
+void read_binary(Binary_Node& node, const physicell_api::YamlValue* value);
+void read_binary(Binary_Node& node, const physicell_api::NumberMap* value);
+
+void read_binary(Binary_Node& node, const flatbuffers::String* value)
+{
+    node.kind = Kind::scalar;
+    node.text = value->str();
+    if (node.text.find('\0') != std::string::npos)
+        throw std::invalid_argument("Embedded null in FlatBuffer string");
+}
+
+template<class T> requires std::is_arithmetic_v<T>
+void read_binary(Binary_Node& node, T value)
+{
+    node.kind = Kind::scalar;
+    if constexpr (std::is_same_v<T, bool>)
+        node.text = value ? "true" : "false";
+    else
+    {
+        if (!std::isfinite(value))
+            throw std::invalid_argument("Expected a finite FlatBuffer number");
+        char text[64];
+        const auto result = std::to_chars(text, text + sizeof(text), value);
+        if (result.ec != std::errc{})
+            throw std::invalid_argument("Invalid FlatBuffer number");
+        node.text.assign(text, result.ptr);
+    }
+}
+
+template<class T>
+void read_binary(Binary_Node& node, std::optional<T> value)
+{
+    read_binary(node, *value);
+}
+
+template<class T>
+void read_binary(Binary_Node& node, const flatbuffers::Vector<T>* values)
+{
+    node.children.reserve(values->size());
+    if constexpr (requires { values->Get(0)->key(); values->Get(0)->value(); })
+    {
+        std::unordered_set<std::string_view> keys;
+        for (const auto* entry : *values)
+        {
+            if (!entry->key() || !entry->key()->size() ||
+                entry->key()->string_view().find('\0') != std::string_view::npos || !entry->value() ||
+                !keys.insert(entry->key()->string_view()).second)
+                throw std::invalid_argument("Invalid or duplicate FlatBuffer map entry");
+            auto& child = node.children.emplace_back();
+            child.key = entry->key()->str();
+            read_binary(child, entry->value());
+        }
+    }
+    else
+    {
+        node.kind = Kind::sequence;
+        for (const auto item : *values)
+            read_binary(node.children.emplace_back(), item);
+    }
+}
+
+void read_binary(Binary_Node& node, const physicell_api::YamlValue* value)
+{
+    if ((value->mapping() != nullptr) + (value->sequence() != nullptr) + (value->scalar() != nullptr) != 1)
+        throw std::invalid_argument("Expected exactly one FlatBuffer metadata value");
+    if (value->mapping()) read_binary(node, value->mapping());
+    else if (value->sequence()) read_binary(node, value->sequence());
+    else read_binary(node, value->scalar());
+}
+
+void read_binary(Binary_Node& node, const physicell_api::NumberMap* value)
+{
+    if (value->entries()) read_binary(node, value->entries());
+}
+
+void read_binary(Binary_Node& node, const auto* table)
+{
+    using Traits = typename std::remove_cvref_t<decltype(*table)>::Traits;
+    const auto add = [&](const char* name, auto field) {
+        if (!field) return;
+        auto& child = node.children.emplace_back();
+        child.key = name;
+        read_binary(child, field);
+    };
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        (add(Traits::field_names[I], table->template get_field<I>()), ...);
+    }(std::make_index_sequence<Traits::fields_number>{});
+}
+}
+
+Model_Config::Model_Config(std::span<const std::uint8_t> buffer)
+{
+    if (buffer.empty() || buffer.size() >= FLATBUFFERS_MAX_BUFFER_SIZE)
+        throw std::invalid_argument("Invalid FlatBuffer model size");
+    flatbuffers::Verifier verifier(buffer.data(), buffer.size());
+    if (!physicell_api::VerifyModelBuffer(verifier))
+        throw std::invalid_argument("Invalid or truncated FlatBuffer model");
+    const auto* table = physicell_api::GetModel(buffer.data());
+    binary_ = std::make_unique<Binary_Node>();
+    read_binary(*binary_, table);
+    bind(Config_Node(binary_.get()));
 }
 
 Model_Config::~Model_Config() = default;

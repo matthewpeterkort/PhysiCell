@@ -2,6 +2,7 @@
 #include "physicell_api/model_generated.h"
 #include "io/input/flatbuffers_config.h"
 #include "simulation/intracellular/input/read.h"
+#include "simulation/run/input/settings.h"
 
 #include <gtest/gtest.h>
 
@@ -187,6 +188,90 @@ records:
     EXPECT_FALSE(root.require("domain").require("use_2D").as_bool(true));
     EXPECT_EQ(root.require("overall").require("max_time").as_double(10), 0);
     EXPECT_TRUE(root.get("cell_definitions").items().at(2).require("phenotype").require("metabolism").get("uptake"));
+}
+
+std::vector<std::uint8_t> pack_model(const Model_Config& input)
+{
+    flatbuffers::FlatBufferBuilder builder;
+    physicell_api::FinishModelBuffer(builder, physicell_api::Model::Pack(builder, &input.object()));
+    return {builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize()};
+}
+
+TEST(FlatBuffers, SharedModelAndSchedule)
+{
+    const auto yaml = parse(R"(
+overall: {max_time: 0, dt_mechanics: 0.25, time_units: min}
+save: {full_data: {enable: false, interval: 2}}
+initial_conditions:
+  cell_positions:
+    enabled: true
+    defaults: {cell_type: founder}
+    cells: [{position_um: [1, 2, 3], pools_fmol: {a: 0}}]
+)");
+    const Model_Config input(yaml.root());
+    const Model_Config binary(pack_model(input));
+    EXPECT_EQ(pack_model(binary), pack_model(input));
+    const auto positions = binary.root().require("initial_conditions").require("cell_positions");
+    EXPECT_STREQ(positions.require("defaults").require("cell_type").as_string(), "founder");
+    const auto cell = positions.require("cells").items().at(0);
+    EXPECT_EQ(cell.require("position_um").items().at(2).as_double(), 3);
+    EXPECT_EQ(cell.require("pools_fmol").require("a").as_double(1), 0);
+
+    PhysiCell_Settings a, b;
+    configure_schedule(input.root(), a);
+    configure_schedule(binary.root(), b);
+    EXPECT_EQ(a.max_time, 0);
+    EXPECT_EQ(a.max_time, b.max_time);
+    EXPECT_EQ(a.time_units, b.time_units);
+    EXPECT_EQ(a.time_steps.mechanics, b.time_steps.mechanics);
+    EXPECT_EQ(a.time_steps.diffusion, b.time_steps.diffusion);
+    EXPECT_EQ(b.time_steps.diffusion, Time_Steps{}.diffusion);
+    EXPECT_EQ(a.folder, b.folder);
+    EXPECT_EQ(a.full_save_interval, b.full_save_interval);
+    EXPECT_EQ(a.enable_full_saves, b.enable_full_saves);
+}
+
+TEST(FlatBuffers, ExplicitEmptyOutputSelection)
+{
+    // Object API Pack omits empty vectors. Python can explicitly send one.
+    flatbuffers::FlatBufferBuilder builder;
+    const auto columns = builder.CreateVectorOfStrings(std::vector<std::string>{});
+    const auto full = physicell_api::CreateFullData(builder, false, 2.0, columns);
+    const auto save = physicell_api::CreateSave(builder, builder.CreateString(""), full);
+    const auto overall = physicell_api::CreateOverall(builder, 1.0);
+    physicell_api::FinishModelBuffer(builder, physicell_api::CreateModel(builder, 0, overall, 0, save));
+    const Model_Config binary(std::span(builder.GetBufferPointer(), builder.GetSize()));
+    const auto yaml = parse("overall: {max_time: 1}\nsave: {folder: '', full_data: {flux_columns: []}}");
+    const Model_Config input(yaml.root());
+    for (const auto root : {input.root(), binary.root()})
+    {
+        PhysiCell_Settings settings;
+        configure_schedule(root, settings);
+        EXPECT_TRUE(settings.folder.empty());
+        ASSERT_TRUE(settings.flux_columns);
+        EXPECT_TRUE(settings.flux_columns->empty());
+    }
+}
+
+TEST(FlatBuffers, SharedScheduleValidation)
+{
+    const auto yaml = parse("overall: {max_time: 1, dt_diffusion: 0}");
+    const Model_Config input(yaml.root());
+    const Model_Config binary(pack_model(input));
+    PhysiCell_Settings settings;
+    EXPECT_THROW(configure_schedule(input.root(), settings), std::invalid_argument);
+    EXPECT_THROW(configure_schedule(binary.root(), settings), std::invalid_argument);
+}
+
+TEST(FlatBuffers, RejectInvalidModels)
+{
+    const auto yaml = parse("overall: {max_time: 2}");
+    auto bytes = pack_model(Model_Config(yaml.root()));
+    const std::span<const std::uint8_t> buffer(bytes);
+    for (const auto size : {std::size_t{0}, std::size_t{3}, bytes.size() / 2, bytes.size() - 1})
+        EXPECT_THROW((void)Model_Config(buffer.first(size)), std::invalid_argument);
+    bytes[3] = 0xff;
+    EXPECT_THROW((void)Model_Config(buffer), std::invalid_argument);
 }
 
 TEST(FlatBuffers, PreserveNativeDiagnostics)

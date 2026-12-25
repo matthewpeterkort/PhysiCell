@@ -3,9 +3,11 @@
 #include "io/snapshot/snapshot_format.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace PhysiCell
@@ -27,6 +29,9 @@ struct Run_Options
 
 class Simulation
 {
+    // Only the synchronous overload can borrow the caller's buffer.
+    friend void run_simulation(std::span<const std::uint8_t>, const Run_Options&);
+    Simulation(std::span<const std::uint8_t> buffer, const Run_Options& options);
     struct State;
     std::unique_ptr<State> state;
 
@@ -47,6 +52,7 @@ class Simulation
 };
 
 void run_simulation(const std::string& path, const Run_Options& options = {});
+void run_simulation(std::span<const std::uint8_t> buffer, const Run_Options& options = {});
 void validate_model(const std::string& path, const Run_Options& options = {});
 
 } // namespace PhysiCell

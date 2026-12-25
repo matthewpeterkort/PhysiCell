@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
+from copy import copy, deepcopy
 from os import PathLike
 from pathlib import Path, PurePath
 from typing import Any, Literal
 
+import flatbuffers
 import physicell_api as api
 import yaml
 from physicell_api._contract import NATIVE_KEYS as NATIVE_PLATE_FIELDS
@@ -380,6 +381,27 @@ class Model:
     def to_yaml(self) -> str:
         """Serialize the model with absolute paths for standalone input files."""
         settings = self._validated_settings()
+        self._resolve_paths(settings)
+        return yaml.dump(settings, Dumper=_ModelDumper, sort_keys=False, allow_unicode=True)
+
+    def to_bytes(self) -> bytes:
+        """Pack validated engine input with absolute paths, leaving authored paths intact."""
+        settings = self._validated_settings()
+        obj = self._object
+        # Only replace sections whose filenames need resolution. Pack all other
+        # fields directly from the live object, including explicitly empty vectors.
+        self._resolve_paths(settings)
+        for key in ("initial_conditions", "microenvironment_setup", "cell_rules", "matrix",
+                    "vascular_supply", "cell_insertions"):
+            if key in settings and settings[key] != self.settings[key]:
+                if obj is self._object:
+                    obj = copy(obj)
+                messages.Settings(obj)[key] = settings[key]
+        builder = flatbuffers.Builder(1024)
+        builder.Finish(obj.Pack(builder))
+        return bytes(builder.Output())
+
+    def _resolve_paths(self, settings):
         initial = settings.get("initial_conditions", {})
         if isinstance(initial, dict):
             _resolve_filename(initial.get("cell_positions"), self.input_root, use_folder=True)
@@ -398,7 +420,6 @@ class Model:
         if isinstance(insertions, (list, tuple)):
             for insertion in insertions:
                 _resolve_filename(insertion, self.input_root, key="positions")
-        return yaml.dump(settings, Dumper=_ModelDumper, sort_keys=False, allow_unicode=True)
 
     def validate(self) -> None:
         """Validate ATP coupling and protein references on effective cell definitions."""
@@ -457,7 +478,7 @@ class Model:
     ) -> RunResult:
         """Simulate the model and save the settings and results in a new directory."""
         return _simulate(
-            self.to_yaml(),
+            self.to_bytes(),
             output_dir=output_dir,
             snapshots=snapshots,
             snapshot_format=snapshot_format,

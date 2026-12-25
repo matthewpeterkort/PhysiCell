@@ -133,9 +133,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    flatc = os.environ.get("FLATC") or shutil.which("flatc")
+    local = ROOT / "build/flatbuffers/bin/flatc"
+    flatc = os.environ.get("FLATC") or (str(local) if os.access(local, os.X_OK) else shutil.which("flatc"))
     if not flatc:
-        parser.error("Set FLATC or put flatc on PATH")
+        parser.error("Run make install-flatc or set FLATC")
     with TemporaryDirectory() as temp:
         dest = Path(temp)
         generate(flatc, dest)

@@ -23,6 +23,7 @@ from physicell import (
     Substrate,
     TimeSettings,
 )
+from physicell_api import ModelT
 
 
 class TestModel(unittest.TestCase):
@@ -101,28 +102,32 @@ class TestModel(unittest.TestCase):
             "cell_count": 1,
             "simulation_wall_seconds": 0,
         }
-        def simulate(model_path, directory, *options):
+        def simulate(model_buffer, directory, *options):
             directory = Path(fsdecode(directory))
-            self.assertEqual(Path(fsdecode(model_path)), directory / "model.yaml")
+            self.assertIsInstance(model_buffer, bytes)
+            self.assertEqual(model_buffer, (directory / "model.bin").read_bytes())
+            self.assertFalse((directory / "model.yaml").exists())
             self.assertEqual(options, (None, 0.0, -1, False, 0, 0, 0, False))
-            config = yaml.safe_load((directory / "model.yaml").read_text(encoding="utf-8"))
+            obj = ModelT.InitFromPackedBuf(model_buffer)
+            self.assertEqual(obj.overall.maxTime, 2)
+            config = Model.from_object(obj).settings
             filename = config["initial_conditions"]["cell_positions"]["filename"]
             self.assertEqual(Path(filename).read_text(encoding="utf-8"), "test data")
             (directory / "run.json").write_text(json.dumps(summary), encoding="utf-8")
 
         output = self.root / "experiment"
-        with patch("physicell.runner._select_backend", return_value=SimpleNamespace(simulate=simulate)):
+        with patch("physicell.runner._select_backend", return_value=SimpleNamespace(simulate_flatbuffer=simulate)):
             result = model.simulate(output_dir=output)
             with self.assertRaises(FileExistsError):
                 model.simulate(output_dir=output)
         self.assertEqual((result.simulation_time, result.cell_count), (2, 1))
-        saved = output / "model.yaml"
-        saved_yaml = saved.read_text(encoding="utf-8")
-        settings = yaml.safe_load(saved_yaml)
+        saved = (output / "model.bin").read_bytes()
+        restored = Model.from_object(ModelT.InitFromPackedBuf(saved))
+        settings = restored.settings
         positions = settings["initial_conditions"]["cell_positions"]
         self.assertEqual(positions["filename"], str(inputs / "cells.csv"))
         self.assertEqual(settings["custom_metadata"], {"off": {"parameter": "2026-12-17"}})
-        self.assertEqual(Model.from_yaml(saved).to_yaml(), saved_yaml)
+        self.assertEqual(restored.to_bytes(), saved)
         self.assertEqual(model.settings["initial_conditions"]["cell_positions"]["filename"], "cells.csv")
 
     def test_authored_cell_type_can_edit_its_model(self):

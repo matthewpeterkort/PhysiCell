@@ -64,8 +64,8 @@ def test_analysis_install_reports_extras_before_creating_output(load, tmp_path):
 
 
 def test_never_retry_failed_simulation_on_another_gpu(load, tmp_path):
-    load.return_value.simulate.side_effect = RuntimeError("failure during simulation")
+    load.return_value.simulate_flatbuffer.side_effect = RuntimeError("failure during simulation")
     with pytest.raises(RuntimeError, match="failure during simulation"):
         Model().simulate(output_dir=tmp_path / "run")
     load.assert_called_once_with("physicell_cuda._native")
-    load.return_value.simulate.assert_called_once()
+    load.return_value.simulate_flatbuffer.assert_called_once()

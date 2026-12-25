@@ -135,11 +135,13 @@ Config_Node Config_File::root(std::string_view record) const
 
 std::string Config_Node::location() const
 {
+    if (binary_) return "FlatBuffer model";
     return PhysiCell::location(yaml_document_get_node(document_, index_)->start_mark);
 }
 
 Config_Node::Kind Config_Node::kind() const
 {
+    if (binary_) return binary_->kind;
     const auto type = yaml_document_get_node(document_, index_)->type;
     if (type == YAML_MAPPING_NODE) return Kind::mapping;
     if (type == YAML_SEQUENCE_NODE) return Kind::sequence;
@@ -150,9 +152,15 @@ Config_Node Config_Node::get(std::string_view key) const
 {
     if (!*this)
         return {};
-    const auto* node = yaml_document_get_node(document_, index_);
-    if (node->type != YAML_MAPPING_NODE)
+    if (kind() != Kind::mapping)
         throw std::invalid_argument(location() + ": expected a mapping when reading " + std::string(key));
+    if (binary_)
+    {
+        for (const auto& child : binary_->children)
+            if (child.key == key) return Config_Node(&child, values_);
+        return {};
+    }
+    const auto* node = yaml_document_get_node(document_, index_);
     for (auto* pair = node->data.mapping.pairs.start; pair != node->data.mapping.pairs.top; ++pair)
         if (scalar(*yaml_document_get_node(document_, pair->key)) == key)
             return {document_, pair->value, values_};
@@ -163,7 +171,7 @@ Config_Node Config_Node::require(std::string_view key) const
 {
     if (const auto field = get(key))
         return field;
-    throw std::invalid_argument((index_ ? location() : "YAML configuration") +
+    throw std::invalid_argument((*this ? location() : "YAML configuration") +
                                 ": missing required field " + std::string(key));
 }
 
@@ -183,9 +191,17 @@ std::vector<Config_Node> Config_Node::items() const
 {
     if (!*this)
         return {};
-    const auto* node = yaml_document_get_node(document_, index_);
-    if (node->type != YAML_SEQUENCE_NODE)
+    if (kind() != Kind::sequence)
         throw std::invalid_argument(location() + ": expected a sequence");
+    if (binary_)
+    {
+        std::vector<Config_Node> result;
+        result.reserve(binary_->children.size());
+        for (const auto& child : binary_->children)
+            result.push_back(Config_Node(&child, values_));
+        return result;
+    }
+    const auto* node = yaml_document_get_node(document_, index_);
     std::vector<Config_Node> result;
     result.reserve(node->data.sequence.items.top - node->data.sequence.items.start);
     for (auto* item = node->data.sequence.items.start; item != node->data.sequence.items.top; ++item)
@@ -197,9 +213,17 @@ std::vector<std::pair<std::string, Config_Node>> Config_Node::members() const
 {
     if (!*this)
         return {};
-    const auto* node = yaml_document_get_node(document_, index_);
-    if (node->type != YAML_MAPPING_NODE)
+    if (kind() != Kind::mapping)
         throw std::invalid_argument(location() + ": expected a mapping");
+    if (binary_)
+    {
+        std::vector<std::pair<std::string, Config_Node>> result;
+        result.reserve(binary_->children.size());
+        for (const auto& child : binary_->children)
+            result.emplace_back(child.key, Config_Node(&child, values_));
+        return result;
+    }
+    const auto* node = yaml_document_get_node(document_, index_);
     std::vector<std::pair<std::string, Config_Node>> result;
     for (auto* pair = node->data.mapping.pairs.start; pair != node->data.mapping.pairs.top; ++pair)
         result.emplace_back(scalar(*yaml_document_get_node(document_, pair->key)),
@@ -212,9 +236,10 @@ const char* Config_Node::as_string(const char* fallback) const
     if (!*this)
         return fallback;
     if (auto text = this->value<std::string>()) return text->c_str();
-    const auto* node = yaml_document_get_node(document_, index_);
-    if (node->type != YAML_SCALAR_NODE)
+    if (kind() != Kind::scalar)
         throw std::invalid_argument(location() + ": expected a scalar");
+    if (binary_) return binary_->text.c_str();
+    const auto* node = yaml_document_get_node(document_, index_);
     return reinterpret_cast<const char*>(node->data.scalar.value);
 }
 
