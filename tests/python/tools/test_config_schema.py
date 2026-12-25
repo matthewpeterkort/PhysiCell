@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 def test_phenotype_controls_are_editable_and_have_a_schema():
     from physicell import CellType, Phenotype
 
-    model = json.loads((ROOT / "python/physicell/schemas/model-v1.schema.json").read_text())
+    model = json.loads((ROOT / "src/python/physicell/schemas/model-v1.schema.json").read_text())
     groups = model["definitions"]["phenotype"]["properties"]
     controls = {item.name for item in fields(Phenotype) if item.init}
     assert controls == set(signature(CellType.configure).parameters) - {"self"}
@@ -26,7 +26,7 @@ def test_phenotype_controls_are_editable_and_have_a_schema():
 def test_plate_fields_match_generated_names():
     from physicell._plate_fields import CELL_TYPE_FIELD, GROUP_FIELDS, POSITION_FIELD, SCALAR_FIELDS
 
-    schema = json.loads((ROOT / "python/physicell/schemas/plates-v1.schema.json").read_text())
+    schema = json.loads((ROOT / "src/python/physicell/schemas/plates-v1.schema.json").read_text())
     fields = schema["definitions"]["cell"]["properties"]
     assert set(fields) == {CELL_TYPE_FIELD, POSITION_FIELD, *GROUP_FIELDS, *SCALAR_FIELDS}
 
@@ -35,7 +35,7 @@ def test_native_schemas_match_python_records():
     import physicell
     from physicell.config_schema import validate_config
 
-    for path in sorted((ROOT / "python/physicell/schemas").glob("*.json")):
+    for path in sorted((ROOT / "src/python/physicell/schemas").glob("*.json")):
         schema = json.loads(path.read_text())
         Draft7Validator.check_schema(schema)
         for name, record in schema.get("definitions", {}).items():

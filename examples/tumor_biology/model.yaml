@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../python/physicell/schemas/model-v1.schema.json
+# yaml-language-server: $schema=../../src/python/physicell/schemas/model-v1.schema.json
 # Historical numerical fixture. The tumor label and coefficients are test inputs
 # with no claim of physiological calibration. Resolve paths from the repo root.
 domain:

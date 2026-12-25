@@ -89,26 +89,26 @@ export STAMP_CPPFLAGS STAMP_PRECISION STAMP_HOST_COMPILE STAMP_DEVICE_COMPILE
 export STAMP_YAML_CFLAGS STAMP_PYTHON_CFLAGS STAMP_HOST_LINK STAMP_DEVICE_LINK
 export STAMP_GPU_LIBS STAMP_YAML_LIBS STAMP_LDFLAGS STAMP_LDLIBS
 
-FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/field/host/*.cpp))
-CELL_INPUT_DIRS := src/simulation/cell/input \
-    $(addprefix src/simulation/cell/input/,expression fate metabolism replication rules) \
-    src/simulation/intracellular/input src/simulation/mechanics/input
-SETUP_DIRS := src/simulation/population/setup src/simulation/field/setup \
-    src/simulation/intracellular/setup $(addprefix src/simulation/intracellular/setup/,expression fate replication) \
-    src/simulation/cell/metabolism/setup src/simulation/cell/rules/setup
-HOST_DIRS := src/simulation/cell/model $(CELL_INPUT_DIRS) $(SETUP_DIRS) \
-    src/simulation/population/input src/simulation/field/input src/simulation/run src/simulation/run/input \
-    src/io/input src/io/snapshot src/io/checkpoint src/simulation/numerics
+FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(CORE)/simulation/field/host/*.cpp))
+CELL_INPUT_DIRS := $(CORE)/simulation/cell/input \
+    $(addprefix $(CORE)/simulation/cell/input/,expression fate metabolism replication rules) \
+    $(CORE)/simulation/intracellular/input $(CORE)/simulation/mechanics/input
+SETUP_DIRS := $(CORE)/simulation/population/setup $(CORE)/simulation/field/setup \
+    $(CORE)/simulation/intracellular/setup $(addprefix $(CORE)/simulation/intracellular/setup/,expression fate replication) \
+    $(CORE)/simulation/cell/metabolism/setup $(CORE)/simulation/cell/rules/setup
+HOST_DIRS := $(CORE)/simulation/cell/model $(CELL_INPUT_DIRS) $(SETUP_DIRS) \
+    $(CORE)/simulation/population/input $(CORE)/simulation/field/input $(CORE)/simulation/run $(CORE)/simulation/run/input \
+    $(CORE)/io/input $(CORE)/io/snapshot $(CORE)/io/checkpoint $(CORE)/simulation/numerics
 APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(HOST_DIRS))))
-MAIN := $(BUILD)/src/main.o
+MAIN := $(BUILD)/$(CORE)/main.o
 KOKKOS_COMPONENTS := $(BUILD)/tests/cpp/components/components.o
-GPU_RUNTIME := $(BUILD)/src/gpu/context.o $(BUILD)/src/gpu/$(BACKEND)/context.o \
-               $(BUILD)/src/gpu/multi_gpu/device_group.o
-FIELD_DIRS := src/simulation/field/device $(addprefix src/simulation/field/device/,boundary chemistry diffusion fluid mesh)
-POPULATION_DIRS := src/simulation/spatial src/simulation/population \
-    $(addprefix src/simulation/population/,lifecycle lifecycle/lineage lifecycle/removal lifecycle/seeding \
+GPU_RUNTIME := $(BUILD)/$(CORE)/gpu/context.o $(BUILD)/$(CORE)/gpu/$(BACKEND)/context.o \
+               $(BUILD)/$(CORE)/gpu/multi_gpu/device_group.o
+FIELD_DIRS := $(CORE)/simulation/field/device $(addprefix $(CORE)/simulation/field/device/,boundary chemistry diffusion fluid mesh)
+POPULATION_DIRS := $(CORE)/simulation/spatial $(CORE)/simulation/population \
+    $(addprefix $(CORE)/simulation/population/,lifecycle lifecycle/lineage lifecycle/removal lifecycle/seeding \
     output/capture output/restart phenotype transport transport/membrane) \
-    src/simulation/intracellular/population src/simulation/mechanics/population
+    $(CORE)/simulation/intracellular/population $(CORE)/simulation/mechanics/population
 KOKKOS_FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(FIELD_DIRS))))
 KOKKOS_POPULATION := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(POPULATION_DIRS))))
 KOKKOS_ENGINE := $(KOKKOS_POPULATION) $(KOKKOS_FIELD) $(GPU_RUNTIME)
@@ -132,13 +132,13 @@ cuda-dev:
 
 python-extension: $(BUILD)/_native.so
 
-$(BUILD)/src/python_module.o: $(PYTHON_STAMP)
-$(BUILD)/src/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
-$(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
+$(BUILD)/$(CORE)/python_module.o: $(PYTHON_STAMP)
+$(BUILD)/$(CORE)/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
+$(BUILD)/_native.so: $(BUILD)/$(CORE)/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
-$(BUILD)/src/io/input/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
-$(BUILD)/src/io/snapshot/snapshot.o: CPPFLAGS += -pthread
+$(BUILD)/$(CORE)/io/input/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
+$(BUILD)/$(CORE)/io/snapshot/snapshot.o: CPPFLAGS += -pthread
 
 $(HOST_STAMP): STAMP_KEYS := HOST_COMPILE CPPFLAGS PRECISION YAML_CFLAGS
 $(DEVICE_STAMP): STAMP_KEYS := DEVICE_COMPILE CPPFLAGS PRECISION
@@ -163,7 +163,7 @@ $(HOST_STAMP) $(DEVICE_STAMP) $(PYTHON_STAMP) $(HOST_LINK_STAMP) $(DEVICE_LINK_S
 
 $(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
 ifeq ($(origin KOKKOS_PREFIX),file)
 $(KOKKOS_SRC)/CMakeLists.txt:
@@ -177,10 +177,10 @@ endif
 
 $(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(DEVICE_STAMP) $(KOKKOS_CORE)
 	@mkdir -p $(@D)
-	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
+	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -I$(CORE) -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
 
 clean:
 	rm -rf build project project_gpu
 
 -include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE))
--include $(BUILD)/src/python_module.d
+-include $(BUILD)/$(CORE)/python_module.d

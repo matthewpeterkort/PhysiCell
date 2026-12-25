@@ -21,7 +21,7 @@ TEST_OBJECTS := $(addprefix $(BUILD)/tests/cpp/,$(addsuffix .o,$(CHECKS) test_re
 
 $(HOST): tests/cpp/components/components.cpp $(ENGINE_RULES) $(TEST_RULES) $(HOST_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 ifeq ($(origin GTEST_SRC),file)
 $(GTEST_HEADER):
@@ -39,24 +39,24 @@ $(GTEST_OBJECTS): $(BUILD)/googletest/%.o: $(GTEST_HEADER) $(ENGINE_RULES) $(TES
 
 $(NATIVE_TEST_OBJECTS): $(BUILD)/tests/cpp/%.o: tests/cpp/%.cpp $(ENGINE_RULES) $(TEST_RULES) $(HOST_STAMP) $(GTEST_HEADER)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(GTEST_FLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -pthread -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(GTEST_FLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -pthread -MMD -MP -c $< -o $@
 
 $(addprefix $(BUILD)/,$(CHECKS)) $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))): $(GTEST_OBJECTS)
 $(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
 
-$(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/simulation/numerics/vector_math.o
-$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/src/io/checkpoint/archive.o $(BUILD)/src/io/input/yaml_config.o $(HOST_LINK_STAMP)
+$(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/$(CORE)/simulation/numerics/vector_math.o
+$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/$(CORE)/io/checkpoint/archive.o $(BUILD)/$(CORE)/io/input/yaml_config.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
 
-$(BUILD)/test_matlab: $(BUILD)/src/simulation/field/host/matlab.o
-$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/src/io/snapshot/snapshot_ids.o $(HOST_LINK_STAMP)
+$(BUILD)/test_matlab: $(BUILD)/$(CORE)/simulation/field/host/matlab.o
+$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/$(CORE)/io/snapshot/snapshot_ids.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
 $(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST) $(HOST_LINK_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/src/simulation/field/host/liquid_delivery.o $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
+$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/$(CORE)/simulation/field/host/liquid_delivery.o $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
@@ -71,18 +71,18 @@ lint: check-includes
 	$(PYTHON) scripts/generate_config_records.py --check
 	$(PYTHON) -m scripts.check_simulation
 	$(PYTHON) scripts/check_links.py
-	$(PYTHON) -m ruff check python scripts tests examples
+	$(PYTHON) -m ruff check src/python scripts tests examples
 
 check-includes:
 	@$(PYTHON) scripts/check_boundaries.py --backend $(BACKEND) \
-		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) src/python_module.cpp \
+		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) $(CORE)/python_module.cpp \
 		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
 
 check-boundaries: check-includes
-	@set -e; for header in $$(find src/simulation/primitives -name '*.h'); do \
+	@set -e; for header in $$(find $(CORE)/simulation/primitives -name '*.h'); do \
 		for fp32 in 0 1; do printf '#include "%s"\n' "$$header" | \
-			$(CXX) $(CPPFLAGS) -std=c++20 -Isrc -DPHYSICELL_FP32=$$fp32 -x c++ -fsyntax-only -; done; done
-	PYTHONPATH="python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test_boundaries.py tests/python/tools/test_gpu_boundaries.py
+			$(CXX) $(CPPFLAGS) -std=c++20 -I$(CORE) -DPHYSICELL_FP32=$$fp32 -x c++ -fsyntax-only -; done; done
+	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test_boundaries.py tests/python/tools/test_gpu_boundaries.py
 
 check-analysis:
 	$(PYTEST) tests/python/api/test_snapshot.py tests/python/tools/test_lattice.py tests/python/tools/test_converter.py
@@ -117,7 +117,7 @@ check-multi-gpu: project_gpu
 	$(PYTEST) --require-gpu --gpus $(PEERS) tests/python/integration/test_multi_gpu.py
 
 check-gpu-parity:
-	PYTHONPATH="tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'
+	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'
 	$(MAKE) project_gpu
 	$(PYTEST) --require-gpu --check-linked tests/python/integration/test_replay.py::test_linked_parity
 
@@ -128,20 +128,20 @@ check-precision check-precision-gpu:
 	$(MAKE) PRECISION=fp32 $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 	$(PYTHON) tests/python/tools/compare_precision.py $(BUILD_ROOT)/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
-TIDY_SOURCES := $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) src/python_module.cpp
+TIDY_SOURCES := $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) $(CORE)/python_module.cpp
 TIDY_TARGETS := $(addprefix tidy/,$(TIDY_SOURCES))
 
 .PHONY: $(TIDY_TARGETS)
 tidy-unused: $(TIDY_TARGETS)
-tidy/src/python_module.cpp: TIDY_PYTHON_FLAGS = -I"$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))')" -DPy_LIMITED_API=0x030A0000
+tidy/$(CORE)/python_module.cpp: TIDY_PYTHON_FLAGS = -I"$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))')" -DPy_LIMITED_API=0x030A0000
 NATIVE_TEST_TIDY := $(addprefix tidy/tests/cpp/,$(addsuffix .cpp,$(CHECKS)))
 $(NATIVE_TEST_TIDY): | $(GTEST_HEADER)
 $(NATIVE_TEST_TIDY): TIDY_TEST_FLAGS = $(GTEST_FLAGS)
 $(TIDY_TARGETS): tidy/%: %
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-*,clang-analyzer-deadcode.DeadStores,bugprone-use-after-move,misc-unused-alias-decls,misc-unused-using-decls' \
-	    --warnings-as-errors='*' --header-filter='(^|/)src/' $< \
+	    --warnings-as-errors='*' --header-filter='(^|/)$(CORE)/' $< \
 	    -- -std=c++20 -Wunused-function -Wunused-but-set-variable -Wunused-private-field \
-	    -Isrc -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS) $(TIDY_TEST_FLAGS)
+	    -I$(CORE) -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS) $(TIDY_TEST_FLAGS)
 
 $(TEST_OBJECTS) $(KOKKOS_COMPONENTS): $(TEST_RULES)
 

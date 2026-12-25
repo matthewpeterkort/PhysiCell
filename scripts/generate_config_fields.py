@@ -6,10 +6,10 @@ from pathlib import Path
 from textwrap import fill
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = Path("python/physicell/schemas/plates-v1.schema.json")
-PYTHON = Path("python/physicell/_plate_fields.py")
-CPP = Path("src/simulation/population/input/plate_fields.h")
-MODEL_CPP = Path("src/io/input/model_fields.h")
+SCHEMA = Path("src/python/physicell/schemas/plates-v1.schema.json")
+PYTHON = Path("src/python/physicell/_plate_fields.py")
+CPP = Path("src/core/simulation/population/input/plate_fields.h")
+MODEL_CPP = Path("src/core/io/input/model_fields.h")
 
 
 def field_tables():

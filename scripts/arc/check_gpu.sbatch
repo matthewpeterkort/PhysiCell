@@ -47,14 +47,14 @@ cp -Rp \
     "$checkout/pyproject.toml" \
     "$checkout/src" \
     "$checkout/tests" \
-    "$checkout/python" \
     "$checkout/scripts" \
     "$checkout/examples" \
     "$work/"
 cd "$work"
-export PYTHONPATH="$PWD/python:$PWD/tests/python:${PYTHONPATH:-}"
+export PYTHONPATH="$PWD/src/python:$PWD/tests/python:${PYTHONPATH:-}"
 export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} -c pyproject.toml --rootdir=. --confcutdir=."
-build_id=$(find Makefile make src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+build_id=$(find Makefile make pyproject.toml src -type f \
+    ! -path '*/__pycache__/*' ! -path '*.egg-info/*' ! -name '*.pyc' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
 

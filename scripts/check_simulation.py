@@ -71,7 +71,7 @@ def violations(path: Path, source, records):
 def main():
     records = dict(model_records())
     issues = []
-    for path in sorted((ROOT / "src/simulation").rglob("*")):
+    for path in sorted((ROOT / "src/core/simulation").rglob("*")):
         if path.suffix in {".cpp", ".h", ".hpp", ".cuh", ".inl"}:
             issues.extend(violations(path.relative_to(ROOT), path.read_text(), records))
     if issues:
