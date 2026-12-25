@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Literal
 
-from ._settings import _positive, _record, native_settings
+import physicell_api as api
+
+from ._records import record
+from ._settings import _positive, _record
 
 if TYPE_CHECKING:
     from .chemistry import ReactionRegulator
@@ -48,7 +50,7 @@ def _regulators(value: Sequence[ReactionRegulator], label: str) -> tuple[Reactio
     return result
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.CountedProteinT)
 class CountedProtein:
     """A low-copy free pool initialized as whole molecules.
 
@@ -68,7 +70,7 @@ class CountedProtein:
         return cls(initial_molecules=_read_whole("initial_molecules", settings["initial_molecules"]))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ATPCouplingT)
 class ATPCoupling:
     """Recharge an internal ATP/ADP pair from realized metabolic ATP flux.
 
@@ -104,7 +106,7 @@ class ATPCoupling:
                                                "max_recharges_per_carrier_per_min", "maintenance_memory_min"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ProteinProductionT)
 class ProteinProduction:
     """One protein identity, its translation request, and its optional turnover."""
 
@@ -192,7 +194,7 @@ class ProteinProduction:
                                              "recycling_fraction", "maturation_per_min"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.TranslationActivityT)
 class TranslationActivity:
     """Two-state translation activity and explicit birth-state policy."""
 
@@ -214,7 +216,7 @@ class TranslationActivity:
         return _record(cls, settings, numbers=("on_rate_per_min", "off_rate_per_min"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ExpressionCapacityT)
 class ExpressionCapacity:
     """A lognormal production-capacity state shared by named targets."""
 
@@ -243,7 +245,7 @@ class ExpressionCapacity:
         return _record(cls, settings, numbers=("log_sigma", "rho"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.SolidGrowthT)
 class SolidGrowth:
     """Translate net incorporation of selected structural proteins to solid volume."""
 
@@ -269,7 +271,7 @@ class SolidGrowth:
                        numbers=("solid_um3_per_fmol_residue", "nuclear_fraction"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ProteinSynthesisT)
 class ProteinSynthesis:
     """A cell-wide translation capacity and its explicitly named resource pools."""
 
@@ -314,9 +316,6 @@ class ProteinSynthesis:
         if missing:
             raise ValueError(f"expression capacities refer to unknown protein targets {sorted(missing)}")
         object.__setattr__(self, "expression_capacities", capacities)
-
-    def _settings(self) -> dict[str, Any]:
-        return native_settings(self)
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ProteinSynthesis | None:

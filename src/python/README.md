@@ -23,12 +23,17 @@ print(result.cell_count)
 
 ## Configuration objects
 
-`Model.to_object()` returns a detached `physicell_api.ModelT`. Edit its generated attributes and use `Model.from_object()` to import it. Relative paths use the supplied input root.
+`Model.to_object()` returns the live `physicell_api.ModelT`. Edits through generated attributes and `model.settings` affect the same object. Use `copy.deepcopy` for an independent copy. Relative paths use the supplied input root.
 
 ```python
+import flatbuffers
+from physicell_api import ModelT
+
 settings = model.to_object()
 settings.overall.maxTime = 120
-updated = Model.from_object(settings, input_root=model.input_root)
+builder = flatbuffers.Builder(0)
+builder.Finish(settings.Pack(builder))
+updated = Model.from_object(ModelT.InitFromPackedBuf(builder.Output()), input_root=model.input_root)
 ```
 
-For changes to the configuration contract, edit `src/schema/*.fbs` and run `make generate-flatbuffers`. The generated object bindings and editor schemas ship in the wheel. Users loading YAML need no compiler.
+For changes to the configuration contract, edit `src/schema/*.fbs` and run `make generate-flatbuffers`. The generated object bindings ship in the wheel. Users loading YAML need no compiler.

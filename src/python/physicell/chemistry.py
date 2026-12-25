@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, field, replace
 from math import fsum, isfinite
 from sys import float_info
 from typing import Any, Literal
 
-from ._settings import _read_bool, _record, native_settings
+import physicell_api as api
+
+from ._records import record
+from ._settings import _read_bool, _record
 from .fork_response import (
     ForkCleavage,
     ForkPolymerase,
@@ -40,7 +43,7 @@ def _read_phase(value: str | int) -> int:
     return _phase(int(value) if isinstance(value, str) else value)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ReactionRegulatorT)
 class ReactionRegulator:
     """One activating or inhibiting Hill response. Half is in the source's stated units."""
 
@@ -68,7 +71,7 @@ class ReactionRegulator:
         return _record(cls, row, numbers=("half", "hill"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.DNADamageT)
 class DNADamage:
     """Expected lesions per cell. Replication yields use realized synthesis, analog and shortfall amounts."""
 
@@ -103,7 +106,7 @@ class DNADamage:
         })
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.LesionRepairT)
 class LesionRepair:
     """Competing first-order repair with a shared enzyme turnover limit."""
 
@@ -137,7 +140,7 @@ class LesionRepair:
         return _record(cls, values, numbers=("rate_per_min", "turnover_per_min", "energy_per_lesion"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.LesionClassT, keep_empty=("repair_routes",))
 class LesionClass(DNADamage):
     lesion_class: str
     daughter_fraction: float
@@ -160,7 +163,7 @@ class LesionClass(DNADamage):
         return replace(super()._read(values), repair_routes=routes)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MolecularCheckpointT)
 class MolecularCheckpoint:
     """Control a single live transition with the concentration of an active intracellular species."""
 
@@ -188,7 +191,7 @@ class MolecularCheckpoint:
         return _record(cls, values, numbers=("pause_mM", "resume_mM", "commit_mM"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.IntracellularSpeciesT)
 class IntracellularSpecies:
     """An amount in fmol. The compartment selects the volume for concentration reads."""
 
@@ -217,7 +220,7 @@ class IntracellularSpecies:
         return _record(cls, values, numbers=("initial_fmol",))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.IntracellularReactionT)
 class IntracellularReaction:
     """A rate and its stoichiometry, with optional concentration-based inhibition.
 
@@ -288,7 +291,7 @@ class IntracellularReaction:
                        integers=("generation",), booleans=("external",))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.OriginLicensingT)
 class OriginLicensing:
     """Count prepared sites from a conserved helicase pool loaded during G1."""
 
@@ -332,7 +335,7 @@ class OriginLicensing:
                 raise ValueError("Loaded helicase requires conserved loading in the entry phase")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ForkRecoveryT)
 class ForkRecovery:
     """Separate transitions from substrate shortage and analog blockage."""
 
@@ -361,7 +364,7 @@ class ForkRecovery:
         return cls(**values)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.DormantOriginsT)
 class DormantOrigins:
     """Spare licenses accessible near stalled forks, with an independent S-phase firing route."""
 
@@ -386,7 +389,7 @@ class DormantOrigins:
         return cls(**values)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ReplicationForksT)
 class ReplicationForks:
     """Licensed origins, fork speed, incorporation-linked stops and tract carryover."""
 
@@ -535,7 +538,7 @@ def _kinetic_values(row, labels, integers):
             for k, v in row.items()}
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.Caspase9TimerT)
 class Caspase9Timer:
     """Release processed caspase-9 from bound active9 to an inactive pool."""
 
@@ -548,7 +551,7 @@ class Caspase9Timer:
             raise ValueError("Caspase-9 timer requires a released pool and a positive release rate")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.IntrinsicApoptosisT)
 class IntrinsicApoptosis:
     """Compartment transfer and proteolysis. Only last_site_cleavage requests death."""
 
@@ -634,7 +637,7 @@ class IntrinsicApoptosis:
         return cls(**values)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ReplicationT)
 class Replication:
     """Gate a cycle exit on completed replication and a stress checkpoint."""
 
@@ -686,7 +689,7 @@ class Replication:
 _SPINDLE_REGULATORS = ("attachment_regulators", "merotely_regulators", "correction_regulators", "failure_regulators")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MitoticSlippageT)
 class MitoticSlippage:
     """Exit an unsatisfied checkpoint if the specified cyclin falls below this whole-cell concentration."""
 
@@ -699,7 +702,7 @@ class MitoticSlippage:
             raise ValueError("Slippage needs a named cyclin and positive threshold in mM")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MitosisT)
 class Mitosis:
     """One kinetochore attachment and segregation decision per equal-sized template group."""
 
@@ -757,7 +760,7 @@ class Mitosis:
             raise ValueError(f"Invalid mitosis configuration: {exc}") from exc
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.DivisionPartitionT)
 class DivisionPartition:
     """Partition named pools together at division under one inheritance law."""
 
@@ -804,7 +807,7 @@ class DivisionPartition:
         return _record(cls, values, numbers=("fraction",))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ChromatinLocusT)
 class ChromatinLocus:
     """A conserved occupancy over accessible, reversible and persistent states."""
 
@@ -839,7 +842,7 @@ class ChromatinLocus:
         return cls(**values)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.GeneExpressionT)
 class GeneExpression:
     """Switch a named transcription reaction and partition discrete transcripts at division."""
 
@@ -898,7 +901,7 @@ class GeneExpression:
                 raise ValueError("Transcription and decay need finite nonnegative rates")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.IntracellularChemistryT, keep_empty=("reactions",))
 class IntracellularChemistry:
     """Species and reactions scoped to a cell type."""
 
@@ -1116,21 +1119,18 @@ class IntracellularChemistry:
             for reaction in self.reactions
         ))
 
-    def _settings(self) -> dict[str, Any]:
-        return native_settings(self, keep_empty=("reactions", "repair_routes"))
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> IntracellularChemistry:
         values = dict(settings)
-        for key, record in (("mitosis", Mitosis), ("replication", Replication),
+        for key, record_type in (("mitosis", Mitosis), ("replication", Replication),
                             ("intrinsic_apoptosis", IntrinsicApoptosis), ("dna_damage", DNADamage),
                             ("molecular_checkpoint", MolecularCheckpoint)):
             if key in settings:
-                values[key] = record._read(settings[key])
-        for key, record in (("gene_expression", GeneExpression), ("chromatin", ChromatinLocus),
+                values[key] = record_type._read(settings[key])
+        for key, record_type in (("gene_expression", GeneExpression), ("chromatin", ChromatinLocus),
                             ("division_partition", DivisionPartition), ("lesion_classes", LesionClass)):
             if key in settings:
-                values[key] = tuple(record._read(row) for row in settings[key])
+                values[key] = tuple(record_type._read(row) for row in settings[key])
         values["species"] = [IntracellularSpecies._read(row) for row in settings.get("species", ())]
         values["reactions"] = [IntracellularReaction._read(row) for row in settings.get("reactions", ())]
         if "substeps" in settings:

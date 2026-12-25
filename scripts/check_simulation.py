@@ -8,8 +8,8 @@ from scripts.generate_flatbuffers import ROOT, read_contract
 
 
 def model_records():
-    tables, _, _ = read_contract()
-    return ((name, table.fields) for name, table in tables.items())
+    tables, *_ = read_contract()
+    return tables.items()
 
 
 MATH = r"(?:sqrt|pow|exp|expm1|log|log1p|sin|cos|tan|fabs|fmin|fmax)"

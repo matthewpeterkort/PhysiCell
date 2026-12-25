@@ -5,22 +5,19 @@ import io
 import math
 import re
 from collections.abc import Mapping
-from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import field
+from pathlib import Path
 
-from .config_schema import _schemas
+import physicell_api as api
+import yaml
+from physicell_api._contract import CELL_TYPE_FIELD, COORDINATE_COUNT, POSITION_FIELD
+from physicell_api._contract import GROUPS as GROUP_FIELDS
+from physicell_api._contract import SCALARS as SCALAR_FIELDS
 
-_plate = _schemas()["plates-v1.schema.json"]["definitions"]
-_fields = _plate["cell"]["properties"]
-POSITION_FIELD, = (k for k, v in _fields.items() if v["x-native-kind"] == "coordinates")
-CELL_TYPE_FIELD, = (k for k, v in _fields.items() if v["x-native-kind"] == "cell_type")
-COORDINATE_COUNT = _fields[POSITION_FIELD]["minItems"]
-SCALAR_FIELDS = {k: v["x-native-label"] for k, v in _fields.items() if v["x-native-kind"] == "scalar"}
-GROUP_FIELDS = {k: v["x-native-label"] for k, v in _fields.items() if v["x-native-kind"] == "group"}
-NUMBER_PATTERN = _plate["number"]["anyOf"][1]["pattern"]
-NATIVE_PLATE_FIELDS = tuple(_plate["initialConditions"]["properties"]["cell_positions"]["then"]["properties"])
+from . import messages
+from ._records import record
 
-_POSITION_NUMBER = re.compile(NUMBER_PATTERN)
+_POSITION_NUMBER = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
 _RESERVED_LABELS = SCALAR_FIELDS.keys() | SCALAR_FIELDS.values()
 _MEASUREMENT_PREFIXES = tuple(prefix for prefix in GROUP_FIELDS.values() if prefix)
 
@@ -73,7 +70,7 @@ def _overrides(cell):
     return overrides
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.PlateT)
 class CellPlate:
     """Ordered cells with explicit overrides. Missing fields use the cell definition."""
 
@@ -102,8 +99,19 @@ class CellPlate:
                     _number(value, POSITION_FIELD)
             except ValueError as error:
                 raise ValueError(f"cells[{row}] (1-based): {error}") from error
-        object.__setattr__(self, "cells", tuple(deepcopy(self.cells)))
-        object.__setattr__(self, "defaults", dict(defaults))
+        object.__setattr__(self, "cells", tuple(self.cells))
+
+    @classmethod
+    def from_yaml(cls, path):
+        """Read a standalone plate, keeping cell names such as 'on' as text."""
+        data = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=messages.SettingsLoader)
+        if not isinstance(data, Mapping) or "cells" not in data or data.keys() - messages.members("Plate").keys():
+            raise ValueError("Expected plate cells and optional defaults")
+        return cls(**data)
+
+    def to_yaml(self):
+        """Serialize the current generated plate with native YAML identifiers."""
+        return yaml.safe_dump(self._settings(), sort_keys=False, allow_unicode=True)
 
     def csv_text(self):
         """Pass the same rows through the existing founder table interface."""

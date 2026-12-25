@@ -13,6 +13,8 @@ static_assert(FLATBUFFERS_VERSION_MAJOR == 26 &&
               FLATBUFFERS_VERSION_REVISION == 11,
              "Non-compatible flatbuffers version included");
 
+#include "common_generated.h"
+
 namespace physicell_api {
 
 struct ReactionRegulator;

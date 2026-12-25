@@ -5,8 +5,11 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
+import physicell_api as api
+
+from ._records import record
 from ._settings import _number, _positive, _record
 
 
@@ -30,7 +33,7 @@ def _rates(entry):
         _positive(key, getattr(entry, key), zero_ok=True)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MobileBindingT)
 class MobileBinding:
     """One solute plus one free partner exchanges with one mobile complex."""
 
@@ -47,7 +50,7 @@ class MobileBinding:
             raise ValueError("Mobile binding requires three distinct species")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.SurfaceBindingT)
 class SurfaceBinding:
     """A finite coating distributed over wet basal voxels. Bound loss frees sites."""
 
@@ -86,7 +89,7 @@ class SurfaceBinding:
                                                "loss_per_min", "capacity_fmol", "capacity_fmol_per_um2"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ExtracellularConversionT)
 class ExtracellularConversion:
     """First-order consumption with declared product yields or an explicit empty sink."""
 
@@ -110,7 +113,7 @@ class ExtracellularConversion:
         return _record(cls, values, numbers=("rate_per_min",))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ExtracellularChemistryT, keep_empty=("binding", "adsorption", "conversions"))
 class ExtracellularChemistry:
     """Inventories count conserved moieties per molecule of each participating field."""
 
@@ -171,11 +174,6 @@ class ExtracellularChemistry:
             if p.site_weights is not None and (len(p.site_weights) != plane or
                     weights and any(value and not weights[i] for i, value in enumerate(p.site_weights))):
                 raise ValueError("Supply one site weight per column with no sites on dry areas")
-
-    def _settings(self):
-        out = asdict(self)
-        out["adsorption"] = [{k: v for k, v in row.items() if v is not None} for row in out["adsorption"]]
-        return out
 
     @classmethod
     def read(cls, row):

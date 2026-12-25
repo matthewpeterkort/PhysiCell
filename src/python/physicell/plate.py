@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, fields
 from math import isfinite
 from numbers import Real
 from typing import Literal
 
-from ._settings import _fraction, _positive, _read_bool, _record, native_settings
+import physicell_api as api
+
+from ._records import record
+from ._settings import _fraction, _positive, _read_bool, _record
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.BasalFibersT)
 class BasalFibers:
     """Recruitment by occupied area and allocation of basal contractile force."""
 
@@ -32,7 +35,7 @@ class BasalFibers:
         return _record(cls, row, numbers=tuple(field.name for field in fields(cls)))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.SheetAnchorageT)
 class SheetAnchorage:
     """Fractional increases in drag as a function of local area and exposed perimeter."""
 
@@ -52,7 +55,7 @@ class SheetAnchorage:
         return _record(cls, row, numbers=tuple(field.name for field in fields(cls)))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.FiniteVoronoiT)
 class FiniteVoronoi:
     """Planar cell sheet with elastic area, perimeter and an exposed rim."""
 
@@ -92,7 +95,7 @@ class FiniteVoronoi:
         return _record(cls, settings, numbers=numbers)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.LiveExtrusionT)
 class LiveExtrusion:
     """Crowding-dependent release (1/min) and directed motion (µm, µm/min)."""
 
@@ -112,7 +115,7 @@ class LiveExtrusion:
                                           "speed_um_per_min"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.PlateAttachmentT)
 class PlateAttachment:
     """A clearance in µm, settling speed in µm/min and two rates in 1/min."""
 
@@ -149,11 +152,8 @@ class PlateAttachment:
         return _record(cls, values, numbers=("initial_gap_um", "settling_um_per_min", "attachment_per_min",
                                              "detachment_per_min", "vertical_mobility"))
 
-    def _settings(self):
-        return native_settings(self)
 
-
-@dataclass(frozen=True, kw_only=True)
+@record(api.PlateWashT)
 class PlateWash:
     """Probabilities of removing whole cells in one withdrawal. Time is in minutes."""
 
@@ -172,7 +172,7 @@ class PlateWash:
         return _record(cls, row, numbers=("time", "remove_suspended", "remove_unbound", "remove_attached"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.CoatingDiskT)
 class CoatingDisk:
     """Circular adhesive coating in world coordinates with partial exterior coverage."""
 
@@ -193,7 +193,7 @@ class CoatingDisk:
         return _record(cls, row, numbers=tuple(field.name for field in fields(cls)))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.PlateSurfaceT)
 class PlateSurface:
     """Effective support modulus and density of accessible adhesion sites."""
 
@@ -214,11 +214,8 @@ class PlateSurface:
             values["coating_disk"] = CoatingDisk.read(values["coating_disk"])
         return _record(cls, values, numbers=("stiffness_kPa", "ligand_sites_per_um2"))
 
-    def _settings(self):
-        return native_settings(self)
 
-
-@dataclass(frozen=True, kw_only=True)
+@record(api.BasalTractionT)
 class BasalTraction:
     """Coarse contractile force on the substrate, with a finite response time."""
 
@@ -243,7 +240,7 @@ class BasalTraction:
                                                "relaxation_min"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.CellSpreadingT)
 class CellSpreading:
     """Projected disk with an independent volume and an optional traction response."""
 
@@ -272,9 +269,6 @@ class CellSpreading:
             settings["traction"] = BasalTraction.read(settings["traction"])
         return _record(cls, settings, numbers=("initial_area_um2", "target_area_um2", "relaxation_min",
                                                "minimum_height_um", "maximum_height_um"))
-
-    def _settings(self):
-        return native_settings(self)
 
 
 def _uses_traction(node):

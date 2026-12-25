@@ -6,7 +6,7 @@ include "well.fbs";
 
 namespace physicell_api;
 
-table CellDefinition { // {"editor":"model.cell"}
+table CellDefinition {
   name:string;
   parent_type:string;
   ID:long = null;
@@ -15,7 +15,7 @@ table CellDefinition { // {"editor":"model.cell"}
   initial_parameter_distributions:ParameterDistributions;
 }
 
-table Phenotype { // {"editor":"model.phenotype"}
+table Phenotype {
   intracellular_chemistry:IntracellularChemistry;
   metabolism:Metabolism;
   protein_synthesis:ProteinSynthesis;
@@ -35,7 +35,7 @@ table Phenotype { // {"editor":"model.phenotype"}
   matrix_response:ContactGuidance;
 }
 
-table CellVolume { // {"editor":"model.cellVolume"}
+table CellVolume {
   total:double = null;
   nuclear:double = null;
   fluid_fraction:double = null;
@@ -47,7 +47,7 @@ table CellVolume { // {"editor":"model.cellVolume"}
   relative_rupture_volume:double = null;
 }
 
-table Cycle { // {"editor":"model.cycle"}
+table Cycle {
   code:long = null;
   initial_phase:long = null;
   name:string;
@@ -57,7 +57,7 @@ table Cycle { // {"editor":"model.cycle"}
   initial_elapsed:double = null;
 }
 
-table Mechanics { // {"editor":"model.mechanics"}
+table Mechanics {
   attachment_elastic_constant:double = null;
   attachment_rate:double = null;
   cell_BM_adhesion_strength:double = null;
@@ -71,38 +71,38 @@ table Mechanics { // {"editor":"model.mechanics"}
   options:YamlValue;
 }
 
-table Chemotaxis { // {"editor":"model.chemotaxis"}
+table Chemotaxis {
   direction:long = null;
   substrate:string;
   enabled:bool = null;
 }
 
-table AdvancedChemotaxis { // {"editor":"model.advancedChemotaxis"}
+table AdvancedChemotaxis {
   enabled:bool = null;
   normalize_each_gradient:bool = null;
   chemotactic_sensitivities:[Sensitivity];
 }
 
-table MotilityOptions { // {"editor":"model.motilityOptions"}
+table MotilityOptions {
   enabled:bool = null;
   use_2D:bool = null;
   chemotaxis:Chemotaxis;
   advanced_chemotaxis:AdvancedChemotaxis;
 }
 
-table Motility { // {"editor":"model.motility"}
+table Motility {
   speed:double = null;
   persistence_time:double = null;
   migration_bias:double = null;
   options:MotilityOptions;
 }
 
-table NamedRate { // {"editor":"model.namedRate"}
+table NamedRate {
   value:double = null;
   name:string;
 }
 
-table Secretion { // {"editor":"model.secretion"}
+table Secretion {
   secretion_rate:double = null;
   secretion_target:double = null;
   uptake_rate:double = null;
@@ -110,7 +110,7 @@ table Secretion { // {"editor":"model.secretion"}
   name:string;
 }
 
-table CellInteractions { // {"editor":"model.cellInteractions"}
+table CellInteractions {
   dead_phagocytosis_rate:double = null;
   apoptotic_phagocytosis_rate:double = null;
   necrotic_phagocytosis_rate:double = null;
@@ -122,26 +122,26 @@ table CellInteractions { // {"editor":"model.cellInteractions"}
   fusion_rates:[NamedRate];
 }
 
-table PhaseTransition { // {"editor":"model.phaseTransition"}
+table PhaseTransition {
   value:double = null;
   start_index:long = null;
   end_index:long = null;
   fixed_duration:bool = null;
 }
 
-table PhaseDuration { // {"editor":"model.phaseDuration"}
+table PhaseDuration {
   value:double = null;
   index:long = null;
   erlang_stages:long = null;
   fixed_duration:bool = null;
 }
 
-table DivisionProbabilities { // {"editor":"model.divisionProbabilities"}
+table DivisionProbabilities {
   enabled:bool = null;
   probabilities:[NamedRate];
 }
 
-table DeathParameters { // {"editor":"model.deathParameters"}
+table DeathParameters {
   unlysed_fluid_change_rate:double = null;
   lysed_fluid_change_rate:double = null;
   cytoplasmic_biomass_change_rate:double = null;
@@ -150,7 +150,7 @@ table DeathParameters { // {"editor":"model.deathParameters"}
   relative_rupture_volume:double = null;
 }
 
-table Death { // {"editor":"model.death"}
+table Death {
   death_rate:double = null;
   code:long = null;
   name:string;
@@ -160,7 +160,7 @@ table Death { // {"editor":"model.death"}
   phase_durations:[PhaseDuration];
 }
 
-table Distribution { // {"editor":"model.distribution"}
+table Distribution {
   min:double = null;
   max:double = null;
   mu:double = null;
@@ -176,7 +176,7 @@ table Distribution { // {"editor":"model.distribution"}
 table CustomDatum {
   units:string;
   conserved:bool = null;
-  value:string; // {"schema":{"anyOf":[{"$ref":"#/definitions/numberInput"},{"$ref":"#/definitions/stringInput"}]}}
+  value:string;
 }
 
 table CustomDatumEntry {

@@ -1,4 +1,3 @@
-# yaml-language-server: $schema=../../src/python/physicell/schemas/model-v1.schema.json
 # Six controlled CD8–tumor pairs. Each pair has the same contact opportunity.
 domain:
   x_min: -40

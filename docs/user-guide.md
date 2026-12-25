@@ -133,7 +133,7 @@ python3 -m venv .venv
 .venv/bin/python -c 'from physicell import Snapshot'
 ```
 
-The install includes NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
+The install includes FlatBuffers, NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
 
 The base package supports model authoring and snapshot analysis. Simulation also requires a native backend. The [wheel workflow](../.github/workflows/wheels.yml) builds three distributions from the same source revision. All three use the same `import physicell` interface.
 

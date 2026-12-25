@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
-from ._settings import _number, _positive, _record, native_settings
+import physicell_api as api
+
+from ._records import record
+from ._settings import _number, _positive, _record
 
 
 def grid_shape(domain, *, whole=False):
@@ -15,7 +17,7 @@ def grid_shape(domain, *, whole=False):
     return tuple(count(a) for a in "xy")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.WellGeometryT)
 class WellGeometry:
     """A circular wall or x-fastest measured depths. Heights and coordinates are in µm."""
 
@@ -66,9 +68,6 @@ class WellGeometry:
             raise ValueError("Measured well needs one depth per lateral voxel")
         area = dx * dy * sum(v > 0 for v in self.depths_um)
         return area, tuple(v * dx * dy for v in self.depths_um)
-
-    def _settings(self):
-        return native_settings(self)
 
     @classmethod
     def read(cls, row):

@@ -2,7 +2,7 @@ include "common.fbs";
 
 namespace physicell_api;
 
-table Domain { // {"editor":"model.domain"}
+table Domain {
   x_min:double = null;
   x_max:double = null;
   y_min:double = null;
@@ -12,10 +12,10 @@ table Domain { // {"editor":"model.domain"}
   dx:double = null;
   dy:double = null;
   dz:double = null;
-  use_2D:bool = null; // {"flag":true}
+  use_2D:bool = null;
 }
 
-table Overall { // {"editor":"model.overall"}
+table Overall {
   max_time:double = null;
   dt_diffusion:double = null;
   dt_mechanics:double = null;
@@ -24,36 +24,36 @@ table Overall { // {"editor":"model.overall"}
   space_units:string;
 }
 
-table Options { // {"editor":"model.options"}
-  legacy_random_points_on_sphere_in_divide:bool = null; // {"flag":true}
-  disable_automated_spring_adhesions:bool = null; // {"flag":true}
-  virtual_wall_at_domain_edge:bool = null; // {"flag":true}
+table Options {
+  legacy_random_points_on_sphere_in_divide:bool = null;
+  disable_automated_spring_adhesions:bool = null;
+  virtual_wall_at_domain_edge:bool = null;
   gpu_mechanics_bin_width:long = null;
   gpu_spring_degree:long = null;
   gpu_mechanics_work:string;
-  random_seed:string; // {"schema":{"anyOf":[{"$ref":"#/definitions/integerInput"},{"anyOf":[{"enum":["random","system_clock",""]},{"$ref":"#/definitions/parameter"},{"type":"null"}]}]}}
+  random_seed:string;
 }
 
-table Save { // {"editor":"model.save"}
+table Save {
   folder:string;
   full_data:FullData;
   SVG:YamlValue;
   legacy_data:YamlValue;
 }
 
-table FullData { // {"editor":"model.fullData"}
-  enable:bool = null; // {"flag":true}
+table FullData {
+  enable:bool = null;
   interval:double = null;
   flux_columns:[string];
   lineage_columns:[string];
 }
 
-table Microenvironment { // {"editor":"model.microenvironment"}
+table Microenvironment {
   substrates:[Substrate];
   options:FieldOptions;
 }
 
-table Substrate { // {"editor":"model.substrate"}
+table Substrate {
   name:string;
   units:string;
   ID:long = null;
@@ -63,32 +63,32 @@ table Substrate { // {"editor":"model.substrate"}
   Dirichlet_options:[FixedBoundary];
 }
 
-table Physical { // {"editor":"model.physical"}
+table Physical {
   diffusion_coefficient:double = null;
   decay_rate:double = null;
 }
 
-table FixedBoundary { // {"editor":"model.fixedBoundary"}
+table FixedBoundary {
   ID:string;
-  enabled:bool = null; // {"flag":true}
+  enabled:bool = null;
   value:double = null;
 }
 
-table FieldOptions { // {"editor":"model.fieldOptions"}
-  calculate_gradients:bool = null; // {"flag":true}
-  track_internalized_substrates_in_each_agent:bool = null; // {"flag":true}
+table FieldOptions {
+  calculate_gradients:bool = null;
+  track_internalized_substrates_in_each_agent:bool = null;
   initial_condition:ExternalInput;
   dirichlet_nodes:YamlValue;
 }
 
-table ExternalInput { // {"editor":"model.externalInput"}
-  type:string; // {"schema":{"type":"string"}}
-  folder:string; // {"schema":{"type":"string"}}
-  filename:string; // {"schema":{"type":"string"}}
-  enabled:bool = null; // {"schema":{"anyOf":[{"type":"boolean"},{"enum":["true","TRUE","True","false","FALSE","False"]}]}}
+table ExternalInput {
+  type:string;
+  folder:string;
+  filename:string;
+  enabled:bool = null;
 }
 
-table MediumEvent { // {"editor":"model.mediumEvent"}
+table MediumEvent {
   time:double = null;
   fraction:double = null;
   concentration:double = null;
@@ -96,14 +96,14 @@ table MediumEvent { // {"editor":"model.mediumEvent"}
   action:string;
 }
 
-table BoundaryEvent { // {"editor":"model.boundaryEvent"}
+table BoundaryEvent {
   time:double = null;
   concentration:double = null;
   substrate:string;
   face:string;
 }
 
-table Ruleset { // {"editor":"model.ruleset"}
+table Ruleset {
   version:double = null;
   protocol:string;
   format:string;
@@ -116,7 +116,7 @@ table Ruleset { // {"editor":"model.ruleset"}
 table UserParameter {
   type:string;
   units:string;
-  value:string; // {"schema":{"anyOf":[{"$ref":"#/definitions/numberInput"},{"$ref":"#/definitions/stringInput"},{"$ref":"#/definitions/booleanInput"}]}}
+  value:string;
 }
 
 table UserParameterEntry {

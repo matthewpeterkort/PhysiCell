@@ -1,178 +1,97 @@
-"""Compile host configuration bindings and project the YAML editor contracts."""
+"""Compile host configuration bindings."""
 
 import argparse
-import json
 import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass, field
 from pathlib import Path
+from pprint import pformat
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 CPP = Path("src/generated/cpp/physicell_api")
 PYTHON = Path("src/python/physicell_api")
-EDITORS = Path("src/python/physicell/schemas")
 SCHEMAS = sorted((ROOT / "src/schema").glob("*.fbs"))
-INPUTS = {"bool": "booleanInput", "double": "numberInput", "string": "stringInput",
-          "long": "integerInput", "uint": "integerInput", "ulong": "integerInput"}
-
-
-@dataclass
-class Table:
-    options: dict
-    fields: dict[str, tuple[str, dict]] = field(default_factory=dict)
 
 
 def read_contract():
-    """Read the annotated table subset documented in src/schema/README.md."""
-    tables, documents, definitions = {}, {}, {}
+    """Read field types and native input attributes in declaration order."""
+    tables, labels, choices, required, plate = {}, {}, {}, [], {}
     for path in SCHEMAS:
-        current = None
-        for line in path.read_text().replace("\n// | ", "").splitlines():
-            line = line.strip()
-            if line.startswith("// @document "):
-                _, group, spec = line[3:].split(maxsplit=2)
-                documents[group] = json.loads(spec)
-            elif line.startswith("// @definition "):
-                _, group, key, spec = line[3:].split(maxsplit=3)
-                definitions[group, key] = json.loads(spec)
-            elif line == "}":
-                current = None
-            elif not line or line.startswith(("//", "namespace ", "include ", "root_type ")):
+        for line in path.read_text().splitlines():
+            line = line.partition("//")[0].strip()
+            if not line or line == "}" or line.startswith(("namespace ", "include ", "root_type ", "attribute ")):
                 continue
-            else:
-                code, _, annotation = line.partition("//")
-                options = json.loads(annotation or "{}")
-                if match := re.fullmatch(r"table (\w+) \{", code.strip()):
-                    current = tables[match[1]] = Table(options)
-                elif current and (match := re.fullmatch(
-                    r"(\w+):([\w\[\]]+)( = null| \(required\))?;", code.strip()
-                )):
-                    key, kind, default = match.groups()
-                    if kind in INPUTS and kind != "string" and default != " = null":
-                        raise ValueError(f"{path}: expected optional scalar for {key}")
-                    current.fields[key] = kind, options
-                else:
-                    raise ValueError(f"{path}: unsupported declaration {line}")
-    return tables, documents, definitions
+            if match := re.fullmatch(r"table (\w+) \{", line):
+                name = match[1]
+                tables[name] = {}
+                continue
+            match = re.fullmatch(r"(\w+):([\w\[\]]+)( = null)?(?: \((.*)\))?;", line)
+            if not match:
+                raise ValueError(f"{path}: unsupported declaration {line}")
+            key, kind, default, attrs = match.groups()
+            if kind in ("bool", "long", "double", "uint", "ulong") and not default:
+                raise ValueError(f"{path}: expected optional scalar for {key}")
+            tables[name][key] = kind
+            if attrs:
+                if coordinates := re.search(r"coordinates: (\d+)", attrs):
+                    plate["position"] = key
+                    plate["count"] = int(coordinates[1])
+                if "type_column" in attrs:
+                    plate["cell_type"] = key
+                if label := re.search(r'column: "([^"]*)"', attrs):
+                    labels[key] = label[1]
+                if allowed := re.search(r'allowed: "([^"]*)"', attrs):
+                    choices[name, key] = tuple(allowed[1].split(","))
+                if "mandatory" in attrs or "required" in attrs:
+                    required.append((name, key))
+    return tables, labels, choices, required, plate
 
 
-def editor_schemas(tables, documents, definitions):
-    targets = {name: t.options["editor"].split(".") for name, t in tables.items() if "editor" in t.options}
-
-    def reference(group, target, key):
-        prefix = "" if group == target else f"{target}-v1.schema.json"
-        return {"$ref": f"{prefix}#/definitions/{key}"}
-
-    def record(group, kind, keys=None):
-        table = tables[kind]
-        properties = {key: shape(group, *table.fields[key]) for key in keys or table.fields
-                      if not table.fields[key][1].get("wire_only")}
-        result = {"type": "object", "properties": properties}
-        if not table.options.get("open"):
-            result["additionalProperties"] = False
-        result.update({k: v for k, v in table.options.items() if k not in ("editor", "open")})
-        return result
-
-    def shape(group, kind, options):
-        if "schema" in options:
-            return options["schema"]
-        if "reference" in options:
-            return reference(group, *options["reference"].split("."))
-        if "inline" in options:
-            # Named cells and CSV files share the cell_positions key. Only
-            # named cells have the plate's per-row/default type requirement.
-            named = record(group, kind, options["inline"])
-            named.update({k: v for k, v in tables["Plate"].options.items() if k != "editor"})
-            return {"type": "object", "if": {"required": ["cells"]}, "then": named}
-        if "x-native-kind" in options:
-            name = reference(group, "plates", "name")
-            number = reference(group, "plates", "number")
-            native = {"double": {"allOf": [number]}, "string": {"allOf": [name]},
-                      "[double]": {"type": "array", "items": number},
-                      "[NumberEntry]": {"type": "object", "propertyNames": name,
-                                        "additionalProperties": number}}
-            return native[kind] | options
-        if options.get("flag"):
-            variants = shape(group, "string", {"choices": ["true", "TRUE", "True", "false", "FALSE", "False"]})
-            return {"anyOf": [{"type": "boolean"}, variants]}
-        if "choices" in options:
-            result = {"anyOf": [{"enum": options["choices"]}, reference(group, "model", "parameter"),
-                                {"type": "null"}]}
-        elif kind in INPUTS:
-            result = reference(group, "model", INPUTS[kind])
-        elif kind == "YamlValue":
-            result = {"type": "object"}
-        elif kind == "NumberMap":
-            result = shape(group, "[NumberEntry]", {})
-        elif kind.startswith("["):
-            item = kind[1:-1]
-            if item in tables and list(tables[item].fields) == ["key", "value"]:
-                result = {"type": "object", "additionalProperties": shape(group, *tables[item].fields["value"])}
-            else:
-                result = {"type": "array", "items": shape(group, item, {})}
-            result.update({k: v for k, v in options.items() if k != "nullable"})
-        elif kind in targets:
-            result = reference(group, *targets[kind])
-        else:
-            result = record(group, kind)
-        if options.get("nullable"):
-            return {"anyOf": [result, {"type": "null"}]}
-        return result
-
-    for name, (group, key) in targets.items():
-        definitions[group, key] = record(group, name)
-    for (group, key), spec in definitions.items():
-        documents[group].setdefault("definitions", {})[key] = spec
-    return documents
-
-
-def write_adapters(dest, tables, plates):
+def write_adapters(dest, tables, labels, choices, required, plate):
     # flatc supplies the names through Table::Traits and the member types through
     # TableT. Pair the two in declaration order for the native YAML reader.
     cpp = ["// Generated by scripts/generate_flatbuffers.py", "#pragma once",
            '#include "model_generated.h"', "", "namespace physicell_api {"]
-    fields = {}
     for name, table in tables.items():
-        fields[name] = {key: kind for key, (kind, _) in table.fields.items()}
         cpp.extend(["", "template<class Reader>", f"void visit({name}T& object, Reader& read)", "{",
                     f"    constexpr auto& keys = {name}::Traits::field_names;"])
-        for index, key in enumerate(table.fields):
+        for index, key in enumerate(table):
             cpp.append(f"    read(keys[{index}], object.{key});")
         cpp.append("}")
     cpp.append("}")
     (dest / CPP / "yaml_generated.h").write_text("\n".join(cpp) + "\n")
+    cell = tables["PlateCell"]
+    scalars = {k: v for k, v in labels.items() if cell[k] == "double"}
+    groups = {k: v for k, v in labels.items() if cell[k] == "[NumberEntry]"}
+    native = ("enabled", *tables["Plate"])
+    bindings = dict(FIELDS=tables, SCALARS=scalars, GROUPS=groups, NATIVE_KEYS=native,
+                    CHOICES=choices, REQUIRED=required, POSITION_FIELD=plate["position"],
+                    CELL_TYPE_FIELD=plate["cell_type"], COORDINATE_COUNT=plate["count"])
     (dest / PYTHON / "_contract.py").write_text(
-        "# Generated by scripts/generate_flatbuffers.py\nFIELDS = " + json.dumps(fields, indent=4) + "\n"
+        "# Generated by scripts/generate_flatbuffers.py\n" +
+        "".join(f"{key} = {pformat(value, sort_dicts=False)}\n" for key, value in bindings.items())
     )
-    write_plate_labels(dest, plates)
+    write_plate_labels(dest, cell, native, scalars, groups, plate)
 
 
-def write_plate_labels(dest, plates):
+def write_plate_labels(dest, cell, native, scalars, groups, plate):
     cpp = ["// Generated by scripts/generate_flatbuffers.py", "#pragma once",
            '#include "plate_generated.h"', "#include <string_view>"]
-    definitions = plates["definitions"]
-    cell = definitions["cell"]["properties"]
-    native = definitions["initialConditions"]["properties"]["cell_positions"]["then"]["properties"]
-    plate = {"position": next(k for k, v in cell.items() if v["x-native-kind"] == "coordinates"),
-             "cell_type": next(k for k, v in cell.items() if v["x-native-kind"] == "cell_type")}
     cpp.extend(["", "namespace PhysiCell::plate", "{",
                 "inline constexpr auto& names = physicell_api::PlateCell::Traits::field_names;",
                 "struct Field { std::string_view name, native_label; };"])
-    for key, value in plate.items():
+    for key in ("position", "cell_type"):
+        value = plate[key]
         cpp.append(f"inline constexpr std::string_view {key} = names[{list(cell).index(value)}];")
-    count = cell[plate["position"]]["minItems"]
-    if count != cell[plate["position"]]["maxItems"]:
-        raise ValueError("Expected fixed-length coordinates")
-    tokens = definitions["number"]["x-native-token-characters"]
+    count = plate["count"]
+    tokens = "0123456789+-.eE"
     cpp.extend([f"inline constexpr std::size_t coordinate_count = {count};",
                 f'inline constexpr std::string_view number_characters = "{tokens}";',
                 "inline constexpr std::array native_keys{" +
                 ", ".join(f'std::string_view{{"{k}"}}' for k in native) + "};"])
-    for kind in ("scalar", "group"):
-        labels = {k: v["x-native-label"] for k, v in cell.items() if v["x-native-kind"] == kind}
+    for kind, labels in (("scalar", scalars), ("group", groups)):
         if len(set(labels.values())) != len(labels):
             raise ValueError(f"Duplicate native plate {kind} label")
         cpp.append(f"inline constexpr std::array<Field, {len(labels)}> {kind}s{{{{")
@@ -192,12 +111,8 @@ def generate(flatc: str, dest: Path) -> None:
         # Public YAML identifiers contain case-sensitive units such as mM and pN.
         subprocess.run([flatc, *flags, "--gen-object-api", "--no-warnings", "-o", dest / directory,
                         *SCHEMAS], check=True)
-    tables, documents, definitions = read_contract()
-    documents = editor_schemas(tables, documents, definitions)
-    (dest / EDITORS).mkdir(parents=True, exist_ok=True)
-    for group, document in documents.items():
-        (dest / EDITORS / f"{group}-v1.schema.json").write_text(json.dumps(document, indent=2) + "\n")
-    write_adapters(dest, tables, documents["plates"])
+    tables, labels, choices, required, plate = read_contract()
+    write_adapters(dest, tables, labels, choices, required, plate)
     package = dest / PYTHON
     exports = ['"""Generated host configuration objects."""', ""]
     exports.extend(f"from .{name} import {name}T" for name in sorted(tables))
@@ -210,8 +125,8 @@ def generate(flatc: str, dest: Path) -> None:
 
 
 def outputs(base: Path) -> set[Path]:
-    return {path.relative_to(base) for directory in (CPP, PYTHON, EDITORS)
-            for path in (base / directory).glob("*") if path.suffix in {".h", ".py", ".typed", ".json"}}
+    return {path.relative_to(base) for directory in (CPP, PYTHON)
+            for path in (base / directory).glob("*") if path.suffix in {".h", ".py", ".typed"}}
 
 
 def main() -> None:

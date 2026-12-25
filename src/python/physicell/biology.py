@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from os import PathLike
 from typing import Any, Literal
 
-from ._settings import _fraction, _positive, _read_bool, _record, native_settings
+import physicell_api as api
+
+from ._records import record
+from ._settings import _fraction, _positive, _read_bool, _record
 from .protein import ATPCoupling
 
 
@@ -16,7 +18,7 @@ def _name(name: str) -> None:
         raise ValueError("A substrate name is required")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MichaelisMentenT, omit_defaults=("hypoxic_uptake_factor",))
 class MichaelisMenten:
     """Saturable uptake in fmol/cell/min. Half-saturation uses the substrate's units."""
 
@@ -32,7 +34,7 @@ class MichaelisMenten:
         _positive("hypoxic_uptake_factor", self.hypoxic_uptake_factor)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ReversibleCarrierT)
 class ReversibleCarrier:
     """Saturable, reversible transport with optional external competition."""
 
@@ -55,7 +57,7 @@ class ReversibleCarrier:
         return _record(cls, row, numbers=("capacity_fmol_per_min", "half_mM", "competitor_half_mM"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MembraneExchangeT, omit_defaults=("transport_only",))
 class MembraneExchange:
     """Reversible membrane exchange with an intracellular substrate pool.
 
@@ -99,7 +101,7 @@ class MembraneExchange:
         _fraction("ingestion_transfer_fraction", self.ingestion_transfer_fraction)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ATPAccountingT)
 class ATPAccounting:
     """Opt-in oxidative/glycolytic ATP production-rate accounting.
 
@@ -135,7 +137,7 @@ class ATPAccounting:
             raise TypeError("ATP accounting coupling requires an ATPCoupling value")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.BiomassStoichiometryT)
 class BiomassStoichiometry:
     """One biomass precursor requirement in fmol substrate per fmol biomass."""
 
@@ -147,7 +149,7 @@ class BiomassStoichiometry:
         _positive("coefficient", self.coefficient)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MaintenanceDemandT)
 class MaintenanceDemand:
     """One non-growth substrate demand in fmol substrate per cell per minute."""
 
@@ -159,7 +161,7 @@ class MaintenanceDemand:
         _positive("rate", self.rate, zero_ok=True)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.BiosynthesisT)
 class Biosynthesis:
     """Explicit stoichiometric biomass demand with separate maintenance.
 
@@ -209,7 +211,7 @@ class Biosynthesis:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.OxidationT)
 class Oxidation:
     """Explicit oxygen-coupled intracellular substrate oxidation through a membrane pool.
 
@@ -238,7 +240,7 @@ class Oxidation:
         return _record(cls, settings, numbers=("oxygen_per_substrate", "product_per_substrate"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.CarbonSpeciesT)
 class CarbonSpecies:
     """One carbon-entry network species and its conserved carbon atom count."""
 
@@ -252,7 +254,7 @@ class CarbonSpecies:
             raise ValueError("carbon_atoms must be a positive integer")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.CarbonTermT)
 class CarbonTerm:
     """One stoichiometric coefficient in a carbon-entry reaction."""
 
@@ -264,7 +266,7 @@ class CarbonTerm:
         _positive("coefficient", self.coefficient)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.CarbonReactionT)
 class CarbonReaction:
     """One ordered reaction in a conserved carbon-entry network."""
 
@@ -290,7 +292,7 @@ class CarbonReaction:
         _positive("requested_rate", self.requested_rate, zero_ok=True)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.CarbonEntryT)
 class CarbonEntry:
     """Ordered carbon-balanced conversion network over intracellular membrane pools.
 
@@ -361,7 +363,7 @@ class CarbonEntry:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.GlycolysisT)
 class Glycolysis:
     """Net product release and optional explicit acid-equivalent release.
 
@@ -409,7 +411,7 @@ class Glycolysis:
                                                "acid_per_lactate"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ConversionT)
 class Conversion:
     """Net product released per substrate taken up, optionally modulated by HypoxiaResponse."""
 
@@ -433,7 +435,7 @@ class Conversion:
     def _read(cls, settings: Mapping[str, Any]) -> Conversion:
         return _record(cls, settings, numbers=("yield_per_uptake", "hypoxic_yield_per_uptake"))
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MetabolismT, keep_empty=("uptake",), omit_defaults=("share_voxel_response", "support_footprint"))
 class Metabolism:
     """Nutrient uptake and optional substrate-to-product release in living cells."""
 
@@ -525,21 +527,6 @@ class Metabolism:
                 if item.substrate not in transported:
                     raise ValueError(f"Carbon entry requires membrane exchange for {item.substrate!r}")
 
-    def _settings(self) -> dict[str, Any]:
-        settings = native_settings(self, keep_empty=("uptake",))
-        for key in ("share_voxel_response", "support_footprint"):
-            if not settings[key]:
-                del settings[key]
-        for row in settings["uptake"]:
-            if row["hypoxic_uptake_factor"] == 1:
-                del row["hypoxic_uptake_factor"]
-        for row in settings.get("membrane", ()):
-            if not row["transport_only"]:
-                del row["transport_only"]
-            if "carriers" in row:
-                row["carriers"] = {name: native_settings(carrier) for name, carrier in row["carriers"].items()}
-        return settings
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> Metabolism:
         uptake = [_record(MichaelisMenten, row, numbers=("max_rate", "half_saturation", "hypoxic_uptake_factor"))
@@ -579,7 +566,7 @@ class Metabolism:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MinimumSupplyT)
 class MinimumSupply:
     """Enable cycle entry with increasing concentration or realized uptake in fmol/min."""
 
@@ -596,7 +583,7 @@ class MinimumSupply:
         _positive("power", self.power)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.PressureInhibitionT)
 class PressureInhibition:
     """Reduce cycle entry as the existing mechanics pressure signal increases."""
 
@@ -608,16 +595,13 @@ class PressureInhibition:
         _positive("power", self.power)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.GrowthControlT)
 class GrowthControl:
     """Control the rate of leaving the first live phase. Empty controls clear inherited gates."""
 
     nutrient: MinimumSupply | None = None
     crowding: PressureInhibition | None = None
     biomass: MinimumBiomass | None = None
-
-    def _settings(self) -> dict[str, Any]:
-        return native_settings(self)
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> GrowthControl:
@@ -633,7 +617,7 @@ class GrowthControl:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MinimumBiomassT)
 class MinimumBiomass:
     """Enable cycle entry with increasing realized biomass production in fmol/cell/min."""
 
@@ -645,7 +629,7 @@ class MinimumBiomass:
         _positive("power", self.power)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.HypoxiaResponseT)
 class HypoxiaResponse:
     """Accumulate a bounded low-oxygen exposure signal with separate recovery kinetics."""
 
@@ -662,7 +646,7 @@ class HypoxiaResponse:
         _fraction("initial", self.initial)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ContactGuidanceT)
 class ContactGuidance:
     """Align motility with local fibers. Zero strength preserves the original path."""
 
@@ -672,7 +656,7 @@ class ContactGuidance:
         _fraction("strength", self.strength)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.BufferComponentT)
 class BufferComponent:
     """One explicit weak-acid/base or open CO2/HCO3- buffer component."""
 
@@ -699,7 +683,7 @@ class BufferComponent:
             raise ValueError("Unknown buffer component kind")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.BufferModelT, omit_defaults=("share_voxel_response",))
 class BufferModel:
     """Model-level equilibrium extracellular buffer/ph readout inputs."""
 
@@ -725,12 +709,6 @@ class BufferModel:
         if len({item.name for item in self.components}) != len(self.components):
             raise ValueError("Buffer components require unique names")
 
-    def _settings(self) -> dict[str, Any]:
-        settings = native_settings(self)
-        if not self.share_voxel_response:
-            del settings["share_voxel_response"]
-        return settings
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> BufferModel:
         values = dict(settings)
@@ -741,7 +719,7 @@ class BufferModel:
         return _record(cls, values, numbers=("initial_ph", "water_p_kw"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.MediumEventT)
 class MediumChange:
     """Replace, concentrate or withdraw and return a sample at a diffusion boundary."""
 
@@ -763,8 +741,12 @@ class MediumChange:
         if self.action == "evaporate" and (self.fraction >= 1 or self.concentration != 0):
             raise ValueError("Evaporation requires fraction below one and no concentration")
 
+    def _bound(self):
+        if self.action != "replace":
+            self._object.concentration = None
 
-@dataclass(frozen=True, kw_only=True)
+
+@record(api.BoundaryEventT)
 class BoundaryChange:
     """Set a new concentration on one or all already fixed faces at a diffusion step."""
 
@@ -781,14 +763,14 @@ class BoundaryChange:
             raise ValueError("Unknown boundary face")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.FiberMatrixT)
 class FiberMatrix:
     """A CSV of fiber orientations at diffusion voxel centers in model coordinates."""
 
     geometry: str | PathLike[str]
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.VesselExchangeT)
 class VesselExchange:
     """Exchange with prescribed blood concentration. Permeability uses microns per minute."""
 
@@ -802,7 +784,7 @@ class VesselExchange:
         _positive("permeability", self.permeability)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.PerfusedVesselsT)
 class PerfusedVessels:
     """A CSV of perfused segments and their exchange with tissue substrates."""
 

@@ -1,5 +1,9 @@
 namespace physicell_api;
 
+attribute "allowed";
+attribute "column";
+attribute "mandatory";
+
 table NumberEntry {
   key:string;
   value:double = null;

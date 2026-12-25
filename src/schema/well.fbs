@@ -2,44 +2,42 @@ include "common.fbs";
 
 namespace physicell_api;
 
-// @document well {"$schema":"http://json-schema.org/draft-07/schema#","title":"PhysiCell well configuration v1"}
-
-table ContactGuidance { // {"editor":"well.ContactGuidance"}
+table ContactGuidance {
   strength:double = null;
 }
 
-table CellSpreading { // {"editor":"well.CellSpreading"}
+table CellSpreading {
   initial_area_um2:double = null;
   target_area_um2:double = null;
   relaxation_min:double = null;
   minimum_height_um:double = null;
   maximum_height_um:double = null;
-  division:string; // {"choices":["round","split"]}
-  detachment:string; // {"choices":["round","relax"]}
-  traction:BasalTraction; // {"nullable":true}
+  division:string (allowed: "round,split");
+  detachment:string (allowed: "round,relax");
+  traction:BasalTraction;
 }
 
-table BasalTraction { // {"editor":"well.BasalTraction"}
+table BasalTraction {
   cell_modulus_kPa:double = null;
   contractile_strain:double = null;
   ligand_half_per_um2:double = null;
   relaxation_min:double = null;
-  initial_pN:string; // {"schema":{"anyOf":[{"const":"equilibrium"},{"$ref":"model-v1.schema.json#/definitions/numberInput"}]}}
+  initial_pN:string;
 }
 
-table PlateAttachment { // {"editor":"well.PlateAttachment"}
+table PlateAttachment {
   initial_gap_um:double = null;
   initially_attached:bool = null;
   settling_um_per_min:double = null;
   attachment_per_min:double = null;
   detachment_per_min:double = null;
-  division:string; // {"choices":["inherit","release"]}
-  death:string; // {"choices":["retain","release"]}
-  vertical_mobility:double = null; // {"nullable":true}
-  extrusion:LiveExtrusion; // {"nullable":true}
+  division:string (allowed: "inherit,release");
+  death:string (allowed: "retain,release");
+  vertical_mobility:double = null;
+  extrusion:LiveExtrusion;
 }
 
-table LiveExtrusion { // {"editor":"well.LiveExtrusion"}
+table LiveExtrusion {
   initiation_per_min:double = null;
   pressure_half:double = null;
   hill:double = null;
@@ -47,17 +45,17 @@ table LiveExtrusion { // {"editor":"well.LiveExtrusion"}
   speed_um_per_min:double = null;
 }
 
-table WellFluid { // {"editor":"well.WellFluid"}
+table WellFluid {
   initial_ml:double = null;
   events:[LiquidEvent];
   layers:long = null;
   surface_gases:[SurfaceGas];
   circulation:[LiquidFlow];
-  geometry:WellGeometry; // {"nullable":true}
-  chemistry:ExtracellularChemistry; // {"nullable":true}
+  geometry:WellGeometry;
+  chemistry:ExtracellularChemistry;
 }
 
-table LiquidEvent { // {"editor":"well.LiquidEvent"}
+table LiquidEvent {
   time:double = null;
   withdraw_ml:double = null;
   evaporate_ml:double = null;
@@ -65,31 +63,31 @@ table LiquidEvent { // {"editor":"well.LiquidEvent"}
   fresh_mM:[NumberEntry];
   return_sample:bool = null;
   duration_min:double = null;
-  withdrawal_mask:[double]; // {"nullable":true}
-  addition_mask:[double]; // {"nullable":true}
-  evaporation_mask:[double]; // {"nullable":true}
+  withdrawal_mask:[double];
+  addition_mask:[double];
+  evaporation_mask:[double];
 }
 
-table SurfaceGas { // {"editor":"well.SurfaceGas"}
+table SurfaceGas {
   substrate:string;
   equilibrium_mM:double = null;
   velocity_um_per_min:double = null;
 }
 
-table LiquidFlow { // {"editor":"well.LiquidFlow"}
+table LiquidFlow {
   from_voxel:long = null;
   to_voxel:long = null;
   flux_um3_per_min:double = null;
 }
 
-table WellGeometry { // {"editor":"well.WellGeometry"}
+table WellGeometry {
   shape:string;
-  center_um:[double]; // {"schema":{"anyOf":[{"type":"array","items":[{"$ref":"model-v1.schema.json#/definitions/numberInput"},{"$ref":"model-v1.schema.json#/definitions/numberInput"}],"minItems":2,"maxItems":2},{"type":"null"}]}}
-  radius_um:double = null; // {"nullable":true}
-  depths_um:[double]; // {"nullable":true}
+  center_um:[double];
+  radius_um:double = null;
+  depths_um:[double];
 }
 
-table ExtracellularChemistry { // {"editor":"well.ExtracellularChemistry"}
+table ExtracellularChemistry {
   substeps:long = null;
   inventories:[InventoryEntry];
   binding:[MobileBinding];
@@ -97,7 +95,7 @@ table ExtracellularChemistry { // {"editor":"well.ExtracellularChemistry"}
   conversions:[ExtracellularConversion];
 }
 
-table MobileBinding { // {"editor":"well.MobileBinding"}
+table MobileBinding {
   name:string;
   solute:string;
   partner:string;
@@ -106,26 +104,26 @@ table MobileBinding { // {"editor":"well.MobileBinding"}
   dissociation_per_min:double = null;
 }
 
-table SurfaceBinding { // {"editor":"well.SurfaceBinding"}
+table SurfaceBinding {
   name:string;
   solute:string;
   initial_occupancy:double = null;
   association_per_mM_min:double = null;
   dissociation_per_min:double = null;
   loss_per_min:double = null;
-  capacity_fmol:double = null; // {"nullable":true}
-  capacity_fmol_per_um2:double = null; // {"nullable":true}
-  site_weights:[double]; // {"nullable":true}
+  capacity_fmol:double = null;
+  capacity_fmol_per_um2:double = null;
+  site_weights:[double];
 }
 
-table ExtracellularConversion { // {"editor":"well.ExtracellularConversion"}
+table ExtracellularConversion {
   name:string;
   reactant:string;
   products:[NumberEntry];
   rate_per_min:double = null;
 }
 
-table BufferModel { // {"editor":"well.BufferModel"}
+table BufferModel {
   acid_field:string;
   initial_ph:double = null;
   water_p_kw:double = null;
@@ -133,43 +131,43 @@ table BufferModel { // {"editor":"well.BufferModel"}
   share_voxel_response:bool = null;
 }
 
-table BufferComponent { // {"editor":"well.BufferComponent"}
+table BufferComponent {
   name:string;
   pka:double = null;
-  kind:string; // {"choices":["closed","open_co2"]}
+  kind:string (allowed: "closed,open_co2");
   total_mM:double = null;
   co2_mM:double = null;
 }
 
-table FiberMatrix { // {"editor":"well.FiberMatrix"}
-  geometry:string; // {"schema":{"anyOf":[{"$ref":"model-v1.schema.json#/definitions/stringInput"},{"$ref":"model-v1.schema.json#/definitions/stringInput"}]}}
+table FiberMatrix {
+  geometry:string;
 }
 
-table PerfusedVessels { // {"editor":"well.PerfusedVessels"}
-  geometry:string; // {"schema":{"anyOf":[{"$ref":"model-v1.schema.json#/definitions/stringInput"},{"$ref":"model-v1.schema.json#/definitions/stringInput"}]}}
+table PerfusedVessels {
+  geometry:string;
   exchange:[VesselExchange];
 }
 
-table VesselExchange { // {"editor":"well.VesselExchange"}
+table VesselExchange {
   substrate:string;
   blood_concentration:double = null;
   permeability:double = null;
 }
 
-table CoatingDisk { // {"editor":"well.CoatingDisk","required":["center_x_um","center_y_um","radius_um","exterior_fraction"]}
-  center_x_um:double = null;
-  center_y_um:double = null;
-  radius_um:double = null;
-  exterior_fraction:double = null;
+table CoatingDisk {
+  center_x_um:double = null (mandatory);
+  center_y_um:double = null (mandatory);
+  radius_um:double = null (mandatory);
+  exterior_fraction:double = null (mandatory);
 }
 
-table PlateSurface { // {"editor":"well.PlateSurface"}
+table PlateSurface {
   stiffness_kPa:double = null;
   ligand_sites_per_um2:double = null;
   coating_disk:CoatingDisk;
 }
 
-table PlateWash { // {"editor":"well.PlateWash"}
+table PlateWash {
   time:double = null;
   remove_suspended:double = null;
   remove_unbound:double = null;

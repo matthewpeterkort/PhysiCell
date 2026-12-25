@@ -4,62 +4,60 @@ include "replication.fbs";
 
 namespace physicell_api;
 
-// @document chemistry {"$schema":"http://json-schema.org/draft-07/schema#","title":"PhysiCell chemistry configuration v1"}
-
-table IntracellularChemistry { // {"editor":"chemistry.IntracellularChemistry"}
+table IntracellularChemistry {
   species:[IntracellularSpecies];
   reactions:[IntracellularReaction];
   substeps:long = null;
-  replication:Replication; // {"nullable":true}
-  dna_damage:DNADamage; // {"nullable":true}
+  replication:Replication;
+  dna_damage:DNADamage;
   lesion_classes:[LesionClass];
-  molecular_checkpoint:MolecularCheckpoint; // {"nullable":true}
-  intrinsic_apoptosis:IntrinsicApoptosis; // {"nullable":true}
+  molecular_checkpoint:MolecularCheckpoint;
+  intrinsic_apoptosis:IntrinsicApoptosis;
   record_fluxes:bool = null;
   division_partition:[DivisionPartition];
   chromatin:[ChromatinLocus];
   gene_expression:[GeneExpression];
-  mitosis:Mitosis; // {"nullable":true}
+  mitosis:Mitosis;
 }
 
-table IntracellularSpecies { // {"editor":"chemistry.IntracellularSpecies"}
+table IntracellularSpecies {
   name:string;
-  substrate:string; // {"nullable":true}
-  initial_fmol:double = null; // {"nullable":true}
+  substrate:string;
+  initial_fmol:double = null;
   inventory:[NumberEntry];
-  compartment:string; // {"nullable":true,"choices":["cell","nucleus","cytoplasm"]}
+  compartment:string (allowed: "cell,nucleus,cytoplasm");
 }
 
-table IntracellularReaction { // {"editor":"chemistry.IntracellularReaction"}
+table IntracellularReaction {
   name:string;
   reactants:[NumberEntry];
   products:[NumberEntry];
-  law:string; // {"choices":["constant","first_order","saturation","mass_action","enzyme","permeation"]}
+  law:string (allowed: "constant,first_order,saturation,mass_action,enzyme,permeation");
   rate:double = null;
-  driver:string; // {"nullable":true}
-  half_mM:double = null; // {"nullable":true}
-  inhibitor:string; // {"nullable":true}
-  catalyst:string; // {"nullable":true}
-  inhibition_half_mM:double = null; // {"nullable":true}
-  area_um2:double = null; // {"nullable":true}
+  driver:string;
+  half_mM:double = null;
+  inhibitor:string;
+  catalyst:string;
+  inhibition_half_mM:double = null;
+  area_um2:double = null;
   external:bool = null;
-  phase:long = null; // {"nullable":true}
-  generation:long = null; // {"nullable":true}
-  cycle_state:string; // {"nullable":true,"choices":["quiescent","cycling"]}
+  phase:long = null;
+  generation:long = null;
+  cycle_state:string (allowed: "quiescent,cycling");
   regulators:[ReactionRegulator];
 }
 
-table MolecularCheckpoint { // {"editor":"chemistry.MolecularCheckpoint"}
+table MolecularCheckpoint {
   phase:long = null;
   next_phase:long = null;
   activity:string;
   pause_mM:double = null;
   resume_mM:double = null;
   commit_mM:double = null;
-  mode:string; // {"choices":["molecular","gated_clock"]}
+  mode:string (allowed: "molecular,gated_clock");
 }
 
-table IntrinsicApoptosis { // {"editor":"chemistry.IntrinsicApoptosis"}
+table IntrinsicApoptosis {
   pore:string;
   mitochondrial_c:string;
   cytosolic_c:string;
@@ -78,27 +76,27 @@ table IntrinsicApoptosis { // {"editor":"chemistry.IntrinsicApoptosis"}
   apaf_subunits:long = null;
   cleavage_target:string;
   cleavage_per_mM_min:double = null;
-  mode:string; // {"choices":["observe","last_site_cleavage"]}
-  target_sites:long = null; // {"nullable":true}
-  pore_counting:string; // {"nullable":true,"choices":["continuous","whole","stochastic"]}
-  caspase9_timer:Caspase9Timer; // {"nullable":true}
+  mode:string (allowed: "observe,last_site_cleavage");
+  target_sites:long = null;
+  pore_counting:string (allowed: "continuous,whole,stochastic");
+  caspase9_timer:Caspase9Timer;
 }
 
-table Caspase9Timer { // {"editor":"chemistry.Caspase9Timer"}
+table Caspase9Timer {
   released9:string;
   release_per_min:double = null;
 }
 
-table DivisionPartition { // {"editor":"chemistry.DivisionPartition"}
+table DivisionPartition {
   name:string;
   pools:[string];
-  fraction:double = null; // {"nullable":true}
+  fraction:double = null;
   shares:[NumberMap];
-  mode:string; // {"choices":["fixed_fraction","empirical","binomial"]}
-  orientation:string; // {"choices":["random_sister"]}
+  mode:string (allowed: "fixed_fraction,empirical,binomial");
+  orientation:string (allowed: "random_sister");
 }
 
-table ChromatinLocus { // {"editor":"chemistry.ChromatinLocus"}
+table ChromatinLocus {
   name:string;
   transcription:[string];
   initial_accessible:double = null;
@@ -116,19 +114,19 @@ table ChromatinLocus { // {"editor":"chemistry.ChromatinLocus"}
   eraser:[ReactionRegulator];
 }
 
-table GeneExpression { // {"editor":"chemistry.GeneExpression"}
+table GeneExpression {
   transcript:string;
   synthesis:string;
   decay:string;
   initial_molecules:long = null;
   on_rate_per_min:double = null;
   off_rate_per_min:double = null;
-  initial:string; // {"choices":["on","off","stationary"]}
-  daughter:string; // {"choices":["inherit","stationary"]}
+  initial:string (allowed: "on,off,stationary");
+  daughter:string (allowed: "inherit,stationary");
   daughter_fraction:double = null;
 }
 
-table Mitosis { // {"editor":"chemistry.Mitosis"}
+table Mitosis {
   phase:long = null;
   reference_units:long = null;
   attachment_per_min:double = null;
@@ -142,10 +140,10 @@ table Mitosis { // {"editor":"chemistry.Mitosis"}
   merotely_regulators:[ReactionRegulator];
   correction_regulators:[ReactionRegulator];
   failure_regulators:[ReactionRegulator];
-  slippage:MitoticSlippage; // {"nullable":true}
+  slippage:MitoticSlippage;
 }
 
-table MitoticSlippage { // {"editor":"chemistry.MitoticSlippage"}
+table MitoticSlippage {
   cyclin:string;
   below_mM:double = null;
 }

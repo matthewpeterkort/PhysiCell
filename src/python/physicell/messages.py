@@ -1,18 +1,29 @@
-"""Convert concrete YAML settings to and from FlatBuffers native objects."""
+"""YAML conversion and editable views over generated FlatBuffers objects."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
 from functools import cache
+from math import isfinite
+from pathlib import PurePath
 
 import physicell_api as api
-from physicell_api._contract import FIELDS
+import yaml
+from physicell_api._contract import CHOICES, FIELDS, REQUIRED
 
 from ._settings import _read_bool
 
 
+class SettingsLoader(getattr(yaml, "CBaseLoader", yaml.BaseLoader)):
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise ValueError(f"{node.start_mark}: duplicate model setting")
+        return mapping
+
+
 @cache
-def _members(table):
+def members(table):
     # flatc initializes native attributes in field order, including absent
-    # optionals. Use those names verbatim (ID, use_2D and mM have distinct casing).
+    # optionals. Keep its casing for names such as ID, use_2D and mM.
     obj = getattr(api, table + "T")()
     return {key: (attr, kind) for (key, kind), attr in zip(FIELDS[table].items(), vars(obj), strict=True)}
 
@@ -21,82 +32,283 @@ def _mapping(kind):
     return kind.startswith("[") and list(FIELDS.get(kind[1:-1], {})) == ["key", "value"]
 
 
-def to_object(value, kind="Model"):
-    """Build a fresh object graph after parameter resolution and validation."""
-    if value is None:
-        return None
-    if kind == "YamlValue":
-        if isinstance(value, Mapping):
-            return api.YamlValueT(mapping=to_object(value, "[YamlEntry]"))
-        if isinstance(value, (tuple, list)):
-            return api.YamlValueT(sequence=to_object(value, "[YamlValue]"))
-        return api.YamlValueT(scalar=str(value))
-    if kind == "NumberMap":
-        return api.NumberMapT(entries=to_object(value, "[NumberEntry]"))
-    if _mapping(kind):
-        return [to_object({"key": key, "value": item}, kind[1:-1]) for key, item in value.items()]
-    if kind.startswith("["):
-        return [to_object(item, kind[1:-1]) for item in value]
-    if kind == "bool":
-        return _read_bool(kind, value)
-    if kind == "double":
-        return float(value)
-    if kind in ("long", "uint", "ulong"):
-        return int(value)
-    if kind == "string":
-        return str(value)
-    if kind == "Protocol" and isinstance(value, str):
-        return api.ProtocolT(reference=value)
-    if kind == "Positions" and isinstance(value, str):
-        return api.PositionsT(filename=value)
-    members = _members(kind)
-    obj = getattr(api, kind + "T")()
-    for key, item in value.items():
-        if key in members:
-            attr, child = members[key]
-            setattr(obj, attr, to_object(item, child))
-    return obj
-
-
 def _text(value):
     return value.decode() if isinstance(value, bytes) else value
 
 
-def from_object(obj, kind="Model", *, source=None):
-    """Project an object into YAML. An optional source retains order and scalar spellings."""
+def _scalar(value, kind, path):
+    if isinstance(value, Mapping) and {"parameter", "units"} <= value.keys():
+        raise ValueError(f"{path}: Unresolved parameter reference {value['parameter']!r} in native settings")
+    if isinstance(value, (Mapping, list, tuple, Vector)):
+        raise ValueError(f"{path}: expected {kind}")
+    try:
+        if kind == "string":
+            return str(_text(value))
+        if kind == "bool":
+            return _read_bool(path, value)
+        if isinstance(value, bool):
+            raise ValueError
+        if kind == "double":
+            number = float(value)
+            if isfinite(number):
+                return value if isinstance(value, int) else number
+        else:
+            low, high = {"long": (-2**63, 2**63), "uint": (0, 2**32), "ulong": (0, 2**64)}[kind]
+            number = int(value)
+            if isinstance(value, (int, str)) and low <= number < high:
+                return number
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise ValueError(f"{path}: expected {kind}, got {value!r}")
+
+
+def to_object(value, kind="Model", path="native model"):
+    """Bind concrete settings, reporting invalid fields at their YAML paths."""
+    if value is None:
+        return None
+    if hasattr(value, "to_object"):
+        value = value.to_object()
+    if kind in FIELDS and isinstance(value, getattr(api, kind + "T")):
+        return value
+    if kind == "YamlValue":
+        if isinstance(value, Mapping):
+            return api.YamlValueT(mapping=to_object(value, "[YamlEntry]", path))
+        if isinstance(value, (tuple, list, Vector)):
+            return api.YamlValueT(sequence=to_object(value, "[YamlValue]", path))
+        return api.YamlValueT(scalar=str(value))
+    if kind == "NumberMap":
+        return api.NumberMapT(entries=to_object(value, "[NumberEntry]", path))
+    if _mapping(kind):
+        if not isinstance(value, Mapping):
+            raise ValueError(f"{path}: expected a mapping")
+        return [to_object({"key": key, "value": item}, kind[1:-1], f"{path}.{key}")
+                for key, item in value.items()]
+    if kind.startswith("["):
+        if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+            raise ValueError(f"{path}: expected a list")
+        return [to_object(item, kind[1:-1], f"{path}[{i}]") for i, item in enumerate(value)]
+    if kind not in FIELDS:
+        return _scalar(value, kind, path)
+    if kind == "Protocol" and isinstance(value, str):
+        return api.ProtocolT(reference=value)
+    if kind == "Positions" and isinstance(value, str):
+        return api.PositionsT(filename=value)
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{path}: expected a {kind} mapping")
+    obj = getattr(api, kind + "T")()
+    for key, item in value.items():
+        _assign(obj, kind, key, item, path)
+    return obj
+
+
+def _assign(obj, kind, key, item, path):
+    if key not in members(kind):
+        if key == "extensions" and kind == "Model":
+            raise ValueError("Compiled model extensions have been removed. Remove extensions and use built-in model settings.")
+        raise ValueError(f"{path}: unexpected field {key!r}")
+    attr, child = members(kind)[key]
+    # Some native text fields also accept numeric tokens (seeds, quantities).
+    if (child == "string" and item is not None and not isinstance(item, (str, PurePath, Mapping))
+            and key not in ("random_seed", "value", "initial_pN")):
+        raise ValueError(f"{path}.{key}: expected string")
+    value = to_object(item, child, f"{path}.{key}")
+    setattr(obj, attr, value)
+    # Only retain lexical differences, never a second settings tree.
+    if child not in FIELDS and not child.startswith("[") and type(item) is not type(value):
+        obj.__dict__.setdefault("_tokens", {})[attr] = item
+    elif hasattr(obj, "_tokens"):
+        obj._tokens.pop(attr, None)
+
+
+def _read(obj, attr, child):
+    value = getattr(obj, attr)
+    # flatc can return read-only NumPy views for numeric vectors. Materialize
+    # the vector once on its owner so settings edits and Pack see the same list.
+    if child.startswith("[") and (isinstance(value, tuple) or hasattr(value, "tolist")):
+        value = list(value) if isinstance(value, tuple) else value.tolist()
+        setattr(obj, attr, value)
+    token = getattr(obj, "_tokens", {}).get(attr)
+    if token is not None and _scalar(token, child, attr) == value:
+        return token
+    return _view(value, child)
+
+
+class _MappingView(MutableMapping):
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    def __len__(self):
+        return sum(1 for _ in self)
+
+    def __repr__(self):
+        return repr(plain(self))
+
+    def __deepcopy__(self, memo):
+        return plain(self)
+
+
+class Settings(_MappingView):
+    def __init__(self, obj):
+        self.obj = obj
+        self.kind = type(obj).__name__[:-1]
+        self.fields = members(self.kind)
+
+    def __iter__(self):
+        return (k for k, (attr, _) in self.fields.items() if getattr(self.obj, attr) is not None)
+
+    def __getitem__(self, key):
+        attr, child = self.fields[key]
+        if getattr(self.obj, attr) is None:
+            raise KeyError(key)
+        return _read(self.obj, attr, child)
+
+    def __setitem__(self, key, value):
+        _assign(self.obj, self.kind, key, value, self.kind)
+
+    def __delitem__(self, key):
+        if key not in self:
+            raise KeyError(key)
+        self[key] = None
+
+
+class Entries(_MappingView):
+    def __init__(self, rows, kind):
+        self.rows = rows
+        self.kind = kind
+
+    def __iter__(self):
+        return (_text(row.key) for row in self.rows)
+
+    def _index(self, key):
+        for i, name in enumerate(self):
+            if key == name:
+                return i
+        raise KeyError(key)
+
+    def __getitem__(self, key):
+        return _read(self.rows[self._index(key)], "value", FIELDS[self.kind]["value"])
+
+    def __setitem__(self, key, value):
+        row = to_object({"key": key, "value": value}, self.kind)
+        if key in self:
+            self.rows[self._index(key)] = row
+        else:
+            self.rows.append(row)
+
+    def __delitem__(self, key):
+        del self.rows[self._index(key)]
+
+
+class Vector(MutableSequence):
+    def __init__(self, rows, child, *, read=None):
+        self.read = read or _view
+        self.rows = rows
+        self.child = child
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self.read(item, self.child) for item in self.rows[index]]
+        return self.read(self.rows[index], self.child)
+
+    def __setitem__(self, index, value):
+        self.rows[index] = to_object(value, f"[{self.child}]" if isinstance(index, slice) else self.child)
+
+    def __delitem__(self, index):
+        del self.rows[index]
+
+    def insert(self, index, value):
+        self.rows.insert(index, to_object(value, self.child))
+
+    def __eq__(self, other):
+        return list(self) == other
+
+    def __mul__(self, count):
+        return list(self) * count
+
+    def __deepcopy__(self, memo):
+        return plain(self)
+
+    def __repr__(self):
+        return repr(plain(self))
+
+
+def _view(obj, kind):
     if obj is None:
-        return source
+        return None
     if kind == "YamlValue":
         if obj.mapping is not None:
-            return from_object(obj.mapping, "[YamlEntry]", source=source)
+            return Entries(obj.mapping, "YamlEntry")
         if obj.sequence is not None:
-            return from_object(obj.sequence, "[YamlValue]", source=source)
-        return source if source is not None else _text(obj.scalar)
+            return Vector(obj.sequence, "YamlValue")
+        return _text(obj.scalar)
     if kind == "NumberMap":
-        return from_object(obj.entries, "[NumberEntry]", source=source)
+        return Entries(obj.entries, "NumberEntry")
     if _mapping(kind):
-        child = FIELDS[kind[1:-1]]["value"]
-        return {_text(entry.key): from_object(entry.value, child, source=(source or {}).get(_text(entry.key)))
-                for entry in obj}
+        return Entries(obj, kind[1:-1])
     if kind.startswith("["):
-        return [from_object(item, kind[1:-1], source=None if source is None else source[i])
-                for i, item in enumerate(obj)]
+        return Vector(obj, kind[1:-1])
     if kind not in FIELDS:
-        if source is not None and type(obj) is not type(source):
-            return source
         return _text(obj.item() if hasattr(obj, "item") else obj)
     if kind == "Protocol" and obj.reference is not None:
         return _text(obj.reference)
     if kind == "Positions" and obj.filename is not None:
         return _text(obj.filename)
-    members = _members(kind)
-    result = {}
-    for key in members if source is None else source:
-        if key not in members:
-            result[key] = source[key]
-            continue
-        attr, child = members[key]
+    return Settings(obj)
+
+
+def plain(value):
+    """Materialize a snapshot for domain readers or a YAML emitter."""
+    if isinstance(value, Mapping):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, (Vector, list, tuple)):
+        return [plain(v) for v in value]
+    return value
+
+
+def from_object(obj, kind="Model"):
+    return plain(_view(obj, kind))
+
+
+def validate(obj, path="native model"):
+    """Check the actual object graph, including edits made via generated attributes."""
+    kind = type(obj).__name__[:-1]
+    fields = members(kind)
+    unknown = vars(obj).keys() - {attr for attr, _ in fields.values()} - {"_tokens"}
+    if unknown:
+        raise ValueError(f"{path}: unexpected attributes {sorted(unknown)}")
+    for key, (attr, child) in fields.items():
         value = getattr(obj, attr)
-        if value is not None or source is not None:
-            result[key] = from_object(value, child, source=None if source is None else source[key])
-    return result
+        field = f"{path}.{key}"
+        if value is None:
+            if (kind, key) in REQUIRED:
+                raise ValueError(f"{field} is required")
+            continue
+        choices = CHOICES.get((kind, key))
+        if choices and _text(value) not in choices:
+            raise ValueError(f"{field}: expected one of {choices}")
+        if child.startswith("["):
+            if not isinstance(value, (tuple, list)) and not hasattr(value, "tolist"):
+                raise ValueError(f"{field}: expected a vector")
+            for i, item in enumerate(value):
+                _validate_value(item, child[1:-1], f"{field}[{i}]")
+        else:
+            _validate_value(value, child, field)
+
+
+def _validate_value(value, kind, path):
+    if kind in FIELDS:
+        if not isinstance(value, getattr(api, kind + "T")):
+            raise ValueError(f"{path}: expected {kind}")
+        validate(value, path)
+    elif kind == "string":
+        if not isinstance(value, (str, bytes)):
+            raise ValueError(f"{path}: expected string")
+    else:
+        if isinstance(value, str):
+            raise ValueError(f"{path}: expected {kind}")
+        _scalar(value.item() if hasattr(value, "item") else value, kind, path)

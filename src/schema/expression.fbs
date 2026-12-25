@@ -2,58 +2,56 @@ include "regulation.fbs";
 
 namespace physicell_api;
 
-// @document expression {"$schema":"http://json-schema.org/draft-07/schema#","title":"PhysiCell expression configuration v1"}
-
-table ProteinSynthesis { // {"editor":"expression.ProteinSynthesis"}
+table ProteinSynthesis {
   reference_volume_um3:double = null;
   capacity_fmol_residues_per_min:double = null;
   amino_acid_pool:string;
   energy_pool:string;
   spent_energy_pool:string;
   proteins:[ProteinProduction];
-  size_basis:string; // {"choices":["total","solid"]}
+  size_basis:string (allowed: "total,solid");
   capacity_regulators:[ReactionRegulator];
-  solid_growth:SolidGrowth; // {"nullable":true}
+  solid_growth:SolidGrowth;
   expression_capacities:[ExpressionCapacity];
 }
 
-table ProteinProduction { // {"editor":"expression.ProteinProduction"}
+table ProteinProduction {
   name:string;
   synthesis_fmol_per_min:double = null;
   residues_per_protein:long = null;
   energy_per_protein:double = null;
-  half_life_min:double = null; // {"nullable":true}
-  recycling_fraction:double = null; // {"nullable":true}
+  half_life_min:double = null;
+  recycling_fraction:double = null;
   priority:long = null;
   regulators:[ReactionRegulator];
-  phase:long = null; // {"nullable":true}
-  generation:long = null; // {"nullable":true}
+  phase:long = null;
+  generation:long = null;
   turnover_regulators:[ReactionRegulator];
-  immature_pool:string; // {"nullable":true}
-  maturation_per_min:double = null; // {"nullable":true}
+  immature_pool:string;
+  maturation_per_min:double = null;
   degradation_reactions:[string];
-  translation_activity:TranslationActivity; // {"nullable":true}
-  counting:CountedProtein; // {"nullable":true}
+  translation_activity:TranslationActivity;
+  counting:CountedProtein;
 }
 
-table TranslationActivity { // {"editor":"expression.TranslationActivity"}
+table TranslationActivity {
   on_rate_per_min:double = null;
   off_rate_per_min:double = null;
-  initial:string (required); // {"choices":["on","off","stationary"]}
-  daughter:string (required); // {"choices":["inherit","stationary"]}
+  initial:string (required, allowed: "on,off,stationary");
+  daughter:string (required, allowed: "inherit,stationary");
 }
 
-table CountedProtein { // {"editor":"expression.CountedProtein"}
+table CountedProtein {
   initial_molecules:uint = null;
 }
 
-table SolidGrowth { // {"editor":"expression.SolidGrowth"}
+table SolidGrowth {
   proteins:[string];
   solid_um3_per_fmol_residue:double = null;
   nuclear_fraction:double = null;
 }
 
-table ExpressionCapacity { // {"editor":"expression.ExpressionCapacity"}
+table ExpressionCapacity {
   name:string;
   targets:[string];
   log_sigma:double = null;

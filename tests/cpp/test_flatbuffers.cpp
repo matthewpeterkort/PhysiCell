@@ -160,6 +160,11 @@ records:
 )");
     const Model_Config input(yaml.root("selected"));
     const auto& model = input.object();
+    const auto restored = round_trip(model);
+    EXPECT_EQ(restored.overall->max_time, 0.0);
+    EXPECT_EQ(restored.cell_definitions.at(0)->phenotype->metabolism->uptake.at(0)->max_rate, 1.25);
+    EXPECT_FALSE(restored.cell_definitions.at(1)->phenotype->metabolism);
+    EXPECT_TRUE(restored.cell_definitions.at(2)->phenotype->metabolism);
     ASSERT_TRUE(model.domain);
     EXPECT_EQ(model.domain->use_2D, false);
     EXPECT_EQ(model.overall->max_time, 0.0);

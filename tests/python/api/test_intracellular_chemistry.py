@@ -112,6 +112,10 @@ def clock_model(steps):
 def test_clock_rejects_invalid_substeps_before_conversion(steps):
     with pytest.raises(ValueError, match="substeps"):
         IntracellularChemistry(species=(), substeps=steps)
+    if type(steps) is not int:
+        with pytest.raises(ValueError, match="substeps"):
+            clock_model(steps)
+        return
     model = clock_model(steps)
     with pytest.raises(ValueError, match="substeps"):
         model.get_cell_type("spheroid").phenotype

@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import fields
 from math import isfinite
 from typing import TYPE_CHECKING
+
+import physicell_api as api
+
+from ._records import record
 
 if TYPE_CHECKING:
     from .chemistry import ReactionRegulator
@@ -39,7 +43,7 @@ class _Route:
         return cls(**values)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ForkCleavageT)
 class ForkCleavage(_Route):
     """Nuclease processing of exposed reversed fronts."""
 
@@ -49,7 +53,7 @@ class ForkCleavage(_Route):
     regulators: Sequence[ReactionRegulator] = ()
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ForkTerminationT)
 class ForkTermination:
     """Immediate blockage or masking by one template-composition nucleotide."""
 
@@ -71,7 +75,7 @@ class ForkTermination:
         return cls(**fields)
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ForkPolymeraseT)
 class ForkPolymerase(_Route):
     """Accessible replicase and competitive incorporation at primary template sites."""
 
@@ -87,7 +91,7 @@ class ForkPolymerase(_Route):
             raise ValueError("Fork polymerase requires positive Km values and nucleotide turnover")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ForkToleranceT)
 class ForkTolerance(_Route):
     polymerase: str
     bound_polymerase: str
@@ -106,7 +110,7 @@ class ForkTolerance(_Route):
             raise ValueError("Invalid handoff_per_mM_min")
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ForkReprimingT)
 class ForkRepriming(_Route):
     primase: str
     fill_enzyme: str
@@ -117,7 +121,7 @@ class ForkRepriming(_Route):
     regulators: Sequence[ReactionRegulator] = ()
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.ForkRemodelingT)
 class ForkRemodeling(_Route):
     remodeler: str
     restorer: str

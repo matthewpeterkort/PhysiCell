@@ -866,14 +866,6 @@ void visit(ModelT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(ParameterT& object, Reader& read)
-{
-    constexpr auto& keys = Parameter::Traits::field_names;
-    read(keys[0], object.parameter);
-    read(keys[1], object.units);
-}
-
-template<class Reader>
 void visit(InitialConditionsT& object, Reader& read)
 {
     constexpr auto& keys = InitialConditions::Traits::field_names;

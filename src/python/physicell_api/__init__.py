@@ -97,7 +97,6 @@ from .Options import OptionsT
 from .OriginLicensing import OriginLicensingT
 from .Overall import OverallT
 from .Oxidation import OxidationT
-from .Parameter import ParameterT
 from .ParameterDistributions import ParameterDistributionsT
 from .PerfusedVessels import PerfusedVesselsT
 from .PhaseDuration import PhaseDurationT

@@ -1,28 +1,28 @@
+include "common.fbs";
+
 namespace physicell_api;
 
-// @document metabolism {"$schema":"http://json-schema.org/draft-07/schema#","title":"PhysiCell metabolism configuration v1"}
-
-table Metabolism { // {"editor":"metabolism.Metabolism"}
+table Metabolism {
   uptake:[MichaelisMenten];
   membrane:[MembraneExchange];
-  glycolysis:Glycolysis; // {"nullable":true}
+  glycolysis:Glycolysis;
   conversions:[Conversion];
-  atp:ATPAccounting; // {"nullable":true}
-  biosynthesis:Biosynthesis; // {"nullable":true}
-  oxidation:Oxidation; // {"nullable":true}
-  carbon_entry:CarbonEntry; // {"nullable":true}
+  atp:ATPAccounting;
+  biosynthesis:Biosynthesis;
+  oxidation:Oxidation;
+  carbon_entry:CarbonEntry;
   share_voxel_response:bool = null;
   support_footprint:bool = null;
 }
 
-table MichaelisMenten { // {"editor":"metabolism.MichaelisMenten"}
+table MichaelisMenten {
   substrate:string;
   max_rate:double = null;
   half_saturation:double = null;
   hypoxic_uptake_factor:double = null;
 }
 
-table MembraneExchange { // {"editor":"metabolism.MembraneExchange","not":{"required":["carrier","carriers"]}}
+table MembraneExchange {
   substrate:string;
   kin:double = null;
   kout:double = null;
@@ -30,34 +30,34 @@ table MembraneExchange { // {"editor":"metabolism.MembraneExchange","not":{"requ
   lysis_release_fraction:double = null;
   ingestion_transfer_fraction:double = null;
   transport_only:bool = null;
-  carrier:ReversibleCarrier; // {"nullable":true}
-  carriers:[ReversibleCarrierEntry]; // {"propertyNames":{"pattern":"\\S"}}
+  carrier:ReversibleCarrier;
+  carriers:[ReversibleCarrierEntry];
 }
 
-table ReversibleCarrier { // {"editor":"metabolism.ReversibleCarrier"}
+table ReversibleCarrier {
   capacity_fmol_per_min:double = null;
   half_mM:double = null;
-  competitor:string; // {"nullable":true}
-  competitor_half_mM:double = null; // {"nullable":true}
+  competitor:string;
+  competitor_half_mM:double = null;
 }
 
-table Glycolysis { // {"editor":"metabolism.Glycolysis"}
+table Glycolysis {
   glucose:string;
   lactate:string;
   lactate_per_glucose:double = null;
-  hypoxic_lactate_per_glucose:double = null; // {"nullable":true}
-  acid:string; // {"nullable":true}
-  acid_per_lactate:double = null; // {"nullable":true}
+  hypoxic_lactate_per_glucose:double = null;
+  acid:string;
+  acid_per_lactate:double = null;
 }
 
-table Conversion { // {"editor":"metabolism.Conversion"}
+table Conversion {
   substrate:string;
   product:string;
   yield_per_uptake:double = null;
-  hypoxic_yield_per_uptake:double = null; // {"nullable":true}
+  hypoxic_yield_per_uptake:double = null;
 }
 
-table ATPAccounting { // {"editor":"metabolism.ATPAccounting"}
+table ATPAccounting {
   oxygen:string;
   lactate:string;
   p_to_o2:double = null;
@@ -65,37 +65,37 @@ table ATPAccounting { // {"editor":"metabolism.ATPAccounting"}
   atp_linked_fraction:double = null;
   leak_fraction:double = null;
   glycolytic_atp_per_lactate:double = null;
-  coupling:ATPCoupling; // {"nullable":true}
+  coupling:ATPCoupling;
 }
 
-table ATPCoupling { // {"editor":"metabolism.ATPCoupling"}
+table ATPCoupling {
   energy_pool:string;
   spent_energy_pool:string;
   maintenance_fmol_per_min:double = null;
   reference_volume_um3:double = null;
   max_recharges_per_carrier_per_min:double = null;
-  size_basis:string; // {"choices":["total","solid"]}
-  maintenance_memory_min:double = null; // {"nullable":true}
+  size_basis:string (allowed: "total,solid");
+  maintenance_memory_min:double = null;
 }
 
-table Biosynthesis { // {"editor":"metabolism.Biosynthesis"}
+table Biosynthesis {
   stoichiometry:[BiomassStoichiometry];
   maintenance:[MaintenanceDemand];
   requested_biomass_rate:double = null;
-  volume_per_biomass_fmol:double = null; // {"nullable":true}
+  volume_per_biomass_fmol:double = null;
 }
 
-table BiomassStoichiometry { // {"editor":"metabolism.BiomassStoichiometry"}
+table BiomassStoichiometry {
   substrate:string;
   coefficient:double = null;
 }
 
-table MaintenanceDemand { // {"editor":"metabolism.MaintenanceDemand"}
+table MaintenanceDemand {
   substrate:string;
   rate:double = null;
 }
 
-table Oxidation { // {"editor":"metabolism.Oxidation"}
+table Oxidation {
   substrate:string;
   oxygen:string;
   product:string;
@@ -103,52 +103,52 @@ table Oxidation { // {"editor":"metabolism.Oxidation"}
   product_per_substrate:double = null;
 }
 
-table CarbonEntry { // {"editor":"metabolism.CarbonEntry"}
+table CarbonEntry {
   species:[CarbonSpecies];
   reactions:[CarbonReaction];
 }
 
-table CarbonSpecies { // {"editor":"metabolism.CarbonSpecies"}
+table CarbonSpecies {
   substrate:string;
   carbon_atoms:long = null;
 }
 
-table CarbonReaction { // {"editor":"metabolism.CarbonReaction"}
+table CarbonReaction {
   name:string;
   inputs:[CarbonTerm];
   outputs:[CarbonTerm];
   requested_rate:double = null;
 }
 
-table CarbonTerm { // {"editor":"metabolism.CarbonTerm"}
+table CarbonTerm {
   substrate:string;
   coefficient:double = null;
 }
 
-table GrowthControl { // {"editor":"metabolism.GrowthControl"}
-  nutrient:MinimumSupply; // {"nullable":true}
-  crowding:PressureInhibition; // {"nullable":true}
-  biomass:MinimumBiomass; // {"nullable":true}
+table GrowthControl {
+  nutrient:MinimumSupply;
+  crowding:PressureInhibition;
+  biomass:MinimumBiomass;
 }
 
-table MinimumSupply { // {"editor":"metabolism.MinimumSupply"}
+table MinimumSupply {
   substrate:string;
   half_response:double = null;
-  source:string; // {"choices":["concentration","uptake"]}
+  source:string (allowed: "concentration,uptake");
   power:double = null;
 }
 
-table PressureInhibition { // {"editor":"metabolism.PressureInhibition"}
+table PressureInhibition {
   half_response:double = null;
   power:double = null;
 }
 
-table MinimumBiomass { // {"editor":"metabolism.MinimumBiomass"}
+table MinimumBiomass {
   half_response:double = null;
   power:double = null;
 }
 
-table HypoxiaResponse { // {"editor":"metabolism.HypoxiaResponse"}
+table HypoxiaResponse {
   oxygen:string;
   threshold:double = null;
   induction_time:double = null;

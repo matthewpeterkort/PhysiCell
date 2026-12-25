@@ -37,10 +37,6 @@ struct Model;
 struct ModelBuilder;
 struct ModelT;
 
-struct Parameter;
-struct ParameterBuilder;
-struct ParameterT;
-
 struct FiniteVoronoiT : public ::flatbuffers::NativeTable {
   typedef FiniteVoronoi TableType;
   ::flatbuffers::Optional<double> radius_um = ::flatbuffers::nullopt;
@@ -946,105 +942,6 @@ inline ::flatbuffers::Offset<Model> CreateModelDirect(
 
 ::flatbuffers::Offset<Model> CreateModel(::flatbuffers::FlatBufferBuilder &_fbb, const ModelT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct ParameterT : public ::flatbuffers::NativeTable {
-  typedef Parameter TableType;
-  std::string parameter{};
-  std::string units{};
-};
-
-struct Parameter FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef ParameterT NativeTableType;
-  typedef ParameterBuilder Builder;
-  struct Traits;
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_PARAMETER = 4,
-    VT_UNITS = 6
-  };
-  const ::flatbuffers::String *parameter() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_PARAMETER);
-  }
-  const ::flatbuffers::String *units() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_UNITS);
-  }
-  template<size_t Index>
-  auto get_field() const {
-         if constexpr (Index == 0) return parameter();
-    else if constexpr (Index == 1) return units();
-    else static_assert(Index != -1, "Invalid Field Index");
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_PARAMETER) &&
-           verifier.VerifyString(parameter()) &&
-           VerifyOffset(verifier, VT_UNITS) &&
-           verifier.VerifyString(units()) &&
-           verifier.EndTable();
-  }
-  ParameterT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(ParameterT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<Parameter> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct ParameterBuilder {
-  typedef Parameter Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_parameter(::flatbuffers::Offset<::flatbuffers::String> parameter) {
-    fbb_.AddOffset(Parameter::VT_PARAMETER, parameter);
-  }
-  void add_units(::flatbuffers::Offset<::flatbuffers::String> units) {
-    fbb_.AddOffset(Parameter::VT_UNITS, units);
-  }
-  explicit ParameterBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<Parameter> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<Parameter>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<Parameter> CreateParameter(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::String> parameter = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> units = 0) {
-  ParameterBuilder builder_(_fbb);
-  builder_.add_units(units);
-  builder_.add_parameter(parameter);
-  return builder_.Finish();
-}
-
-struct Parameter::Traits {
-  using type = Parameter;
-  static auto constexpr Create = CreateParameter;
-  static constexpr auto name = "Parameter";
-  static constexpr auto fully_qualified_name = "physicell_api.Parameter";
-  static constexpr size_t fields_number = 2;
-  static constexpr std::array<const char *, fields_number> field_names = {
-    "parameter",
-    "units"
-  };
-  template<size_t Index>
-  using FieldType = decltype(std::declval<type>().get_field<Index>());
-};
-
-inline ::flatbuffers::Offset<Parameter> CreateParameterDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    const char *parameter = nullptr,
-    const char *units = nullptr) {
-  auto parameter__ = parameter ? _fbb.CreateString(parameter) : 0;
-  auto units__ = units ? _fbb.CreateString(units) : 0;
-  return physicell_api::CreateParameter(
-      _fbb,
-      parameter__,
-      units__);
-}
-
-::flatbuffers::Offset<Parameter> CreateParameter(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 inline FiniteVoronoiT::FiniteVoronoiT(const FiniteVoronoiT &o)
       : radius_um(o.radius_um),
         preferred_height_um(o.preferred_height_um),
@@ -1358,35 +1255,6 @@ inline ::flatbuffers::Offset<Model> Model::Pack(::flatbuffers::FlatBufferBuilder
       _track_medium,
       _custom_metadata,
       _settings);
-}
-
-inline ParameterT *Parameter::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<ParameterT>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void Parameter::UnPackTo(ParameterT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = parameter(); if (_e) _o->parameter = _e->str(); }
-  { auto _e = units(); if (_e) _o->units = _e->str(); }
-}
-
-inline ::flatbuffers::Offset<Parameter> CreateParameter(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return Parameter::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<Parameter> Parameter::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ParameterT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _parameter = _o->parameter.empty() ? 0 : _fbb.CreateString(_o->parameter);
-  auto _units = _o->units.empty() ? 0 : _fbb.CreateString(_o->units);
-  return physicell_api::CreateParameter(
-      _fbb,
-      _parameter,
-      _units);
 }
 
 inline const physicell_api::Model *GetModel(const void *buf) {

@@ -3,26 +3,26 @@ include "regulation.fbs";
 
 namespace physicell_api;
 
-table Replication { // {"editor":"chemistry.Replication"}
+table Replication {
   phase:long = null;
   exit_phase:long = null;
   nucleotide:string;
-  target_fmol:double = null; // {"nullable":true}
-  rate_fmol_per_min:double = null; // {"nullable":true}
-  forks:ReplicationForks; // {"nullable":true}
-  analog:string; // {"nullable":true}
-  analog_weight:double = null; // {"nullable":true}
+  target_fmol:double = null;
+  rate_fmol_per_min:double = null;
+  forks:ReplicationForks;
+  analog:string;
+  analog_weight:double = null;
   stress_per_fmol:double = null;
   shortage_stress_per_fmol:double = null;
   repair_per_min:double = null;
   arrest_threshold:double = null;
-  recovery_threshold:double = null; // {"nullable":true}
+  recovery_threshold:double = null;
   death_rate_per_stress:double = null;
   initial_progress:double = null;
   initial_stress:double = null;
 }
 
-table ReplicationForks { // {"editor":"chemistry.ReplicationForks"}
+table ReplicationForks {
   entry_phase:long = null;
   licensed_origins:long = null;
   template_bp:double = null;
@@ -31,37 +31,37 @@ table ReplicationForks { // {"editor":"chemistry.ReplicationForks"}
   stall_per_min:double = null;
   restart_per_min:double = null;
   initial_fired_origins:long = null;
-  licensing_kinase:string; // {"nullable":true}
-  early_kinase:string; // {"nullable":true}
-  late_kinase:string; // {"nullable":true}
-  phosphorylation_per_mM_min:double = null; // {"nullable":true}
-  dephosphorylation_per_min:double = null; // {"nullable":true}
-  initial_phosphorylated:double = null; // {"nullable":true}
+  licensing_kinase:string;
+  early_kinase:string;
+  late_kinase:string;
+  phosphorylation_per_mM_min:double = null;
+  dephosphorylation_per_min:double = null;
+  initial_phosphorylated:double = null;
   early_firing_per_mM_min:double = null;
   late_firing_per_mM_min:double = null;
   stall_per_analog:double = null;
   collapse_per_min:double = null;
   bp_per_collapse:double = null;
-  gap_fill_bp_per_min:double = null; // {"nullable":true}
-  daughter_fraction:double = null; // {"nullable":true}
-  origin_licensing:OriginLicensing; // {"nullable":true}
+  gap_fill_bp_per_min:double = null;
+  daughter_fraction:double = null;
+  origin_licensing:OriginLicensing;
   firing_regulators:[ReactionRegulator];
-  max_concurrent_forks:long = null; // {"nullable":true}
-  additional_nucleotides_per_bp:[NumberEntry]; // {"nullable":true}
+  max_concurrent_forks:long = null;
+  additional_nucleotides_per_bp:[NumberEntry];
   restart_regulators:[ReactionRegulator];
   collapse_regulators:[ReactionRegulator];
-  recovery:ForkRecovery; // {"nullable":true}
-  dormant_origins:DormantOrigins; // {"nullable":true}
-  label_at_min:double = null; // {"nullable":true}
-  polymerase:ForkPolymerase; // {"nullable":true}
-  tolerance:ForkTolerance; // {"nullable":true}
-  repriming:ForkRepriming; // {"nullable":true}
-  remodeling:ForkRemodeling; // {"nullable":true}
-  cleavage:ForkCleavage; // {"nullable":true}
-  termination:ForkTermination; // {"nullable":true}
+  recovery:ForkRecovery;
+  dormant_origins:DormantOrigins;
+  label_at_min:double = null;
+  polymerase:ForkPolymerase;
+  tolerance:ForkTolerance;
+  repriming:ForkRepriming;
+  remodeling:ForkRemodeling;
+  cleavage:ForkCleavage;
+  termination:ForkTermination;
 }
 
-table OriginLicensing { // {"editor":"chemistry.OriginLicensing"}
+table OriginLicensing {
   free_helicase:string;
   loaded_helicase:string;
   helicases_per_origin:long = null;
@@ -69,23 +69,23 @@ table OriginLicensing { // {"editor":"chemistry.OriginLicensing"}
   limit_loading:bool = null;
 }
 
-table ForkRecovery { // {"editor":"chemistry.ForkRecovery"}
+table ForkRecovery {
   shortage_restart_per_min:double = null;
   shortage_collapse_per_min:double = null;
   analog_repair_per_min:double = null;
   analog_collapse_per_min:double = null;
-  excised_analog:string; // {"nullable":true}
+  excised_analog:string;
   repair_regulators:[ReactionRegulator];
 }
 
-table DormantOrigins { // {"editor":"chemistry.DormantOrigins"}
+table DormantOrigins {
   kinase:string;
   sites_per_stalled_fork:double = null;
   firing_per_mM_min:double = null;
   regulators:[ReactionRegulator];
 }
 
-table ForkPolymerase { // {"editor":"chemistry.ForkPolymerase"}
+table ForkPolymerase {
   enzyme:string;
   nucleotide_km_mM:double = null;
   analog_km_mM:double = null;
@@ -93,7 +93,7 @@ table ForkPolymerase { // {"editor":"chemistry.ForkPolymerase"}
   analog_kcat_per_min:double = null;
 }
 
-table ForkTolerance { // {"editor":"chemistry.ForkTolerance"}
+table ForkTolerance {
   polymerase:string;
   bound_polymerase:string;
   recruitment_per_mM_min:double = null;
@@ -102,10 +102,10 @@ table ForkTolerance { // {"editor":"chemistry.ForkTolerance"}
   speed_bp_per_min:double = null;
   regulators:[ReactionRegulator];
   extension_regulators:[ReactionRegulator];
-  handoff_per_mM_min:double = null; // {"nullable":true}
+  handoff_per_mM_min:double = null;
 }
 
-table ForkRepriming { // {"editor":"chemistry.ForkRepriming"}
+table ForkRepriming {
   primase:string;
   fill_enzyme:string;
   recruitment_per_mM_min:double = null;
@@ -115,7 +115,7 @@ table ForkRepriming { // {"editor":"chemistry.ForkRepriming"}
   regulators:[ReactionRegulator];
 }
 
-table ForkRemodeling { // {"editor":"chemistry.ForkRemodeling"}
+table ForkRemodeling {
   remodeler:string;
   restorer:string;
   protector:string;
@@ -138,20 +138,20 @@ table ForkRemodeling { // {"editor":"chemistry.ForkRemodeling"}
   regulators:[ReactionRegulator];
 }
 
-table ForkCleavage { // {"editor":"chemistry.ForkCleavage"}
+table ForkCleavage {
   nuclease:string;
   rate_per_mM_min:double = null;
   turnover_per_min:double = null;
   regulators:[ReactionRegulator];
 }
 
-table ForkTermination { // {"editor":"chemistry.ForkTermination"}
+table ForkTermination {
   extension_nt:long = null;
   extension_per_min:double = null;
 }
 
-table DNADamage { // {"editor":"chemistry.DNADamage"}
-  lesion_class:string; // {"nullable":true}
+table DNADamage {
+  lesion_class:string;
   lesions_per_collapse:double = null;
   initial_lesions:double = null;
   lesions_per_min:double = null;
@@ -164,7 +164,7 @@ table DNADamage { // {"editor":"chemistry.DNADamage"}
   repair_regulators:[ReactionRegulator];
 }
 
-table LesionClass { // {"editor":"chemistry.LesionClass"}
+table LesionClass {
   lesion_class:string;
   lesions_per_collapse:double = null;
   initial_lesions:double = null;
@@ -180,14 +180,14 @@ table LesionClass { // {"editor":"chemistry.LesionClass"}
   repair_routes:[LesionRepair];
 }
 
-table LesionRepair { // {"editor":"chemistry.LesionRepair"}
+table LesionRepair {
   name:string;
   enzyme:string;
   rate_per_min:double = null;
   turnover_per_min:double = null;
-  phase:long = null; // {"nullable":true}
-  energy_pool:string; // {"nullable":true}
-  spent_energy_pool:string; // {"nullable":true}
-  energy_per_lesion:double = null; // {"nullable":true}
+  phase:long = null;
+  energy_pool:string;
+  spent_energy_pool:string;
+  energy_per_lesion:double = null;
   regulators:[ReactionRegulator];
 }

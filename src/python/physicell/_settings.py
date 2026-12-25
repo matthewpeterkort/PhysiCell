@@ -1,27 +1,8 @@
 """Shared rules for typed model inputs whose field names match native YAML."""
 
-from collections.abc import Mapping
-from dataclasses import fields, is_dataclass
 from math import isfinite
 from numbers import Real
 from typing import Any
-
-
-def native_settings(value, *, keep_empty=()):
-    """Omit absent fields and optional empty lists. Preserve zeros, false and explicit clears."""
-    if is_dataclass(value):
-        result = {}
-        for field in fields(value):
-            item = getattr(value, field.name)
-            if item is None or (field.default == () and not item and field.name not in keep_empty):
-                continue
-            result[field.name] = native_settings(item, keep_empty=keep_empty)
-        return result
-    if isinstance(value, (list, tuple)):
-        return [native_settings(item, keep_empty=keep_empty) for item in value]
-    if isinstance(value, Mapping):
-        return dict(value)
-    return value
 
 
 def _positive(name: str, value: float, *, zero_ok: bool = False) -> None:

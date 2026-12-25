@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import replace
 
+import physicell_api as api
+
+from ._records import record
 from ._settings import _number, _positive, _read_bool, _record
 from .extracellular import ExtracellularChemistry
 from .well_geometry import WellGeometry, grid_shape
@@ -13,7 +16,7 @@ from .well_geometry import WellGeometry, grid_shape
 FIELD_UNITS_PER_MM = {"mM": 1, "uM": 1e3, "μM": 1e3, "µM": 1e3, "nM": 1e6}
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.LiquidEventT, omit_defaults=("duration_min",))
 class LiquidEvent:
     """Take a sample, evaporate solvent, then add the declared mixture. Time in minutes."""
 
@@ -108,7 +111,7 @@ class LiquidEvent:
                        booleans=("return_sample",))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.SurfaceGasT)
 class SurfaceGas:
     """Exchange with an imposed equilibrium at the free liquid surface."""
 
@@ -127,7 +130,7 @@ class SurfaceGas:
         return _record(cls, row, numbers=("equilibrium_mM", "velocity_um_per_min"))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.LiquidFlowT)
 class LiquidFlow:
     """Directed volume flux on x-fastest, zero-based voxel indices."""
 
@@ -148,7 +151,7 @@ class LiquidFlow:
         return _record(cls, row, integers=("from_voxel", "to_voxel"), numbers=("flux_um3_per_min",))
 
 
-@dataclass(frozen=True, kw_only=True)
+@record(api.WellFluidT, keep_empty=("surface_gases",))
 class WellFluid:
     """Finite fill over the area of the well. All nonvolatile fields share these volumes."""
 
@@ -196,15 +199,6 @@ class WellFluid:
                     raise ValueError("Overlapping liquid events")
                 previous = step
                 yield part
-
-    def _settings(self):
-        events = [{k: v for k, v in asdict(event).items() if v is not None and (k != "duration_min" or v)}
-                  for event in self.events]
-        return {"initial_ml": self.initial_ml, "events": events,
-                **({"geometry": self.geometry._settings()} if self.geometry else {}),
-                **({"chemistry": self.chemistry._settings()} if self.chemistry else {}),
-                **({"circulation": [asdict(link) for link in self.circulation]} if self.circulation else {}),
-                "layers": self.layers, "surface_gases": [asdict(gas) for gas in self.surface_gases]}
 
     @classmethod
     def read(cls, row):

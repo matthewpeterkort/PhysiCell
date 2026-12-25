@@ -6,16 +6,14 @@ include "well.fbs";
 
 namespace physicell_api;
 
-// @document model {"$schema":"http://json-schema.org/draft-07/schema#","title":"PhysiCell native model configuration v1","$ref":"#/definitions/completeModel"}
-
-table FiniteVoronoi { // {"editor":"model.finiteVoronoi","x-python-type":"FiniteVoronoi","required":["radius_um","preferred_height_um","area_modulus_pN_per_um3","perimeter_modulus_pN_per_um","preferred_shape_index","drag_pN_min_per_um","alignment_per_min"]}
-  radius_um:double = null;
-  preferred_height_um:double = null;
-  area_modulus_pN_per_um3:double = null;
-  perimeter_modulus_pN_per_um:double = null;
-  preferred_shape_index:double = null;
-  drag_pN_min_per_um:double = null;
-  alignment_per_min:double = null;
+table FiniteVoronoi {
+  radius_um:double = null (mandatory);
+  preferred_height_um:double = null (mandatory);
+  area_modulus_pN_per_um3:double = null (mandatory);
+  perimeter_modulus_pN_per_um:double = null (mandatory);
+  preferred_shape_index:double = null (mandatory);
+  drag_pN_min_per_um:double = null (mandatory);
+  alignment_per_min:double = null (mandatory);
   edge_propulsion_fraction:double = null;
   normal_drag_pN_min_per_um:double = null;
   basal_fibers:BasalFibers;
@@ -23,22 +21,22 @@ table FiniteVoronoi { // {"editor":"model.finiteVoronoi","x-python-type":"Finite
   anchorage:SheetAnchorage;
 }
 
-table SheetAnchorage { // {"editor":"model.sheetAnchorage","x-python-type":"SheetAnchorage","required":["half_area_um2","area_hill","crowded_drag_ratio","edge_drag_ratio"]}
-  half_area_um2:double = null;
-  area_hill:double = null;
-  crowded_drag_ratio:double = null;
-  edge_drag_ratio:double = null;
+table SheetAnchorage {
+  half_area_um2:double = null (mandatory);
+  area_hill:double = null (mandatory);
+  crowded_drag_ratio:double = null (mandatory);
+  edge_drag_ratio:double = null (mandatory);
 }
 
-table BasalFibers { // {"editor":"model.basalFibers","x-python-type":"BasalFibers","required":["half_area_um2","area_hill","basal_fraction","polar_fraction","aligned_fraction"]}
-  half_area_um2:double = null;
-  area_hill:double = null;
-  basal_fraction:double = null;
-  polar_fraction:double = null;
-  aligned_fraction:double = null;
+table BasalFibers {
+  half_area_um2:double = null (mandatory);
+  area_hill:double = null (mandatory);
+  basal_fraction:double = null (mandatory);
+  polar_fraction:double = null (mandatory);
+  aligned_fraction:double = null (mandatory);
 }
 
-table Model { // {"editor":"model.settings"}
+table Model {
   domain:Domain;
   overall:Overall;
   options:Options;
@@ -58,84 +56,10 @@ table Model { // {"editor":"model.settings"}
   boundary_schedule:[BoundaryEvent];
   plate_washes:[PlateWash];
   well_fluid:WellFluid;
-  track_lineage:bool = null; // {"flag":true}
-  track_medium:bool = null; // {"flag":true}
+  track_lineage:bool = null;
+  track_medium:bool = null;
   custom_metadata:YamlValue;
   settings:YamlValue;
 }
-
-// @definition model completeModel {
-// |   "allOf": [
-// |     {
-// |       "$ref": "#/definitions/settings"
-// |     },
-// |     {
-// |       "$ref": "#/definitions/concreteModel"
-// |     },
-// |     {
-// |       "required": [
-// |         "overall",
-// |         "domain",
-// |         "microenvironment_setup",
-// |         "cell_definitions",
-// |         "user_parameters"
-// |       ],
-// |       "properties": {
-// |         "overall": {
-// |           "required": [
-// |             "max_time"
-// |           ]
-// |         },
-// |         "domain": {
-// |           "required": [
-// |             "x_min",
-// |             "x_max",
-// |             "y_min",
-// |             "y_max",
-// |             "z_min",
-// |             "z_max",
-// |             "dx",
-// |             "dy",
-// |             "dz"
-// |           ]
-// |         },
-// |         "microenvironment_setup": {
-// |           "required": [
-// |             "substrates"
-// |           ],
-// |           "properties": {
-// |             "substrates": {
-// |               "minItems": 1
-// |             }
-// |           }
-// |         },
-// |         "user_parameters": {
-// |           "required": [
-// |             "number_of_cells"
-// |           ]
-// |         }
-// |       }
-// |     }
-// |   ]
-// | }
-
-table Parameter { // {"editor":"model.parameter","required":["parameter","units"]}
-  parameter:string; // {"schema":{"type":"string","minLength":1}}
-  units:string; // {"schema":{"type":"string","minLength":1}}
-}
-
-// @definition model numberInput {"anyOf":[{"$ref":"plates-v1.schema.json#/definitions/number"},{"$ref":"#/definitions/parameter"},{"type":"null"}]}
-
-// @definition model integerInput {"anyOf":[{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[+-]?[0-9]+$"}]},{"$ref":"#/definitions/parameter"},{"type":"null"}]}
-
-// @definition model booleanInput {"anyOf":[{"anyOf":[{"type":"boolean"},{"type":"string","pattern":"^\\s*(?:[Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee])\\s*$"}]},{"$ref":"#/definitions/parameter"},{"type":"null"}]}
-
-// @definition model stringInput {"anyOf":[{"type":"string"},{"$ref":"#/definitions/parameter"},{"type":"null"}]}
-
-// @definition model concreteValue {"if":{"type":"object"},"then":{"not":{"required":["parameter","units"]},"additionalProperties":{"$ref":"#/definitions/concreteValue"}},"else":{"if":{"type":"array"},"then":{"items":{"$ref":"#/definitions/concreteValue"}}}}
-
-// @definition model concreteModel {"type":"object","properties":{"custom_metadata":{},"settings":{}},"additionalProperties":{"$ref":"#/definitions/concreteValue"}}
-
-// @definition model modelShape {"allOf":[{"$ref":"#/definitions/settings"},{"$ref":"#/definitions/concreteModel"}]}
 
 root_type Model;
