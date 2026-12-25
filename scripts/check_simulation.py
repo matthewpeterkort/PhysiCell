@@ -17,9 +17,10 @@ MATH = r"(?:sqrt|pow|exp|expm1|log|log1p|sin|cos|tan|fabs|fmin|fmax)"
 TOKEN = re.compile(
     LITERAL
     + r'|[{};]'
-    r'|\b(?P<output>std\s*::\s*(?:cout|cerr)\b|printf\s*\()'
-    r'|\b(?P<device>PC_HOST_DEVICE|KOKKOS_(?:LAMBDA|(?:INLINE_|FORCEINLINE_)?FUNCTION))\b'
+    r'|\b(?P<output>std\s*::\s*(?:cout|cerr|clog|cin|filesystem|[io]?fstream|print(?:ln)?)\b|(?:f?printf|fopen|fread|fwrite|puts|perror)\s*\()'
+    r'|\b(?P<device>PC_HOST_DEVICE|KOKKOS_(?:(?:CLASS_)?LAMBDA|(?:INLINE_|FORCEINLINE_)?FUNCTION))\b'
     rf'|\b(?P<math>std\s*::\s*{MATH}f?|{MATH}f)\s*\('
+    r'|\b(?P<slot>(?:(?:unsigned|signed)(?:\s+int)?|int|(?:std\s*::\s*)?u?int32_t)\s+(?:slot|daughter_slot|parent_slot|cell_slot_index))\b'
     r'|\b(?P<parameter>\w+(?:_per_min|_per_mM_min|_km_mM))\b'
 )
 # Only complete literal initializers. A numeric factor in a calculation is not a default.
@@ -35,6 +36,7 @@ def violations(path: Path, source):
     depth = 0
     pending_device = False
     device_depth = None
+    device_file = "device" in path.parts or path.suffix in {".cu", ".cuh"}
     for match in TOKEN.finditer(source):
         token = match[0]
         reason = None
@@ -51,15 +53,22 @@ def violations(path: Path, source):
             pending_device = False
         elif match["device"]:
             pending_device = True
-        elif match["output"] and (device_depth or "device" in path.parts or path.suffix in {".cu", ".cuh"}):
-            reason = (f"PC502 raw output {token} in device code\n"
+        elif match["output"] and (device_depth or device_file):
+            reason = (f"PC502 device code performs console or file I/O with {token}\n"
                       "Fix: Return a status to the host and report it in src/core/simulation/run/run.cpp.")
+        elif match["slot"] and (device_depth or pending_device or device_file):
+            # Snapshot projection uses bounded 32-bit row numbers after snapshot_count().
+            if not path.as_posix().endswith("population/output/capture/snapshot.cpp"):
+                reason = (f"PC503 {token} truncates 64-bit cell slots\n"
+                          "Fix: Declare cell indices with BioFVM::cell_slot from simulation/cell/types.h.")
         elif match["math"] and device_depth:
-            reason = f"use precision-generic device math instead of {match['math']}"
+            reason = (f"PC503 {token} does not select portable device math for both precisions\n"
+                      "Fix: Use the Kokkos math overload with BioFVM::real arguments.")
         elif parameter := match["parameter"]:
             value = DEFAULT.match(source, match.end())
             if value and float(value[value.lastindex]) != 0:
-                reason = f"move the nonzero {parameter} default into the experiment config"
+                reason = (f"PC003 {parameter} has a hard-coded nonzero default\n"
+                          "Fix: Set the value in the experiment config and leave the engine default zero.")
         if reason:
             line = source.count("\n", 0, match.start()) + 1
             yield f"{path}:{line}: {reason}"

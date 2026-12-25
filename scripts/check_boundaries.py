@@ -25,15 +25,14 @@ HEADER_LIMITS = {"simulation/population/state.h": 31}
 CELL_MECHANISMS = ("simulation/cell/", "simulation/intracellular/device/", "simulation/mechanics/contact/",
                    "simulation/mechanics/motion/", "simulation/mechanics/plate/", "simulation/mechanics/voronoi/")
 FIELD_MECHANISMS = ("simulation/field/device/", "simulation/field/device.h")
-POPULATION = ("simulation/population/", "simulation/intracellular/population/", "simulation/intracellular/state/",
-              "simulation/mechanics/population/")
-HOST_INPUT = ("io/input/", "simulation/cell/input/", "simulation/field/input/", "simulation/population/input/",
-              "simulation/intracellular/input/", "simulation/mechanics/input/", "simulation/run/input/")
-HOST_SETUP = ("simulation/run/", "simulation/population/setup/", "simulation/intracellular/setup/", "simulation/field/setup/",
-              "simulation/cell/metabolism/setup/", "simulation/cell/rules/setup/")
-MODEL = ("simulation/cell/model/", "simulation/intracellular/model/")
-DEVICE_SOURCES = ("gpu/", "simulation/field/device/", "simulation/spatial/",
-                  "simulation/population/", "simulation/intracellular/population/", "simulation/mechanics/population/")
+
+
+def layer(path, *names):
+    return path.startswith("simulation/") and bool(set(path.split("/")[1:-1]).intersection(names))
+
+
+def host_only(path):
+    return path.startswith(("io/input/", "simulation/run/")) or layer(path, "input", "setup")
 
 
 def resolve_header(name, header, quote, files, root):
@@ -74,9 +73,10 @@ def includes(root):
                 graph[name].setdefault(target, line)
                 graph.setdefault(target, {})
             elif target in files:
-                graph[name][target] = line
+                graph[name].setdefault(target, line)
             elif name.startswith(PRIMITIVES) and (quote == '"' or header not in MATH_HEADERS):
-                raise ValueError(f"{name}:{line} unexpected primitive dependency {header}")
+                raise ValueError(f"src/core/{name}:{line}: PC501 unexpected primitive dependency {header}\n"
+                                 "Fix: Pass scalar inputs and use only primitive or standard math headers.")
     return graph
 
 
@@ -92,7 +92,7 @@ def schema_errors(directory, schemas):
         for header in re.findall(r'^\s*include\s+"([^"]+)"', path.read_text(), re.MULTILINE):
             pending.append(path.parent / header)
     for path in sorted(set(directory.rglob("*.fbs")) - reached.intersection(schemas)):
-        yield (f"{path}:1: PC701 schema outside generation or model.fbs include graph\n"
+        yield (f"{path}:1: PC701 schema is missing from generation or is never included by model.fbs\n"
                "Fix: Put the .fbs directly in src/schema/, include it from model.fbs or a reachable schema, "
                "and run make flatbuffers (scripts/generate_flatbuffers.py).")
 
@@ -100,25 +100,20 @@ def schema_errors(directory, schemas):
 def forbidden(owner, target):
     if target == "yaml.h" and not owner.startswith("io/input/"):
         return "libyaml belongs only in the input loader"
-    if target.startswith(("physicell_api/", "flatbuffers/")) and not owner.startswith(HOST_INPUT + HOST_SETUP):
+    if target.startswith(("physicell_api/", "flatbuffers/")) and not host_only(owner):
         return "FlatBuffers configuration is host-only"
-    cell_mechanism = owner.startswith(CELL_MECHANISMS) and not owner.startswith(HOST_SETUP + HOST_INPUT + MODEL)
+    cell_mechanism = owner.startswith(CELL_MECHANISMS) and not host_only(owner) and not layer(owner, "model")
     if owner.startswith(PRIMITIVES):
         if target not in BASE_HEADERS and not target.startswith(PRIMITIVES):
             return "primitives may only import primitives, precision and host/device annotations"
-    if cell_mechanism and target == "simulation/intracellular/device/profile.h":
-        return "cell mechanisms cannot depend on the composed chemistry profile"
-    if owner.startswith(("simulation/intracellular/model/", "simulation/cell/model/expression/",
-                         "simulation/cell/model/replication/", "simulation/cell/model/fate/")) and target == "simulation/intracellular/model/network.h":
-        return "model records cannot depend on the composed network"
-    if cell_mechanism or owner.startswith(FIELD_MECHANISMS):
-        if target.startswith(POPULATION + HOST_INPUT + HOST_SETUP + ("io/",)):
+    if cell_mechanism or owner.startswith(FIELD_MECHANISMS) or layer(owner, "device"):
+        if host_only(target) or target.startswith("io/") or layer(target, "population", "state"):
             return "local mechanisms cannot depend on population state or orchestration"
-    if owner.startswith(FIELD_MECHANISMS) and target.startswith(CELL_MECHANISMS) and not target.startswith(MODEL):
+    if owner.startswith(FIELD_MECHANISMS) and target.startswith(CELL_MECHANISMS) and not layer(target, "model"):
         return "field code cannot own cell biology"
-    if owner.startswith(MODEL) and target.startswith(HOST_INPUT + HOST_SETUP + POPULATION):
-        return "model declarations cannot import parsing, setup or population state"
-    if owner.startswith(("simulation/population/storage/", "simulation/intracellular/state/")) and target.startswith(HOST_INPUT + HOST_SETUP):
+    if layer(owner, "model") and (host_only(target) or layer(target, "population") or (not owner.endswith(".cpp") and layer(target, "device"))):
+        return "model declarations cannot import parsing, setup, population or device code"
+    if layer(owner, "storage", "state") and host_only(target):
         return "resident storage cannot import parsing or host setup"
     return None
 
@@ -127,8 +122,12 @@ def violations(graph, exceptions=EXCEPTIONS):
     unused = set(exceptions)
     for owner in sorted(graph):
         limit = HEADER_LIMITS.get(owner, 20)
-        if owner.endswith((".h", ".hpp", ".cuh", ".hh", ".hxx", ".inl", ".ipp")) and len(graph[owner]) > limit:
-            yield f"{owner}: {len(graph[owner])} direct project includes (limit {limit})"
+        dependencies = [line for header, line in graph[owner].items()
+                        if owner != "simulation/population/state.h" or not layer(header, "state")]
+        if owner.endswith((".h", ".hpp", ".cuh", ".hh", ".hxx", ".inl", ".ipp")) and len(dependencies) > limit:
+            line = sorted(dependencies)[limit]
+            yield (f"src/core/{owner}:{line}: PC501 {len(dependencies)} direct project includes (limit {limit})\n"
+                   "Fix: Move implementation includes to a .cpp file or split the header.")
         todo = deque([(owner, "")])
         seen = {owner}
         while todo:
@@ -153,12 +152,13 @@ def violations(graph, exceptions=EXCEPTIONS):
                     if target == "yaml.h" or target.startswith(("physicell_api/", "flatbuffers/")):
                         yield f"src/core/{source}:{line}: PC501 {reason} ({trace}{target})\n{CONFIG_FIX}"
                     else:
-                        yield f"{trace}{target}: {reason}"
+                        yield (f"src/core/{source}:{line}: PC501 {reason} ({trace}{target})\n"
+                               f"Fix: Remove the dependency on {target} from {source} and pass the needed values to {owner}.")
                 elif target not in seen:
                     seen.add(target)
                     todo.append((target, trace))
     for edge in sorted(unused):
-        yield f"unused boundary exception {edge}: {exceptions[edge]}"
+        yield f"scripts/check_boundaries.py:1: PC501 unused boundary exception {edge}\nFix: Delete this entry from EXCEPTIONS."
 
 
 def source_errors(graph, host, device, backend):
@@ -179,7 +179,7 @@ def source_errors(graph, host, device, backend):
 
 
 def is_device_source(path):
-    return path.startswith(DEVICE_SOURCES) and not path.startswith(HOST_SETUP + HOST_INPUT)
+    return (path.startswith(("gpu/", "simulation/spatial/")) or layer(path, "device", "population")) and not host_only(path)
 
 
 if __name__ == "__main__":

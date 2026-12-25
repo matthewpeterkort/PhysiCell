@@ -67,6 +67,7 @@ def test_adapter_drift(change):
         SOURCE.replace(" (preserve_empty)", ""),
         SOURCE.replace("  values:[double] (preserve_empty);", ""),
         SOURCE.replace("}", "  late:string (required);\n}"),
+        SOURCE.replace("}", "  late:string (mandatory);\n}"),
         SOURCE.replace("Model", "Renamed"),
     ],
 )
@@ -101,3 +102,9 @@ def test_appended_field_requires_preparation_case():
     with pytest.raises(ValueError, match=r"model.fbs:4: PC002 Model.extra .*\nFix: Add a valid model"):
         schema.check_witnesses(contract[0], previous, locations, set())
     schema.check_witnesses(contract[0], previous, locations, {("Model", "extra")})
+
+
+def test_inventory_cannot_expand_to_hide_a_new_field(monkeypatch):
+    monkeypatch.setattr(schema, "git", lambda cmd, *args: "Model" if cmd == "show" else "")
+    with pytest.raises(ValueError, match=r"wire-baseline.txt:1: PC002 .*\nFix: Restore"):
+        schema.check()

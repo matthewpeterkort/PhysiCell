@@ -55,7 +55,7 @@ def check_wire(previous, wire, locations):
                     "Restore the original slot and presence attributes. Append new fields at the end.",
                 )
         for slot in wire[table][len(slots) :]:
-            if "required" in slot.split(":")[2:]:
+            if {"required", "mandatory"} & set(slot.split(":")[2:]):
                 fail(
                     locations[table, slot.split(":")[0]],
                     f"{table}.{slot} rejects old buffers",
@@ -145,16 +145,23 @@ def check():
             fail(f"{path}:1", "misplaced schema", "Move the declaration into src/schema/*.fbs.")
     locations, wire = {}, {}
     contract = read_contract(locations=locations, wire=wire)
-    baseline = {name: slots for name, *slots in map(str.split, (ROOT / BASELINE).read_text().splitlines())}
+    try:
+        inventory = (ROOT / BASELINE).read_text().strip()
+    except OSError:
+        fail(f"{BASELINE}:1", "missing field list", "Restore src/schema/wire-baseline.txt from Git.")
+    baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
     if not baseline or "Model" not in baseline:
         fail(f"{BASELINE}:1", "incomplete wire inventory", "Restore the original tracked inventory.")
+    branch = os.getenv("GITHUB_BASE_REF")
+    revision = "origin/" + branch if branch else "HEAD"
+    original = git("show", f"{revision}:{BASELINE}")
+    if original and original != inventory:
+        fail(f"{BASELINE}:1", "the original field list changed",
+             "Restore wire-baseline.txt and cover new model fields in tests/fixtures/schema/*.yaml.")
     check_wire(baseline, wire, locations)
     ref = os.getenv("PHYSICELL_SCHEMA_BASE")
-    if not ref and os.getenv("GITHUB_BASE_REF"):
-        branch = "origin/" + os.environ["GITHUB_BASE_REF"]
-        # PRs introducing PC002 may target a branch older than the inventory.
-        if git("ls-tree", branch, "--", str(BASELINE)):
-            ref = branch
+    if not ref and branch and original:
+        ref = revision
     check_wire(base_wire(ref or "HEAD"), wire, locations)
     path = PYTHON / "_contract.py"
     try:

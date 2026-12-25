@@ -102,11 +102,11 @@ check-includes:
 
 check-architecture: check-includes check-schema
 	$(PYTHON) -m scripts.check_simulation
-	$(PYTHON) -m scripts.check_mechanisms
+	$(PYTHON) -m scripts.check_state
 	$(PYTHON) -m scripts.check_python_api
 	$(PYTEST) -q --collect-only --native-contracts -m 'native and not gpu' $(CONTRACT_SUITES)
 
-CONTRACT_SUITES := tests/python/integration tests/python/api/test_python_bindings.py
+CONTRACT_SUITES := tests/python
 
 check-boundaries: check-architecture
 	@set -e; for header in $$(find $(CORE)/simulation/primitives -name '*.h'); do \

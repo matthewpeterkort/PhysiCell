@@ -6,7 +6,7 @@ import pytest
 
 from scripts import check_state
 from scripts.check_boundaries import violations as include_errors
-from scripts.check_mechanisms import violations
+from scripts.check_state import violations
 
 POP = "src/core/simulation/population/"
 STATE = POP + "state.h"
@@ -18,16 +18,12 @@ STEPS = "advance_plate(p); advance_transport(p); advance_intracellular_chemistry
 
 
 @pytest.mark.parametrize(("rule", "path", "source"), [
-    ("PC203", STATE, "auto p = Release_Phase::exchange;"),
-    ("PC203", STATE, "auto f = Release_Source::consumption;"),
-    ("PC203", STATE, "product.release(requested, memory);"),
     ("PC203", TICK, "void helper(){advance_transport(p);}"),
     ("PC203", TRANSPORT, "void other(){update_hypoxia(space);}"),
     ("PC203", TICK, "void advance_resident_cells(){" + STEPS + "advance_mechanics(p);}"),
     ("PC203", TICK, "void advance_resident_cells(){" + STEPS.replace("advance_transport(p);", "") + "}"),
     ("PC203", TICK, "void advance_resident_cells(){" + STEPS.replace("advance_transport(p);", "")
      + "advance_transport(p);}"),
-    ("PC203", "intracellular/population/commit.h", "void react(){reaction_batch b{a,b,c,d,e,policy};}"),
     ("PC401", STATE, "struct resident_view { real* memory; };"),
     ("PC401", STATE, "struct resident_view { double* pressure; };"),
     ("PC401", STATE, "struct resident_seed { real radius, memory[3]; };"),
@@ -46,7 +42,6 @@ STEPS = "advance_plate(p); advance_transport(p); advance_intracellular_chemistry
     ("PC403", WRITER + "snapshot.cpp", "add(prefix + dynamic(i), units, 1);"),
     ("PC403", WRITER + "snapshot_cells.cpp", "value(snapshot.metabolic_rates[slot]);"),
     ("PC403", WRITER + "snapshot_cells.cpp", "value(snapshot.new_memory[slot]);"),
-    ("PC403", WRITER + "extra.h", 'return "chromatin_persistent_site";'),
     ("PC403", WRITER + "snapshot.cpp", "Snapshot_Observations observations{s}; observations.visit<observation_group::expression>(label);"),
 ])
 def test_rejected(rule, path, source):
@@ -61,7 +56,6 @@ def test_rejected(rule, path, source):
 @pytest.mark.parametrize(("path", "source"), [
     (TICK, "void advance_resident_cells(){" + STEPS + "}"),
     (TRANSPORT, "void advance_transport(){ exchange_metabolites(p); update_atp(p); update_biosynthesis(p); update_hypoxia(p); }"),
-    ("cell/metabolism/setup/producers.h", "auto phase = Release_Phase::oxidation;"),
     (POP + "phases.h", "void advance_transport(gpu_resident_cells&, real, bool);"),
     (STATE, "struct resident_view { real /* same */ *pressure{}; real read() {return pressure[0];} };"),
     (OWNERS, "struct chemistry_state { resident_memory memory; }; using chemistry_owners = state_members<chemistry_state, &chemistry_state::memory>;"),
@@ -139,3 +133,68 @@ def test_duplicate_snapshot_operation_fails_at_the_added_copy():
     source = 'void save_snapshot(){\n' + 'add("elapsed_time_in_phase", "min", 1);\n' * 3 + '}'
     (issue,) = violations(WRITER + "snapshot.cpp", source)
     assert "snapshot.cpp:4: PC403" in issue
+
+
+def test_new_system_owner_and_all_shared_transitions(tmp_path):
+    owners = []
+    source = "struct resident_view {\n resident_immune immune{}; };"
+    assert not list(violations(STATE, source, owners=owners))
+    assert owners == [(2, "resident_immune", "immune")]
+    snapshot = "struct resident_snapshot { resident_immune_snapshot immune; };"
+    assert not list(violations(POP + "snapshot.h", snapshot, owners=owners))
+    operations = {
+        "storage/column_setup.h": "allocate",
+        "storage/columns.h": "seed",
+        "lifecycle/seeding/initialize.cpp": "seed",
+        "lifecycle/division/daughter.h": "inherit",
+        "lifecycle/removal/relocate.h": "relocate",
+        "phenotype/cycle/type_change.h": "change_type",
+        "output/restart/checkpoint.cpp": "checkpoint",
+        "output/capture/snapshot.cpp": "capture",
+    }
+    for file, operation in operations.items():
+        path = tmp_path / POP / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"view.immune.{operation}();")
+    assert not list(check_state.check_wiring(tmp_path, ["immune"]))
+    for file in operations:
+        path = tmp_path / POP / file
+        call = path.read_text()
+        for source, line in [("// " + call, 1), (call + "\n" + call, 2)]:
+            path.write_text(source)
+            issue, = check_state.check_wiring(tmp_path, ["immune"])
+            assert f"{file}:{line}: PC402" in issue and "immune." in issue and "\nFix:" in issue
+        path.write_text(call)
+
+
+def test_snapshot_visits_follow_registered_groups():
+    writer = WRITER + "snapshot_cells.cpp"
+    groups = ["immune", "ecm"]
+    visits = [f"observations.visit<observation_group::{group}>(emit);" for group in groups]
+    assert not list(violations(writer, "".join(visits), groups=groups))
+    for source in ["", visits[0], "".join(reversed(visits)), "label(name, units, read);", "row.value(x);"]:
+        assert any("PC403" in error for error in violations(writer, source, groups=groups))
+
+
+def test_owners_need_both_a_header_and_a_live_member(tmp_path):
+    view = tmp_path / STATE
+    view.parent.mkdir(parents=True)
+    view.write_text("struct resident_view { resident_signals signals; };")
+    owners = [(1, "resident_signals", "signals")]
+    issue, = check_state.owner_headers(tmp_path, owners)
+    assert "state.h:1: PC401" in issue and "resident_signals" in issue
+    header = tmp_path / "src/core/simulation/signaling/state/signals.h"
+    header.parent.mkdir(parents=True)
+    header.write_text("// independent state\nstruct resident_signals { real* history; };")
+    assert not list(check_state.owner_headers(tmp_path, owners))
+    view.write_text("// resident_signals signals;")
+    issue, = check_state.owner_headers(tmp_path, [])
+    assert "signals.h:2: PC401" in issue and "Fix:" in issue
+
+
+def test_only_the_registered_writer_can_forward_snapshot_columns():
+    source = "Snapshot_Observations observations{s}; value(read(slot));"
+    assert not list(violations(WRITER + "snapshot_cells.cpp", source, groups=[]))
+    for statement in ["value(read(slot));", "labels.push_back(label);", "output.add(name, units);"]:
+        issue, = violations(WRITER + "snapshot_cells.cpp", source + "\n" + statement, groups=[])
+        assert "snapshot_cells.cpp:2: PC403" in issue

@@ -1,4 +1,4 @@
-"""Check handwritten configuration ownership without importing the runtime."""
+"""PC301 uses generated records. PC302 reads, writes and runs models through Model."""
 
 import ast
 import sys
@@ -46,7 +46,7 @@ RECORDS = FACTORIES | {
     "attr.define",
 }
 RECORD_FIX = "Define configuration in src/schema/*.fbs, run make flatbuffers and compose physicell_api records with functions in physicell/composition.py."
-MODEL_FIX = "Use Model.to_bytes() or Model.from_yaml() in src/python/physicell/model.py."
+MODEL_FIX = "Use Model.to_bytes(), Model.to_yaml() or Model.from_yaml() in src/python/physicell/model.py."
 VIEW_FIX = (
     "Use Model.settings or Model.to_object() and keep field traversal in src/python/physicell/messages.py."
 )
@@ -91,8 +91,8 @@ def field_map(node):
 def violations(path, source):
     tree = ast.parse(source, filename=str(path))
     parts = Path(path).with_suffix("").parts
-    runtime = "physicell" in parts
-    module = ".".join(parts[parts.index("physicell") + 1 :]) if runtime else ""
+    runtime = "physicell" in parts or parts[:2] == ("src", "python")
+    module = ".".join(parts[parts.index("physicell") + 1 :]) if "physicell" in parts else ""
     composition = module.split(".")[0] == "composition"
     aliases = {}
 
@@ -102,7 +102,7 @@ def violations(path, source):
     for node, local, target in imports(tree):
         aliases[local] = local if isinstance(node, ast.Import) and target.startswith(local + ".") else target
         if runtime and target.startswith("physicell_api._contract") and module != "messages":
-            yield error(node, "PC302", f"private schema import {target}", VIEW_FIX)
+            yield error(node, "PC302", f"{target} exposes private fields outside messages.py", VIEW_FIX)
         if (
             runtime
             and target.startswith(("physicell_cuda._native", "physicell_xpu._native"))
@@ -111,8 +111,8 @@ def violations(path, source):
             yield error(
                 node,
                 "PC302",
-                f"direct backend import {target}",
-                "Use _select_backend in physicell/runner.py.",
+                f"only runner.py may import {target}",
+                "Call Model.simulate() or Model.validate_native() from physicell/model.py.",
             )
 
     run_dirs = {
@@ -126,24 +126,28 @@ def violations(path, source):
     }
     for node in ast.walk(tree):
         if runtime and module != "messages" and isinstance(node, ast.Dict) and field_map(node):
-            yield error(node, "PC302", "handwritten schema attribute map", VIEW_FIX)
+            yield error(node, "PC302", "field names are translated outside messages.py", VIEW_FIX)
         if runtime and isinstance(node, ast.ClassDef):
             bases = [qualified(base, aliases) for base in node.bases + node.decorator_list]
             if f"{module}.{node.name}" not in EXCEPTIONS and (
                 composition
+                or node.name.endswith(("Config", "Settings", "Parameters"))
                 or node.name in TABLES
+                or any(isinstance(child, ast.AnnAssign) for child in node.body)
+                or any(isinstance(child, ast.Call) and qualified(child.func, aliases).startswith("physicell_api.")
+                       for child in ast.walk(node))
                 or any(b in RECORDS or b.startswith("physicell_api.") for b in bases)
             ):
-                yield error(node, "PC301", f"handwritten record {node.name}", RECORD_FIX)
+                yield error(node, "PC301", f"{node.name} defines a second record class", RECORD_FIX)
         if runtime and isinstance(node, ast.Attribute) and node.attr == "_contract" and module != "messages":
             if qualified(node, aliases) == "physicell_api._contract":
-                yield error(node, "PC302", "private schema traversal", VIEW_FIX)
+                yield error(node, "PC302", "private schema fields are read outside messages.py", VIEW_FIX)
         if not isinstance(node, ast.Call):
             continue
         name = qualified(node.func, aliases)
         method = name.split(".")[-1]
         if name in {"flatbuffers.Builder", "flatbuffers.builder.Builder"} and module != "model":
-            yield error(node, "PC302", f"direct serialization with {name}", MODEL_FIX)
+            yield error(node, "PC302", f"{name} builds model bytes outside model.py", MODEL_FIX)
         if name in {"physicell.Model.from_xml", "physicell.model.Model.from_xml"}:
             yield error(
                 node,
@@ -186,19 +190,21 @@ def violations(path, source):
                     yield error(
                         node,
                         "PC703",
-                        f"wrong run artifact for {method}",
+                        f"{method} uses the wrong format for {filename.value}",
                         "Use (directory / 'model.bin').read_bytes() or write_bytes(model.to_bytes()) as in physicell/runner.py.",
                     )
         if not runtime:
             continue
         if name in FACTORIES:
-            yield error(node, "PC301", f"record factory {name}", RECORD_FIX)
+            yield error(node, "PC301", f"{name} creates a handwritten record", RECORD_FIX)
         if name == "vars" and module != "messages" and node.args:
             arg = node.args[0]
             if isinstance(arg, ast.Call) and qualified(arg, aliases).startswith("physicell_api."):
-                yield error(node, "PC302", "manual traversal of generated attributes", VIEW_FIX)
-        if method == "Pack" and module != "model":
-            yield error(node, "PC302", "direct configuration Pack()", MODEL_FIX)
+                yield error(node, "PC302", "vars() reads generated fields outside messages.py", VIEW_FIX)
+        if module != "model" and (method == "Pack" or (
+            name.startswith("physicell_api.") and method in {"InitFromPackedBuf", "GetRootAs"}
+        )):
+            yield error(node, "PC302", f"{method}() handles model bytes outside model.py", MODEL_FIX)
         if module not in {"model", "messages"} and name in {
             "yaml.load",
             "yaml.safe_load",
@@ -210,9 +216,9 @@ def violations(path, source):
             "yaml.dump_all",
             "yaml.safe_dump_all",
         }:
-            yield error(node, "PC302", f"parallel YAML adapter {name}", MODEL_FIX)
+            yield error(node, "PC302", f"{name} handles YAML outside model.py and messages.py", MODEL_FIX)
         if composition and method in {"from_yaml", "to_yaml", "to_bytes"}:
-            yield error(node, "PC302", f"composition round trip via {method}", VIEW_FIX)
+            yield error(node, "PC302", f"composition must work on records directly, without {method}()", VIEW_FIX)
         if module not in {"model", "runner"} and method in {
             "_select_backend",
             "_simulate",
@@ -222,7 +228,7 @@ def violations(path, source):
             yield error(
                 node,
                 "PC302",
-                f"direct native invocation {name}",
+                f"{name} bypasses Model and runner.py",
                 "Use Model.validate_native() or Model.simulate() in physicell/model.py.",
             )
 

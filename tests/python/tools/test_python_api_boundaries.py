@@ -11,6 +11,9 @@ PACKAGE = "src/python/physicell/"
     "source",
     [
         "class Metabolism: pass",
+        "class ImmuneConfig: pass",
+        "class ImmuneResponse: threshold: float",
+        "import physicell_api as api\nclass Wrapper: record = api.Model()",
         "from dataclasses import dataclass as record\n@record(frozen=True)\nclass Config: pass",
         "import dataclasses as dc\n@dc.dataclass\nclass NewConfig: pass",
         "import attrs as a\n@a.define\nclass Record: pass",
@@ -35,6 +38,7 @@ def test_generated_records_only(source):
         "import flatbuffers as fb\nfb.Builder(1024)",
         "from flatbuffers.builder import Builder as B\nB(0)",
         "model.to_object().Pack(builder)",
+        "from physicell_api import Model as M\nM.InitFromPackedBuf(data)",
         "import physicell_api as api\nvars(api.Metabolism())",
         "mapping = {'max_rate': 'maxRate', 'half_saturation': 'halfSaturation'}",
         "from physicell_api._contract import FIELDS as fields",
@@ -49,7 +53,7 @@ def test_generated_records_only(source):
         "import physicell_cuda._native as native",
     ],
 )
-def test_single_serialization_adapter(source):
+def test_read_write_and_run_through_model(source):
     path = PACKAGE + "composition.py"
     (issue,) = violations(path, source)
     assert issue.startswith(f"{path}:{source.count(chr(10)) + 1}: PC302 ")

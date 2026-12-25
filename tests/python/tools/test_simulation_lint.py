@@ -80,3 +80,19 @@ def test_raw_device_output(expr):
         assert f"{path}:2: PC502" in issue and "\nFix: " in issue
     assert not check(f"void host() {{ {expr}; }}")
     assert not check(f'KOKKOS_FUNCTION void f() {{ /* {expr} */ R"({expr})"; }}')
+
+
+@pytest.mark.parametrize(("expr", "rule"), [
+    ("std::ofstream file", "PC502"),
+    ('fopen("report", "w")', "PC502"),
+    ("std::filesystem::exists(file)", "PC502"),
+    ("return sqrtf(rate)", "PC503"),
+    ("unsigned int slot = i", "PC503"),
+    ("std::uint32_t daughter_slot = i", "PC503"),
+    ("real activation_per_min = 1", "PC003"),
+])
+def test_new_system_device_rules(expr, rule):
+    path = Path("simulation/immune/response.h")
+    issue, = violations(path, f"KOKKOS_FUNCTION void run(cell_slot i) {{\n{expr}; }}")
+    assert f"{path}:2: {rule} " in issue and "\nFix: " in issue
+    assert not list(violations(path, "KOKKOS_FUNCTION real run(cell_slot slot) { return Kokkos::sqrt(x[slot]); }"))

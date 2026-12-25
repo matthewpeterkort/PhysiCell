@@ -44,9 +44,9 @@ def test_gpu_boundaries():
                     target = project_header(path, name)
                     if directory == GPU:
                         if target and not target.is_relative_to(GPU):
-                            violations.append(f"{location} GPU runtime depends on {name}")
+                            violations.append(f"{location}: PC501 GPU runtime depends on {name}\nFix: Pass the data into the GPU runtime from simulation code.")
                     elif SDK.match(name) or (target and any(target.is_relative_to(b) for b in BACKENDS)):
-                        violations.append(f"{location} vendor include {name} belongs in src/core/gpu")
+                        violations.append(f"{location}: PC501 backend-specific include {name}\nFix: Move this include to src/core/gpu and use the portable GPU interface.")
                 elif directory != GPU and (match := VENDOR.search(line.partition("//")[0])):
-                    violations.append(f"{location} vendor operation {match[0]} belongs in src/core/gpu")
+                    violations.append(f"{location}: PC501 backend-specific operation {match[0]}\nFix: Use Kokkos or move the operation to src/core/gpu.")
     assert not violations, "\n".join(violations)

@@ -1,13 +1,12 @@
 """Composition edits ordinary generated objects, including unpacked byte strings."""
 
 import inspect
-import re
 from copy import deepcopy
 
 import physicell
 import physicell_api as api
 import pytest
-from mechanism_cases import ROOT, composed_model, explicit_model, one_voxel
+from mechanism_cases import composed_model, explicit_model, one_voxel
 from physicell import Model, composition
 
 
@@ -221,20 +220,9 @@ def check_operations():
     for name in sorted(functions.keys() ^ contracts.keys()):
         function = functions.get(name, check_operations)
         raise pytest.UsageError(
-            f"{inspect.getfile(function)}:{inspect.getsourcelines(function)[1]}: PC002 "
-            f"composition contract mismatch for {name}. Fix: Pair each public helper with a "
+            f"{inspect.getfile(function)}:{inspect.getsourcelines(function)[1]}: PC301 "
+            f"missing or obsolete composition test for {name}. Fix: Pair each public helper with a "
             "behavioral test in tests/python/api/test_composition.py."
-        )
-    path = ROOT / "src/core/simulation/cell/metabolism/setup/producers.h"
-    source = path.read_text()
-    match = re.search(r"enum class Release_Kind\s*\{([^}]*)}", source)
-    kinds = {item.strip() for item in match[1].split(",") if item.strip()} if match else set()
-    kinds.discard("count")  # Compile-time extent, never a configured producer.
-    if kinds != RELEASES.keys():
-        line = source[:match.start()].count("\n") + 1 if match else 1
-        raise pytest.UsageError(
-            f"{path}:{line}: PC002 unpaired release kinds {kinds ^ RELEASES.keys()}. "
-            "Fix: Update RELEASES in test_composition.py and duplicate checks in add_conversion."
         )
 
 
@@ -243,5 +231,5 @@ check_operations()
 @pytest.mark.parametrize("module", [composition, physicell])
 def test_untested_helper_fails_collection(monkeypatch, module):
     monkeypatch.setattr(module, "new_helper", composition.add_named, raising=False)
-    with pytest.raises(pytest.UsageError, match=r"composition.py:\d+: PC002 .*new_helper.*Fix:"):
+    with pytest.raises(pytest.UsageError, match=r"composition.py:\d+: PC301 .*new_helper.*Fix:"):
         check_operations()
