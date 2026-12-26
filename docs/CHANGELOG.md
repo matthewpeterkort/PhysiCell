@@ -2,23 +2,22 @@
 
 ## Unreleased
 
+- [Generate the C++ and Python configuration records](engine-architecture.md#why-flatbuffers) from the same FlatBuffers schemas. Python simulation runs save the packed input as `model.bin`.
+- Check resident ownership, lifecycle calls and snapshot registration with [C++20 contracts and architecture rules](engine-architecture.md#extending-the-contracts). The legacy exception ledger has been removed.
 - Build the simulator and Python extension from [shared Kokkos kernels](engine-architecture.md#how-physicell-uses-kokkos). NVIDIA CUDA remains the default. The experimental [Intel GPU backend](user-guide.md#intel-gpus-with-sycl) uses SYCL and Level Zero.
-
 - Install the Python interface and [optional CUDA and XPU backends](user-guide.md#install) separately. When both are installed, `Model.simulate()` prefers CUDA. Set `PHYSICELL_BACKEND=xpu` to require Intel. Source installs now use `PHYSICELL_BACKEND=cuda python -m pip install . ./src/python/native` or the equivalent with `xpu`.
 - [Inspect saved simulations in 3D](user-guide.md#inspect-a-snapshot-in-3d) with optional PyVista support for cells and concentration fields.
 - Run the [3D glioblastoma example](../examples/glioblastoma/README.md) with fixed field boundaries and scheduled cell insertion.
-- [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) from a local copy of Figure 2. The notebook compares two schedules and a spatial control across ten seeds.
+- The [archived PBT025 comparison](glioblastoma-validation.md) covers two schedules and a spatial control across ten seeds. The current demo uses built-in attacks and rules.
 - Load scalar CSV overrides directly into packed cell data. Cache medium-length FP32 diffusion lines in shared memory and skip distant pairs without changing contact order.
 - [Save and resume a run](user-guide.md#checkpoint-and-restart) from the command line or Python, or step a simulation directly in C++.
 - Use FP32 for pair reach in FP32 builds and skip wall direction calculations outside interaction range.
 - Update consecutive cell rows during single-GPU FP32 spatial movement when memory permits. Reuse the velocity buffer for secretion and uptake.
 
-### Removed
+### Migration and removals
 
 - Run from Python with `Model.simulate()`. The Python subprocess runner has been removed. The standalone CLI remains available.
-
 - Compact snapshots use schema version 4 and omit the duplicate elapsed phase time column. The legacy writer and older readers remain supported.
-
 - Use `Snapshot.cell_column("ID")` and `Snapshot.cell_column("attack_target")` for exact IDs. The separate ID accessors have been removed.
 - [Migrate Python configuration](user-guide.md#edit-model-inputs-in-python) to generated `physicell_api` objects or `Model.settings`. The domain dataclasses, composition estimates, XML loader and detached cell editors have been removed. Set the starting count through `user_parameters.number_of_cells`. Use `Model.validate_native()` for engine preparation checks.
 - Removed unused C++ phase lookup methods, the rate-taking `Cycle_Model::add_phase_link` overload, the unused `Phenotype::sync_to_microenvironment` wrapper, and the unimplemented declaration of `Phenotype::sync_to_default_functions`.

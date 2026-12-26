@@ -142,7 +142,7 @@ The [runtime](../src/core/gpu/context.cpp) initializes Kokkos on the first simul
 
 ## Where to change the code
 
-The [FlatBuffers schemas](../src/schema/README.md) in `src/schema/*.fbs` define configuration fields and YAML authoring rules. The [Python adapter](../src/python/physicell/messages.py) wraps the generated `physicell_api` Object API classes. The [vendored header-only C++ runtime](../third_party/flatbuffers/include/) stays in host code, outside CUDA, Kokkos and SYCL device kernels.
+The unified [source root](../src) puts the [configuration schemas](../src/schema), [C++ engine](../src/core), [generated C++ headers](../src/generated/cpp/physicell_api) and [Python packages](../src/python) side by side. Start with the [configuration path](#why-flatbuffers) for a new input or the [C++20 contracts and lint rules](#extending-the-contracts) for a new mechanism.
 
 The source tree groups simulated systems under [simulation](../src/core/simulation).
 [I/O](../src/core/io) owns shared readers and file formats.
@@ -182,6 +182,16 @@ The table below connects each configuration reader and packing step to its cell-
 | Change peer memory or how work is split across GPUs | [Device group](../src/core/gpu/multi_gpu/device_group.h) for dispatch and synchronization. |
 | Change how cells are grouped and moved between devices | [Voxel sort](../src/core/simulation/spatial/voxel_sort.h) and [row exchange](../src/core/simulation/spatial/row_exchange.h) partition population work. |
 | Change saved results or restart state | [Snapshot output](../src/core/io/snapshot/snapshot.h) for results. [Run checkpoint code](../src/core/simulation/run/run.cpp) and [device checkpoint transfer](../src/core/simulation/population/output/restart/checkpoint.cpp) for restart. |
+
+## Why FlatBuffers
+
+The configuration API has one source of truth in [`src/schema/*.fbs`](../src/schema/README.md), rooted at [`model.fbs`](../src/schema/model.fbs). We chose FlatBuffers over Protobuf to avoid linking the C++ engine against libprotobuf and Abseil. FlatBuffers uses a [vendored header-only runtime](../third_party/flatbuffers/include). Generating the C++ configuration structs alongside the Python classes lets contributors add a field once and maintain the same spelling, type and presence rules across both readers.
+
+1. **Python input.** The [adapter](../src/python/physicell/messages.py) exposes editable YAML keys on the generated `physicell_api.Model`. For example, `overall.max_time` and `model.to_object().overall.maxTime` refer to the same value. Python supplies a convenient interface for analysts. The [native binding](../src/core/python_module.cpp) receives packed bytes.
+2. **Host input.** The [binary reader](../src/core/io/input/model_config.cpp) verifies and unpacks those bytes. The CLI [YAML reader](../src/core/io/input/yaml_config.cpp) uses generated visitors and works independently of Python. Both paths produce the generated C++ object `physicell_api::ModelT`.
+3. **Model preparation.** C++ resolves inheritance, checks cross-references and packs typed parameters for the device. Preserve the difference between a missing value and an explicit zero, false or empty list. For example, a child inherits omitted metabolism and clears inherited uptake with `metabolism: {uptake: []}`. Kernels consume resolved records. Checkpoints have a separate format.
+
+Append optional fields in wire order, run `make flatbuffers` and review both generated trees together. Follow the [schema checks](../src/schema/README.md#schema-checks) for fixtures and compatibility. A schema round trip checks that values survive conversion. Test the resulting behavior separately.
 
 ## Kokkos source layout
 
@@ -304,6 +314,14 @@ This changes earlier mixed runs where enabling synthesis or counting redistribut
 
 ### Extending the contracts
 
+As mechanisms accumulate, each one should own its state transitions. Shared phases specify when to run them. For example, division and relocation both move cell data, but only division partitions an intracellular amount. Keeping that distinction in the owner lets a new mechanism use the existing schedule without adding its equations to every shared caller.
+
+The compiler and repository checks enforce complementary parts of this design.
+
+- [C++20 concepts](../src/core/simulation/contracts/binding.h) and `static_assert` check the types a binder accepts and returns. [Compile-time tests](../tests/cpp/test_contracts.cpp) cover the contracts.
+- [Architecture checks](../tools/architecture) inspect includes, registrations and call sites across files. The [Python API checker](../tools/validation/check_python_api.py) and [pytest collection checks](../tests/python/conftest.py) cover authoring and validation tests.
+- The legacy exception ledger reached zero entries and was deleted. PC601 runs before each native checker mode. Fix violations in the owning code and add a [checker regression](../tests/cpp/test_architecture.cpp) when extending a rule.
+
 The [native checker](../tools/architecture/check.cpp) reads source tokens and include paths without expanding macros or loading a GPU SDK. It checks local alias chains and named call sites. It cannot infer arbitrary pointer provenance across functions. Keep write access private and use the [C++20 contracts](../src/core/simulation/contracts) for type, layout and ownership guarantees. Only `prepared_columns` can assign the complete resident view after binding and importing locations. The compiler rejects duplicate chemistry members and duplicate observation families.
 
 Run `make check-boundaries` when adding a system. It checks the package structure, runs both schema readers and verifies that pytest collects both paths for model validation. Run `make check-native-contracts` with the native toolchain to execute those validation cases. CI also checks source registration with `make check-includes BACKEND=sycl`.
@@ -408,8 +426,6 @@ At division, partition pools before computing the lesion carrier shares. Pass th
 
 Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/model/producers.h). Transport returns a move-only result carrying the population and timestep into chemistry. PC203 also checks the number, location and order of calls in each shared scheduler. Exercise allocation and release amounts in mechanism tests.
 
-The state checker evaluates every occurrence directly from the working tree. PC601 rejects the retired exception file regardless of its contents or Git history.
-
 [Snapshot records](../src/core/simulation/population/snapshot_records.h) separate cell records, imported defaults, projections and field values. A physical slot selects an exact ID and a location. A profile index selects a representative record for shared observations. The projection range expires on advance, wash, scheduled insertion, restore and recapture. It has no checkpoint payload. Device transport records have checked dimensions, alignment and value semantics. Compact writers verify the ordered names and widths of dense observations against the imported, projected or dense-volume layout.
 
 ### Diagnostics
@@ -475,6 +491,6 @@ The [checkpoint writer](../src/core/simulation/population/output/restart/checkpo
 - `make check` exercises host component math, an independent [diffusion reference](../tests/cpp/test_diffusion.cpp), MAT input and [capacity, ID and layout limits](../tests/cpp/test_population_limits.cpp).
 - `make check-analysis` tests the lattice generator, model converter and snapshot reader.
 - `make check-gpu` runs the Kokkos components, repeated model loads, [cell storage checks](../tests/python/integration/test_column_storage.py), [restart cases](../tests/python/integration/test_checkpoint.py), and [Python integration](../tests/python/api/test_python_bindings.py).
-- `make check-models` builds the executable and validates the model YAML files under `examples/` with no visible GPU. The [validation guide](validation.md#what-runs-where) also lists the memory and peer checks.
+- `make check-models` builds the executable and runs integration cases marked `native_yaml` with no visible GPU. The [validation guide](validation.md#what-runs-where) also lists the memory and peer checks.
 
 Code from the original import that was removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.

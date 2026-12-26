@@ -2,9 +2,11 @@
 
 ## Comparing the Kokkos build
 
-The saved GPU timings below predate the Kokkos migration. The new CUDA and SYCL builds still need hardware measurements.
+The [saved timings](#glioblastoma-timings-before-kokkos) come from a retired compiled model. Use fresh measurements for the current CUDA and SYCL backends.
 
-To measure the cost of the migration, compare the previous CUDA executable with Kokkos CUDA on the same GPU. Use the same compiler, target architecture, precision, slot width, input files, random seed and snapshot settings. Run the [one-hour glioblastoma case](../examples/glioblastoma/README.md#performance) once to warm up each executable. Alternate the executables across repeated trials and report both the median and spread of wall times. Check the final cell counts and field values before comparing speed. Record peak device memory too, since the stable sort uses temporary storage.
+To measure the cost of the migration, compare the previous CUDA executable with Kokkos CUDA on the same GPU. Use the same compiler, target architecture, precision, slot width, input files, random seed and snapshot settings. Choose a model both revisions support and run it once to warm up each executable. Alternate the executables across repeated trials and report both the median and spread of wall times. Check the final cell counts and field values before comparing speed. Record peak device memory too, since the stable sort uses temporary storage.
+
+For storage changes, report bytes per reserved slot and separate allocations that scale with live cells, capacity, voxels and edges. Measure peak scratch use during overflow handling and snapshot capture. Repeat the comparison at a second density or movement rate.
 
 Measure Intel SYCL separately on the target device. Report the first run separately from runs with a warm SYCL kernel cache.
 
@@ -35,6 +37,8 @@ At 21 simulated days with daily saves, the A100 took 339.91 s and the A40 took 3
 The 21-day VRAM sampler ran every 500 ms and can miss brief peaks. The snapshot output contains the initial state, 21 daily frames, and the final state.
 
 ## How the memory model changed
+
+The [archived host cell storage audit](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/CELL_STORAGE_AUDIT.md) describes the retired CPU and hybrid layouts. For the current allocation policy, see [how storage is chosen](engine-architecture.md#how-storage-is-chosen).
 
 Upstream PhysiCell and BioFVM advance the cell population and diffusion field on the host with OpenMP. PhysiCell GPU keeps the active cell state and diffusion field on the device between timesteps. It packs frequently accessed cell state into a dense array, with separate columns for values that can vary by cell. It shares type and phase values when the model can reconstruct them. The current core record is 40 bytes in FP32 or 64 bytes in FP64. Mutable volume components add 16 or 32 bytes per cell when the model needs them. Those record sizes do not include positions, voxel indexes, optional columns, fields, sort scratch, snapshots, or the GPU runtime.
 
