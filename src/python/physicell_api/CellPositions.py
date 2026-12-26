@@ -95,8 +95,19 @@ class CellPositions(object):
             return self._tab.String(o + self._tab.Pos)
         return None
 
+    # CellPositions
+    def Lattice(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.CellLattice import CellLattice
+            obj = CellLattice()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
 def CellPositionsStart(builder):
-    builder.StartObject(7)
+    builder.StartObject(8)
 
 def Start(builder):
     CellPositionsStart(builder)
@@ -155,12 +166,19 @@ def CellPositionsAddCsvData(builder, csvData):
 def AddCsvData(builder, csvData):
     CellPositionsAddCsvData(builder, csvData)
 
+def CellPositionsAddLattice(builder, lattice):
+    builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(lattice), 0)
+
+def AddLattice(builder, lattice):
+    CellPositionsAddLattice(builder, lattice)
+
 def CellPositionsEnd(builder):
     return builder.EndObject()
 
 def End(builder):
     return CellPositionsEnd(builder)
 
+import physicell_api.CellLattice
 import physicell_api.PlateCell
 import physicell_api.PlateDefaults
 try:
@@ -180,6 +198,7 @@ class CellPositionsT(object):
         folder = None,
         filename = None,
         csvData = None,
+        lattice = None,
     ):
         self.enabled = enabled  # type: Optional[bool]
         self.defaults = defaults  # type: Optional[physicell_api.PlateDefaults.PlateDefaultsT]
@@ -188,6 +207,7 @@ class CellPositionsT(object):
         self.folder = folder  # type: Optional[str]
         self.filename = filename  # type: Optional[str]
         self.csvData = csvData  # type: Optional[str]
+        self.lattice = lattice  # type: Optional[physicell_api.CellLattice.CellLatticeT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -225,6 +245,8 @@ class CellPositionsT(object):
         self.folder = cellPositions.Folder()
         self.filename = cellPositions.Filename()
         self.csvData = cellPositions.CsvData()
+        if cellPositions.Lattice() is not None:
+            self.lattice = physicell_api.CellLattice.CellLatticeT.InitFromObj(cellPositions.Lattice())
 
     # CellPositionsT
     def Pack(self, builder):
@@ -246,6 +268,8 @@ class CellPositionsT(object):
             filename = builder.CreateString(self.filename)
         if self.csvData is not None:
             csvData = builder.CreateString(self.csvData)
+        if self.lattice is not None:
+            lattice = self.lattice.Pack(builder)
         CellPositionsStart(builder)
         CellPositionsAddEnabled(builder, self.enabled)
         if self.defaults is not None:
@@ -260,5 +284,7 @@ class CellPositionsT(object):
             CellPositionsAddFilename(builder, filename)
         if self.csvData is not None:
             CellPositionsAddCsvData(builder, csvData)
+        if self.lattice is not None:
+            CellPositionsAddLattice(builder, lattice)
         cellPositions = CellPositionsEnd(builder)
         return cellPositions

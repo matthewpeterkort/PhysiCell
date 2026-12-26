@@ -89,7 +89,11 @@ def explicit_model():
 
 
 def schema_witnesses():
-    return [ROOT / "examples/metabolism/model.yaml", *sorted((ROOT / "tests/fixtures/schema").glob("*.yaml"))]
+    return [
+        ROOT / "examples/metabolism/model.yaml",
+        ROOT / "examples/glioblastoma/model.yaml",
+        *sorted((ROOT / "tests/fixtures/schema").glob("*.yaml")),
+    ]
 
 
 def lifecycle_model():

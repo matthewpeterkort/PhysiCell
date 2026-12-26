@@ -8,7 +8,6 @@ import pytest
 from mechanism_cases import assert_column, assert_same_observations, frames
 from physicell import Snapshot
 
-from examples.metabolism.glucose_report import glucose_rows
 from tools.visualization.render_svg import render
 
 
@@ -157,8 +156,24 @@ class TestSnapshot:
                 self.field[:, 4] *= 1000
                 self.meta["fields"]["substrates"][0]["units"] = "uM"
 
-        rows = list(glucose_rows(self.root, center=(5, -5, 0), radius=12, uptake_only=True))
-        np.testing.assert_allclose(rows, [[0, 104, 1, 11, 26, 0], [5, 100, 1, 10, 25, 4]])
+        rows = {}
+        for name in ("initial", "output00000001", "final"):
+            frame = Snapshot(self.root / f"{name}.json")
+            units = frame.substrates[0].units
+            assert units in {"mM", "uM"}
+            glucose = frame.substrate("glucose") * (1 if units == "mM" else 0.001)
+            volumes = frame.fields()[:, 3] if schema == 1 else np.full(glucose.size, frame.mesh.voxel_volume)
+            amount = np.dot(glucose, volumes) / 1000  # mM × µm³ to fmol
+            rate = frame.cell_column("metabolic_uptake_glucose").sum()
+            # The first voxel is the core. Its two nearest neighbors form the rim.
+            rim = np.average(glucose[1:3], weights=volumes[1:3])
+            if name == "initial":
+                initial_amount = amount
+            row = [frame.simulation_time, amount, rate, glucose[0], rim, initial_amount - amount]
+            if frame.simulation_time in rows:
+                np.testing.assert_allclose(row, rows[frame.simulation_time])
+            rows[frame.simulation_time] = row
+        np.testing.assert_allclose(list(rows.values()), [[0, 104, 1, 11, 26, 0], [5, 100, 1, 10, 25, 4]])
 
     def check_cells(self):
         snapshot = self.snapshot()

@@ -154,7 +154,14 @@ Initial_Tissue configure_initial_tissue(const physicell_api::ModelT& root, std::
 	const auto& positions = or_empty(or_empty(root.initial_conditions).cell_positions);
 	if (positions.enabled.value_or(false))
 	{
-		if (positions.has_cells())
+		if (positions.lattice)
+		{
+			if (positions.has_cells() || positions.defaults || positions.has_type() || positions.has_folder() ||
+			    positions.has_filename() || positions.has_csv_data())
+				throw std::invalid_argument("A lattice cannot be combined with named cells or CSV settings");
+			tissue.named_cells = expand_lattice(*positions.lattice, or_empty(root.domain).use_2D.value_or(false));
+		}
+		else if (positions.has_cells())
 		{
 			if (positions.has_type() || positions.has_folder() || positions.has_filename() || positions.has_csv_data())
 				throw std::invalid_argument("Unexpected file setting in named cell_positions");

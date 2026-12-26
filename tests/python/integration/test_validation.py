@@ -10,13 +10,11 @@ import pytest
 import yaml
 from physicell import Model
 
-from examples.glioblastoma.prepare import INPUTS, prepare
 from tools.packaging.check_gpu_wheel import wheel_model
 
 ROOT = Path(__file__).resolve().parents[3]
 EXECUTABLE = ROOT / "project_gpu"
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
-GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 TUMOR_BIOLOGY = ROOT / "examples/tumor_biology/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
 MODELS = sorted(
@@ -123,12 +121,8 @@ def test_default_model_is_the_bundled_example():
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))
 def test_models(model, tmp_path):
-    cwd = ROOT
-    if model == GLIOBLASTOMA:
-        prepare(tmp_path / INPUTS)
-        cwd = tmp_path
     output = tmp_path / "unused"
-    result = validate("--validate", model, "--run-dir", output, "--snapshots", "on", cwd=cwd)
+    result = validate("--validate", model, "--run-dir", output, "--snapshots", "on")
     assert result.returncode == 0, result.stderr
     assert f"Validated {model}" in result.stdout
     assert not output.exists()

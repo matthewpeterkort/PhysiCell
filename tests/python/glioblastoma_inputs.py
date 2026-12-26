@@ -1,19 +1,54 @@
-"""Prepare the optional PBT025 reconstruction from the published Figure 2 JPEG."""
+"""Build synthetic and reconstructed inputs for the glioblastoma model."""
 
-import argparse
+import math
+import random
+from collections.abc import Sequence
 from hashlib import sha256
+from itertools import product
 from pathlib import Path
 
 import numpy as np
 from physicell import Model
 
-from examples.glioblastoma.prepare import prepare
+EXAMPLE = Path(__file__).resolve().parents[2] / "examples/glioblastoma"
 
-EXAMPLE = Path(__file__).resolve().parent
+
+def prepare(directory: Path, *, marker_map: Sequence[Sequence[float]] | None = None) -> None:
+    if marker_map is not None and (len(marker_map) != 8000 or any(len(row) != 3 for row in marker_map)):
+        raise ValueError("Expected 8,000 sites with EGFR, IL13 and HER2 values")
+    directory.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(17)
+    radius = (3 * 2494 / (4 * math.pi)) ** (1 / 3)
+
+    # Always consume the same draws so switching maps preserves oncoprotein and dose positions.
+    profiles = [tuple(rng.randint(0, 100) for _ in range(3)) for _ in range(100 * 80)]
+    if marker_map is not None:
+        profiles = marker_map
+    with (directory / "tumor.csv").open("w", encoding="ascii", newline="") as cells:
+        cells.write("x,y,z,type,custom:oncoprotein,custom:EGFR_antigen_level,"
+                    "custom:IL13_antigen_level,custom:HER2_antigen_level\n")
+        for layer in range(10):
+            for index, (egfr, il13, her2) in enumerate(profiles):
+                x = (index % 100 - 49.5) * 1.5 * radius
+                y = (index // 100 - 39.5) * 1.5 * radius
+                z = (layer - 4.5) * 1.5 * radius
+                oncoprotein = max(0, rng.gauss(1, 0.25))
+                cells.write(f"{x:.8f},{y:.8f},{z:.8f},cancer cell,{oncoprotein:.9f},{egfr},{il13},{her2}\n")
+
+    # Occupy 300 distinct sites near the center and mix the three CAR types.
+    sites = sorted((x*x + y*y + z*z, x, y, z) for x, y, z in product(range(-5, 6), repeat=3))[:300]
+    rng.shuffle(sites)
+    with (directory / "dose.csv").open("w", encoding="ascii", newline="") as dose:
+        dose.write("x,y,z,type\n")
+        for index, (_, x, y, z) in enumerate(sites):
+            target = ("IL13", "EGFR", "HER2")[index // 100]
+            dose.write(f"{x * 9},{y * 9},{z * 9},immune cell {target}\n")
+
+
 CUTOFF = np.array([45, 55, 40])
 
 # A row gives a common threshold, the number positive for any marker, and the
-# counts for EGFR, IL13 and HER2. See README.md for the workbook and derivation.
+# counts for EGFR, IL13 and HER2. See examples/glioblastoma/README.md for the workbook and derivation.
 COUNTS = np.array(
     [
         [40, 4231, 3027, 3911, 2960],
@@ -135,20 +170,3 @@ def write_model(directory: Path, levels: np.ndarray, schedule: str, seed: int) -
             dose.write_text("\n".join([header, *group]) + "\n")
             model.settings["cell_insertions"].append({"time": minute, "positions": str(dose)})
     (directory / "model.yaml").write_text(model.to_yaml())
-
-
-if __name__ == "__main__":
-    from PIL import Image
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("figure", type=Path)
-    parser.add_argument(
-        "--schedule", choices=("simultaneous", "sequential", "shuffled"), default="simultaneous"
-    )
-    parser.add_argument("--seed", type=int, default=17)
-    args = parser.parse_args()
-    with Image.open(args.figure) as image:
-        levels = estimate_levels(marker_presence(np.asarray(image.convert("RGB"))))
-    directory = Path("output/glioblastoma/pbt025") / f"{args.schedule}-{args.seed}"
-    write_model(directory, levels, args.schedule, args.seed)
-    print(directory / "model.yaml")

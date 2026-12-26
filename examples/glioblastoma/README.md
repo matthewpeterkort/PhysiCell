@@ -1,10 +1,8 @@
 # Glioblastoma and CAR T cells in 3D
 
-The current YAML uses built-in attacks and illustrative damage and oxygen rules. The notebook and measurements below describe the retired compiled extension. See the [migration notes](../../docs/user-guide.md#migrate-compiled-model-extensions).
+The current YAML uses built-in attacks and illustrative damage and oxygen rules. The measurements below describe the retired compiled extension. See the [migration notes](../../docs/user-guide.md#migrate-compiled-model-extensions).
 
-[Open the executed notebook](glioblastoma.ipynb) to compare two CAR T-cell schedules over 21 simulated days. You can [rerun the analysis](#rerun-the-analysis) on a laptop using the saved trials.
-
-[![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](glioblastoma.ipynb)
+[![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](results/pbt025-day21.png)
 
 **Day 21, simultaneous dosing, seed 17, 21.5 µm spring break distance.** The left panel shows all 66,421 cell centers in the reconstructed PBT025 tissue. The right panel looks down through the central 40 µm. Teal marks live marker-positive tissue, gray marker-negative tissue, gold dying tissue and red CAR T cells. [Explore the 3D data](#inspect-the-tissue-in-3d).
 
@@ -20,11 +18,11 @@ Each percentage is the mean reduction in marker-positive cells at day 21 across 
 | Groups on days 0, 7 and 14 | 23.3% | 25.35% | 315.78 s |
 | Day 0 with the same marker profiles shuffled across sites | — | 16.17% | 331.16 s |
 
-Shuffling the same marker profiles across sites lowered removal in every pair, by 20.67 percentage points on average. The [generator](pbt025.py) estimates marker strengths using the authors' threshold data. Their original continuous values and exact injection sites remain unknown. See the [validation guide](../../docs/glioblastoma-validation.md) for the counts, the two-hour CPU and CUDA comparison, and the remaining uncertainties.
+Shuffling the same marker profiles across sites lowered removal in every pair, by 20.67 percentage points on average. The [generator](../../tests/python/glioblastoma_inputs.py) estimates marker strengths using the authors' threshold data. Their original continuous values and exact injection sites remain unknown. See the [validation guide](../../docs/glioblastoma-validation.md) for the counts, the two-hour CPU and CUDA comparison, and the remaining uncertainties.
 
 ### Default synthetic benchmark
 
-The [default input generator](prepare.py) assigns random marker profiles to 8,000 sites and repeats the layer ten times. The current [demo model](model.yaml) breaks existing springs at 21.5 µm and allows new attachments within 18 µm. The 21.5 µm default rounds the cutoff measured in a CPU reconstruction. The paper's original run cutoff is unknown. The projections below use the current default. The recorded performance measurements used the same inputs with the earlier 18 µm spring break distance. [Cutoff comparison](../../docs/glioblastoma-validation.md#cpu-and-cuda-checks)
+The [default input generator](../../tests/python/glioblastoma_inputs.py) assigns random marker profiles to 8,000 sites and repeats the layer ten times. The current [demo model](model.yaml) breaks existing springs at 21.5 µm and allows new attachments within 18 µm. The 21.5 µm default rounds the cutoff measured in a CPU reconstruction. The paper's original run cutoff is unknown. The projections below use the current default. The recorded performance measurements used the same inputs with the earlier 18 µm spring break distance. [Cutoff comparison](../../docs/glioblastoma-validation.md#cpu-and-cuda-checks)
 
 ![Tumor density and CAR T-cell positions in the synthetic tissue on days 1, 7 and 21](results/tissue.png)
 
@@ -73,41 +71,15 @@ The 21-day synthetic A100 run used seed 17. Its 23 snapshot sets include the ini
 
 ### Where the A100 spent time
 
-In a separate one-hour trace with output disabled, Nsight Systems recorded 60,055 kernel launches. Mechanics used 42.4% of summed kernel time and the three diffusion sweeps used 26.9%. Secretion and uptake used 7.3%, fixed field boundaries 8.5% and the three CAR T contact passes 3.2%. Ordered mechanics and the oxygen rule also contribute to this model's cost. The [notebook](glioblastoma.ipynb) breaks out the remaining work. Process timings above come from untraced runs.
-
-## Rerun the analysis
-
-From the repository root, create the environment if needed and open the notebook. The notebook extra includes PyVista.
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[notebook]'
-.venv/bin/python -m jupyterlab examples/glioblastoma/glioblastoma.ipynb
-```
-
-The notebook reads the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz), [PBT025 trials](results/pbt025.csv), [3D frame](results/pbt025-day21.vtp) and [measurements](results/measurements.json). The measurements include the [build hash](../../docs/CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials. The plots run without CUDA or network access.
+In a separate one-hour trace with output disabled, Nsight Systems recorded 60,055 kernel launches. Mechanics used 42.4% of summed kernel time and the three diffusion sweeps used 26.9%. Secretion and uptake used 7.3%, fixed field boundaries 8.5% and the three CAR T contact passes 3.2%. Ordered mechanics and the oxygen rule also contribute to this model's cost. Process timings above come from untraced runs.
 
 ## Inspect the tissue in 3D
 
-From the repository root, install the visualization extra and launch the [desktop viewer](view.py) in a local graphical session. The viewer opens the bundled day-21 frame without Jupyter, CUDA or a new simulation. If you already have `.venv`, start with the install command.
+Open the [day-21 point cloud](results/pbt025-day21.vtp) in ParaView or follow the [PyVista instructions](../../docs/user-guide.md#inspect-a-snapshot-in-3d). The [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz) and [trial results](results/pbt025.csv) are available without running the model.
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[viz]'
-.venv/bin/python examples/glioblastoma/view.py
-```
+The point cloud contains the scheduled day-21 cell positions, radii, IDs, types, death flags and a derived marker flag from a simultaneous seed-17 run on one A40 at 21.5 µm. It retains 23,231 of 37,110 marker-positive cells, including those awaiting removal (37.40% removed). The central view selects the 950 cells with centers inside a 480 × 320 × 40 µm box. The white regions show gaps between visible cells in that selection.
 
-- Switch between **Full tissue** and **Central slab**. Add `--slab` to open directly on the slab.
-- Check any combination of populations. The sidebar shows each population's count in the active view and how many cells are visible. Selections carry over between tabs. Add `--color-by cell_type` to group all tissue together while keeping the CAR T types separate.
-- Right-click a cell to inspect its ID, type, coordinates, radius, death flag, and tumor marker status where available. Left-drag to rotate, scroll to zoom, and Shift + left-drag to pan. Press `r` to reset the camera or `q` to close.
-
-Pass a different exported frame as a positional argument, for example `.venv/bin/python examples/glioblastoma/view.py day21.vtp`.
-
-In the notebook, find **What does the reconstructed tissue look like in 3D?** Set `interactive = True` and rerun that cell to rotate and zoom in Jupyter. GitHub displays the saved camera views. You can also open the [VTK point cloud](results/pbt025-day21.vtp) directly in ParaView.
-
-The file contains the scheduled day-21 cell positions, radii, IDs, types, death flags and a derived marker flag from a simultaneous seed-17 run on one A40 at 21.5 µm. It retains 23,231 of 37,110 marker-positive cells, including those awaiting removal (37.40% removed). The central view selects the 950 cells with centers inside a 480 × 320 × 40 µm box. The white regions show gaps between visible cells in that selection.
-
-To export your own frame after [running the reconstruction](#reconstruct-the-mixed-tissue), use the [PyVista extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d) or the notebook environment. Replace the manifest path with the frame you want to inspect.
+To export your own frame after [running the reconstruction](#reconstruct-the-mixed-tissue), use the [PyVista extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d). Replace the manifest path with the frame you want to inspect.
 
 ```python
 from physicell import Snapshot
@@ -126,24 +98,24 @@ cells.save("day21.vtp")
 
 ## Rerun the simulation
 
+The [model](model.yaml) generates a 100 × 80 × 10 slab. Its spacing is 1.5 times the radius of a sphere of volume 2,494 µm³. Each x,y column shares three independent integer marker levels from 0 through 100. Each cell draws its own oncoprotein level from a Gaussian with mean 1 and standard deviation 0.25, clipped at zero. The time-zero dose shuffles the 300 nearest sites on a 9 µm grid and assigns 100 to each CAR type.
+
+The two lattices use independent seed-17 generators. The archived CSV generator used a single Python random stream and rounded coordinates to eight decimal places. The site geometry and sampling laws carry over. Individual draws and CAR assignments differ. The [reconstruction helper](../../tests/python/glioblastoma_inputs.py) retains the archived CSV procedure.
+
 These commands run the synthetic benchmark. To compare schedules, build the executable and follow [Reconstruct the mixed tissue](#reconstruct-the-mixed-tissue).
 
-From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. Install the Python package for the [snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields). For the A40 build, use `sm_86` in place of `sm_80`.
+From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. The YAML includes the initial tissue and scheduled dose. For the A40 build, use `sm_86` in place of `sm_80`.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e .
 make -j8 PRECISION=fp32 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"
-.venv/bin/python examples/glioblastoma/prepare.py
 ./project_gpu --validate examples/glioblastoma/model.yaml
 ./project_gpu examples/glioblastoma/model.yaml --gpus 1 --capacity 100000 \
     --snapshots on --snapshot-format legacy --run-dir output/glioblastoma/run
-.venv/bin/python examples/glioblastoma/summarize.py output/glioblastoma/run output/glioblastoma/analysis
 ```
 
-The [summarizer](summarize.py) writes `daily.csv` and `maps.npz` for the synthetic run. It counts all tissue rows and expects all 300 CAR T cells after day 0. For either PBT025 schedule, use the [marker-positive counter](#count-marker-positive-cells) below.
+For either PBT025 schedule, use the [marker-positive counter](#count-marker-positive-cells) below.
 
-On [ARC](../../docs/arc.md), generate the inputs first. Replace the local build and simulation commands with the following submission. The launcher prints the output directory.
+On [ARC](../../docs/arc.md), replace the local build and simulation commands with the following submission. The launcher prints the output directory.
 
 ```sh
 sbatch --partition=a100 --gpus=a100:1 --time=00:20:00 --cpus-per-task=8 \
@@ -157,7 +129,7 @@ For the separate fixed-seed output comparison, use seed 17, the same one-hour ho
 
 ## Reconstruct the mixed tissue
 
-Build `project_gpu` as described [above](#rerun-the-simulation). The optional [PBT025 generator](pbt025.py) reads the upper-left panel of [Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2) from a local copy of the [version 1 article PDF](https://pmc-oa-opendata.s3.amazonaws.com/PMC12873299.1/PMC12873299.1.pdf). From the repository root, use Poppler's `pdfimages` to extract the original JPEG. The generator verifies the marker layout and writes a separate model under `output/glioblastoma/pbt025`.
+Build `project_gpu` as described [above](#rerun-the-simulation). The optional [PBT025 generator](../../tests/python/glioblastoma_inputs.py) reads the upper-left panel of [Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2) from a local copy of the [version 1 article PDF](https://pmc-oa-opendata.s3.amazonaws.com/PMC12873299.1/PMC12873299.1.pdf). From the repository root, use Poppler's `pdfimages` to extract the original JPEG. The generator verifies the marker layout and writes a separate model under `output/glioblastoma/pbt025`.
 
 ```sh
 python3 -m venv .venv
@@ -166,9 +138,18 @@ mkdir -p output/glioblastoma
 pdfimages -f 3 -l 3 -j PMC12873299.1.pdf output/glioblastoma/fig
 schedule=simultaneous
 seed=17
-.venv/bin/python -m examples.glioblastoma.pbt025 output/glioblastoma/fig-000.jpg \
-    --schedule "$schedule" --seed "$seed"
 case_dir="output/glioblastoma/pbt025/$schedule-$seed"
+.venv/bin/python - "$case_dir" "$schedule" "$seed" <<'PYTHON'
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from tests.python.glioblastoma_inputs import estimate_levels, marker_presence, write_model
+
+with Image.open("output/glioblastoma/fig-000.jpg") as image:
+    levels = estimate_levels(marker_presence(np.asarray(image.convert("RGB"))))
+write_model(Path(sys.argv[1]), levels, sys.argv[2], int(sys.argv[3]))
+PYTHON
 ./project_gpu --validate "$case_dir/model.yaml"
 ./project_gpu "$case_dir/model.yaml" --gpus 1 --capacity 100000 \
     --snapshots on --snapshot-format legacy --run-dir "$case_dir/run"

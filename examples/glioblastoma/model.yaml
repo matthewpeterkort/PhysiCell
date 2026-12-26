@@ -8,7 +8,6 @@ cell_rules:
     csv_data: |
       cancer cell,oxygen,decreases,necrosis,0,5,4,0
       cancer cell,damage,increases,apoptosis,0.1,1,4,0
-# Generate the input CSVs with examples/glioblastoma/prepare.py from the repository root.
 domain:
   x_min: -900
   x_max: 900
@@ -205,6 +204,29 @@ cell_definitions:
 user_parameters:
   number_of_cells: {type: int, value: 0}
 initial_conditions:
-  cell_positions: {enabled: true, type: csv, folder: output/glioblastoma/input, filename: tumor.csv}
+  cell_positions:
+    enabled: true
+    lattice:
+      cell_type: cancer cell
+      counts: [100, 80, 10]
+      origin_um: [-624.6437581856015, -498.453099966288, -56.78579619869104]
+      spacing_um: [12.619065821931343, 12.619065821931343, 12.619065821931343]
+      seed: 17
+      custom_data:
+        - {name: EGFR_antigen_level, share_z: true, uniform_integer: {min: 0, max: 100}}
+        - {name: IL13_antigen_level, share_z: true, uniform_integer: {min: 0, max: 100}}
+        - {name: HER2_antigen_level, share_z: true, uniform_integer: {min: 0, max: 100}}
+        - {name: oncoprotein, gaussian: {mean: 1, sigma: 0.25, floor: 0}}
 cell_insertions:
-  - {time: 0, positions: output/glioblastoma/input/dose.csv}
+  - time: 0
+    lattice:
+      counts: [11, 11, 11]
+      origin_um: [-45, -45, -45]
+      spacing_um: [9, 9, 9]
+      nearest_center: true
+      shuffle: true
+      seed: 17
+      groups:
+        - {cell_type: immune cell IL13, count: 100}
+        - {cell_type: immune cell EGFR, count: 100}
+        - {cell_type: immune cell HER2, count: 100}

@@ -5,14 +5,20 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
+import physicell_api as api
 import pytest
 import yaml
+from glioblastoma_inputs import (
+    COUNTS,
+    CUTOFF,
+    EXAMPLE,
+    estimate_levels,
+    marker_presence,
+    prepare,
+    write_model,
+)
 from physicell import Model
 
-from examples.glioblastoma.pbt025 import COUNTS, CUTOFF, estimate_levels, marker_presence, write_model
-from examples.glioblastoma.prepare import prepare
-
-EXAMPLE = Path(__file__).resolve().parents[3] / "examples/glioblastoma"
 RESULTS = EXAMPLE / "results"
 
 
@@ -22,6 +28,20 @@ def test_seed_and_dose_inputs_match_archived_run(tmp_path):
     prepare(tmp_path)
     for path in (tmp_path / "tumor.csv", tmp_path / "dose.csv"):
         assert sha256(path.read_bytes()).hexdigest() == hashes[path.name]
+
+
+def test_demo_lattices_round_trip():
+    model = Model.from_yaml(EXAMPLE / "model.yaml")
+    restored = Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes()))
+    tissue = restored.to_object().initialConditions.cellPositions.lattice
+    assert list(tissue.counts) == [100, 80, 10]
+    assert tissue.seed == 17
+    assert [field.shareZ for field in tissue.customData] == [True, True, True, None]
+    [dose] = restored.to_object().cellInsertions
+    assert dose.time == 0
+    assert [(group.cellType.decode(), group.count) for group in dose.lattice.groups] == [
+        (f"immune cell {name}", 100) for name in ("IL13", "EGFR", "HER2")
+    ]
 
 
 def test_demo_uses_builtin_attacks_and_damage_rules():

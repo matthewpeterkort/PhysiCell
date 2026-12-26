@@ -5,6 +5,7 @@
 
 #include <map>
 #include <charconv>
+#include <concepts>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -162,6 +163,15 @@ private:
             throw std::invalid_argument(location(node.start_mark) + ": expected a finite number for " + std::string(key));
     }
 
+    void read(const yaml_node_t& node, std::integral auto& number, std::string_view key)
+    {
+        const auto text = scalar(node);
+        const auto end = text.data() + text.size();
+        const auto result = std::from_chars(text.data(), end, number);
+        if (result.ec != std::errc{} || result.ptr != end)
+            throw std::invalid_argument(location(node.start_mark) + ": expected an integer for " + std::string(key));
+    }
+
     template<class T>
     void read(const yaml_node_t& node, std::optional<T>& field, std::string_view key)
     {
@@ -171,13 +181,6 @@ private:
             if (text == "true" || text == "True" || text == "TRUE") field = true;
             else if (text == "false" || text == "False" || text == "FALSE") field = false;
             else throw std::invalid_argument(location(node.start_mark) + ": expected true or false for " + std::string(key));
-        }
-        else if constexpr (std::is_integral_v<T>)
-        {
-            const auto end = text.data() + text.size();
-            const auto result = std::from_chars(text.data(), end, field.emplace());
-            if (result.ec != std::errc{} || result.ptr != end)
-                throw std::invalid_argument(location(node.start_mark) + ": expected an integer for " + std::string(key));
         }
         else read(node, field.emplace(), key);
     }
