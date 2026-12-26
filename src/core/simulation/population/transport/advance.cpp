@@ -107,7 +107,7 @@ static void update_biosynthesis(const ExecutionSpace& space, std::size_t work, u
     });
 }
 
-void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inputs)
+transported_population advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inputs)
 {
     auto& field = p.execution.field;
     enqueue_LOD(&field, fixed_face_finalization::after_exchange);
@@ -197,5 +197,6 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
             update_hypoxia(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
                            field.concentrations.data(), field.p.nv, diffusion_dt);
         });
+    return {p, diffusion_dt};
 }
 } // namespace BioFVM

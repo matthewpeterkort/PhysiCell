@@ -164,8 +164,10 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
 }
 }
 
-void advance_intracellular_chemistry(gpu_resident_cells& p, real dt, double time)
+void advance_intracellular_chemistry(transported_population step, double time)
 {
+    auto& p = step.population;
+    const real dt = step.dt;
     const auto view = p.view;
     if (!view.chemistry)
         return;

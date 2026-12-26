@@ -100,7 +100,13 @@ struct resident_view
         return cache.offsets ? cache.resolve(cells[slot].type, {resident_behavior::max_attachments, 0},
                                              rule_state.rates_at(slot), base) : base;
     }
+
+  private:
+    friend class prepared_columns;
+    resident_view& operator=(const resident_view&) = default;
 };
+
+static_assert(std::is_trivially_copyable_v<resident_view> && !std::is_copy_assignable_v<resident_view>);
 
 static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {
@@ -118,6 +124,8 @@ struct gpu_resident_cells
 {
     explicit gpu_resident_cells(gpu_field& source);
     ~gpu_resident_cells();
+    gpu_resident_cells(const gpu_resident_cells&) = delete;
+    gpu_resident_cells& operator=(const gpu_resident_cells&) = delete;
 
     population_execution execution;
     population_clocks clocks;

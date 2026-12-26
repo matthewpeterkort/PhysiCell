@@ -80,7 +80,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     return {static_cast<cell_slot>(count), capacity, spring_degree, linked_mechanics, automatic_springs};
 }
 
-static resident_view initialize_columns(gpu_resident_cells& p, const Population_Setup& initial,
+[[nodiscard]] static prepared_columns initialize_columns(gpu_resident_cells& p, const Population_Setup& initial,
                                         const population_plan& plan, std::span<const resident_type> types,
                                         const column_requirements& needs)
 {
@@ -95,10 +95,8 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .runtime = p.execution.control.bind(plan.count, plan.capacity, initial.seed, p.execution.field.devices.multiple()),
         .cycle = p.cycle.bind(initial, types)
     };
-    prepare_columns(p, view, initial, needs, {plan.spring_degree, plan.automatic_springs, initial.attacks_enabled});
-    if (!initial.locations.empty())
-        view.kinematics.import_locations(initial.locations, upload_bytes);
-    return view;
+    return prepared_columns::prepare_columns(p, view, initial, needs,
+                                             {plan.spring_degree, plan.automatic_springs, initial.attacks_enabled});
 }
 
 static void reserve_hybrid_scratch(gpu_resident_cells& p, const Population_Setup& initial)
@@ -136,7 +134,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
 
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
-    p.view = initialize_columns(p, initial, plan, types, needs);
+    initialize_columns(p, initial, plan, types, needs).publish();
     std::vector<resident_seed> seeds_by_type;
     seeds_by_type.reserve(initial.seed_types.size());
     for (const auto& cell : initial.seed_types)

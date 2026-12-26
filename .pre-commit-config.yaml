@@ -15,6 +15,6 @@ repos:
       - id: markdown-links
         name: Check document links and benchmark citations
         language: system
-        entry: python3 scripts/check_links.py
+        entry: make check-links
         pass_filenames: false
         always_run: true

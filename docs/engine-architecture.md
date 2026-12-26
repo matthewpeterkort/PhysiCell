@@ -185,7 +185,7 @@ The table below connects each configuration reader and packing step to its cell-
 
 ## Kokkos source layout
 
-[Simulation code](../src/core/simulation) owns cell behavior, field calculations and the order of a timestep. Device passes call Kokkos directly. Make assigns host model preparation and device passes to separate source lists. [GPU infrastructure](../src/core/gpu) owns execution spaces, transfers and peer coordination. Code in `src/core/gpu` must compile without simulation headers. The [boundary tests](../tests/python/tools/test_gpu_boundaries.py) check includes and vendor-specific operations in CI.
+[Simulation code](../src/core/simulation) owns cell behavior, field calculations and the order of a timestep. Device passes call Kokkos directly. Make assigns host model preparation and device passes to separate source lists. [GPU infrastructure](../src/core/gpu) owns execution spaces, transfers and peer coordination. Code in `src/core/gpu` must compile without simulation headers. The [native boundary checks](../tools/architecture/boundaries.h) check includes and vendor-specific operations in CI.
 
 - [Spatial algorithms](../src/core/simulation/spatial) choose the voxel partitions and which cell properties to send to each GPU. [Row exchange](../src/core/simulation/spatial/row_exchange.h) packs those properties. [Device dispatch](../src/core/gpu/multi_gpu/device_group.h) only needs the work range and participating devices.
 - The [build](../Makefile) selects one native backend, [CUDA](../src/core/gpu/cuda) or [SYCL](../src/core/gpu/sycl). Both compile the same simulation sources. Each implements its own queue events, stable sorting, system-scope atomics and virtual memory operations.
@@ -304,6 +304,8 @@ This changes earlier mixed runs where enabling synthesis or counting redistribut
 
 ### Extending the contracts
 
+The [native checker](../tools/architecture/check.cpp) reads source tokens and include paths without expanding macros or loading a GPU SDK. It checks local alias chains and named call sites. It cannot infer arbitrary pointer provenance across functions. Keep write access private and use the [C++20 contracts](../src/core/simulation/contracts) for type, layout and ownership guarantees. Only `prepared_columns` can assign the complete resident view after binding and importing locations. The compiler rejects duplicate chemistry members and duplicate observation families.
+
 Run `make check-boundaries` when adding a system. It checks the package structure, runs both schema readers and verifies that pytest collects both paths for model validation. Run `make check-native-contracts` with the native toolchain to execute those validation cases. CI also checks source registration with `make check-includes BACKEND=sycl`.
 
 | Rule | What to do |
@@ -404,7 +406,7 @@ The reaction tables use `ParameterBinding`. The removal ledger uses `AccountingB
 
 At division, partition pools before computing the lesion carrier shares. Pass the mitotic partition to replication and use the same orientation draw for DNA damage, forks and lesions. Genome retention after failed division resets replication progress and roundoff while preserving the current lifetime. Replication roundoff precedes pool amounts in the archive.
 
-Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/model/producers.h). PC203 checks only the shared scheduler order. Exercise allocation and release amounts in mechanism tests.
+Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/model/producers.h). Transport returns a move-only result carrying the population and timestep into chemistry. PC203 also checks the number, location and order of calls in each shared scheduler. Exercise allocation and release amounts in mechanism tests.
 
 The state checker evaluates every occurrence directly from the working tree. PC601 rejects the retired exception file regardless of its contents or Git history.
 
