@@ -185,7 +185,7 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
                         (cell.death >= 0 && phases[cell.phase].entry == resident_entry::lysis);
                     if (!triggered)
                         continue;
-                    const auto before = chemistry.removed ? pools.row(slot)[substrate] : real(0);
+                    const auto before = chemistry.persistent.removal_ledger.enabled() ? pools.row(slot)[substrate] : real(0);
                     const auto mobilized = pools.release(slot, cell.type, substrate);
                     if (mobilized > 0)
                         chemistry.record_membrane_loss(substrate, before - mobilized);

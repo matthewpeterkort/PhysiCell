@@ -52,6 +52,35 @@ CHEMISTRY_SITES = {operation: "simulation/" + path
                    for path, operations in CHEMISTRY_CALLS.items() for operation in operations}
 
 
+# Additional operations belong to a specific coordinator method. Raw rows and
+# calls through unrelated owners remain forbidden in shared phases.
+CHEMISTRY_OPERATIONS = {
+    ("reaction_tables", "type_profiles"): "profiles",
+    ("reaction_tables", "species_at"): "pool",
+    ("pools", "internal"): "internal",
+    ("mitosis", "target"): "round_parameters",
+    ("mitosis", "enter"): "enter_phase",
+    ("replication", "enter"): "enter_phase",
+    ("checkpoints", "reset"): "reset_checkpoint",
+    ("replication", "stop"): "stop_cycle",
+    ("checkpoints", "stop"): "stop_cycle",
+    ("replication", "checkpoint_error"): "checkpoint",
+    ("removal_ledger", "inventory"): "record_removal",
+}
+
+
+def chemistry_operation(name, function, member, operation):
+    if operation in {"enabled", "columns"}:
+        return function in {"round_parameters", "reset_checkpoint", "record_membrane_loss",
+                            "capture_cargo", "prepare_columns", "chemistry"}
+    if name == "simulation/population/lifecycle/division/daughter.h":
+        return (function, member, operation) == ("resident_divide_cell", "mitosis", "update_nuclei")
+    if name != "simulation/intracellular/state/resident.h":
+        return False
+    if (member, operation) == ("removal_ledger", "cumulative"):
+        return function in {"record_membrane_loss", "record_removal"}
+    return CHEMISTRY_OPERATIONS.get((member, operation)) == function
+
 
 def diagnostic(path, line, rule, message):
     return f"{path}:{line}: {rule} {message}\nFix: {FIX[rule]}"
@@ -310,6 +339,8 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
                 if operation in CHEMISTRY_SITES:
                     if name != CHEMISTRY_SITES[operation]:
                         yield site(i, "PC402", f"misplaced {word}.{operation}")
+                elif t[i + 3] == "(" and chemistry_operation(name, next(filter(None, reversed(stack)), ""), word, operation):
+                    pass
                 elif ("/lifecycle/" in name or "/output/" in name
                       or name.endswith(("/cycle/type_change.h", "/storage/column_setup.h", "/state/resident.h"))):
                     yield site(i, "PC402", f"direct {word} storage access via {operation}")
@@ -549,6 +580,13 @@ def check_wiring(root, owners=(), discovered=None):
         body = records.get(kind, "")
         if not body:
             yield diagnostic(path / "intracellular/state/owners.h", 1, "PC401", f"undefined chemistry owner {member}")
+        if kind in {"resident_reaction_tables", "resident_removal_ledger"}:
+            binding_kind = "Parameter" if kind == "resident_reaction_tables" else "Accounting"
+            if not re.search(rf"static_assert\s*\(\s*{binding_kind}Binding\s*<\s*{member}_binding\b", setup_body):
+                yield diagnostic(setup.relative_to(root), 1, "PC402", f"verify binding for {member}")
+            required = {"bind"} if kind == "resident_reaction_tables" else {"bind", "checkpoint", "capture"}
+            yield from delegations(root, member, CHEMISTRY_CALLS, persistent=True, omitted=CHEMISTRY_SITES.keys() - required)
+            continue
         for flag in ("changes_type", "retains_genome"):
             if not re.search(rf"\b{flag}\s*=\s*(true|false)\s*;", body):
                 yield diagnostic(path / "intracellular/state/owners.h", 1, "PC402", f"declare {member}.{flag}")
@@ -561,13 +599,29 @@ def check_wiring(root, owners=(), discovered=None):
                     or re.search(rf"\b{member}_storage\b", records.get("gpu_resident_cells", ""))):
                 yield diagnostic(setup.relative_to(root), 1, "PC401", f"{member} column binding duplicates parameter storage")
         omitted = set()
+        if re.search(r"\btagged_format\s*=\s*false\s*;", body):
+            omitted.add("check_format")
         if re.search(r"\bchanges_type\s*=\s*false\s*;", body):
             omitted.add("change_type")
         if re.search(r"\bretains_genome\s*=\s*false\s*;", body):
             omitted.add("retain_genome")
         yield from delegations(root, member, CHEMISTRY_CALLS, persistent=True, omitted=omitted)
+        transitions = tuple(op for owner, op in CHEMISTRY_OPERATIONS if owner == member)
+        if transitions:
+            yield from delegations(root, member, {"intracellular/state/resident.h": transitions}, persistent=True)
+        if kind == "resident_mitosis":
+            yield from delegations(root, member, {"population/lifecycle/division/daughter.h": ("update_nuclei",)}, persistent=True)
     verified = verified_methods(root, records, members)
     for member in owners:
+        if members.get(member) == "resident_chemistry":
+            if not chemistry or not re.search(r"\bchemistry_state\s+persistent\b", records.get("resident_chemistry", "")):
+                yield diagnostic(path / "intracellular/state/resident.h", 1, "PC401", "missing chemistry inventory")
+            yield from delegations(root, member, {
+                "population/storage/columns.h": ("seed",),
+                "population/lifecycle/division/daughter.h": ("divide",),
+                "population/lifecycle/removal/relocate.h": ("relocate",),
+            })
+            continue
         if re.search(rf"static_assert\s*\(\s*ParameterBinding\s*<\s*{member}_binding\b", setup_body):
             yield from delegations(root, member, {"population/storage/column_setup.h": ("bind",)})
             continue
@@ -599,6 +653,8 @@ def delegations(root, member, calls, persistent=False, omitted=()):
         for operation in operations:
             expected = int(operation not in omitted and not name.endswith("/seeding/initialize.cpp"))
             function = "chemistry" if operation == "check_format" else FUNCTIONS.get(name, operation)
+            if persistent:
+                function = CHEMISTRY_OPERATIONS.get((member, operation), function)
             target = rf"{prefix}{member}\s*"
             pattern = rf"{target}\.\s*(?:{operation})\s*\("
             if operation in {"allocate", "bind"}:

@@ -104,37 +104,12 @@ class Checkpoint_Columns
 
     void removals(double* totals, unsigned int width)
     {
-        if constexpr (sizeof(real) == sizeof(float))
-        {
-            // Old FP32 checkpoints start with an aligned column length. The
-            // odd tag distinguishes new double totals without changing FP64.
-            constexpr std::uint32_t tag = 0x524d5601;
-            if (archive.loading() && !archive.next_is(tag))
-            {
-                archive.expect<std::uint64_t>(sizeof(float) * width, "legacy removal totals");
-                std::vector<float> previous(width);
-                archive.transfer(std::as_writable_bytes(std::span(previous)));
-                const std::vector<double> converted(previous.begin(), previous.end());
-                upload_bytes(totals, converted.data(), width * sizeof(double));
-                return;
-            }
-            archive.expect(tag, "removal totals format");
-        }
-        column(totals, width);
+        resident_removal_ledger::transfer(archive, *this, totals, width, upload_bytes);
     }
 
     void replication_error(replication_roundoff* state, cell_slot rows)
     {
-        // The older stream starts here with an aligned column byte count.
-        // An odd tag cannot be mistaken for its low word.
-        constexpr std::uint32_t tag = 0x524e4401;
-        if (archive.loading() && !archive.next_is(tag))
-        {
-            if (rows) fill_bytes(state, 0, sizeof(*state) * rows);
-            return;
-        }
-        archive.expect(tag, "replication roundoff format");
-        column(state, rows);
+        resident_replication::replication_error(archive, *this, state, rows, fill_bytes);
     }
 
     void plate(plate_attachment* state, cell_slot rows)
@@ -160,10 +135,10 @@ class Checkpoint_Columns
 
     void chemistry(const resident_chemistry& state, cell_slot rows)
     {
-        if (state.forks || state.apoptosis || state.membrane_contacts)
+        if (state.forks || state.persistent.apoptosis.enabled() || state.persistent.membrane_contacts.enabled())
             archive.expect<std::uint32_t>(0x43484d31, "molecular lifetime format");
         state.persistent.protein_synthesis.check_format(archive);
-        if (state.mitosis) archive.expect<std::uint32_t>(0x4d495401, "mitotic progression format");
+        state.persistent.mitosis.check_format(archive);
         if (state.labels) archive.expect<std::uint32_t>(0x4c424c31, "labels format");
         if (state.response) archive.expect<std::uint32_t>(0x46525303, "response format");
         if (state.handoff) archive.expect<std::uint32_t>(0x484f4601, "fork handoff format");
@@ -171,17 +146,9 @@ class Checkpoint_Columns
             archive.expect<std::uint32_t>(0x444f5231, "dormant origin format");
         if (state.fork_recovery)
             archive.expect<std::uint32_t>(0x46524b32, "fork recovery format");
-        if (state.lesion_width)
-        {
-            archive.expect<std::uint32_t>(0x4c455302, "lesion class format");
-            archive.expect<std::uint32_t>(state.lesion_width, "lesion columns");
-        }
+        state.persistent.lesions.check_format(archive);
         state.persistent.chromatin.check_format(archive);
-        if (state.variation_width)
-        {
-            archive.expect<std::uint32_t>(0x50565231, "production variation format");
-            archive.expect<std::uint32_t>(state.variation_width, "production variation columns");
-        }
+        state.persistent.production_variation.check_format(archive);
         state.checkpoint(*this, rows);
     }
 

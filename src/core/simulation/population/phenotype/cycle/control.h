@@ -10,12 +10,12 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
     const resident_chemistry& chemistry, cell_slot slot, unsigned int type, unsigned int phase, real volume, real nuclear)
 {
     live_cycle_control control;
-    if (chemistry.checkpoints)
+    if (chemistry.persistent.checkpoints.enabled())
     {
-        const auto& gate = chemistry.profiles[type].checkpoint;
+        const auto& gate = chemistry.profiles()[type].checkpoint;
         if (phase == gate.phase)
         {
-            const auto decision = chemistry.checkpoints[slot].observe(
+            const auto decision = chemistry.persistent.checkpoints.at(slot).observe(
                 gate, chemistry.internal(slot, gate.activity_column), volume, nuclear);
             if (decision == entry_decision::wait)
                 control.blocked_link = gate.link;
@@ -23,12 +23,12 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
                 control.committed_link = gate.link;
         }
     }
-    if (chemistry.replication)
+    if (chemistry.persistent.replication.enabled())
     {
-        const auto& profile = chemistry.profiles[type];
+        const auto& profile = chemistry.profiles()[type];
         const auto replication = chemistry.round_parameters(slot, profile);
-        auto& state = chemistry.replication[slot];
-        const auto& origins = chemistry.profiles[type].forks;
+        auto& state = chemistry.persistent.replication.at(slot);
+        const auto& origins = chemistry.profiles()[type].forks;
         if (phase == origins.entry)
         {
             if (chemistry.forks[slot].firing_time >= 0)
@@ -49,7 +49,7 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
         const auto& m = profile.mitosis;
         if (m.enabled())
         {
-            const auto& spindle = chemistry.mitosis[slot];
+            const auto& spindle = chemistry.persistent.mitosis.at(slot);
             if (phase == m.phase && spindle.unattached)
             {
                 const bool escape = m.cyclin_column != no_chemical_index &&
@@ -63,8 +63,8 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
         control.stress_hazard = state.consume_hazard();
         control.stress_death_model = replication.death_model;
     }
-    if (chemistry.apoptosis)
-        control.forced_death = chemistry.apoptosis[slot].consume(chemistry.profiles[type].apoptosis);
+    if (chemistry.persistent.apoptosis.enabled())
+        control.forced_death = chemistry.persistent.apoptosis.at(slot).consume(chemistry.profiles()[type].apoptosis);
     return control;
 }
 
@@ -73,9 +73,9 @@ static KOKKOS_FUNCTION bool resolve_mitotic_exit(
     cell_slot slot, unsigned int type, gpu_cell_id id, unsigned int seed, std::uint64_t epoch,
     gpu_lifecycle_result& decision)
 {
-    const auto& p = chemistry.profiles[type].mitosis;
+    const auto& p = chemistry.profiles()[type].mitosis;
     if (!p.enabled()) return true;
-    auto& spindle = chemistry.mitosis[slot];
+    auto& spindle = chemistry.persistent.mitosis.at(slot);
     if (!spindle.resolve(p, seed, epoch, id)) return false;
     if (spindle.divides())
     {
@@ -87,7 +87,7 @@ static KOKKOS_FUNCTION bool resolve_mitotic_exit(
         const bool slip = spindle.outcome == mitotic_outcome::slippage;
         decision.divide = false;
         chemistry.retain_genome(slot, type, seed, id, epoch);
-        if (nuclei) nuclei[slot] = slip ? 1 : 2;
+        chemistry.persistent.mitosis.retained_nuclei(nuclei, slot);
         lineage.record_fate(id, slip ? lineage_event_kind::mitotic_slippage :
                                       lineage_event_kind::cytokinesis_failure, 0);
     }

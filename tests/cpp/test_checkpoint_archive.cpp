@@ -4,7 +4,8 @@
 #include "population_rows.h"
 #include "simulation/intracellular/storage/protein_synthesis.h"
 #include "simulation/intracellular/storage/chromatin.h"
-#include "simulation/intracellular/state/owners.h"
+#include "simulation/intracellular/storage/chemistry.h"
+#include "simulation/intracellular/storage/workspace.h"
 #include "io/checkpoint/archive.h"
 #include "io/checkpoint/input_fingerprint.h"
 #include "io/input/model_config.h"
@@ -160,6 +161,16 @@ struct HostStream
 {
     Archive archive;
     std::size_t elements{};
+
+    void replication_error(replication_roundoff* rows, cell_slot count)
+    {
+        resident_replication::replication_error(archive, *this, rows, count, std::memset);
+    }
+
+    void removals(double* totals, unsigned width)
+    {
+        resident_removal_ledger::transfer(archive, *this, totals, width, std::memcpy);
+    }
 
     template<class T> void column(T* data, std::size_t count)
     {
@@ -519,7 +530,403 @@ TEST(PopulationRows, DisabledOwnersAndQueueLimits)
     EXPECT_THROW(storage.events.drain(), std::runtime_error);
 }
 
+TEST(StateOwners, DisabledChemistryAndBoundedWorkspace)
+{
+    PopulationRows rows;
+    pools_storage pools;
+    fluxes_storage fluxes;
+    production_variation_storage variation;
+    lesions_storage<HostBuffer> lesions;
+    removal_ledger_storage<HostBuffer> removals;
+    EXPECT_FALSE(pools_binding::bind({{}}, pools, rows, 3).enabled());
+    EXPECT_FALSE(fluxes_binding::bind({{}}, fluxes, rows, 3).enabled());
+    EXPECT_FALSE(production_variation_binding::bind({{}}, variation, rows, 3).enabled());
+    EXPECT_FALSE(lesions_binding<HostBuffer>::bind({{}, {}, {}}, lesions, rows, 3).enabled());
+    EXPECT_THROW(lesions_binding<HostBuffer>::bind({{}, {}, {"orphan"}}, lesions, rows, 3), std::logic_error);
+    EXPECT_FALSE(removal_ledger_binding<HostBuffer>::bind({}, removals).enabled());
+    EXPECT_TRUE(removals.totals.rows.empty());
+    EXPECT_FALSE(membrane_contacts_binding::bind(false, rows, 3).enabled());
+    EXPECT_FALSE(replication_binding::bind({false, false}, rows, 3).enabled());
+    EXPECT_FALSE(mitosis_binding::bind(false, rows, 3).enabled());
+    EXPECT_FALSE(dna_damage_binding::bind(false, rows, 3).enabled());
+    EXPECT_FALSE(checkpoints_binding::bind(false, rows, 3).enabled());
+    EXPECT_FALSE(apoptosis_binding::bind(false, rows, 3).enabled());
+    EXPECT_TRUE(rows.columns.empty());
+
+    chemistry_workspace_storage<HostBuffer> scratch;
+    constexpr auto local = primitives::chemical_workspace::local_values;
+    scratch.reserve(local, 10, 0);
+    EXPECT_EQ(scratch.bytes(), 0u);
+    EXPECT_THROW(scratch.reserve(local + 1, 10, 0), std::length_error);
+    scratch.reserve(local + 1, 10, 32 * (local + 1) * sizeof(real));
+    EXPECT_EQ(scratch.batch(10), 2u);
+    scratch.reset();
+    EXPECT_EQ(scratch.batch(10), 10u);
+}
+
+TEST(StateOwners, LegacyAndCurrentChemistryArchiveSegments)
+{
+    const Directory dir;
+    PopulationRows columns;
+    auto dna = replication_binding::bind({true, true}, columns, 1);
+    removal_ledger_storage<HostBuffer> storage;
+    auto ledger = removal_ledger_binding<HostBuffer>::bind({1, 1}, storage);
+    const auto path = dir.path / "chemistry";
+    {
+        HostStream writer{{path, Archive::Mode::write}};
+        // Older archives contain no roundoff segment and use native-precision totals.
+        real previous[] = {4, 8};
+        writer.column(previous, 2);
+        writer.archive.finish();
+    }
+    dna.error(0)->analog.error = .5;
+    {
+        HostStream reader{{path, Archive::Mode::read}};
+        dna.checkpoint_error(reader, 1);
+        ledger.checkpoint(reader);
+        reader.archive.finish();
+    }
+    EXPECT_EQ(dna.error(0)->analog.error, 0);
+    EXPECT_EQ(storage.totals.rows, (std::vector<double>{4, 8}));
+    storage.totals.rows[0] += 0x1p-40;
+    {
+        HostStream writer{{path, Archive::Mode::write}};
+        ledger.checkpoint(writer);
+        writer.archive.finish();
+    }
+    storage.totals.zero_bytes();
+    {
+        HostStream reader{{path, Archive::Mode::read}};
+        ledger.checkpoint(reader);
+        reader.archive.finish();
+    }
+    resident_removal_ledger_snapshot snapshot;
+    ledger.capture(snapshot, std::memcpy);
+    EXPECT_EQ(snapshot.values, (std::vector<double>{4 + 0x1p-40, 8}));
+}
+
 template<class Owner> struct Lifecycle;
+
+template<> struct Lifecycle<resident_reaction_tables>
+{
+    using Binding = reaction_tables_binding<HostBuffer>;
+
+    static void exercise()
+    {
+        Binding::storage_type storage;
+        chemistry_program program;
+        EXPECT_FALSE(Binding::bind(program, storage).enabled());
+        program.profiles.resize(1);
+        program.profiles[0].species_count = 1;
+        program.species = {{0, false, 12}};
+        auto tables = Binding::bind(program, storage);
+        EXPECT_EQ(tables.type_profiles(), storage.profiles.data());
+        EXPECT_EQ(tables.species_at(0).initial, 12);
+        EXPECT_EQ(tables.reactions, nullptr);
+        EXPECT_EQ(tables.regulators, nullptr);
+    }
+};
+
+template<> struct Lifecycle<resident_removal_ledger>
+{
+    using Binding = removal_ledger_binding<HostBuffer>;
+
+    static void exercise()
+    {
+        Binding::storage_type storage;
+        const auto ledger = Binding::bind({1, 2, 3, true}, storage);
+        EXPECT_EQ(ledger.columns(), 8u);
+        resident_removal_ledger_snapshot snapshot;
+        ledger.capture(snapshot, std::memcpy);
+        EXPECT_EQ(snapshot.values, std::vector<double>(8));
+    }
+};
+
+// Use the same column allocator as the population tests. Capture all three rows
+// before saving, overwrite the live buffers, then compare the restored bytes.
+struct ChemistryRows : PopulationRows
+{
+    template<class Owner> static void restart(Owner state)
+    {
+        ASSERT_TRUE(state.enabled());
+        state.relocate(1, 2);
+        const auto capture = [&] {
+            typename Owner::snapshot_type result;
+            state.capture(result, 3, [](void* dst, const void* src, std::size_t n) { std::memcpy(dst, src, n); });
+            return result.values;
+        };
+        const auto expected = capture();
+        ASSERT_FALSE(expected.empty());
+        const auto width = expected.size() / 3;
+        const Directory dir;
+        for (auto mode : {Archive::Mode::write, Archive::Mode::read})
+        {
+            HostStream stream{{dir.path / "owner", mode}};
+            if constexpr (requires { state.check_format(stream.archive); }) state.check_format(stream.archive);
+            if constexpr (std::same_as<Owner, resident_replication>) state.checkpoint_error(stream, 3);
+            state.checkpoint(stream, 3);
+            stream.archive.finish();
+            if (mode == Archive::Mode::write)
+            {
+                state.relocate(0, 1);
+                state.relocate(0, 2);
+                if constexpr (std::same_as<Owner, resident_replication>) state.stop(2);
+            }
+        }
+        const auto actual = capture();
+        ASSERT_EQ(actual.size(), expected.size());
+        EXPECT_EQ(std::memcmp(actual.data(), expected.data(), expected.size() * sizeof(expected[0])), 0);
+        EXPECT_GT(width, 0u);
+    }
+};
+
+template<> struct Lifecycle<resident_pools> : ChemistryRows
+{
+    using Binding = pools_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        pools_storage storage;
+        chemistry_program program;
+        program.profiles.resize(1);
+        program.profiles[0].species_count = 2;
+        program.profiles[0].partitions = true;
+        program.species = {{0, false, 12, {1, .25}}, {1, false, 14}};
+        program.pool_names = {"X", "Y"};
+        auto state = Binding::bind({program.pool_names}, storage, columns, 3);
+        reaction_tables_storage<HostBuffer> tables;
+        auto view = reaction_tables_binding<HostBuffer>::bind(program, tables);
+        state.seed(0, {view, 0, 11, 23});
+        state.divide(0, 1, {view, 0, 11, 24});
+        EXPECT_EQ(state.internal(0, 0) + state.internal(1, 0), 12);
+        EXPECT_EQ(std::min(state.internal(0, 0), state.internal(1, 0)), 3);
+        EXPECT_EQ(state.internal(1, 1), 7);
+        restart(state);
+        EXPECT_EQ(state.internal(2, 0), state.internal(1, 0));
+    }
+};
+
+template<> struct Lifecycle<resident_fluxes> : ChemistryRows
+{
+    using Binding = fluxes_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        fluxes_storage storage;
+        auto state = Binding::bind({{"x", "y"}}, storage, columns, 3);
+        state.seed(0);
+        ASSERT_TRUE(state.record_extent(0, 1, 12, .5));
+        state.divide(0, 1);
+        EXPECT_EQ(state.flux(0, 1).rate, 6);
+        EXPECT_EQ(state.flux(1, 1).rate, 0);
+        EXPECT_EQ(state.flux(0, 1).extent, 6);
+        EXPECT_EQ(state.flux(1, 1).extent, 6);
+        ASSERT_TRUE(state.record_extent(1, 0, 4, 2));
+        restart(state);
+        EXPECT_EQ(state.flux(2, 0).rate, 8);
+        state.clear_rates(2);
+        EXPECT_EQ(state.flux(2, 0).extent, 4);
+        EXPECT_EQ(state.flux(2, 0).rate, 0);
+    }
+};
+
+template<> struct Lifecycle<resident_production_variation> : ChemistryRows
+{
+    using Binding = production_variation_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        production_variation_storage storage;
+        auto state = Binding::bind({{{"protein"}}}, storage, columns, 3);
+        chemical_profile profile{.reaction_count = 1};
+        chemical_reaction reaction{};
+        reaction.variation = {.capacity_key = 5, .log_sigma = .25, .rho = 1, .column = 0, .capacity = true};
+        const resident_reaction_tables tables{.profiles = &profile, .reactions = &reaction};
+        state.seed(0, {tables, 0, 19, 123});
+        auto z = state.row(0)->capacity.z;
+        EXPECT_EQ(z, variation_normal(19, 123, 0, 5));
+        state.row(0)->requested_fmol = 6;
+        state.divide(0, 1, {tables, 0, 19, 124});
+        EXPECT_EQ(state.row(0)->activity.sister, 1u);
+        EXPECT_EQ(state.row(1)->activity.sister, 0u);
+        EXPECT_EQ(state.row(0)->requested_fmol, 0);
+        restart(state);
+        EXPECT_EQ(state.row(2)->activity.birth, 124u);
+        EXPECT_EQ(state.row(2)->capacity.z, z);
+    }
+};
+
+template<> struct Lifecycle<resident_lesions> : ChemistryRows
+{
+    using Binding = lesions_binding<HostBuffer>;
+    static void exercise()
+    {
+        Lifecycle columns;
+        Binding::storage_type storage;
+        pools_storage amounts;
+        auto pools = pools_binding::bind({{"free", "spent"}}, amounts, columns, 3);
+        pools.internal(0, 0) = 6;
+        pools.internal(1, 0) = 2;
+        lesion_parameters lesion{.kinetics = {.initial = 16, .daughter_fraction = .25}, .route_end = 1};
+        repair_parameters route{.column = 3, .energy = 0, .spent = 1, .free_low = 4, .spent_low = 5, .cost = 1};
+        auto state = Binding::bind({{lesion}, {route}, {"L", "formed", "repaired", "route", "free", "spent"}},
+                                   storage, columns, 3);
+        chemical_profile profile{.lesion_end = 1};
+        state.seed(0, profile);
+        state.row(0)[4].count = .125;
+        state.row(0)[5].count = .25;
+        state.divide(0, 1, {profile, pools, true});
+        EXPECT_EQ(state.row(0)[0].count, 4);
+        EXPECT_EQ(state.row(1)[0].count, 12);
+        EXPECT_EQ(state.row(0)[4].count, .09375);
+        EXPECT_EQ(state.row(1)[4].count, .03125);
+        EXPECT_EQ(state.row(1)[5].count, .125);
+        restart(state);
+        EXPECT_EQ(state.row(2)[4].count, .03125);
+    }
+};
+
+template<> struct Lifecycle<resident_replication> : ChemistryRows
+{
+    using Binding = replication_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        auto state = Binding::bind({true, true}, columns, 3);
+        chemical_profile profile{};
+        profile.replication.phase = 2;
+        profile.replication.target = 8;
+        profile.replication.initial_progress = .5;
+        state.seed(0, {profile, 2});
+        EXPECT_EQ(state.at(0).progress, 4);
+        state.at(0).incorporated = 16;
+        state.at(0).analog_incorporated = 4;
+        state.error(0)->analog.error = .125;
+        state.retain_genome(0);
+        EXPECT_EQ(state.at(0).progress, 0);
+        EXPECT_EQ(state.at(0).incorporated, 16);
+        EXPECT_EQ(state.error(0)->analog.error, 0);
+        state.divide(0, 1, {true, .25});
+        EXPECT_EQ(state.at(0).incorporated, 12);
+        EXPECT_EQ(state.at(1).analog_incorporated, 1);
+        state.error(1)->nucleotide.error = -.0625;
+        restart(state);
+        EXPECT_EQ(state.error(2)->nucleotide.error, -.0625);
+        EXPECT_EQ(state.at(2).incorporated, 4);
+        state.enter(2, {profile, 1});
+        EXPECT_EQ(state.error(2)->nucleotide.error, -.0625);
+        state.enter(2, {profile, 2});
+        EXPECT_EQ(state.error(2)->nucleotide.error, 0);
+    }
+};
+
+template<> struct Lifecycle<resident_mitosis> : ChemistryRows
+{
+    using Binding = mitosis_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        auto state = Binding::bind(true, columns, 3);
+        chemical_profile profile{};
+        profile.mitosis.reference_units = 4;
+        profile.mitosis.phase = 3;
+        state.seed(0, {profile, 1});
+        state.enter(0, {profile, 3});
+        EXPECT_EQ(state.at(0).unattached, 4u);
+        state.at(0).daughter_units = 2;
+        const auto split = state.divide(0, 1, profile.mitosis);
+        EXPECT_TRUE(split.segregated);
+        EXPECT_EQ(split.daughter_share, .25);
+        EXPECT_EQ(state.at(0).units, 6u);
+        restart(state);
+        EXPECT_EQ(state.at(2).units, 2u);
+        unsigned nuclei[2]{};
+        state.at(1).units = 0;
+        state.update_nuclei(nuclei, 0, 1, &profile, 0);
+        EXPECT_EQ(nuclei[0], 1u);
+        EXPECT_EQ(nuclei[1], 0u);
+    }
+};
+
+template<> struct Lifecycle<resident_dna_damage> : ChemistryRows
+{
+    using Binding = dna_damage_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        auto state = Binding::bind(true, columns, 3);
+        chemical_profile profile{};
+        profile.damage.initial = 16;
+        state.seed(0, profile);
+        state.divide(0, 1, {.25, true});
+        EXPECT_EQ(state.at(0).lesions, 4);
+        restart(state);
+        EXPECT_EQ(state.at(2).lesions, 12);
+    }
+};
+
+template<> struct Lifecycle<resident_checkpoints> : ChemistryRows
+{
+    using Binding = checkpoints_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        auto state = Binding::bind(true, columns, 3);
+        pools_storage storage;
+        auto pools = pools_binding::bind({{"activity"}}, storage, columns, 3);
+        checkpoint_parameters gate{.phase = 1, .pause = 2};
+        state.seed(0, {gate, pools, 1, 1000, 250});
+        EXPECT_TRUE(state.at(0).quiescent);
+        state.divide(0, 1);
+        state.reset(0, {gate, pools, 2, 1000, 250});
+        EXPECT_FALSE(state.at(0).quiescent);
+        restart(state);
+        EXPECT_TRUE(state.at(2).quiescent);
+        state.stop(2);
+        EXPECT_FALSE(state.at(2).quiescent);
+    }
+};
+
+template<> struct Lifecycle<resident_apoptosis> : ChemistryRows
+{
+    using Binding = apoptosis_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        auto state = Binding::bind(true, columns, 3);
+        chemical_profile profile{};
+        profile.apoptosis.death_model = 0;
+        profile.apoptosis.sites = 4;
+        const resident_reaction_tables tables{.profiles = &profile};
+        state.seed(0, {tables, 0, 31, 41});
+        state.at(0).commitment_time = 7;
+        state.divide(0, 1, {tables, 0, 31, 42});
+        EXPECT_FALSE(state.at(0).pending());
+        EXPECT_NE(state.at(0).last_site_exposure, state.at(1).last_site_exposure);
+        state.at(1).commitment_time = 8;
+        restart(state);
+        EXPECT_TRUE(state.at(2).pending());
+    }
+};
+
+template<> struct Lifecycle<resident_membrane_contacts> : ChemistryRows
+{
+    using Binding = membrane_contacts_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        auto state = Binding::bind(true, columns, 3);
+        state.seed(0);
+        state.at(0) = 17;
+        state.divide(0, 1);
+        EXPECT_EQ(state.at(0), 0u);
+        EXPECT_EQ(state.at(1), 0u);
+        *state.begin(1) = 15;
+        restart(state);
+        EXPECT_EQ(state.at(2), 15u);
+    }
+};
+
 
 template<> struct Lifecycle<resident_chromatin>
 {
@@ -579,19 +986,19 @@ template<> struct Lifecycle<resident_chromatin>
 TEST(StateOwners, InitialAndBoundChromatinUseTheSameNamedColumns)
 {
     Lifecycle<resident_chromatin> fixture;
-    std::vector<chromatin_state> captured;
-    const resident_chromatin initial{fixture.program, captured, 2};
+    std::vector<chromatin_state> captured(2 * fixture.width);
     ASSERT_EQ(captured.size(), 2 * fixture.width);
     auto live = decltype(fixture)::Binding::bind(fixture.program, fixture.storage, fixture, 2);
     EXPECT_EQ(fixture.storage.names, fixture.program.names);
     EXPECT_EQ(live.parameters(), fixture.storage.loci.rows.data());
     for (cell_slot i = 0; i < 2; ++i)
     {
-        initial.seed(i, fixture.profiles[i]);
+        seed_chromatin(captured.data() + i * fixture.width, fixture.width, fixture.program.loci.data(),
+                       fixture.profiles[i]);
         live.seed(i, fixture.profiles[i]);
     }
-    fixture.expect(initial, 0, fixture.seeded);
-    fixture.expect(initial, 1, {{{.125, .125}, {}, {.125, .25}}});
+    fixture.expect(live, 0, fixture.seeded);
+    fixture.expect(live, 1, {{{.125, .125}, {}, {.125, .25}}});
     ASSERT_EQ(captured.size(), fixture.rows.size());
     EXPECT_EQ(std::memcmp(captured.data(), fixture.rows.data(), captured.size() * sizeof(captured[0])), 0);
 }
@@ -653,8 +1060,9 @@ void Lifecycle<resident_chromatin>::exercise()
     fixture.expect(state, 0, fixture.restored);
     fixture.expect(state, 1, fixture.changed);
     fixture.expect(state, 2, {});
-    std::vector<Value> captured;
-    state.capture(captured, 2, [](void* dst, const void* src, std::size_t n) { std::memcpy(dst, src, n); });
+    resident_chromatin_snapshot result;
+    auto& captured = result.values;
+    state.capture(result, 2, [](void* dst, const void* src, std::size_t n) { std::memcpy(dst, src, n); });
     ASSERT_EQ(captured.size(), 2 * fixture.width);
     EXPECT_EQ(std::memcmp(captured.data(), fixture.rows.data(), captured.size() * sizeof(captured[0])), 0);
     {
@@ -797,7 +1205,10 @@ TEST(StateOwners, BindingInheritanceCompactionCaptureAndRestart)
     chemistry_owners::each([]<class Owner> {
         using Fixture = Lifecycle<Owner>;
         using Binding = typename Fixture::Binding;
-        static_assert(PersistentBinding<Binding, Fixture, cell_slot> || ColumnBinding<Binding, Fixture, cell_slot>);
+        if constexpr (PopulationChemistry<Owner>)
+            static_assert(ParameterBinding<Binding> || AccountingBinding<Binding>);
+        else
+            static_assert(PersistentBinding<Binding, Fixture, cell_slot> || ColumnBinding<Binding, Fixture, cell_slot>);
         static_assert(std::same_as<typename Binding::view_type, Owner>);
         Fixture::exercise();
     });

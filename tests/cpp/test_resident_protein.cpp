@@ -55,12 +55,11 @@ TEST(ResidentExchange, SharedFieldLimitsTwoMembraneRowsWithAndWithoutGrouping)
             EXPECT_EQ(stock.read(slot, 0), fluxes.at(slot, 0));
             EXPECT_EQ(fluxes.at(slot, 1), 0);
         }
-        double removed = 0;
+        removal_ledger_storage<HostBuffer> removed;
         resident_chemistry ledger{};
-        ledger.removed = &removed;
-        ledger.membrane_width = 1;
+        ledger.persistent.removal_ledger = removal_ledger_binding<HostBuffer>::bind({0, 1}, removed);
         ledger.record_removal(0, 0, pools);
-        EXPECT_DOUBLE_EQ(removed, pools.available(0, 0));
+        EXPECT_DOUBLE_EQ(removed.totals.rows[0], pools.available(0, 0));
         EXPECT_EQ(diagnostics.metabolism_totals().has_value(), grouped);
         if (grouped)
         {
@@ -91,7 +90,6 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     std::array<volume_components, 3> volumes{};
     std::array<gpu_cell_location, 3> locations{};
     std::array<resident_profile_ids, 3> ids{};
-    std::array<replication_state, 3> replication{};
     std::array<chemical_profile, 2> profiles{};
     std::array<resident_type, 2> types{};
     resident_phase phase{};
@@ -105,17 +103,20 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     view.slot_profiles = ids.data();
     view.volume_profiles = &volume;
     view.phenotype_profiles = &phenotype;
-    view.chemistry.profiles = profiles.data();
-    view.chemistry.replication = replication.data();
+    PopulationRows rows;
+    view.chemistry.persistent.replication = replication_binding::bind({true, false}, rows, 3);
     auto& program = profiles[0].synthesis;
     program.solid_yield = 2;
     program.nuclear_fraction = .25;
     program.memory_min = 1;
     profiles[1].synthesis = program;
+    chemistry_program parameters;
+    parameters.profiles.assign(profiles.begin(), profiles.end());
+    reaction_tables_storage<HostBuffer> tables;
+    view.chemistry.persistent.reaction_tables = reaction_tables_binding<HostBuffer>::bind(parameters, tables);
     ProteinColumns columns;
     auto& protein = view.chemistry.persistent.protein_synthesis;
     protein = protein_synthesis_binding::bind(protein_synthesis_requirements::resolve(profiles), columns, 3);
-    PopulationRows rows;
     types[0].hypoxia.initial = real(.25);
     types[1].hypoxia.initial = real(.75);
     view.hypoxia = hypoxia_binding::bind(true, rows, 3);
@@ -220,5 +221,87 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     EXPECT_EQ(view.custom_data.read(1, 0), 12);
     EXPECT_EQ(view.custom_data.read(1, 1), 4);
     EXPECT_FALSE(resident_absorb(view, 1, 0, false));
+}
+
+TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
+{
+    chemistry_program program;
+    program.profiles.resize(1);
+    auto& profile = program.profiles.front();
+    profile.species_count = 1;
+    profile.replication.target = 8;
+    profile.mitosis.reference_units = 2;
+    profile.mitosis.nondisjunction = 1;
+    profile.damage = {.initial = 16, .daughter_fraction = .25};
+    profile.forks.entry = 1;
+    profile.forks.daughter_fraction = .25;
+    profile.apoptosis.death_model = 0;
+    profile.apoptosis.sites = 2;
+    program.species = {{0, false, 10}};
+    reaction_tables_storage<HostBuffer> tables;
+    pools_storage pools;
+    fluxes_storage fluxes;
+    removal_ledger_storage<HostBuffer> ledger;
+    PopulationRows columns;
+    resident_chemistry chemistry{};
+    replication_forks forks[3]{};
+    chemistry.forks = forks;
+    auto& state = chemistry.persistent;
+    state.reaction_tables = reaction_tables_binding<HostBuffer>::bind(program, tables);
+    state.pools = pools_binding::bind({{"X"}}, pools, columns, 3);
+    state.fluxes = fluxes_binding::bind({{"R"}}, fluxes, columns, 3);
+    state.replication = replication_binding::bind({true, false}, columns, 3);
+    state.mitosis = mitosis_binding::bind(true, columns, 3);
+    state.dna_damage = dna_damage_binding::bind(true, columns, 3);
+    state.apoptosis = apoptosis_binding::bind(true, columns, 3);
+    state.removal_ledger = removal_ledger_binding<HostBuffer>::bind({1, 1, 1, true}, ledger);
+    chemistry.seed(0, 0, 0, 1000, 17, 41, 250);
+    state.replication.at(0).incorporated = 12;
+    state.replication.at(0).analog_incorporated = 4;
+    state.apoptosis.at(0).commitment_time = 13;
+    ASSERT_TRUE(state.fluxes.record_extent(0, 0, 6, 2));
+    state.mitosis.at(0).failure = 1;
+    unsigned nuclei[3]{1};
+    gpu_lifecycle_result decision{};
+    decision.divide = true;
+    const auto lineage = columns.bind_lineage();
+    ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, nuclei, 0, 0, 41, 17, 2, decision));
+    EXPECT_FALSE(decision.divide);
+    EXPECT_EQ(nuclei[0], 2u);
+    EXPECT_EQ(state.mitosis.at(0).units, 4u);
+    const auto events = columns.events.drain();
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].kind, lineage_event_kind::cytokinesis_failure);
+    EXPECT_EQ(chemistry.internal(0, 0), 10);
+    EXPECT_EQ(state.fluxes.flux(0, 0).extent, 6);
+    EXPECT_EQ(state.replication.at(0).incorporated, 12);
+    EXPECT_EQ(state.apoptosis.at(0).commitment_time, 13);
+
+    forks[0].inherited_bp = 16;
+    state.mitosis.at(0).failure = 0;
+    state.mitosis.at(0).merotelic = 2;
+    decision.divide = true;
+    ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, nuclei, 0, 0, 41, 17, 3, decision));
+    ASSERT_TRUE(decision.divide);
+    chemistry.divide(0, 1, 0, 17, 42);
+    EXPECT_EQ(state.dna_damage.at(1).lesions, forks[1].inherited_bp);
+    EXPECT_EQ(state.dna_damage.at(1).lesions, cell_random(17, 0, 42, 43, 0) < .5 ? 12 : 4);
+    EXPECT_EQ(state.mitosis.at(1).units, 2u);
+    EXPECT_EQ(state.replication.at(1).incorporated, 3);
+    EXPECT_EQ(state.replication.at(0).incorporated, 9);
+    EXPECT_FALSE(state.apoptosis.at(0).pending());
+    EXPECT_EQ(state.fluxes.flux(0, 0).rate, 12);
+    EXPECT_EQ(state.fluxes.flux(1, 0).rate, 0);
+    chemistry.relocate(1, 2);
+    chemistry.seed(1, 0, 0, 1000, 17, 43, 250);
+    real amounts[] = {4, 0, 4};
+    const resident_intracellular_pools membrane{amounts, nullptr, 1, nullptr};
+    std::array<double, 5> wash{};
+    chemistry.record_removal(2, 0, membrane, {wash.data(), false});
+    EXPECT_EQ(wash, (std::array<double, 5>{5, 4, 3, 1, 3}));
+    EXPECT_EQ(ledger.totals.rows, std::vector<double>(5));
+    chemistry.record_removal(2, 0, membrane);
+    chemistry.record_removal(0, 0, membrane);
+    EXPECT_EQ(ledger.totals.rows, (std::vector<double>{10, 8, 12, 4, 6}));
 }
 }

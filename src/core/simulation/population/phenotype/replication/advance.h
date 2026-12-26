@@ -12,8 +12,9 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
                                          const reaction_inputs& inputs, real dt, replication_withdrawals& withdrawals,
                                          const chemistry_clock& clock, replication_increment& dna)
 {
+    const auto& tables = chemistry.persistent.reaction_tables;
     const auto p = chemistry.round_parameters(slot, profile);
-    auto& state = chemistry.replication[slot];
+    auto& state = chemistry.persistent.replication.at(slot);
     auto& nucleotide = chemistry.pool(slot, profile.species_first + p.nucleotide, membrane);
     real* analog = p.analog == no_chemical_index ? nullptr :
                    &chemistry.pool(slot, profile.species_first + p.analog, membrane);
@@ -25,13 +26,13 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
         fork_response_step response;
         if (f.responds())
         {
-            response = {&chemistry.response[slot], &chemistry.internal(slot, 0), chemistry.terms, inputs.inverse_volume,
-                inputs.modulation(chemistry.regulators, f.tolerance.regulators),
-                inputs.modulation(chemistry.regulators, f.tolerance.extension_regulators),
-                inputs.modulation(chemistry.regulators, f.repriming.regulators),
-                inputs.modulation(chemistry.regulators, f.remodeling.regulators),
+            response = {&chemistry.response[slot], &chemistry.internal(slot, 0), tables.terms, inputs.inverse_volume,
+                inputs.modulation(tables.regulators, f.tolerance.regulators),
+                inputs.modulation(tables.regulators, f.tolerance.extension_regulators),
+                inputs.modulation(tables.regulators, f.repriming.regulators),
+                inputs.modulation(tables.regulators, f.remodeling.regulators),
                 &chemistry.fork_recovery[slot].residual,
-                inputs.modulation(chemistry.regulators, f.cleavage.regulators)};
+                inputs.modulation(tables.regulators, f.cleavage.regulators)};
             if (f.tolerance.handoff) response.handoff = &chemistry.handoff[slot];
         }
         else if (f.polymerase.enabled())
@@ -44,7 +45,7 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
             const auto licensed = f.loading.enabled() ?
                 f.loading.available(chemistry.internal(slot, f.loading.loaded_column), f.origins) : f.origins;
             const auto rate = sites.firing_rate(f, inputs.pools, inputs.inverse_volume, dt) *
-                              inputs.modulation(chemistry.regulators, f.firing_regulators);
+                              inputs.modulation(tables.regulators, f.firing_regulators);
             if (!Kokkos::isfinite(rate))
                 return false;
             if (inputs.phase == f.entry)
@@ -66,8 +67,8 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
                 const bool first = sites.synthesis_time < 0;
                 fork_exit_modulation modulation;
                 if (sites.stalled > 0)
-                    modulation = {inputs.modulation(chemistry.regulators, f.restart_regulators),
-                                  inputs.modulation(chemistry.regulators, f.collapse_regulators)};
+                    modulation = {inputs.modulation(tables.regulators, f.restart_regulators),
+                                  inputs.modulation(tables.regulators, f.collapse_regulators)};
                 auto* recovery = f.recovery.enabled ? &chemistry.fork_recovery[slot] : nullptr;
                 fork_recovery_step repair;
                 if (f.label_at_min >= 0) repair.label = &chemistry.labels[slot];
@@ -76,13 +77,13 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
                 {
                     repair.excised_analog = &chemistry.pool(slot, profile.species_first + f.recovery.excised_analog,
                                                            membrane);
-                    repair.repair_activity = inputs.modulation(chemistry.regulators, f.recovery.repair_regulators);
+                    repair.repair_activity = inputs.modulation(tables.regulators, f.recovery.repair_regulators);
                 }
                 dormant_origin_step dormant;
                 if (const auto& local = f.dormant_origins; local.enabled() && sites.stalled > 0)
                 {
                     dormant.rate = local.firing_per_mM_min * inputs.pools[local.kinase] * inputs.inverse_volume *
-                                   inputs.modulation(chemistry.regulators, local.regulators);
+                                   inputs.modulation(tables.regulators, local.regulators);
                     if (!Kokkos::isfinite(dormant.rate))
                         return false;
                     dormant.fired = &chemistry.dormant_origins[slot];

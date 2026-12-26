@@ -2,7 +2,8 @@
 
 #include "simulation/cell/metabolism/parameters.h"
 #include "simulation/metabolic_columns.h"
-#include "simulation/production_target.h"
+#include "simulation/intracellular/storage/chemistry.h"
+#include "simulation/intracellular/storage/workspace.h"
 #include "gpu/voxel_sort_workspace.h"
 
 #include "simulation/population/storage/lineage.h"
@@ -275,23 +276,16 @@ struct gpu_resident_cells
     secretion_storage<> secretion;
     metabolism_storage<> metabolism;
     intracellular_storage<> intracellular;
-    device_buffer<chemical_profile> chemical_profiles;
+    reaction_tables_storage<> reaction_tables;
     std::vector<chemical_profile> fork_profiles;
-    device_buffer<chemical_species> chemical_species_records;
-    device_buffer<chemical_reaction> chemical_reactions;
-    device_buffer<chemical_regulator> chemical_regulators;
-    device_buffer<chemical_term> chemical_terms;
-    device_buffer<lesion_parameters> lesion_classes;
-    device_buffer<repair_parameters> repairs;
-    std::vector<std::string> lesion_columns;
+    lesions_storage<> lesions;
+    pools_storage pools;
+    fluxes_storage fluxes;
+    production_variation_storage production_variation;
+    removal_ledger_storage<> removal_ledger;
+    chemistry_workspace_storage<> chemistry_workspace;
     chromatin_storage<> chromatin;
     carbon_entry_storage<> carbon_entry;
-    device_buffer<real> chemical_partition_shares;
-    device_buffer<double> removed_chemistry;
-    device_buffer<real> chemical_scratch;
-    std::size_t chemical_stride{};
-    std::vector<std::string> chemical_pool_names, chemical_flux_names;
-    std::vector<production_target> production_variation_targets;
     atp_rates_storage<> atp_rates;
     biosynthesis_storage<> biosynthesis;
     oxidation_storage<> oxidation;
