@@ -13,10 +13,10 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     cell.type = index;
     if (view.extrusion) view.extrusion[slot].change_type(view.plate_types[index].extrusion);
     view.adjust_footprint(slot);
-    view.metabolism.clear(slot);
+    view.metabolism.change_type(slot);
     view.atp_rates.change_type(slot);
     view.biosynthesis.change_type(slot);
-    view.hypoxia.reset(slot, type.hypoxia);
+    view.hypoxia.change_type(slot, type.hypoxia);
     cell.phase = type.live_phase;
     cell.elapsed = type.default_elapsed;
     if (view.nuclear_target)
@@ -31,9 +31,9 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     if (view.bias_direction)
         for (int axis = 0; axis < 3; ++axis)
             view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
-    resident_store_rates(view, slot, index, type.death_rates);
-    if (view.substrate_profiles)
-        view.substrate_profiles[slot] = 0;
+    view.rates.seed(slot, type.death_rates);
+    view.substrates.change_type(slot);
+    view.secretion.change_type(slot, index, view.substrates);
     if (view.affinity_profiles)
         view.affinity_profiles[slot] = 0;
     if (view.attachment_limits)
