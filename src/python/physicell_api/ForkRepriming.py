@@ -39,7 +39,7 @@ class ForkRepriming(object):
         return None
 
     # ForkRepriming
-    def RecruitmentPerMMMin(self):
+    def RecruitmentPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -109,11 +109,11 @@ def ForkReprimingAddFillEnzyme(builder, fillEnzyme):
 def AddFillEnzyme(builder, fillEnzyme):
     ForkReprimingAddFillEnzyme(builder, fillEnzyme)
 
-def ForkReprimingAddRecruitmentPerMMMin(builder, recruitmentPerMMMin):
-    builder.PrependFloat64Slot(2, recruitmentPerMMMin, None)
+def ForkReprimingAddRecruitmentPerMmMin(builder, recruitmentPerMmMin):
+    builder.PrependFloat64Slot(2, recruitmentPerMmMin, None)
 
-def AddRecruitmentPerMMMin(builder, recruitmentPerMMMin):
-    ForkReprimingAddRecruitmentPerMMMin(builder, recruitmentPerMMMin)
+def AddRecruitmentPerMmMin(builder, recruitmentPerMmMin):
+    ForkReprimingAddRecruitmentPerMmMin(builder, recruitmentPerMmMin)
 
 def ForkReprimingAddGapBp(builder, gapBp):
     builder.PrependFloat64Slot(3, gapBp, None)
@@ -170,7 +170,7 @@ class ForkReprimingT(object):
         self,
         primase = None,
         fillEnzyme = None,
-        recruitmentPerMMMin = None,
+        recruitmentPerMmMin = None,
         gapBp = None,
         fillBpPerMin = None,
         exitPolicy = None,
@@ -178,7 +178,7 @@ class ForkReprimingT(object):
     ):
         self.primase = primase  # type: Optional[str]
         self.fillEnzyme = fillEnzyme  # type: Optional[str]
-        self.recruitmentPerMMMin = recruitmentPerMMMin  # type: Optional[float]
+        self.recruitmentPerMmMin = recruitmentPerMmMin  # type: Optional[float]
         self.gapBp = gapBp  # type: Optional[float]
         self.fillBpPerMin = fillBpPerMin  # type: Optional[float]
         self.exitPolicy = exitPolicy  # type: Optional[str]
@@ -207,7 +207,7 @@ class ForkReprimingT(object):
             return
         self.primase = forkRepriming.Primase()
         self.fillEnzyme = forkRepriming.FillEnzyme()
-        self.recruitmentPerMMMin = forkRepriming.RecruitmentPerMMMin()
+        self.recruitmentPerMmMin = forkRepriming.RecruitmentPerMmMin()
         self.gapBp = forkRepriming.GapBp()
         self.fillBpPerMin = forkRepriming.FillBpPerMin()
         self.exitPolicy = forkRepriming.ExitPolicy()
@@ -241,7 +241,7 @@ class ForkReprimingT(object):
             ForkReprimingAddPrimase(builder, primase)
         if self.fillEnzyme is not None:
             ForkReprimingAddFillEnzyme(builder, fillEnzyme)
-        ForkReprimingAddRecruitmentPerMMMin(builder, self.recruitmentPerMMMin)
+        ForkReprimingAddRecruitmentPerMmMin(builder, self.recruitmentPerMmMin)
         ForkReprimingAddGapBp(builder, self.gapBp)
         ForkReprimingAddFillBpPerMin(builder, self.fillBpPerMin)
         if self.exitPolicy is not None:

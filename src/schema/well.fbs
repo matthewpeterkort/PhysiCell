@@ -18,11 +18,12 @@ table CellSpreading {
 }
 
 table BasalTraction {
-  cell_modulus_kPa:double = null;
+  cell_modulus_kpa:double = null;
   contractile_strain:double = null;
   ligand_half_per_um2:double = null;
   relaxation_min:double = null;
-  initial_pN:string;
+  initial_pn:double = null (choice_group: "initial_traction", units: "pN");
+  initial_equilibrium:bool = null (choice_group: "initial_traction");
 }
 
 table PlateAttachment {
@@ -60,7 +61,7 @@ table LiquidEvent {
   withdraw_ml:double = null;
   evaporate_ml:double = null;
   add_ml:double = null;
-  fresh_mM:[NumberEntry] (preserve_empty);
+  fresh_mm:[NumberEntry] (preserve_empty, map_key: "key", map_value: "value", reference: "substrates");
   return_sample:bool = null;
   duration_min:double = null;
   withdrawal_mask:[double] (preserve_empty);
@@ -69,8 +70,8 @@ table LiquidEvent {
 }
 
 table SurfaceGas {
-  substrate:string;
-  equilibrium_mM:double = null;
+  substrate:string (reference: "substrates");
+  equilibrium_mm:double = null;
   velocity_um_per_min:double = null;
 }
 
@@ -81,7 +82,7 @@ table LiquidFlow {
 }
 
 table WellGeometry {
-  shape:string;
+  shape:string (text_role: "metadata");
   center_um:[double] (preserve_empty);
   radius_um:double = null;
   depths_um:[double] (preserve_empty);
@@ -89,26 +90,26 @@ table WellGeometry {
 
 table ExtracellularChemistry {
   substeps:long = null;
-  inventories:[InventoryEntry];
-  binding:[MobileBinding];
-  adsorption:[SurfaceBinding];
-  conversions:[ExtracellularConversion];
+  inventories:[InventoryEntry] (map_key: "key", map_value: "value");
+  binding:[MobileBinding] (map_key: "name", preserve_empty);
+  adsorption:[SurfaceBinding] (map_key: "name", preserve_empty);
+  conversions:[ExtracellularConversion] (map_key: "name", preserve_empty);
 }
 
 table MobileBinding {
-  name:string;
-  solute:string;
-  partner:string;
-  complex:string;
-  association_per_mM_min:double = null;
+  name:string (identifier: "extracellular_processes");
+  solute:string (reference: "substrates");
+  partner:string (reference: "substrates");
+  complex:string (reference: "substrates");
+  association_per_mm_min:double = null;
   dissociation_per_min:double = null;
 }
 
 table SurfaceBinding {
-  name:string;
-  solute:string;
+  name:string (identifier: "extracellular_processes");
+  solute:string (reference: "substrates");
   initial_occupancy:double = null;
-  association_per_mM_min:double = null;
+  association_per_mm_min:double = null;
   dissociation_per_min:double = null;
   loss_per_min:double = null;
   capacity_fmol:double = null;
@@ -117,39 +118,39 @@ table SurfaceBinding {
 }
 
 table ExtracellularConversion {
-  name:string;
-  reactant:string;
-  products:[NumberEntry] (preserve_empty);
+  name:string (identifier: "extracellular_processes");
+  reactant:string (reference: "substrates");
+  products:[NumberEntry] (preserve_empty, map_key: "key", map_value: "value", reference: "substrates");
   rate_per_min:double = null;
 }
 
 table BufferModel {
-  acid_field:string;
+  acid_field:string (reference: "substrates");
   initial_ph:double = null;
   water_p_kw:double = null;
-  components:[BufferComponent];
+  components:[BufferComponent] (map_key: "name", preserve_empty);
   share_voxel_response:bool = null;
 }
 
 table BufferComponent {
-  name:string;
+  name:string (identifier: "buffer_components");
   pka:double = null;
   kind:string (allowed: "closed,open_co2", preserve_empty);
-  total_mM:double = null;
-  co2_mM:double = null;
+  total_mm:double = null;
+  co2_mm:double = null;
 }
 
 table FiberMatrix {
-  geometry:string;
+  geometry:string (text_role: "path");
 }
 
 table PerfusedVessels {
-  geometry:string;
+  geometry:string (text_role: "path");
   exchange:[VesselExchange];
 }
 
 table VesselExchange {
-  substrate:string;
+  substrate:string (reference: "substrates");
   blood_concentration:double = null;
   permeability:double = null;
 }
@@ -162,7 +163,7 @@ table CoatingDisk {
 }
 
 table PlateSurface {
-  stiffness_kPa:double = null;
+  stiffness_kpa:double = null;
   ligand_sites_per_um2:double = null;
   coating_disk:CoatingDisk;
 }
@@ -175,6 +176,6 @@ table PlateWash {
 }
 
 table InventoryEntry {
-  key:string;
-  value:[NumberEntry] (preserve_empty);
+  key:string (reference: "substrates");
+  value:[NumberEntry] (preserve_empty, map_key: "key", map_value: "value", identifier: "inventory");
 }

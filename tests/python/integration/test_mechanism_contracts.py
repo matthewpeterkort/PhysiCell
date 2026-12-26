@@ -32,15 +32,15 @@ ACCESSIBLE = "chromatin_accessible_site"
 def rule(model, directory, cell, signal):
     path = directory / "rules.csv"
     path.write_text(f"{cell},{signal},increases,cycle entry,1,1,1,0\n")
-    model.settings["cell_rules"] = [{"enabled": True, "filename": str(path)}]
+    model.settings["rules"] = [{"enabled": True, "filename": str(path)}]
 
 
 @pytest.mark.native
 def test_oxidation_release_rule(tmp_path, validate_input):
     model = one_voxel()
     add_product(model)
-    metabolism = model.settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    metabolism["membrane"] = [dict(substrate="glucose", kin=1, kout=1)]
+    metabolism = next(iter(model.settings["cells"].values()))["metabolism"]
+    metabolism["membrane"] = {'glucose': {'kin': 1, 'kout': 1}}
     metabolism["oxidation"] = dict(
         substrate="glucose", oxygen="oxygen", product="product", oxygen_per_substrate=1, product_per_substrate=2
     )
@@ -56,15 +56,15 @@ def test_oxidation_release_rule(tmp_path, validate_input):
 @pytest.mark.native
 def test_inherit_replace_or_clear_metabolism(tmp_path, validate_input):
     model = one_voxel()
-    child = api.CellDefinition(name="child", id=1, parentType="HCT116", phenotype=api.Phenotype())
-    model.to_object().cellDefinitions.append(child)
+    child = api.Cell(name="child", id=1, parent="hct116")
+    model.to_object().cells.append(child)
     rule(model, tmp_path, "child", "metabolic uptake of glucose")
     validate_input(model)
-    child.phenotype.metabolism = api.Metabolism(uptake=[])
+    child.traits = api.CellTraits(metabolism=api.Metabolism(uptake=[]))
     validate_input(model, "No metabolic uptake of glucose configured")
-    del model.settings["cell_rules"]
+    del model.settings["rules"]
     validate_input(model)
-    child.phenotype.metabolism = api.Metabolism()
+    child.traits.metabolism = api.Metabolism()
     validate_input(model, "missing required field uptake")
 
 
@@ -86,7 +86,7 @@ def test_schema_witnesses(validate_input):
 def test_limited_supply_both_readers(tmp_path, enabled):
     model = composed_model()
     if not enabled:
-        composition.require_cell(model, "HCT116").phenotype.metabolism.conversions = None
+        composition.require_cell(model, "hct116").traits.metabolism.conversions = None
     cli = run_yaml(model, tmp_path)
     run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
     columns = [UPTAKE, "chemical_pool_A", "chemical_pool_B"]
@@ -161,8 +161,8 @@ def test_compaction_reuse_restart_and_division(tmp_path, layout):
 def test_release_requires_same_step_consumption(validate_input):
     model = one_voxel()
     add_product(model)
-    metabolism = model.settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    metabolism["membrane"] = [dict(substrate="glucose", kin=1, kout=1)]
+    metabolism = next(iter(model.settings["cells"].values()))["metabolism"]
+    metabolism["membrane"] = {'glucose': {'kin': 1, 'kout': 1}}
     metabolism["oxidation"] = dict(
         substrate="glucose", oxygen="oxygen", product="product", oxygen_per_substrate=1, product_per_substrate=2
     )
@@ -182,10 +182,8 @@ def test_release_requires_same_step_consumption(validate_input):
 def type_change_model():
     model = lifecycle_model()
     # A certain first-step transformation retires the survivor's only locus.
-    definitions = model.settings["cell_definitions"]
-    definitions[2]["phenotype"]["cell_transformations"] = {
-        "transformation_rates": [{"name": "inserted", "value": 1 / DT}]
-    }
+    definitions = model.settings["cells"]
+    definitions["survivor"]["transformations"] = {"inserted": 1 / DT}
     return model
 
 
@@ -211,14 +209,12 @@ def test_type_change_retires_locus_by_id(tmp_path):
 def opening_products_model():
     model = composed_model()
     model.duration = DT
-    cell = composition.require_cell(model, "HCT116")
+    cell = composition.require_cell(model, "hct116")
     composition.extend_chemistry(
-        model, cell, species=[api.IntracellularSpecies(name="C", initialFmol=0)],
-        reactions=[api.IntracellularReaction(
-            name="second", law="constant", rate=1,
-            reactants=[api.NumberEntry(key="B", value=1)], products=[api.NumberEntry(key="C", value=1)],
-        )],
+        model, cell, species=[api.IntracellularSpecies(name='c', initial_fmol=0)],
+        reactions=[api.IntracellularReaction(name='second', law='constant', rate=1, reactants={'b': 1}, products={'c': 1})],
     )
+    model.settings["native_names"]["species"]["c"] = "C"
     return model
 
 

@@ -82,6 +82,14 @@ struct IntracellularChemistryT : public ::flatbuffers::NativeTable {
   IntracellularChemistryT(const IntracellularChemistryT &o);
   IntracellularChemistryT(IntracellularChemistryT&&) FLATBUFFERS_NOEXCEPT = default;
   IntracellularChemistryT &operator=(IntracellularChemistryT o) FLATBUFFERS_NOEXCEPT;
+  bool species_present = false;
+  bool has_species() const { return species_present || !species.empty(); }
+  bool reactions_present = false;
+  bool has_reactions() const { return reactions_present || !reactions.empty(); }
+  bool lesion_classes_present = false;
+  bool has_lesion_classes() const { return lesion_classes_present || !lesion_classes.empty(); }
+  bool chromatin_present = false;
+  bool has_chromatin() const { return chromatin_present || !chromatin.empty(); }
 };
 
 struct IntracellularChemistry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -513,10 +521,10 @@ struct IntracellularReactionT : public ::flatbuffers::NativeTable {
   std::string law{};
   ::flatbuffers::Optional<double> rate = ::flatbuffers::nullopt;
   std::string driver{};
-  ::flatbuffers::Optional<double> half_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> half_mm = ::flatbuffers::nullopt;
   std::string inhibitor{};
   std::string catalyst{};
-  ::flatbuffers::Optional<double> inhibition_half_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> inhibition_half_mm = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> area_um2 = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<bool> external = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt;
@@ -575,7 +583,7 @@ struct IntracellularReaction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   const ::flatbuffers::String *driver() const {
     return GetPointer<const ::flatbuffers::String *>(VT_DRIVER);
   }
-  ::flatbuffers::Optional<double> half_mM() const {
+  ::flatbuffers::Optional<double> half_mm() const {
     return GetOptional<double, double>(VT_HALF_MM);
   }
   const ::flatbuffers::String *inhibitor() const {
@@ -584,7 +592,7 @@ struct IntracellularReaction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   const ::flatbuffers::String *catalyst() const {
     return GetPointer<const ::flatbuffers::String *>(VT_CATALYST);
   }
-  ::flatbuffers::Optional<double> inhibition_half_mM() const {
+  ::flatbuffers::Optional<double> inhibition_half_mm() const {
     return GetOptional<double, double>(VT_INHIBITION_HALF_MM);
   }
   ::flatbuffers::Optional<double> area_um2() const {
@@ -613,10 +621,10 @@ struct IntracellularReaction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
     else if constexpr (Index == 3) return law();
     else if constexpr (Index == 4) return rate();
     else if constexpr (Index == 5) return driver();
-    else if constexpr (Index == 6) return half_mM();
+    else if constexpr (Index == 6) return half_mm();
     else if constexpr (Index == 7) return inhibitor();
     else if constexpr (Index == 8) return catalyst();
-    else if constexpr (Index == 9) return inhibition_half_mM();
+    else if constexpr (Index == 9) return inhibition_half_mm();
     else if constexpr (Index == 10) return area_um2();
     else if constexpr (Index == 11) return external();
     else if constexpr (Index == 12) return phase();
@@ -685,8 +693,8 @@ struct IntracellularReactionBuilder {
   void add_driver(::flatbuffers::Offset<::flatbuffers::String> driver) {
     fbb_.AddOffset(IntracellularReaction::VT_DRIVER, driver);
   }
-  void add_half_mM(double half_mM) {
-    fbb_.AddElement<double>(IntracellularReaction::VT_HALF_MM, half_mM);
+  void add_half_mm(double half_mm) {
+    fbb_.AddElement<double>(IntracellularReaction::VT_HALF_MM, half_mm);
   }
   void add_inhibitor(::flatbuffers::Offset<::flatbuffers::String> inhibitor) {
     fbb_.AddOffset(IntracellularReaction::VT_INHIBITOR, inhibitor);
@@ -694,8 +702,8 @@ struct IntracellularReactionBuilder {
   void add_catalyst(::flatbuffers::Offset<::flatbuffers::String> catalyst) {
     fbb_.AddOffset(IntracellularReaction::VT_CATALYST, catalyst);
   }
-  void add_inhibition_half_mM(double inhibition_half_mM) {
-    fbb_.AddElement<double>(IntracellularReaction::VT_INHIBITION_HALF_MM, inhibition_half_mM);
+  void add_inhibition_half_mm(double inhibition_half_mm) {
+    fbb_.AddElement<double>(IntracellularReaction::VT_INHIBITION_HALF_MM, inhibition_half_mm);
   }
   void add_area_um2(double area_um2) {
     fbb_.AddElement<double>(IntracellularReaction::VT_AREA_UM2, area_um2);
@@ -734,10 +742,10 @@ inline ::flatbuffers::Offset<IntracellularReaction> CreateIntracellularReaction(
     ::flatbuffers::Offset<::flatbuffers::String> law = 0,
     ::flatbuffers::Optional<double> rate = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> driver = 0,
-    ::flatbuffers::Optional<double> half_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> inhibitor = 0,
     ::flatbuffers::Offset<::flatbuffers::String> catalyst = 0,
-    ::flatbuffers::Optional<double> inhibition_half_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_half_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> area_um2 = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> external = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt,
@@ -748,8 +756,8 @@ inline ::flatbuffers::Offset<IntracellularReaction> CreateIntracellularReaction(
   if(generation) { builder_.add_generation(*generation); }
   if(phase) { builder_.add_phase(*phase); }
   if(area_um2) { builder_.add_area_um2(*area_um2); }
-  if(inhibition_half_mM) { builder_.add_inhibition_half_mM(*inhibition_half_mM); }
-  if(half_mM) { builder_.add_half_mM(*half_mM); }
+  if(inhibition_half_mm) { builder_.add_inhibition_half_mm(*inhibition_half_mm); }
+  if(half_mm) { builder_.add_half_mm(*half_mm); }
   if(rate) { builder_.add_rate(*rate); }
   builder_.add_regulators(regulators);
   builder_.add_cycle_state(cycle_state);
@@ -777,10 +785,10 @@ struct IntracellularReaction::Traits {
     "law",
     "rate",
     "driver",
-    "half_mM",
+    "half_mm",
     "inhibitor",
     "catalyst",
-    "inhibition_half_mM",
+    "inhibition_half_mm",
     "area_um2",
     "external",
     "phase",
@@ -800,10 +808,10 @@ inline ::flatbuffers::Offset<IntracellularReaction> CreateIntracellularReactionD
     const char *law = nullptr,
     ::flatbuffers::Optional<double> rate = ::flatbuffers::nullopt,
     const char *driver = nullptr,
-    ::flatbuffers::Optional<double> half_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_mm = ::flatbuffers::nullopt,
     const char *inhibitor = nullptr,
     const char *catalyst = nullptr,
-    ::flatbuffers::Optional<double> inhibition_half_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_half_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> area_um2 = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> external = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt,
@@ -827,10 +835,10 @@ inline ::flatbuffers::Offset<IntracellularReaction> CreateIntracellularReactionD
       law__,
       rate,
       driver__,
-      half_mM,
+      half_mm,
       inhibitor__,
       catalyst__,
-      inhibition_half_mM,
+      inhibition_half_mm,
       area_um2,
       external,
       phase,
@@ -846,9 +854,9 @@ struct MolecularCheckpointT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> next_phase = ::flatbuffers::nullopt;
   std::string activity{};
-  ::flatbuffers::Optional<double> pause_mM = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> resume_mM = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> commit_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> pause_mm = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> resume_mm = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> commit_mm = ::flatbuffers::nullopt;
   std::string mode{};
 };
 
@@ -874,13 +882,13 @@ struct MolecularCheckpoint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   const ::flatbuffers::String *activity() const {
     return GetPointer<const ::flatbuffers::String *>(VT_ACTIVITY);
   }
-  ::flatbuffers::Optional<double> pause_mM() const {
+  ::flatbuffers::Optional<double> pause_mm() const {
     return GetOptional<double, double>(VT_PAUSE_MM);
   }
-  ::flatbuffers::Optional<double> resume_mM() const {
+  ::flatbuffers::Optional<double> resume_mm() const {
     return GetOptional<double, double>(VT_RESUME_MM);
   }
-  ::flatbuffers::Optional<double> commit_mM() const {
+  ::flatbuffers::Optional<double> commit_mm() const {
     return GetOptional<double, double>(VT_COMMIT_MM);
   }
   const ::flatbuffers::String *mode() const {
@@ -891,9 +899,9 @@ struct MolecularCheckpoint FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
          if constexpr (Index == 0) return phase();
     else if constexpr (Index == 1) return next_phase();
     else if constexpr (Index == 2) return activity();
-    else if constexpr (Index == 3) return pause_mM();
-    else if constexpr (Index == 4) return resume_mM();
-    else if constexpr (Index == 5) return commit_mM();
+    else if constexpr (Index == 3) return pause_mm();
+    else if constexpr (Index == 4) return resume_mm();
+    else if constexpr (Index == 5) return commit_mm();
     else if constexpr (Index == 6) return mode();
     else static_assert(Index != -1, "Invalid Field Index");
   }
@@ -929,14 +937,14 @@ struct MolecularCheckpointBuilder {
   void add_activity(::flatbuffers::Offset<::flatbuffers::String> activity) {
     fbb_.AddOffset(MolecularCheckpoint::VT_ACTIVITY, activity);
   }
-  void add_pause_mM(double pause_mM) {
-    fbb_.AddElement<double>(MolecularCheckpoint::VT_PAUSE_MM, pause_mM);
+  void add_pause_mm(double pause_mm) {
+    fbb_.AddElement<double>(MolecularCheckpoint::VT_PAUSE_MM, pause_mm);
   }
-  void add_resume_mM(double resume_mM) {
-    fbb_.AddElement<double>(MolecularCheckpoint::VT_RESUME_MM, resume_mM);
+  void add_resume_mm(double resume_mm) {
+    fbb_.AddElement<double>(MolecularCheckpoint::VT_RESUME_MM, resume_mm);
   }
-  void add_commit_mM(double commit_mM) {
-    fbb_.AddElement<double>(MolecularCheckpoint::VT_COMMIT_MM, commit_mM);
+  void add_commit_mm(double commit_mm) {
+    fbb_.AddElement<double>(MolecularCheckpoint::VT_COMMIT_MM, commit_mm);
   }
   void add_mode(::flatbuffers::Offset<::flatbuffers::String> mode) {
     fbb_.AddOffset(MolecularCheckpoint::VT_MODE, mode);
@@ -957,14 +965,14 @@ inline ::flatbuffers::Offset<MolecularCheckpoint> CreateMolecularCheckpoint(
     ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> next_phase = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> activity = 0,
-    ::flatbuffers::Optional<double> pause_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> resume_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> commit_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> pause_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> resume_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> commit_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> mode = 0) {
   MolecularCheckpointBuilder builder_(_fbb);
-  if(commit_mM) { builder_.add_commit_mM(*commit_mM); }
-  if(resume_mM) { builder_.add_resume_mM(*resume_mM); }
-  if(pause_mM) { builder_.add_pause_mM(*pause_mM); }
+  if(commit_mm) { builder_.add_commit_mm(*commit_mm); }
+  if(resume_mm) { builder_.add_resume_mm(*resume_mm); }
+  if(pause_mm) { builder_.add_pause_mm(*pause_mm); }
   if(next_phase) { builder_.add_next_phase(*next_phase); }
   if(phase) { builder_.add_phase(*phase); }
   builder_.add_mode(mode);
@@ -982,9 +990,9 @@ struct MolecularCheckpoint::Traits {
     "phase",
     "next_phase",
     "activity",
-    "pause_mM",
-    "resume_mM",
-    "commit_mM",
+    "pause_mm",
+    "resume_mm",
+    "commit_mm",
     "mode"
   };
   template<size_t Index>
@@ -996,9 +1004,9 @@ inline ::flatbuffers::Offset<MolecularCheckpoint> CreateMolecularCheckpointDirec
     ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> next_phase = ::flatbuffers::nullopt,
     const char *activity = nullptr,
-    ::flatbuffers::Optional<double> pause_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> resume_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> commit_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> pause_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> resume_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> commit_mm = ::flatbuffers::nullopt,
     const char *mode = nullptr) {
   auto activity__ = activity ? _fbb.CreateString(activity) : 0;
   auto mode__ = mode ? _fbb.CreateString(mode) : 0;
@@ -1007,9 +1015,9 @@ inline ::flatbuffers::Offset<MolecularCheckpoint> CreateMolecularCheckpointDirec
       phase,
       next_phase,
       activity__,
-      pause_mM,
-      resume_mM,
-      commit_mM,
+      pause_mm,
+      resume_mm,
+      commit_mm,
       mode__);
 }
 
@@ -1029,12 +1037,12 @@ struct IntrinsicApoptosisT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> mitochondrial_fraction = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> cytosolic_fraction = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> conductance_um3_per_pore_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> assembly_per_mM_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> activation9_per_mM_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> activation3_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> assembly_per_mm_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> activation9_per_mm_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> activation3_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> apaf_subunits = ::flatbuffers::nullopt;
   std::string cleavage_target{};
-  ::flatbuffers::Optional<double> cleavage_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> cleavage_per_mm_min = ::flatbuffers::nullopt;
   std::string mode{};
   ::flatbuffers::Optional<int64_t> target_sites = ::flatbuffers::nullopt;
   std::string pore_counting{};
@@ -1111,13 +1119,13 @@ struct IntrinsicApoptosis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   ::flatbuffers::Optional<double> conductance_um3_per_pore_min() const {
     return GetOptional<double, double>(VT_CONDUCTANCE_UM3_PER_PORE_MIN);
   }
-  ::flatbuffers::Optional<double> assembly_per_mM_min() const {
+  ::flatbuffers::Optional<double> assembly_per_mm_min() const {
     return GetOptional<double, double>(VT_ASSEMBLY_PER_MM_MIN);
   }
-  ::flatbuffers::Optional<double> activation9_per_mM_min() const {
+  ::flatbuffers::Optional<double> activation9_per_mm_min() const {
     return GetOptional<double, double>(VT_ACTIVATION9_PER_MM_MIN);
   }
-  ::flatbuffers::Optional<double> activation3_per_mM_min() const {
+  ::flatbuffers::Optional<double> activation3_per_mm_min() const {
     return GetOptional<double, double>(VT_ACTIVATION3_PER_MM_MIN);
   }
   ::flatbuffers::Optional<int64_t> apaf_subunits() const {
@@ -1126,7 +1134,7 @@ struct IntrinsicApoptosis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   const ::flatbuffers::String *cleavage_target() const {
     return GetPointer<const ::flatbuffers::String *>(VT_CLEAVAGE_TARGET);
   }
-  ::flatbuffers::Optional<double> cleavage_per_mM_min() const {
+  ::flatbuffers::Optional<double> cleavage_per_mm_min() const {
     return GetOptional<double, double>(VT_CLEAVAGE_PER_MM_MIN);
   }
   const ::flatbuffers::String *mode() const {
@@ -1155,12 +1163,12 @@ struct IntrinsicApoptosis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
     else if constexpr (Index == 9) return mitochondrial_fraction();
     else if constexpr (Index == 10) return cytosolic_fraction();
     else if constexpr (Index == 11) return conductance_um3_per_pore_min();
-    else if constexpr (Index == 12) return assembly_per_mM_min();
-    else if constexpr (Index == 13) return activation9_per_mM_min();
-    else if constexpr (Index == 14) return activation3_per_mM_min();
+    else if constexpr (Index == 12) return assembly_per_mm_min();
+    else if constexpr (Index == 13) return activation9_per_mm_min();
+    else if constexpr (Index == 14) return activation3_per_mm_min();
     else if constexpr (Index == 15) return apaf_subunits();
     else if constexpr (Index == 16) return cleavage_target();
-    else if constexpr (Index == 17) return cleavage_per_mM_min();
+    else if constexpr (Index == 17) return cleavage_per_mm_min();
     else if constexpr (Index == 18) return mode();
     else if constexpr (Index == 19) return target_sites();
     else if constexpr (Index == 20) return pore_counting();
@@ -1252,14 +1260,14 @@ struct IntrinsicApoptosisBuilder {
   void add_conductance_um3_per_pore_min(double conductance_um3_per_pore_min) {
     fbb_.AddElement<double>(IntrinsicApoptosis::VT_CONDUCTANCE_UM3_PER_PORE_MIN, conductance_um3_per_pore_min);
   }
-  void add_assembly_per_mM_min(double assembly_per_mM_min) {
-    fbb_.AddElement<double>(IntrinsicApoptosis::VT_ASSEMBLY_PER_MM_MIN, assembly_per_mM_min);
+  void add_assembly_per_mm_min(double assembly_per_mm_min) {
+    fbb_.AddElement<double>(IntrinsicApoptosis::VT_ASSEMBLY_PER_MM_MIN, assembly_per_mm_min);
   }
-  void add_activation9_per_mM_min(double activation9_per_mM_min) {
-    fbb_.AddElement<double>(IntrinsicApoptosis::VT_ACTIVATION9_PER_MM_MIN, activation9_per_mM_min);
+  void add_activation9_per_mm_min(double activation9_per_mm_min) {
+    fbb_.AddElement<double>(IntrinsicApoptosis::VT_ACTIVATION9_PER_MM_MIN, activation9_per_mm_min);
   }
-  void add_activation3_per_mM_min(double activation3_per_mM_min) {
-    fbb_.AddElement<double>(IntrinsicApoptosis::VT_ACTIVATION3_PER_MM_MIN, activation3_per_mM_min);
+  void add_activation3_per_mm_min(double activation3_per_mm_min) {
+    fbb_.AddElement<double>(IntrinsicApoptosis::VT_ACTIVATION3_PER_MM_MIN, activation3_per_mm_min);
   }
   void add_apaf_subunits(int64_t apaf_subunits) {
     fbb_.AddElement<int64_t>(IntrinsicApoptosis::VT_APAF_SUBUNITS, apaf_subunits);
@@ -1267,8 +1275,8 @@ struct IntrinsicApoptosisBuilder {
   void add_cleavage_target(::flatbuffers::Offset<::flatbuffers::String> cleavage_target) {
     fbb_.AddOffset(IntrinsicApoptosis::VT_CLEAVAGE_TARGET, cleavage_target);
   }
-  void add_cleavage_per_mM_min(double cleavage_per_mM_min) {
-    fbb_.AddElement<double>(IntrinsicApoptosis::VT_CLEAVAGE_PER_MM_MIN, cleavage_per_mM_min);
+  void add_cleavage_per_mm_min(double cleavage_per_mm_min) {
+    fbb_.AddElement<double>(IntrinsicApoptosis::VT_CLEAVAGE_PER_MM_MIN, cleavage_per_mm_min);
   }
   void add_mode(::flatbuffers::Offset<::flatbuffers::String> mode) {
     fbb_.AddOffset(IntrinsicApoptosis::VT_MODE, mode);
@@ -1307,23 +1315,23 @@ inline ::flatbuffers::Offset<IntrinsicApoptosis> CreateIntrinsicApoptosis(
     ::flatbuffers::Optional<double> mitochondrial_fraction = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> cytosolic_fraction = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> conductance_um3_per_pore_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> assembly_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> activation9_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> activation3_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> assembly_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> activation9_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> activation3_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> apaf_subunits = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> cleavage_target = 0,
-    ::flatbuffers::Optional<double> cleavage_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> cleavage_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> mode = 0,
     ::flatbuffers::Optional<int64_t> target_sites = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> pore_counting = 0,
     ::flatbuffers::Offset<physicell_api::Caspase9Timer> caspase9_timer = 0) {
   IntrinsicApoptosisBuilder builder_(_fbb);
   if(target_sites) { builder_.add_target_sites(*target_sites); }
-  if(cleavage_per_mM_min) { builder_.add_cleavage_per_mM_min(*cleavage_per_mM_min); }
+  if(cleavage_per_mm_min) { builder_.add_cleavage_per_mm_min(*cleavage_per_mm_min); }
   if(apaf_subunits) { builder_.add_apaf_subunits(*apaf_subunits); }
-  if(activation3_per_mM_min) { builder_.add_activation3_per_mM_min(*activation3_per_mM_min); }
-  if(activation9_per_mM_min) { builder_.add_activation9_per_mM_min(*activation9_per_mM_min); }
-  if(assembly_per_mM_min) { builder_.add_assembly_per_mM_min(*assembly_per_mM_min); }
+  if(activation3_per_mm_min) { builder_.add_activation3_per_mm_min(*activation3_per_mm_min); }
+  if(activation9_per_mm_min) { builder_.add_activation9_per_mm_min(*activation9_per_mm_min); }
+  if(assembly_per_mm_min) { builder_.add_assembly_per_mm_min(*assembly_per_mm_min); }
   if(conductance_um3_per_pore_min) { builder_.add_conductance_um3_per_pore_min(*conductance_um3_per_pore_min); }
   if(cytosolic_fraction) { builder_.add_cytosolic_fraction(*cytosolic_fraction); }
   if(mitochondrial_fraction) { builder_.add_mitochondrial_fraction(*mitochondrial_fraction); }
@@ -1362,12 +1370,12 @@ struct IntrinsicApoptosis::Traits {
     "mitochondrial_fraction",
     "cytosolic_fraction",
     "conductance_um3_per_pore_min",
-    "assembly_per_mM_min",
-    "activation9_per_mM_min",
-    "activation3_per_mM_min",
+    "assembly_per_mm_min",
+    "activation9_per_mm_min",
+    "activation3_per_mm_min",
     "apaf_subunits",
     "cleavage_target",
-    "cleavage_per_mM_min",
+    "cleavage_per_mm_min",
     "mode",
     "target_sites",
     "pore_counting",
@@ -1391,12 +1399,12 @@ inline ::flatbuffers::Offset<IntrinsicApoptosis> CreateIntrinsicApoptosisDirect(
     ::flatbuffers::Optional<double> mitochondrial_fraction = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> cytosolic_fraction = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> conductance_um3_per_pore_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> assembly_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> activation9_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> activation3_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> assembly_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> activation9_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> activation3_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> apaf_subunits = ::flatbuffers::nullopt,
     const char *cleavage_target = nullptr,
-    ::flatbuffers::Optional<double> cleavage_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> cleavage_per_mm_min = ::flatbuffers::nullopt,
     const char *mode = nullptr,
     ::flatbuffers::Optional<int64_t> target_sites = ::flatbuffers::nullopt,
     const char *pore_counting = nullptr,
@@ -1427,12 +1435,12 @@ inline ::flatbuffers::Offset<IntrinsicApoptosis> CreateIntrinsicApoptosisDirect(
       mitochondrial_fraction,
       cytosolic_fraction,
       conductance_um3_per_pore_min,
-      assembly_per_mM_min,
-      activation9_per_mM_min,
-      activation3_per_mM_min,
+      assembly_per_mm_min,
+      activation9_per_mm_min,
+      activation3_per_mm_min,
       apaf_subunits,
       cleavage_target__,
-      cleavage_per_mM_min,
+      cleavage_per_mm_min,
       mode__,
       target_sites,
       pore_counting__,
@@ -2525,7 +2533,7 @@ inline ::flatbuffers::Offset<Mitosis> CreateMitosisDirect(
 struct MitoticSlippageT : public ::flatbuffers::NativeTable {
   typedef MitoticSlippage TableType;
   std::string cyclin{};
-  ::flatbuffers::Optional<double> below_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> below_mm = ::flatbuffers::nullopt;
 };
 
 struct MitoticSlippage FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2539,13 +2547,13 @@ struct MitoticSlippage FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *cyclin() const {
     return GetPointer<const ::flatbuffers::String *>(VT_CYCLIN);
   }
-  ::flatbuffers::Optional<double> below_mM() const {
+  ::flatbuffers::Optional<double> below_mm() const {
     return GetOptional<double, double>(VT_BELOW_MM);
   }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return cyclin();
-    else if constexpr (Index == 1) return below_mM();
+    else if constexpr (Index == 1) return below_mm();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -2568,8 +2576,8 @@ struct MitoticSlippageBuilder {
   void add_cyclin(::flatbuffers::Offset<::flatbuffers::String> cyclin) {
     fbb_.AddOffset(MitoticSlippage::VT_CYCLIN, cyclin);
   }
-  void add_below_mM(double below_mM) {
-    fbb_.AddElement<double>(MitoticSlippage::VT_BELOW_MM, below_mM);
+  void add_below_mm(double below_mm) {
+    fbb_.AddElement<double>(MitoticSlippage::VT_BELOW_MM, below_mm);
   }
   explicit MitoticSlippageBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -2585,9 +2593,9 @@ struct MitoticSlippageBuilder {
 inline ::flatbuffers::Offset<MitoticSlippage> CreateMitoticSlippage(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> cyclin = 0,
-    ::flatbuffers::Optional<double> below_mM = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> below_mm = ::flatbuffers::nullopt) {
   MitoticSlippageBuilder builder_(_fbb);
-  if(below_mM) { builder_.add_below_mM(*below_mM); }
+  if(below_mm) { builder_.add_below_mm(*below_mm); }
   builder_.add_cyclin(cyclin);
   return builder_.Finish();
 }
@@ -2600,7 +2608,7 @@ struct MitoticSlippage::Traits {
   static constexpr size_t fields_number = 2;
   static constexpr std::array<const char *, fields_number> field_names = {
     "cyclin",
-    "below_mM"
+    "below_mm"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -2609,12 +2617,12 @@ struct MitoticSlippage::Traits {
 inline ::flatbuffers::Offset<MitoticSlippage> CreateMitoticSlippageDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *cyclin = nullptr,
-    ::flatbuffers::Optional<double> below_mM = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> below_mm = ::flatbuffers::nullopt) {
   auto cyclin__ = cyclin ? _fbb.CreateString(cyclin) : 0;
   return physicell_api::CreateMitoticSlippage(
       _fbb,
       cyclin__,
-      below_mM);
+      below_mm);
 }
 
 ::flatbuffers::Offset<MitoticSlippage> CreateMitoticSlippage(::flatbuffers::FlatBufferBuilder &_fbb, const MitoticSlippageT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2627,6 +2635,10 @@ inline IntracellularChemistryT::IntracellularChemistryT(const IntracellularChemi
         intrinsic_apoptosis((o.intrinsic_apoptosis) ? new physicell_api::IntrinsicApoptosisT(*o.intrinsic_apoptosis) : nullptr),
         record_fluxes(o.record_fluxes),
         mitosis((o.mitosis) ? new physicell_api::MitosisT(*o.mitosis) : nullptr) {
+  chromatin_present = o.chromatin_present;
+  lesion_classes_present = o.lesion_classes_present;
+  reactions_present = o.reactions_present;
+  species_present = o.species_present;
   species.reserve(o.species.size());
   for (const auto &species_ : o.species) { species.emplace_back((species_) ? new physicell_api::IntracellularSpeciesT(*species_) : nullptr); }
   reactions.reserve(o.reactions.size());
@@ -2642,16 +2654,20 @@ inline IntracellularChemistryT::IntracellularChemistryT(const IntracellularChemi
 }
 
 inline IntracellularChemistryT &IntracellularChemistryT::operator=(IntracellularChemistryT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(species_present, o.species_present);
   std::swap(species, o.species);
+  std::swap(reactions_present, o.reactions_present);
   std::swap(reactions, o.reactions);
   std::swap(substeps, o.substeps);
   std::swap(replication, o.replication);
   std::swap(dna_damage, o.dna_damage);
+  std::swap(lesion_classes_present, o.lesion_classes_present);
   std::swap(lesion_classes, o.lesion_classes);
   std::swap(molecular_checkpoint, o.molecular_checkpoint);
   std::swap(intrinsic_apoptosis, o.intrinsic_apoptosis);
   std::swap(record_fluxes, o.record_fluxes);
   std::swap(division_partition, o.division_partition);
+  std::swap(chromatin_present, o.chromatin_present);
   std::swap(chromatin, o.chromatin);
   std::swap(gene_expression, o.gene_expression);
   std::swap(mitosis, o.mitosis);
@@ -2667,16 +2683,20 @@ inline IntracellularChemistryT *IntracellularChemistry::UnPack(const ::flatbuffe
 inline void IntracellularChemistry::UnPackTo(IntracellularChemistryT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
+  _o->species_present = species() != nullptr;
   { auto _e = species(); if (_e) { _o->species.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->species[_i]) { _e->Get(_i)->UnPackTo(_o->species[_i].get(), _resolver); } else { _o->species[_i] = std::unique_ptr<physicell_api::IntracellularSpeciesT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->species.resize(0); } }
+  _o->reactions_present = reactions() != nullptr;
   { auto _e = reactions(); if (_e) { _o->reactions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->reactions[_i]) { _e->Get(_i)->UnPackTo(_o->reactions[_i].get(), _resolver); } else { _o->reactions[_i] = std::unique_ptr<physicell_api::IntracellularReactionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->reactions.resize(0); } }
   { auto _e = substeps(); _o->substeps = _e; }
   { auto _e = replication(); if (_e) { if(_o->replication) { _e->UnPackTo(_o->replication.get(), _resolver); } else { _o->replication = std::unique_ptr<physicell_api::ReplicationT>(_e->UnPack(_resolver)); } } else if (_o->replication) { _o->replication.reset(); } }
   { auto _e = dna_damage(); if (_e) { if(_o->dna_damage) { _e->UnPackTo(_o->dna_damage.get(), _resolver); } else { _o->dna_damage = std::unique_ptr<physicell_api::DNADamageT>(_e->UnPack(_resolver)); } } else if (_o->dna_damage) { _o->dna_damage.reset(); } }
+  _o->lesion_classes_present = lesion_classes() != nullptr;
   { auto _e = lesion_classes(); if (_e) { _o->lesion_classes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->lesion_classes[_i]) { _e->Get(_i)->UnPackTo(_o->lesion_classes[_i].get(), _resolver); } else { _o->lesion_classes[_i] = std::unique_ptr<physicell_api::LesionClassT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->lesion_classes.resize(0); } }
   { auto _e = molecular_checkpoint(); if (_e) { if(_o->molecular_checkpoint) { _e->UnPackTo(_o->molecular_checkpoint.get(), _resolver); } else { _o->molecular_checkpoint = std::unique_ptr<physicell_api::MolecularCheckpointT>(_e->UnPack(_resolver)); } } else if (_o->molecular_checkpoint) { _o->molecular_checkpoint.reset(); } }
   { auto _e = intrinsic_apoptosis(); if (_e) { if(_o->intrinsic_apoptosis) { _e->UnPackTo(_o->intrinsic_apoptosis.get(), _resolver); } else { _o->intrinsic_apoptosis = std::unique_ptr<physicell_api::IntrinsicApoptosisT>(_e->UnPack(_resolver)); } } else if (_o->intrinsic_apoptosis) { _o->intrinsic_apoptosis.reset(); } }
   { auto _e = record_fluxes(); _o->record_fluxes = _e; }
   { auto _e = division_partition(); if (_e) { _o->division_partition.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->division_partition[_i]) { _e->Get(_i)->UnPackTo(_o->division_partition[_i].get(), _resolver); } else { _o->division_partition[_i] = std::unique_ptr<physicell_api::DivisionPartitionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->division_partition.resize(0); } }
+  _o->chromatin_present = chromatin() != nullptr;
   { auto _e = chromatin(); if (_e) { _o->chromatin.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->chromatin[_i]) { _e->Get(_i)->UnPackTo(_o->chromatin[_i].get(), _resolver); } else { _o->chromatin[_i] = std::unique_ptr<physicell_api::ChromatinLocusT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->chromatin.resize(0); } }
   { auto _e = gene_expression(); if (_e) { _o->gene_expression.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->gene_expression[_i]) { _e->Get(_i)->UnPackTo(_o->gene_expression[_i].get(), _resolver); } else { _o->gene_expression[_i] = std::unique_ptr<physicell_api::GeneExpressionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->gene_expression.resize(0); } }
   { auto _e = mitosis(); if (_e) { if(_o->mitosis) { _e->UnPackTo(_o->mitosis.get(), _resolver); } else { _o->mitosis = std::unique_ptr<physicell_api::MitosisT>(_e->UnPack(_resolver)); } } else if (_o->mitosis) { _o->mitosis.reset(); } }
@@ -2690,17 +2710,17 @@ inline ::flatbuffers::Offset<IntracellularChemistry> IntracellularChemistry::Pac
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const IntracellularChemistryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _species = _o->species.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::IntracellularSpecies>> (_o->species.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateIntracellularSpecies(*__va->__fbb, __va->__o->species[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _reactions = _o->reactions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::IntracellularReaction>> (_o->reactions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateIntracellularReaction(*__va->__fbb, __va->__o->reactions[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _species = _o->has_species() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::IntracellularSpecies>> (_o->species.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateIntracellularSpecies(*__va->__fbb, __va->__o->species[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _reactions = _o->has_reactions() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::IntracellularReaction>> (_o->reactions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateIntracellularReaction(*__va->__fbb, __va->__o->reactions[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _substeps = _o->substeps;
   auto _replication = _o->replication ? physicell_api::CreateReplication(_fbb, _o->replication.get(), _rehasher) : 0;
   auto _dna_damage = _o->dna_damage ? physicell_api::CreateDNADamage(_fbb, _o->dna_damage.get(), _rehasher) : 0;
-  auto _lesion_classes = _o->lesion_classes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LesionClass>> (_o->lesion_classes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLesionClass(*__va->__fbb, __va->__o->lesion_classes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _lesion_classes = _o->has_lesion_classes() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LesionClass>> (_o->lesion_classes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLesionClass(*__va->__fbb, __va->__o->lesion_classes[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _molecular_checkpoint = _o->molecular_checkpoint ? physicell_api::CreateMolecularCheckpoint(_fbb, _o->molecular_checkpoint.get(), _rehasher) : 0;
   auto _intrinsic_apoptosis = _o->intrinsic_apoptosis ? physicell_api::CreateIntrinsicApoptosis(_fbb, _o->intrinsic_apoptosis.get(), _rehasher) : 0;
   auto _record_fluxes = _o->record_fluxes;
   auto _division_partition = _o->division_partition.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::DivisionPartition>> (_o->division_partition.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateDivisionPartition(*__va->__fbb, __va->__o->division_partition[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _chromatin = _o->chromatin.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ChromatinLocus>> (_o->chromatin.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateChromatinLocus(*__va->__fbb, __va->__o->chromatin[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _chromatin = _o->has_chromatin() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ChromatinLocus>> (_o->chromatin.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateChromatinLocus(*__va->__fbb, __va->__o->chromatin[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _gene_expression = _o->gene_expression.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::GeneExpression>> (_o->gene_expression.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateGeneExpression(*__va->__fbb, __va->__o->gene_expression[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _mitosis = _o->mitosis ? physicell_api::CreateMitosis(_fbb, _o->mitosis.get(), _rehasher) : 0;
   return physicell_api::CreateIntracellularChemistry(
@@ -2784,10 +2804,10 @@ inline IntracellularReactionT::IntracellularReactionT(const IntracellularReactio
         law(o.law),
         rate(o.rate),
         driver(o.driver),
-        half_mM(o.half_mM),
+        half_mm(o.half_mm),
         inhibitor(o.inhibitor),
         catalyst(o.catalyst),
-        inhibition_half_mM(o.inhibition_half_mM),
+        inhibition_half_mm(o.inhibition_half_mm),
         area_um2(o.area_um2),
         external(o.external),
         phase(o.phase),
@@ -2813,10 +2833,10 @@ inline IntracellularReactionT &IntracellularReactionT::operator=(IntracellularRe
   std::swap(rate, o.rate);
   std::swap(driver_present, o.driver_present);
   std::swap(driver, o.driver);
-  std::swap(half_mM, o.half_mM);
+  std::swap(half_mm, o.half_mm);
   std::swap(inhibitor, o.inhibitor);
   std::swap(catalyst, o.catalyst);
-  std::swap(inhibition_half_mM, o.inhibition_half_mM);
+  std::swap(inhibition_half_mm, o.inhibition_half_mm);
   std::swap(area_um2, o.area_um2);
   std::swap(external, o.external);
   std::swap(phase, o.phase);
@@ -2844,10 +2864,10 @@ inline void IntracellularReaction::UnPackTo(IntracellularReactionT *_o, const ::
   { auto _e = rate(); _o->rate = _e; }
   _o->driver_present = driver() != nullptr;
   { auto _e = driver(); if (_e) _o->driver = _e->str(); }
-  { auto _e = half_mM(); _o->half_mM = _e; }
+  { auto _e = half_mm(); _o->half_mm = _e; }
   { auto _e = inhibitor(); if (_e) _o->inhibitor = _e->str(); }
   { auto _e = catalyst(); if (_e) _o->catalyst = _e->str(); }
-  { auto _e = inhibition_half_mM(); _o->inhibition_half_mM = _e; }
+  { auto _e = inhibition_half_mm(); _o->inhibition_half_mm = _e; }
   { auto _e = area_um2(); _o->area_um2 = _e; }
   { auto _e = external(); _o->external = _e; }
   { auto _e = phase(); _o->phase = _e; }
@@ -2871,10 +2891,10 @@ inline ::flatbuffers::Offset<IntracellularReaction> IntracellularReaction::Pack(
   auto _law = !_o->has_law() ? 0 : _fbb.CreateString(_o->law);
   auto _rate = _o->rate;
   auto _driver = !_o->has_driver() ? 0 : _fbb.CreateString(_o->driver);
-  auto _half_mM = _o->half_mM;
+  auto _half_mm = _o->half_mm;
   auto _inhibitor = _o->inhibitor.empty() ? 0 : _fbb.CreateString(_o->inhibitor);
   auto _catalyst = _o->catalyst.empty() ? 0 : _fbb.CreateString(_o->catalyst);
-  auto _inhibition_half_mM = _o->inhibition_half_mM;
+  auto _inhibition_half_mm = _o->inhibition_half_mm;
   auto _area_um2 = _o->area_um2;
   auto _external = _o->external;
   auto _phase = _o->phase;
@@ -2889,10 +2909,10 @@ inline ::flatbuffers::Offset<IntracellularReaction> IntracellularReaction::Pack(
       _law,
       _rate,
       _driver,
-      _half_mM,
+      _half_mm,
       _inhibitor,
       _catalyst,
-      _inhibition_half_mM,
+      _inhibition_half_mm,
       _area_um2,
       _external,
       _phase,
@@ -2913,9 +2933,9 @@ inline void MolecularCheckpoint::UnPackTo(MolecularCheckpointT *_o, const ::flat
   { auto _e = phase(); _o->phase = _e; }
   { auto _e = next_phase(); _o->next_phase = _e; }
   { auto _e = activity(); if (_e) _o->activity = _e->str(); }
-  { auto _e = pause_mM(); _o->pause_mM = _e; }
-  { auto _e = resume_mM(); _o->resume_mM = _e; }
-  { auto _e = commit_mM(); _o->commit_mM = _e; }
+  { auto _e = pause_mm(); _o->pause_mm = _e; }
+  { auto _e = resume_mm(); _o->resume_mm = _e; }
+  { auto _e = commit_mm(); _o->commit_mm = _e; }
   { auto _e = mode(); if (_e) _o->mode = _e->str(); }
 }
 
@@ -2930,18 +2950,18 @@ inline ::flatbuffers::Offset<MolecularCheckpoint> MolecularCheckpoint::Pack(::fl
   auto _phase = _o->phase;
   auto _next_phase = _o->next_phase;
   auto _activity = _o->activity.empty() ? 0 : _fbb.CreateString(_o->activity);
-  auto _pause_mM = _o->pause_mM;
-  auto _resume_mM = _o->resume_mM;
-  auto _commit_mM = _o->commit_mM;
+  auto _pause_mm = _o->pause_mm;
+  auto _resume_mm = _o->resume_mm;
+  auto _commit_mm = _o->commit_mm;
   auto _mode = _o->mode.empty() ? 0 : _fbb.CreateString(_o->mode);
   return physicell_api::CreateMolecularCheckpoint(
       _fbb,
       _phase,
       _next_phase,
       _activity,
-      _pause_mM,
-      _resume_mM,
-      _commit_mM,
+      _pause_mm,
+      _resume_mm,
+      _commit_mm,
       _mode);
 }
 
@@ -2958,12 +2978,12 @@ inline IntrinsicApoptosisT::IntrinsicApoptosisT(const IntrinsicApoptosisT &o)
         mitochondrial_fraction(o.mitochondrial_fraction),
         cytosolic_fraction(o.cytosolic_fraction),
         conductance_um3_per_pore_min(o.conductance_um3_per_pore_min),
-        assembly_per_mM_min(o.assembly_per_mM_min),
-        activation9_per_mM_min(o.activation9_per_mM_min),
-        activation3_per_mM_min(o.activation3_per_mM_min),
+        assembly_per_mm_min(o.assembly_per_mm_min),
+        activation9_per_mm_min(o.activation9_per_mm_min),
+        activation3_per_mm_min(o.activation3_per_mm_min),
         apaf_subunits(o.apaf_subunits),
         cleavage_target(o.cleavage_target),
-        cleavage_per_mM_min(o.cleavage_per_mM_min),
+        cleavage_per_mm_min(o.cleavage_per_mm_min),
         mode(o.mode),
         target_sites(o.target_sites),
         pore_counting(o.pore_counting),
@@ -2984,12 +3004,12 @@ inline IntrinsicApoptosisT &IntrinsicApoptosisT::operator=(IntrinsicApoptosisT o
   std::swap(mitochondrial_fraction, o.mitochondrial_fraction);
   std::swap(cytosolic_fraction, o.cytosolic_fraction);
   std::swap(conductance_um3_per_pore_min, o.conductance_um3_per_pore_min);
-  std::swap(assembly_per_mM_min, o.assembly_per_mM_min);
-  std::swap(activation9_per_mM_min, o.activation9_per_mM_min);
-  std::swap(activation3_per_mM_min, o.activation3_per_mM_min);
+  std::swap(assembly_per_mm_min, o.assembly_per_mm_min);
+  std::swap(activation9_per_mm_min, o.activation9_per_mm_min);
+  std::swap(activation3_per_mm_min, o.activation3_per_mm_min);
   std::swap(apaf_subunits, o.apaf_subunits);
   std::swap(cleavage_target, o.cleavage_target);
-  std::swap(cleavage_per_mM_min, o.cleavage_per_mM_min);
+  std::swap(cleavage_per_mm_min, o.cleavage_per_mm_min);
   std::swap(mode, o.mode);
   std::swap(target_sites, o.target_sites);
   std::swap(pore_counting_present, o.pore_counting_present);
@@ -3019,12 +3039,12 @@ inline void IntrinsicApoptosis::UnPackTo(IntrinsicApoptosisT *_o, const ::flatbu
   { auto _e = mitochondrial_fraction(); _o->mitochondrial_fraction = _e; }
   { auto _e = cytosolic_fraction(); _o->cytosolic_fraction = _e; }
   { auto _e = conductance_um3_per_pore_min(); _o->conductance_um3_per_pore_min = _e; }
-  { auto _e = assembly_per_mM_min(); _o->assembly_per_mM_min = _e; }
-  { auto _e = activation9_per_mM_min(); _o->activation9_per_mM_min = _e; }
-  { auto _e = activation3_per_mM_min(); _o->activation3_per_mM_min = _e; }
+  { auto _e = assembly_per_mm_min(); _o->assembly_per_mm_min = _e; }
+  { auto _e = activation9_per_mm_min(); _o->activation9_per_mm_min = _e; }
+  { auto _e = activation3_per_mm_min(); _o->activation3_per_mm_min = _e; }
   { auto _e = apaf_subunits(); _o->apaf_subunits = _e; }
   { auto _e = cleavage_target(); if (_e) _o->cleavage_target = _e->str(); }
-  { auto _e = cleavage_per_mM_min(); _o->cleavage_per_mM_min = _e; }
+  { auto _e = cleavage_per_mm_min(); _o->cleavage_per_mm_min = _e; }
   { auto _e = mode(); if (_e) _o->mode = _e->str(); }
   { auto _e = target_sites(); _o->target_sites = _e; }
   _o->pore_counting_present = pore_counting() != nullptr;
@@ -3052,12 +3072,12 @@ inline ::flatbuffers::Offset<IntrinsicApoptosis> IntrinsicApoptosis::Pack(::flat
   auto _mitochondrial_fraction = _o->mitochondrial_fraction;
   auto _cytosolic_fraction = _o->cytosolic_fraction;
   auto _conductance_um3_per_pore_min = _o->conductance_um3_per_pore_min;
-  auto _assembly_per_mM_min = _o->assembly_per_mM_min;
-  auto _activation9_per_mM_min = _o->activation9_per_mM_min;
-  auto _activation3_per_mM_min = _o->activation3_per_mM_min;
+  auto _assembly_per_mm_min = _o->assembly_per_mm_min;
+  auto _activation9_per_mm_min = _o->activation9_per_mm_min;
+  auto _activation3_per_mm_min = _o->activation3_per_mm_min;
   auto _apaf_subunits = _o->apaf_subunits;
   auto _cleavage_target = _o->cleavage_target.empty() ? 0 : _fbb.CreateString(_o->cleavage_target);
-  auto _cleavage_per_mM_min = _o->cleavage_per_mM_min;
+  auto _cleavage_per_mm_min = _o->cleavage_per_mm_min;
   auto _mode = _o->mode.empty() ? 0 : _fbb.CreateString(_o->mode);
   auto _target_sites = _o->target_sites;
   auto _pore_counting = !_o->has_pore_counting() ? 0 : _fbb.CreateString(_o->pore_counting);
@@ -3076,12 +3096,12 @@ inline ::flatbuffers::Offset<IntrinsicApoptosis> IntrinsicApoptosis::Pack(::flat
       _mitochondrial_fraction,
       _cytosolic_fraction,
       _conductance_um3_per_pore_min,
-      _assembly_per_mM_min,
-      _activation9_per_mM_min,
-      _activation3_per_mM_min,
+      _assembly_per_mm_min,
+      _activation9_per_mm_min,
+      _activation3_per_mm_min,
       _apaf_subunits,
       _cleavage_target,
-      _cleavage_per_mM_min,
+      _cleavage_per_mm_min,
       _mode,
       _target_sites,
       _pore_counting,
@@ -3458,7 +3478,7 @@ inline void MitoticSlippage::UnPackTo(MitoticSlippageT *_o, const ::flatbuffers:
   (void)_o;
   (void)_resolver;
   { auto _e = cyclin(); if (_e) _o->cyclin = _e->str(); }
-  { auto _e = below_mM(); _o->below_mM = _e; }
+  { auto _e = below_mm(); _o->below_mm = _e; }
 }
 
 inline ::flatbuffers::Offset<MitoticSlippage> CreateMitoticSlippage(::flatbuffers::FlatBufferBuilder &_fbb, const MitoticSlippageT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3470,11 +3490,11 @@ inline ::flatbuffers::Offset<MitoticSlippage> MitoticSlippage::Pack(::flatbuffer
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MitoticSlippageT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _cyclin = _o->cyclin.empty() ? 0 : _fbb.CreateString(_o->cyclin);
-  auto _below_mM = _o->below_mM;
+  auto _below_mm = _o->below_mm;
   return physicell_api::CreateMitoticSlippage(
       _fbb,
       _cyclin,
-      _below_mM);
+      _below_mm);
 }
 
 }  // namespace physicell_api

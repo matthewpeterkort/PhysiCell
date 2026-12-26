@@ -10,35 +10,23 @@ from physicell import Model
 def wheel_model():
     return Model.from_object(
         api.Model(
-            domain=api.Domain(
-                xMin=-100, xMax=100, yMin=-100, yMax=100, zMin=-100, zMax=100, dx=20, dy=20, dz=20, use2D=True
-            ),
+            domain=api.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
             overall=api.Overall(
-                maxTime=0.1,
-                dtDiffusion=0.01,
-                dtMechanics=0.1,
-                dtPhenotype=6,
-                timeUnits="min",
-                spaceUnits="micron",
+                max_time=0.1,
+                dt_diffusion=0.01,
+                dt_mechanics=0.1,
+                dt_phenotype=6,
+                time_units="min",
+                space_units="micron",
             ),
-            microenvironmentSetup=api.Microenvironment(
-                substrates=[
-                    api.Substrate(
-                        name="nutrient",
-                        units="dimensionless",
-                        initialCondition=1,
-                        physicalParameterSet=api.Physical(diffusionCoefficient=0, decayRate=0),
-                    ),
-                ]
-            ),
-            cellDefinitions=[api.CellDefinition(name="default", id=0, phenotype=api.Phenotype())],
-            userParameters=[
-                api.UserParameterEntry(
-                    key="number_of_cells",
-                    value=api.UserParameter(type="int", value="5"),
-                )
-            ],
-            options=api.Options(randomSeed="42"),
+            substrates={
+                "nutrient": api.Substrate(
+                    units="dimensionless", initial_condition=1, diffusion_coefficient=0, decay_rate=0,
+                ),
+            },
+            cells={"default": api.Cell(id=0)},
+            initial=api.InitialPopulation(random_per_type=5),
+            options=api.Options(seed=42),
         )
     )
 

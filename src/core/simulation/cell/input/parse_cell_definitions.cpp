@@ -66,6 +66,8 @@
 */
 
 #include "io/input/model_fields.h"
+#include "io/input/config_resolution.h"
+#include "physicell_api/yaml_generated.h"
 #include <string_view>
 #include "simulation/field/host/microenvironment.h"
 #include <sstream>
@@ -73,7 +75,6 @@
 #include "cell_config.h"
 #include "physicell_api/model_generated.h"
 #include "simulation/cell/model/constants.h"
-#include "io/input/numeric_list.h"
 
 #include <algorithm>
 #include <iostream>
@@ -92,112 +93,34 @@ static Cell_Definition& default_cell_definition(Cell_Definitions& definitions)
     return *definitions.ordered.front();
 }
 
-static void prebuild_cell_definition_index_maps(const Model_List<physicell_api::CellDefinitionT>& config, Cell_Definitions& definitions)
+static void prebuild_cell_definition_index_maps(const Model_List<physicell_api::CellT>& config, Cell_Definitions& definitions)
 {
+    std::unordered_set<std::string_view> earlier;
 	for (std::size_t index = 0; index < config.size(); ++index)
 	{
 		const auto& definition = *config[index];
-		const int id = checked_integer(required(definition.ID, "ID"));
+		const int id = checked_integer(definition.id.value_or(static_cast<std::int64_t>(index)));
 		const std::string name = required(definition.name, "name");
 
+        if (definition.has_parent() && !earlier.contains(definition.parent))
+            throw std::invalid_argument("cells." + name +
+                ".parent must name an earlier cell definition, got '" + definition.parent + "'");
         definitions.declare_type(name, id, static_cast<int>(index));
+        earlier.insert(definition.name);
     }
 }
 
-static Cell_Definition* initialize_cell_definition(const physicell_api::CellDefinitionT& cd_node, bool legacy_defaults,
+static Cell_Definition* initialize_cell_definition(const physicell_api::CellT& cd_node, const physicell_api::CellTraitsT& traits,
+                                                   const Cell_Definition& prototype,
                                                    Microenvironment& microenvironment, Cell_Definitions& definitions,
-                                                   bool first_definition)
+                                                   std::size_t index)
 {
-	Cell_Definition* pCD;
-
-	if (first_definition)
-		pCD = &default_cell_definition(definitions);
-	else
-		pCD = &definitions.add(microenvironment);
-
-	// set the name
-	pCD->name = cd_node.name;
-
-	// set the ID
-	pCD->type = checked_integer(*cd_node.ID);
-
-	// get the parent definition (if any)
-	Cell_Definition* pParent = NULL;
-	if( cd_node.has_parent_type() )
-	{
-        const std::string_view parent = cd_node.parent_type;
-        pParent = first_definition && parent == pCD->name ? pCD : definitions.find_loaded(std::string(parent));
-	}
-	// if it's not the default and no parent stated, inherit from default
-	bool use_default_as_parent_without_specifying = false;
-	if( pParent == NULL && pCD != &default_cell_definition(definitions) )
-	{
-		pParent = &default_cell_definition(definitions);
-		use_default_as_parent_without_specifying = true;
-	}
-
-	// if we found something to inherit from, then do it!
-	if( pParent != NULL )
-	{
-		// this is where we copy data from the first cell definition, including custom_data
-		*pCD = *pParent;
-
-		// but recover the name and ID (type)
-		pCD->name = cd_node.name;
-		pCD->type = checked_integer(*cd_node.ID);
-	}
-
-	/* bugfix on April 24, 2022 */
-	// If we copied from default_cell_definition() and also wrote
-	// more properties to cell defaults, we have messed up
-	// some of the rates that are assumed to start at zero.
-	// So, let's overwrite with zeros.
-	if( use_default_as_parent_without_specifying )
-	{
-
-		const bool disable_bugfix = legacy_defaults;
-
-		if( disable_bugfix == false )
-		{
-			int number_of_substrates = microenvironment.density_names.size();
-			int number_of_cell_defs = definitions.declared_count();
-
-			// motility
-			pCD->phenotype.motility.is_motile = false;
-			pCD->phenotype.motility.chemotactic_sensitivities.assign(number_of_substrates,0.0);
-			pCD->behavior.motility_bias = Motility_Bias::none;
-
-			// secretion
-			pCD->phenotype.secretion.secretion_rates.assign(number_of_substrates,0.0);
-			pCD->phenotype.secretion.uptake_rates.assign(number_of_substrates,0.0);
-			pCD->phenotype.secretion.net_export_rates.assign(number_of_substrates,0.0);
-			pCD->phenotype.secretion.saturation_densities.assign(number_of_substrates,0.0);
-
-			// interaction
-			pCD->phenotype.cell_interactions.apoptotic_phagocytosis_rate = 0.0;
-			pCD->phenotype.cell_interactions.necrotic_phagocytosis_rate = 0.0;
-			pCD->phenotype.cell_interactions.other_dead_phagocytosis_rate = 0.0;
-			pCD->phenotype.cell_interactions.live_phagocytosis_rates.assign(number_of_cell_defs,0.0);
-			pCD->phenotype.cell_interactions.attack_rates.assign(number_of_cell_defs,0.0);
-			pCD->phenotype.cell_interactions.attack_damage_rate = 1.0;
-			pCD->phenotype.cell_interactions.fusion_rates.assign(number_of_cell_defs,0.0);
-
-			// transformation
-			pCD->phenotype.cell_transformations.transformation_rates.assign(number_of_cell_defs,0.0);
-
-			// asymmetric division
-			pCD->phenotype.cycle.asymmetric_division.asymmetric_division_probabilities.assign(number_of_cell_defs,0.0);
-		}
-		else
-		{
-			std::cout << "Warning! You have disabled a bugfix on cell definition inheritance" << std::endl
-			<< "\tBe VERY careful that you have manually specified every parameter value" << std::endl
-			<< "\tfor every cell cell definition. Set legacy_cell_defaults_copy to false" << std::endl
-			<< "\tin the options section of your parameter file to re-enable the bug fix. " << std::endl << std::endl
-			<< "\tSome good news: if you used the model builder, this has never affected your results." << std::endl;
-		}
-
-	}
+    auto* pCD = index == 0 ? &default_cell_definition(definitions) : &definitions.add(microenvironment);
+    auto* pParent = cd_node.has_parent() ? definitions.find_loaded(cd_node.parent) : nullptr;
+    if (index != 0)
+        *pCD = pParent ? *pParent : prototype;
+    pCD->name = cd_node.name;
+    pCD->type = checked_integer(cd_node.id.value_or(static_cast<std::int64_t>(index)));
 
 	// sync to microenvironment
 
@@ -222,7 +145,7 @@ static Cell_Definition* initialize_cell_definition(const physicell_api::CellDefi
 	pCD->phenotype.cycle.asymmetric_division.sync_to_cell_definitions(definitions);
 	pCD->phenotype.mechanics.sync_to_cell_definitions(definitions);
 
-    const auto& phenotype = or_empty(cd_node.phenotype);
+    const auto& phenotype = traits;
 	configure_cycle_and_death(*pCD, pParent, phenotype, definitions);
 	configure_volume_mechanics_motility(*pCD, phenotype, microenvironment, definitions);
 	configure_secretion_and_interactions(*pCD, phenotype, microenvironment, definitions);
@@ -242,13 +165,16 @@ static Cell_Definition* initialize_cell_definition(const physicell_api::CellDefi
     configure_cell_biology(*pCD, phenotype, microenvironment);
 
 	// set up custom data
-	for (const auto& entry : cd_node.custom_data)
+	if (traits.has_custom_data() && traits.custom_data.empty())
+        pCD->custom_data = {};
+	for (const auto& entry : traits.custom_data)
 	{
 		const auto& name = entry->key;
 		const auto& units = entry->value->units;
 		const bool conserved = entry->value->conserved.value_or(false);
-		std::vector<double> values;
-		parse_numeric_list(entry->value->value.c_str(), values);
+        auto values = entry->value->value;
+        if (values.empty())
+            throw std::invalid_argument("custom_data." + name + " requires a number or nonempty vector");
 
 		// add variable if cell defaults
 		// if the custom data is not yet found, add it
@@ -293,8 +219,9 @@ void configure_cell_definitions(const physicell_api::ModelT& root, Microenvironm
 {
 	const auto& options = or_empty(root.options);
 	default_cell_definition(definitions).behavior.virtual_wall = options.virtual_wall_at_domain_edge.value_or(false);
-	const bool legacy_defaults = options.legacy_cell_defaults_copy.value_or(false);
-	const auto& definitions_config = root.cell_definitions;
+    Cell_Definition prototype(microenvironment, definitions);
+    prototype = default_cell_definition(definitions);
+	const auto& definitions_config = root.cells;
 	if (definitions_config.empty())
 		throw std::invalid_argument("Model configuration requires at least one cell definition");
 	prebuild_cell_definition_index_maps(definitions_config, definitions);
@@ -302,8 +229,15 @@ void configure_cell_definitions(const physicell_api::ModelT& root, Microenvironm
 	{
 		const auto& definition = *definitions_config[index];
 		std::cout << "Processing " << definition.name << " ... " << std::endl;
-		definitions.register_loaded(*initialize_cell_definition(
-            definition, legacy_defaults, microenvironment, definitions, index == 0));
+		const auto& authored = or_empty(definition.traits);
+        std::optional<physicell_api::CellTraitsT> resolved;
+        if (const auto* profile = cell_profile(root, definition))
+        {
+            resolved.emplace(authored);
+            physicell_api::substitute_profile(*resolved, *profile);
+        }
+        definitions.register_loaded(*initialize_cell_definition(
+            definition, resolved ? *resolved : authored, prototype, microenvironment, definitions, index));
 	}
 }
 

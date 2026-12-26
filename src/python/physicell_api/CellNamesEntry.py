@@ -6,88 +6,92 @@ import flatbuffers
 from flatbuffers.compat import import_numpy
 np = import_numpy()
 
-class UserParameterEntry(object):
+class CellNamesEntry(object):
     __slots__ = ['_tab']
 
     @classmethod
     def GetRootAs(cls, buf, offset=0):
         n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, offset)
-        x = UserParameterEntry()
+        x = CellNamesEntry()
         x.Init(buf, n + offset)
         return x
 
     @classmethod
-    def GetRootAsUserParameterEntry(cls, buf, offset=0):
+    def GetRootAsCellNamesEntry(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
-    # UserParameterEntry
+    @classmethod
+    def CellNamesEntryBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x50\x43\x4D\x32", size_prefixed=size_prefixed)
+
+    # CellNamesEntry
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
 
-    # UserParameterEntry
+    # CellNamesEntry
     def Key(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
-    # UserParameterEntry
+    # CellNamesEntry
     def Value(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.UserParameter import UserParameter
-            obj = UserParameter()
+            from physicell_api.CellNames import CellNames
+            obj = CellNames()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
 
-def UserParameterEntryStart(builder):
+def CellNamesEntryStart(builder):
     builder.StartObject(2)
 
 def Start(builder):
-    UserParameterEntryStart(builder)
+    CellNamesEntryStart(builder)
 
-def UserParameterEntryAddKey(builder, key):
+def CellNamesEntryAddKey(builder, key):
     builder.PrependUOffsetTRelativeSlot(0, flatbuffers.number_types.UOffsetTFlags.py_type(key), 0)
 
 def AddKey(builder, key):
-    UserParameterEntryAddKey(builder, key)
+    CellNamesEntryAddKey(builder, key)
 
-def UserParameterEntryAddValue(builder, value):
+def CellNamesEntryAddValue(builder, value):
     builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(value), 0)
 
 def AddValue(builder, value):
-    UserParameterEntryAddValue(builder, value)
+    CellNamesEntryAddValue(builder, value)
 
-def UserParameterEntryEnd(builder):
+def CellNamesEntryEnd(builder):
     return builder.EndObject()
 
 def End(builder):
-    return UserParameterEntryEnd(builder)
+    return CellNamesEntryEnd(builder)
 
-import physicell_api.UserParameter
+import physicell_api.CellNames
 try:
     from typing import Optional
 except:
     pass
 
-class UserParameterEntryT(object):
+class CellNamesEntryT(object):
 
-    # UserParameterEntryT
+    # CellNamesEntryT
     def __init__(
         self,
         key = None,
         value = None,
     ):
         self.key = key  # type: Optional[str]
-        self.value = value  # type: Optional[physicell_api.UserParameter.UserParameterT]
+        self.value = value  # type: Optional[physicell_api.CellNames.CellNamesT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
-        userParameterEntry = UserParameterEntry()
-        userParameterEntry.Init(buf, pos)
-        return cls.InitFromObj(userParameterEntry)
+        cellNamesEntry = CellNamesEntry()
+        cellNamesEntry.Init(buf, pos)
+        return cls.InitFromObj(cellNamesEntry)
 
     @classmethod
     def InitFromPackedBuf(cls, buf, pos=0):
@@ -95,29 +99,29 @@ class UserParameterEntryT(object):
         return cls.InitFromBuf(buf, pos+n)
 
     @classmethod
-    def InitFromObj(cls, userParameterEntry):
-        x = UserParameterEntryT()
-        x._UnPack(userParameterEntry)
+    def InitFromObj(cls, cellNamesEntry):
+        x = CellNamesEntryT()
+        x._UnPack(cellNamesEntry)
         return x
 
-    # UserParameterEntryT
-    def _UnPack(self, userParameterEntry):
-        if userParameterEntry is None:
+    # CellNamesEntryT
+    def _UnPack(self, cellNamesEntry):
+        if cellNamesEntry is None:
             return
-        self.key = userParameterEntry.Key()
-        if userParameterEntry.Value() is not None:
-            self.value = physicell_api.UserParameter.UserParameterT.InitFromObj(userParameterEntry.Value())
+        self.key = cellNamesEntry.Key()
+        if cellNamesEntry.Value() is not None:
+            self.value = physicell_api.CellNames.CellNamesT.InitFromObj(cellNamesEntry.Value())
 
-    # UserParameterEntryT
+    # CellNamesEntryT
     def Pack(self, builder):
         if self.key is not None:
             key = builder.CreateString(self.key)
         if self.value is not None:
             value = self.value.Pack(builder)
-        UserParameterEntryStart(builder)
+        CellNamesEntryStart(builder)
         if self.key is not None:
-            UserParameterEntryAddKey(builder, key)
+            CellNamesEntryAddKey(builder, key)
         if self.value is not None:
-            UserParameterEntryAddValue(builder, value)
-        userParameterEntry = UserParameterEntryEnd(builder)
-        return userParameterEntry
+            CellNamesEntryAddValue(builder, value)
+        cellNamesEntry = CellNamesEntryEnd(builder)
+        return cellNamesEntry

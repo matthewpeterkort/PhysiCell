@@ -25,7 +25,7 @@ class PlateSurface(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # PlateSurface
-    def StiffnessKPa(self):
+    def StiffnessKpa(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -55,11 +55,11 @@ def PlateSurfaceStart(builder):
 def Start(builder):
     PlateSurfaceStart(builder)
 
-def PlateSurfaceAddStiffnessKPa(builder, stiffnessKPa):
-    builder.PrependFloat64Slot(0, stiffnessKPa, None)
+def PlateSurfaceAddStiffnessKpa(builder, stiffnessKpa):
+    builder.PrependFloat64Slot(0, stiffnessKpa, None)
 
-def AddStiffnessKPa(builder, stiffnessKPa):
-    PlateSurfaceAddStiffnessKPa(builder, stiffnessKPa)
+def AddStiffnessKpa(builder, stiffnessKpa):
+    PlateSurfaceAddStiffnessKpa(builder, stiffnessKpa)
 
 def PlateSurfaceAddLigandSitesPerUm2(builder, ligandSitesPerUm2):
     builder.PrependFloat64Slot(1, ligandSitesPerUm2, None)
@@ -90,11 +90,11 @@ class PlateSurfaceT(object):
     # PlateSurfaceT
     def __init__(
         self,
-        stiffnessKPa = None,
+        stiffnessKpa = None,
         ligandSitesPerUm2 = None,
         coatingDisk = None,
     ):
-        self.stiffnessKPa = stiffnessKPa  # type: Optional[float]
+        self.stiffnessKpa = stiffnessKpa  # type: Optional[float]
         self.ligandSitesPerUm2 = ligandSitesPerUm2  # type: Optional[float]
         self.coatingDisk = coatingDisk  # type: Optional[physicell_api.CoatingDisk.CoatingDiskT]
 
@@ -119,7 +119,7 @@ class PlateSurfaceT(object):
     def _UnPack(self, plateSurface):
         if plateSurface is None:
             return
-        self.stiffnessKPa = plateSurface.StiffnessKPa()
+        self.stiffnessKpa = plateSurface.StiffnessKpa()
         self.ligandSitesPerUm2 = plateSurface.LigandSitesPerUm2()
         if plateSurface.CoatingDisk() is not None:
             self.coatingDisk = physicell_api.CoatingDisk.CoatingDiskT.InitFromObj(plateSurface.CoatingDisk())
@@ -129,7 +129,7 @@ class PlateSurfaceT(object):
         if self.coatingDisk is not None:
             coatingDisk = self.coatingDisk.Pack(builder)
         PlateSurfaceStart(builder)
-        PlateSurfaceAddStiffnessKPa(builder, self.stiffnessKPa)
+        PlateSurfaceAddStiffnessKpa(builder, self.stiffnessKpa)
         PlateSurfaceAddLigandSitesPerUm2(builder, self.ligandSitesPerUm2)
         if self.coatingDisk is not None:
             PlateSurfaceAddCoatingDisk(builder, coatingDisk)

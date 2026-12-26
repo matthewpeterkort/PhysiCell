@@ -2,16 +2,10 @@
 # identifier; the coefficients below are caller-supplied test inputs, not
 # universal defaults or presets.
 domain:
-  x_min: -100
-  x_max: 100
-  y_min: -100
-  y_max: 100
-  z_min: -25
-  z_max: 25
-  dx: 200
-  dy: 200
-  dz: 50
-  use_2D: true
+  x: [-100, 100]
+  y: [-100, 100]
+  thickness: 50
+  spacing: 200
 overall:
   max_time: 59.75
   time_units: min
@@ -21,34 +15,49 @@ overall:
   dt_mechanics: 1
 save:
   folder: output/metabolism
-  full_data: {interval: 5, enable: true}
+  full_data:
+    interval: '5'
+    enabled: 'true'
 options:
-  random_seed: 17
-  disable_automated_spring_adhesions: true
-microenvironment_setup:
-  substrates:
-    - name: glucose
-      units: mM
-      initial_condition: 1
-      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
-    - name: oxygen
-      units: mM
-      initial_condition: 0.2
-      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
-cell_definitions:
-  - name: HCT116
-    ID: 0
-    phenotype:
-      cycle:
-        code: 5
-        phase_transition_rates:
-          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
-      death:
-        - {code: 100, name: apoptosis, death_rate: 0}
-        - {code: 101, name: necrosis, death_rate: 0}
-      metabolism:
-        uptake:
-          - {substrate: glucose, max_rate: 4.272, half_saturation: 0.092}
-          - {substrate: oxygen, max_rate: 3.81, half_saturation: 0.00133}
-user_parameters:
-  number_of_cells: {type: int, value: 1}
+  automated_spring_adhesions: false
+  seed: 17
+substrates:
+  glucose:
+    units: mM
+    initial_condition: 1
+    diffusion_coefficient: 0
+    decay_rate: 0
+  oxygen:
+    units: mM
+    initial_condition: 0.2
+    diffusion_coefficient: 0
+    decay_rate: 0
+cells:
+  hct116:
+    id: 0
+    cycle:
+      model: live
+      transitions:
+      - fixed_duration: false
+        start: 0
+        end: 0
+        rate: 0
+    death:
+    - model: apoptosis
+      rate: 0
+    - model: necrosis
+      rate: 0
+    metabolism:
+      uptake:
+        glucose:
+          max_rate: 4.272
+          half_saturation: 0.092
+        oxygen:
+          max_rate: 3.81
+          half_saturation: 0.00133
+initial:
+  random_per_type: 1
+
+native_names:
+  cells:
+    hct116: HCT116

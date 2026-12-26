@@ -32,7 +32,7 @@ class ForkCleavage(object):
         return None
 
     # ForkCleavage
-    def RatePerMMMin(self):
+    def RatePerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -82,11 +82,11 @@ def ForkCleavageAddNuclease(builder, nuclease):
 def AddNuclease(builder, nuclease):
     ForkCleavageAddNuclease(builder, nuclease)
 
-def ForkCleavageAddRatePerMMMin(builder, ratePerMMMin):
-    builder.PrependFloat64Slot(1, ratePerMMMin, None)
+def ForkCleavageAddRatePerMmMin(builder, ratePerMmMin):
+    builder.PrependFloat64Slot(1, ratePerMmMin, None)
 
-def AddRatePerMMMin(builder, ratePerMMMin):
-    ForkCleavageAddRatePerMMMin(builder, ratePerMMMin)
+def AddRatePerMmMin(builder, ratePerMmMin):
+    ForkCleavageAddRatePerMmMin(builder, ratePerMmMin)
 
 def ForkCleavageAddTurnoverPerMin(builder, turnoverPerMin):
     builder.PrependFloat64Slot(2, turnoverPerMin, None)
@@ -130,12 +130,12 @@ class ForkCleavageT(object):
     def __init__(
         self,
         nuclease = None,
-        ratePerMMMin = None,
+        ratePerMmMin = None,
         turnoverPerMin = None,
         regulators = None,
     ):
         self.nuclease = nuclease  # type: Optional[str]
-        self.ratePerMMMin = ratePerMMMin  # type: Optional[float]
+        self.ratePerMmMin = ratePerMmMin  # type: Optional[float]
         self.turnoverPerMin = turnoverPerMin  # type: Optional[float]
         self.regulators = regulators  # type: Optional[List[physicell_api.ReactionRegulator.ReactionRegulatorT]]
 
@@ -161,7 +161,7 @@ class ForkCleavageT(object):
         if forkCleavage is None:
             return
         self.nuclease = forkCleavage.Nuclease()
-        self.ratePerMMMin = forkCleavage.RatePerMMMin()
+        self.ratePerMmMin = forkCleavage.RatePerMmMin()
         self.turnoverPerMin = forkCleavage.TurnoverPerMin()
         if not forkCleavage.RegulatorsIsNone():
             self.regulators = []
@@ -187,7 +187,7 @@ class ForkCleavageT(object):
         ForkCleavageStart(builder)
         if self.nuclease is not None:
             ForkCleavageAddNuclease(builder, nuclease)
-        ForkCleavageAddRatePerMMMin(builder, self.ratePerMMMin)
+        ForkCleavageAddRatePerMmMin(builder, self.ratePerMmMin)
         ForkCleavageAddTurnoverPerMin(builder, self.turnoverPerMin)
         if self.regulators is not None:
             ForkCleavageAddRegulators(builder, regulators)

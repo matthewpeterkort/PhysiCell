@@ -9,23 +9,19 @@ CLI = ROOT / "project_gpu"
 def branching_model():
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["overall"].update(dt_diffusion=0.25, dt_mechanics=0.25, dt_phenotype=0.25, max_time=0.125)
-    model.settings["initial_conditions"]["cell_positions"]["cells"] = [{"position_um": [0, 0, 0]}]
+    model.settings["initial"]["cells"] = [{"position_um": [0, 0, 0]}]
     # Both reactions request 1 fmol. Only the combined reaction also needs B.
-    weights = {"A": 1}
+    weights = {"a": 1}
     network = dict(
-        species=[
-            dict(name="A", initial_fmol=1, inventory=weights),
-            dict(name="B", initial_fmol=0.1, inventory={"B": 1}),
-            dict(name="P", initial_fmol=0, inventory=weights),
-            dict(name="Q", initial_fmol=0, inventory={"A": 1, "B": 1}),
-        ],
-        reactions=[
-            dict(law="constant", name="A_only", reactants={"A": 1}, products={"P": 1}, rate=4),
-            dict(law="constant", name="A_and_B", reactants={"A": 1, "B": 1}, products={"Q": 1}, rate=4),
-        ],
+        species={'a': {'initial_fmol': 1, 'inventory': weights}, 'b': {'initial_fmol': 0.1, 'inventory': {'b': 1}}, 'p': {'initial_fmol': 0, 'inventory': weights}, 'q': {'initial_fmol': 0, 'inventory': {'a': 1, 'b': 1}}},
+        reactions={'a_only': {'law': 'constant', 'reactants': {'a': 1}, 'products': {'p': 1}, 'rate': 4}, 'a_and_b': {'law': 'constant', 'reactants': {'a': 1, 'b': 1}, 'products': {'q': 1}, 'rate': 4}},
         record_fluxes=True,
     )
-    model.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"] = network
+    next(iter(model.settings["cells"].values()))["intracellular_chemistry"] = network
+    model.settings["native_names"] = dict(
+        species={"a": "A", "b": "B", "p": "P", "q": "Q"},
+        reactions={"a_only": "A_only", "a_and_b": "A_and_B"}, inventory={"a": "A", "b": "B"},
+    )
     return model
 
 
@@ -45,8 +41,8 @@ def test_python_authored_branches_share_supply(tmp_path):
 @pytest.mark.native
 def test_native_validation_rejects_an_undeclared_inventory_sink(tmp_path, validate_input):
     model = yaml.safe_load(branching_model().to_yaml())
-    reaction = model["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["reactions"][0]
-    reaction["products"]["P"] = 0.5
+    reaction = tuple(next(iter(model["cells"].values()))["intracellular_chemistry"]["reactions"].values())[0]
+    reaction["products"]["p"] = 0.5
     path = tmp_path / "unbalanced.yaml"
     write_model(model, path)
     validate_input(path, "Reaction A_only does not conserve A")

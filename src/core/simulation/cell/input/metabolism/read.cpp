@@ -68,14 +68,14 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
             return value;
         };
         if (!transport_only || field.density_units[substrate] != "mM" ||
-            carrier.has_competitor() != bool(carrier.competitor_half_mM))
+            carrier.has_competitor() != bool(carrier.competitor_half_mm))
             throw std::invalid_argument("Carrier requires transport_only, mM and paired competitor inputs");
         parameters.capacity = kinetic(carrier.capacity_fmol_per_min, "capacity_fmol_per_min", true);
-        parameters.half = kinetic(carrier.half_mM, "half_mM");
+        parameters.half = kinetic(carrier.half_mm, "half_mm");
         if (carrier.has_competitor())
         {
             parameters.competitor = metabolic_substrate(field, required(carrier.competitor, "competitor"), cell_name);
-            parameters.competitor_half = kinetic(carrier.competitor_half_mM, "competitor_half_mM");
+            parameters.competitor_half = kinetic(carrier.competitor_half_mm, "competitor_half_mm");
             if (parameters.competitor == substrate || field.density_units[parameters.competitor] != "mM")
                 throw std::invalid_argument("Carrier competitor must be a distinct mM substrate");
         }

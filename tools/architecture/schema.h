@@ -8,6 +8,10 @@
 namespace audit
 {
 inline const string baseline = "src/schema/wire-baseline.txt";
+inline const string baseline_v2 = "src/schema/wire-baseline-v2.txt";
+inline const string frozen_v1 = "tests/fixtures/schema_migration/wire-v1.txt";
+inline const string migration_coverage = "tests/fixtures/schema_migration/coverage.csv";
+inline const string pcm2 = R"("PCM2")";
 using Wire = std::map<string, Words>;
 struct Schema
 {
@@ -107,37 +111,6 @@ struct Schema
                 if (i >= old.size() && (has(slot, ":required") || has(slot, ":mandatory")))
                     fail(r, field, field + " rejects old buffers");
             }
-        }
-    }
-    // Before the first inventory, identical tables were consolidated and
-    // two metadata slots retired. Check every old layout, including both
-    // sides of each consolidation, against its replacement.
-    void compare_before_inventory(Report& r, const Wire& previous) const
-    {
-        const std::map<string, string> renamed{
-            {"NamedRate", "NamedValue"}, {"AdhesionAffinity", "NamedValue"},
-            {"PressureInhibition", "ResponseCurve"}, {"MinimumBiomass", "ResponseCurve"},
-            {"BiomassStoichiometry", "SubstrateCoefficient"}, {"CarbonTerm", "SubstrateCoefficient"},
-            {"StudyInitialConditions", "InitialConditions"}};
-        for (const auto& [name, fields] : previous)
-        {
-            const auto& current = renamed.contains(name) ? renamed.at(name) : name;
-            auto slots = fields;
-            for (size_t i = 0; i < slots.size(); ++i)
-            {
-                auto& slot = slots[i];
-                auto type = slot.substr(slot.find(':') + 1);
-                for (const auto& [from, to] : renamed)
-                    if (type == from || type == "[" + from + "]")
-                        slot.replace(slot.find(from, slot.find(':')), from.size(), to);
-                if ((name == "Mechanics" && slot == "options:YamlValue") ||
-                    (name == "FieldOptions" && slot == "dirichlet_nodes:YamlValue"))
-                    slot = "legacy_" + slot + ":deprecated";
-                if (wire.contains(current) && i < wire.at(current).size() &&
-                    wire.at(current)[i] == slot + ":preserve_empty")
-                    slot += ":preserve_empty";
-            }
-            compare(r, {{current, slots}});
         }
     }
     string attribute(const string& field, const string& key) const
@@ -250,7 +223,7 @@ struct Schema
             fail(r, "Model", "unexpected visitor or reflected table");
     }
 };
-inline Wire inventory(Report& r, const string& text, const string& original)
+inline Wire inventory(Report& r, const string& text, const string& original, const string& path = baseline)
 {
     Wire result;
     std::istringstream input(text);
@@ -263,13 +236,45 @@ inline Wire inventory(Report& r, const string& text, const string& original)
             result[name] = Words(std::istream_iterator<string>(row), {});
     }
     if (!result.contains("Model") || (!original.empty() && original != text))
-        r.add(baseline, 1, "PC002", "missing or altered wire inventory", "Restore wire-baseline.txt from Git.");
+        r.add(path, 1, "PC002", "missing or altered wire inventory", "Restore the pinned wire inventory from Git.");
     return result;
 }
-// Git refs and paths can contain shell metacharacters. Quote each argument separately.
-inline string git(const Words& args)
+inline void check_migration_coverage(Report& r, const Wire& frozen, const string& csv)
 {
-    string command = "git";
+    std::map<string, string> uncovered;
+    for (const auto& [table, slots] : frozen)
+        for (const auto& slot : slots)
+        {
+            auto colon = slot.find(':');
+            uncovered.emplace(table + "." + slot.substr(0, colon),
+                              slot.substr(colon + 1, slot.find(':', colon + 1) - colon - 1));
+        }
+    std::istringstream rows(csv);
+    string line;
+    std::getline(rows, line);
+    int number = 1;
+    while (std::getline(rows, line))
+    {
+        ++number;
+        if (line.ends_with('\r')) line.pop_back();
+        std::istringstream cells(line);
+        Words fields;
+        for (string value; std::getline(cells, value, ',');)
+            fields.push_back(value);
+        if (fields.size() != 6 || std::ranges::any_of(fields, [](const auto& field) { return field.empty(); }) ||
+            !uncovered.contains(fields[0]) || uncovered.at(fields[0]) != fields[1])
+            r.add(migration_coverage, number, "PC002", "invalid or duplicate migration coverage row",
+                  "List each original wire field and type with its conversion and witness cases.");
+        else
+            uncovered.erase(fields[0]);
+    }
+    for (const auto& [field, type] : uncovered)
+        r.add(migration_coverage, 1, "PC002", "missing migration coverage for " + field,
+              "Add a " + type + " migration row and witness cases.");
+}
+inline string command_output(const Words& args, const string& diagnostic)
+{
+    string command;
     for (auto& arg : args)
     {
         command += " '";
@@ -283,22 +288,28 @@ inline string git(const Words& args)
     auto close = [](FILE* pipe) { pclose(pipe); };
     std::unique_ptr<FILE, decltype(close)> stream(popen(command.c_str(), "r"), close);
     if (!stream)
-        throw std::runtime_error("Cannot launch git " + args.front());
+        throw std::runtime_error(diagnostic);
     string result;
     char buffer[4096];
     while (auto n = std::fread(buffer, 1, sizeof buffer, stream.get()))
         result.append(buffer, n);
     if (std::ferror(stream.get()) || pclose(stream.release()) != 0)
-        throw std::runtime_error("PC002 failed to read schema history with " + command +
-                                 ". Fetch the base and full history or set PHYSICELL_SCHEMA_BASE to a local commit.");
+        throw std::runtime_error(diagnostic + " Command:" + command);
     if (result.ends_with('\n'))
         result.pop_back();
     return result;
 }
+inline string git(const Words& args)
+{
+    Words command{"git"};
+    command.insert(command.end(), args.begin(), args.end());
+    return command_output(command,
+        "PC002 failed to read schema history. Fetch the base and full history or set PHYSICELL_SCHEMA_BASE to a local commit.");
+}
 struct History
 {
     Files files;
-    std::optional<string> inventory;
+    std::optional<string> inventory, inventory_v2;
 };
 inline History previous_schemas(const string& ref, auto run)
 {
@@ -316,10 +327,22 @@ inline History previous_schemas(const string& ref, auto run)
             result.files[path] = run(Words{"show", base + ":" + path});
         else if (path == baseline)
             result.inventory = run(Words{"show", base + ":" + path});
+        else if (path == baseline_v2)
+            result.inventory_v2 = run(Words{"show", base + ":" + path});
     if (!result.files.contains("src/schema/model.fbs"))
         throw std::runtime_error("PC002 missing model.fbs at schema base " + base);
     return result;
 }
+
+inline std::optional<string> committed_v2_inventory(const History& previous)
+{
+    if (previous.inventory_v2)
+        return previous.inventory_v2;
+    if (!git({"ls-tree", "--name-only", "HEAD", baseline_v2}).empty())
+        return git({"show", "HEAD:" + baseline_v2});
+    return std::nullopt;
+}
+
 inline void check_schema(Report& r)
 {
     std::istringstream paths(git({"ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.fbs"}));
@@ -335,17 +358,37 @@ inline void check_schema(Report& r)
     auto original = previous.inventory ? *previous.inventory : git({"show", "HEAD:" + baseline});
     if (original.empty())
         throw std::runtime_error("PC002 empty wire inventory in Git");
-    auto pinned = fs::exists(baseline) ? read(baseline) : "";
-    if (pinned.ends_with('\n'))
-        pinned.pop_back();
+    const auto contents = [](const string& file) {
+        auto text = fs::exists(file) ? read(file) : "";
+        if (text.ends_with('\n'))
+            text.pop_back();
+        return text;
+    };
+    inventory(r, contents(baseline), original);
     Schema schema(r, sources("src/schema", "src/schema/", true));
-    schema.compare(r, inventory(r, pinned, original));
     Schema history(r, previous.files);
-    schema.compare_generation(r, history);
-    if (previous.inventory)
-        schema.compare(r, history.wire);
+    if (schema.identifier == pcm2)
+    {
+        const auto committed = committed_v2_inventory(previous);
+        if (history.identifier == pcm2 && !previous.inventory_v2)
+            schema.fail(r, "file_identifier", "PCM2 merge base is missing its wire inventory");
+        schema.compare(r, inventory(r, contents(baseline_v2), committed.value_or(""), baseline_v2));
+    }
     else
-        schema.compare_before_inventory(r, history.wire);
+        schema.fail(r, "file_identifier", "The active configuration schema must declare PCM2");
+
+    if (!history.identifier && schema.identifier == pcm2)
+    {
+        auto frozen = inventory(r, contents(frozen_v1), "", frozen_v1);
+        if (frozen != history.wire)
+            schema.fail(r, "file_identifier", "PCM2 transition requires the exact pre-cutover wire inventory");
+        check_migration_coverage(r, frozen, contents(migration_coverage));
+    }
+    else
+    {
+        schema.compare_generation(r, history);
+        schema.compare(r, history.wire);
+    }
     schema.adapters(r, sources("src/generated/cpp/physicell_api"));
 }
 } // namespace audit

@@ -39,7 +39,7 @@ class DormantOrigins(object):
         return None
 
     # DormantOrigins
-    def FiringPerMMMin(self):
+    def FiringPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -88,11 +88,11 @@ def DormantOriginsAddSitesPerStalledFork(builder, sitesPerStalledFork):
 def AddSitesPerStalledFork(builder, sitesPerStalledFork):
     DormantOriginsAddSitesPerStalledFork(builder, sitesPerStalledFork)
 
-def DormantOriginsAddFiringPerMMMin(builder, firingPerMMMin):
-    builder.PrependFloat64Slot(2, firingPerMMMin, None)
+def DormantOriginsAddFiringPerMmMin(builder, firingPerMmMin):
+    builder.PrependFloat64Slot(2, firingPerMmMin, None)
 
-def AddFiringPerMMMin(builder, firingPerMMMin):
-    DormantOriginsAddFiringPerMMMin(builder, firingPerMMMin)
+def AddFiringPerMmMin(builder, firingPerMmMin):
+    DormantOriginsAddFiringPerMmMin(builder, firingPerMmMin)
 
 def DormantOriginsAddRegulators(builder, regulators):
     builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(regulators), 0)
@@ -131,12 +131,12 @@ class DormantOriginsT(object):
         self,
         kinase = None,
         sitesPerStalledFork = None,
-        firingPerMMMin = None,
+        firingPerMmMin = None,
         regulators = None,
     ):
         self.kinase = kinase  # type: Optional[str]
         self.sitesPerStalledFork = sitesPerStalledFork  # type: Optional[float]
-        self.firingPerMMMin = firingPerMMMin  # type: Optional[float]
+        self.firingPerMmMin = firingPerMmMin  # type: Optional[float]
         self.regulators = regulators  # type: Optional[List[physicell_api.ReactionRegulator.ReactionRegulatorT]]
 
     @classmethod
@@ -162,7 +162,7 @@ class DormantOriginsT(object):
             return
         self.kinase = dormantOrigins.Kinase()
         self.sitesPerStalledFork = dormantOrigins.SitesPerStalledFork()
-        self.firingPerMMMin = dormantOrigins.FiringPerMMMin()
+        self.firingPerMmMin = dormantOrigins.FiringPerMmMin()
         if not dormantOrigins.RegulatorsIsNone():
             self.regulators = []
             for i in range(dormantOrigins.RegulatorsLength()):
@@ -188,7 +188,7 @@ class DormantOriginsT(object):
         if self.kinase is not None:
             DormantOriginsAddKinase(builder, kinase)
         DormantOriginsAddSitesPerStalledFork(builder, self.sitesPerStalledFork)
-        DormantOriginsAddFiringPerMMMin(builder, self.firingPerMMMin)
+        DormantOriginsAddFiringPerMmMin(builder, self.firingPerMmMin)
         if self.regulators is not None:
             DormantOriginsAddRegulators(builder, regulators)
         dormantOrigins = DormantOriginsEnd(builder)

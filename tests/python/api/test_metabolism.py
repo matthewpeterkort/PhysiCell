@@ -10,29 +10,29 @@ EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 
 def test_replace_and_clear_uptake(tmp_path):
     model = Model.from_yaml(EXAMPLE)
-    phenotype = model.to_object().cellDefinitions[0].phenotype
+    phenotype = model.to_object().cells[0].traits
     cycle = phenotype.cycle
     glucose, oxygen = phenotype.metabolism.uptake
     assert glucose.maxRate == 4.272
-    phenotype.metabolism.uptake[0] = api.MichaelisMenten(substrate="glucose", maxRate=6, halfSaturation=0.092)
+    phenotype.metabolism.uptake[0] = api.MichaelisMenten(substrate="glucose", max_rate=6, half_saturation=0.092)
     assert phenotype.metabolism.uptake[1] is oxygen
     path = tmp_path / "edited.yaml"
     path.write_text(model.to_yaml())
     assert Model.from_yaml(path).to_bytes() == model.to_bytes()
     phenotype.metabolism = api.Metabolism(uptake=[])
     assert phenotype.cycle is cycle
-    assert api.Model.InitFromPackedBuf(model.to_bytes()).cellDefinitions[0].phenotype.metabolism.uptake == []
+    assert api.Model.InitFromPackedBuf(model.to_bytes()).cells[0].traits.metabolism.uptake == []
 
 
 @pytest.mark.parametrize("value", ["false", "true", False, True])
 def test_boolean_settings(value):
     model = Model.from_yaml(EXAMPLE)
-    metabolism = model.settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism = next(iter(model.settings["cells"].values()))["metabolism"]
     metabolism["share_voxel_response"] = value
-    assert model.to_object().cellDefinitions[0].phenotype.metabolism.shareVoxelResponse is (value in (True, "true"))
+    assert model.to_object().cells[0].traits.metabolism.shareVoxelResponse is (value in (True, "true"))
 
 
 @pytest.mark.parametrize("value", ["1", "yes", 1, 0, {}])
 def test_invalid_boolean(value):
     with pytest.raises(ValueError, match="share_voxel_response"):
-        Model(settings={"cell_definitions": [{"phenotype": {"metabolism": {"share_voxel_response": value}}}]})
+        Model(settings={"cells": {"cell": {"metabolism": {"share_voxel_response": value}}}})

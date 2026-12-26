@@ -34,10 +34,10 @@ def test_linked_parity(tmp_path, pytestconfig):
     scratch = tmp_path
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     for axis in "xyz":
-        config["domain"][f"{axis}_max"] = "150"
-    config["user_parameters"]["number_of_cells"]["value"] = "2000"
+        config["domain"][axis][1] = "150"
+    config["initial"]["random_per_type"] = "2000"
     config["overall"]["max_time"] = "0.30"
-    config["save"]["full_data"]["enable"] = "true"
+    config["save"]["full_data"]["enabled"] = "true"
     config["save"]["full_data"]["interval"] = "0.10"
     old, new = scratch / "linked", scratch / "candidate"
     for executable, output in ((reference, old), (candidate, new)):
@@ -105,9 +105,9 @@ def test_repeated_runs(tmp_path, pytestconfig):
     first_model, _ = configure(root, "seed-v2")
 
     second = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    second["options"]["random_seed"] = "41"
-    second["initial_conditions"]["cell_positions"] = dict(
-        enabled=True, folder=str(root), filename="spheroid.csv"
+    second["options"]["seed"] = "41"
+    second["initial"] = dict(
+        enabled=True, filename=str(root / "spheroid.csv")
     )
     (root / "spheroid.csv").write_text(
         "x,y,z,type,nutrient secretion,migration speed\n16,0,0,spheroid,0.52,0.25\n"
@@ -116,20 +116,16 @@ def test_repeated_runs(tmp_path, pytestconfig):
     write_model(second, second_model)
     models = (first_model, second_model)
 
-    # The integer seed in user_parameters takes precedence over options.
+    # Metadata does not change the effective simulation controls.
     override = read_model(second_model)
-    override["options"]["random_seed"] = "17"
-    override["user_parameters"].update(
-        {
-            "random_seed": {"type": "int", "value": "41"},
-            "record_label": {"type": "string", "value": "spheroid"},
-            "trace": {"type": "bool", "value": "false"},
-            "weight": {"type": "double", "value": "0.125"},
-        }
-    )
+    override["parameters"] = {
+        "record_label": {"text": "spheroid"},
+        "trace": {"flag": False},
+        "weight": {"number": 0.125},
+    }
     override_model = root / "override.yaml"
     write_model(override, override_model)
-    override["user_parameters"]["trace"]["value"] = "sometimes"
+    override["parameters"]["trace"]["flag"] = "sometimes"
     malformed = root / "malformed-parameter.yaml"
     write_model(override, malformed)
     result = subprocess.run(
@@ -137,7 +133,7 @@ def test_repeated_runs(tmp_path, pytestconfig):
     )
     assert result.returncode == 1 and "expected true or false" in result.stderr, result
 
-    second["initial_conditions"]["cell_positions"]["filename"] = "invalid-number.csv"
+    second["initial"]["filename"] = "invalid-number.csv"
     (root / "invalid-number.csv").write_text("x,y,z,type\nnope,0,0,spheroid\n")
     invalid_cells = root / "invalid-number.yaml"
     write_model(second, invalid_cells)
@@ -164,8 +160,8 @@ def test_repeated_runs(tmp_path, pytestconfig):
     )
 
     bad_model = read_model(first_model)
-    ruleset = bad_model["cell_rules"][0]
-    ruleset.update(enabled="true", folder=str(root), filename="broken.csv")
+    ruleset = bad_model["rules"][0]
+    ruleset.update(enabled="true", filename=str(root / "broken.csv"))
     bad_model_path = root / "broken.yaml"
     write_model(bad_model, bad_model_path)
     for expected, contents in (
@@ -228,7 +224,7 @@ def test_repeated_runs(tmp_path, pytestconfig):
     assert payloads(paused, resumed) == payloads(fresh[1]), "Restart changed snapshot bytes or schedule"
     overridden = root / "overridden"
     run_cases((override_model, overridden))
-    assert payloads(overridden) == payloads(fresh[1]), "Legacy seed override changed the trajectory"
+    assert payloads(overridden) == payloads(fresh[1]), "Experiment metadata changed the trajectory"
     for pair in ((0, 1), (1, 0)):
         repeated = [root / f"repeated-{pair[0]}-{i}" for i in pair]
         run_cases(*[(models[i], output) for i, output in zip(pair, repeated)])

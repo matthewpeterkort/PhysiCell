@@ -5,77 +5,77 @@ include "replication.fbs";
 namespace physicell_api;
 
 table IntracellularChemistry {
-  species:[IntracellularSpecies];
-  reactions:[IntracellularReaction];
+  species:[IntracellularSpecies] (map_key: "name", preserve_empty);
+  reactions:[IntracellularReaction] (map_key: "name", preserve_empty);
   substeps:long = null;
   replication:Replication;
   dna_damage:DNADamage;
-  lesion_classes:[LesionClass];
+  lesion_classes:[LesionClass] (map_key: "lesion_class", preserve_empty);
   molecular_checkpoint:MolecularCheckpoint;
   intrinsic_apoptosis:IntrinsicApoptosis;
   record_fluxes:bool = null;
-  division_partition:[DivisionPartition];
-  chromatin:[ChromatinLocus];
+  division_partition:[DivisionPartition] (sequence_role: "ordered_program");
+  chromatin:[ChromatinLocus] (map_key: "name", preserve_empty);
   gene_expression:[GeneExpression];
   mitosis:Mitosis;
 }
 
 table IntracellularSpecies {
-  name:string;
-  substrate:string;
+  name:string (identifier: "species");
+  substrate:string (reference: "substrates");
   initial_fmol:double = null;
-  inventory:[NumberEntry];
+  inventory:[NumberEntry] (map_key: "key", map_value: "value", identifier: "inventory");
   compartment:string (allowed: "cell,nucleus,cytoplasm", preserve_empty);
 }
 
 table IntracellularReaction {
-  name:string;
-  reactants:[NumberEntry];
-  products:[NumberEntry];
+  name:string (identifier: "reactions");
+  reactants:[NumberEntry] (map_key: "key", map_value: "value", reference: "species");
+  products:[NumberEntry] (map_key: "key", map_value: "value", reference: "species");
   law:string (allowed: "constant,first_order,saturation,mass_action,enzyme,permeation", preserve_empty);
   rate:double = null;
-  driver:string (preserve_empty);
-  half_mM:double = null;
-  inhibitor:string;
-  catalyst:string;
-  inhibition_half_mM:double = null;
+  driver:string (preserve_empty, text_role: "native_name", reference: "species");
+  half_mm:double = null;
+  inhibitor:string (reference: "species");
+  catalyst:string (reference: "species");
+  inhibition_half_mm:double = null;
   area_um2:double = null;
   external:bool = null;
   phase:long = null;
   generation:long = null;
   cycle_state:string (allowed: "quiescent,cycling", preserve_empty);
-  regulators:[ReactionRegulator];
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table MolecularCheckpoint {
   phase:long = null;
   next_phase:long = null;
-  activity:string;
-  pause_mM:double = null;
-  resume_mM:double = null;
-  commit_mM:double = null;
+  activity:string (reference: "species");
+  pause_mm:double = null;
+  resume_mm:double = null;
+  commit_mm:double = null;
   mode:string (allowed: "molecular,gated_clock");
 }
 
 table IntrinsicApoptosis {
-  pore:string;
-  mitochondrial_c:string;
-  cytosolic_c:string;
-  apaf:string;
-  loaded_apaf:string;
-  pro9:string;
-  active9:string;
-  pro3:string;
-  active3:string;
+  pore:string (reference: "species");
+  mitochondrial_c:string (reference: "species");
+  cytosolic_c:string (reference: "species");
+  apaf:string (reference: "species");
+  loaded_apaf:string (reference: "species");
+  pro9:string (reference: "species");
+  active9:string (reference: "species");
+  pro3:string (reference: "species");
+  active3:string (reference: "species");
   mitochondrial_fraction:double = null;
   cytosolic_fraction:double = null;
   conductance_um3_per_pore_min:double = null;
-  assembly_per_mM_min:double = null;
-  activation9_per_mM_min:double = null;
-  activation3_per_mM_min:double = null;
+  assembly_per_mm_min:double = null;
+  activation9_per_mm_min:double = null;
+  activation3_per_mm_min:double = null;
   apaf_subunits:long = null;
-  cleavage_target:string;
-  cleavage_per_mM_min:double = null;
+  cleavage_target:string (reference: "species");
+  cleavage_per_mm_min:double = null;
   mode:string (allowed: "observe,last_site_cleavage");
   target_sites:long = null;
   pore_counting:string (allowed: "continuous,whole,stochastic", preserve_empty);
@@ -83,13 +83,13 @@ table IntrinsicApoptosis {
 }
 
 table Caspase9Timer {
-  released9:string;
+  released9:string (reference: "species");
   release_per_min:double = null;
 }
 
 table DivisionPartition {
-  name:string;
-  pools:[string];
+  name:string (text_role: "native_name");
+  pools:[string] (reference: "species");
   fraction:double = null;
   shares:[NumberMap] (preserve_empty);
   mode:string (allowed: "fixed_fraction,empirical,binomial", preserve_empty);
@@ -97,8 +97,8 @@ table DivisionPartition {
 }
 
 table ChromatinLocus {
-  name:string;
-  transcription:[string];
+  name:string (identifier: "chromatin");
+  transcription:[string] (reference: "reactions");
   initial_accessible:double = null;
   initial_reversible:double = null;
   initial_persistent:double = null;
@@ -110,14 +110,14 @@ table ChromatinLocus {
   reversible_output:double = null;
   persistent_output:double = null;
   maintenance:double = null;
-  writer:[ReactionRegulator];
-  eraser:[ReactionRegulator];
+  writer:[ReactionRegulator] (sequence_role: "ordered_program");
+  eraser:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table GeneExpression {
-  transcript:string;
-  synthesis:string;
-  decay:string;
+  transcript:string (reference: "species");
+  synthesis:string (reference: "reactions");
+  decay:string (reference: "reactions");
   initial_molecules:long = null;
   on_rate_per_min:double = null;
   off_rate_per_min:double = null;
@@ -136,14 +136,14 @@ table Mitosis {
   nondisjunction_probability:double = null;
   daughter_gain_probability:double = null;
   cytokinesis_failure_probability:double = null;
-  attachment_regulators:[ReactionRegulator];
-  merotely_regulators:[ReactionRegulator];
-  correction_regulators:[ReactionRegulator];
-  failure_regulators:[ReactionRegulator];
+  attachment_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  merotely_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  correction_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  failure_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
   slippage:MitoticSlippage;
 }
 
 table MitoticSlippage {
-  cyclin:string;
-  below_mM:double = null;
+  cyclin:string (reference: "species");
+  below_mm:double = null;
 }

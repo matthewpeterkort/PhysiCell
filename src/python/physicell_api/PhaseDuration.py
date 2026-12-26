@@ -25,14 +25,14 @@ class PhaseDuration(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # PhaseDuration
-    def Value(self):
+    def Duration(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # PhaseDuration
-    def Index(self):
+    def Phase(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Int64Flags, o + self._tab.Pos)
@@ -58,17 +58,17 @@ def PhaseDurationStart(builder):
 def Start(builder):
     PhaseDurationStart(builder)
 
-def PhaseDurationAddValue(builder, value):
-    builder.PrependFloat64Slot(0, value, None)
+def PhaseDurationAddDuration(builder, duration):
+    builder.PrependFloat64Slot(0, duration, None)
 
-def AddValue(builder, value):
-    PhaseDurationAddValue(builder, value)
+def AddDuration(builder, duration):
+    PhaseDurationAddDuration(builder, duration)
 
-def PhaseDurationAddIndex(builder, index):
-    builder.PrependInt64Slot(1, index, None)
+def PhaseDurationAddPhase(builder, phase):
+    builder.PrependInt64Slot(1, phase, None)
 
-def AddIndex(builder, index):
-    PhaseDurationAddIndex(builder, index)
+def AddPhase(builder, phase):
+    PhaseDurationAddPhase(builder, phase)
 
 def PhaseDurationAddErlangStages(builder, erlangStages):
     builder.PrependInt64Slot(2, erlangStages, None)
@@ -98,13 +98,13 @@ class PhaseDurationT(object):
     # PhaseDurationT
     def __init__(
         self,
-        value = None,
-        index = None,
+        duration = None,
+        phase = None,
         erlangStages = None,
         fixedDuration = None,
     ):
-        self.value = value  # type: Optional[float]
-        self.index = index  # type: Optional[int]
+        self.duration = duration  # type: Optional[float]
+        self.phase = phase  # type: Optional[int]
         self.erlangStages = erlangStages  # type: Optional[int]
         self.fixedDuration = fixedDuration  # type: Optional[bool]
 
@@ -129,16 +129,16 @@ class PhaseDurationT(object):
     def _UnPack(self, phaseDuration):
         if phaseDuration is None:
             return
-        self.value = phaseDuration.Value()
-        self.index = phaseDuration.Index()
+        self.duration = phaseDuration.Duration()
+        self.phase = phaseDuration.Phase()
         self.erlangStages = phaseDuration.ErlangStages()
         self.fixedDuration = phaseDuration.FixedDuration()
 
     # PhaseDurationT
     def Pack(self, builder):
         PhaseDurationStart(builder)
-        PhaseDurationAddValue(builder, self.value)
-        PhaseDurationAddIndex(builder, self.index)
+        PhaseDurationAddDuration(builder, self.duration)
+        PhaseDurationAddPhase(builder, self.phase)
         PhaseDurationAddErlangStages(builder, self.erlangStages)
         PhaseDurationAddFixedDuration(builder, self.fixedDuration)
         phaseDuration = PhaseDurationEnd(builder)

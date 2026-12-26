@@ -25,22 +25,15 @@ class FieldOptions(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # FieldOptions
-    def CalculateGradients(self):
+    def TrackInternalizedSubstrates(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # FieldOptions
-    def TrackInternalizedSubstratesInEachAgent(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
-        if o != 0:
-            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
-        return None
-
-    # FieldOptions
     def InitialCondition(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.ExternalInput import ExternalInput
@@ -51,7 +44,7 @@ class FieldOptions(object):
 
     # FieldOptions
     def DirichletNodes(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.ExternalInput import ExternalInput
@@ -61,31 +54,25 @@ class FieldOptions(object):
         return None
 
 def FieldOptionsStart(builder):
-    builder.StartObject(5)
+    builder.StartObject(3)
 
 def Start(builder):
     FieldOptionsStart(builder)
 
-def FieldOptionsAddCalculateGradients(builder, calculateGradients):
-    builder.PrependBoolSlot(0, calculateGradients, None)
+def FieldOptionsAddTrackInternalizedSubstrates(builder, trackInternalizedSubstrates):
+    builder.PrependBoolSlot(0, trackInternalizedSubstrates, None)
 
-def AddCalculateGradients(builder, calculateGradients):
-    FieldOptionsAddCalculateGradients(builder, calculateGradients)
-
-def FieldOptionsAddTrackInternalizedSubstratesInEachAgent(builder, trackInternalizedSubstratesInEachAgent):
-    builder.PrependBoolSlot(1, trackInternalizedSubstratesInEachAgent, None)
-
-def AddTrackInternalizedSubstratesInEachAgent(builder, trackInternalizedSubstratesInEachAgent):
-    FieldOptionsAddTrackInternalizedSubstratesInEachAgent(builder, trackInternalizedSubstratesInEachAgent)
+def AddTrackInternalizedSubstrates(builder, trackInternalizedSubstrates):
+    FieldOptionsAddTrackInternalizedSubstrates(builder, trackInternalizedSubstrates)
 
 def FieldOptionsAddInitialCondition(builder, initialCondition):
-    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(initialCondition), 0)
+    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(initialCondition), 0)
 
 def AddInitialCondition(builder, initialCondition):
     FieldOptionsAddInitialCondition(builder, initialCondition)
 
 def FieldOptionsAddDirichletNodes(builder, dirichletNodes):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(dirichletNodes), 0)
+    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(dirichletNodes), 0)
 
 def AddDirichletNodes(builder, dirichletNodes):
     FieldOptionsAddDirichletNodes(builder, dirichletNodes)
@@ -107,13 +94,11 @@ class FieldOptionsT(object):
     # FieldOptionsT
     def __init__(
         self,
-        calculateGradients = None,
-        trackInternalizedSubstratesInEachAgent = None,
+        trackInternalizedSubstrates = None,
         initialCondition = None,
         dirichletNodes = None,
     ):
-        self.calculateGradients = calculateGradients  # type: Optional[bool]
-        self.trackInternalizedSubstratesInEachAgent = trackInternalizedSubstratesInEachAgent  # type: Optional[bool]
+        self.trackInternalizedSubstrates = trackInternalizedSubstrates  # type: Optional[bool]
         self.initialCondition = initialCondition  # type: Optional[physicell_api.ExternalInput.ExternalInputT]
         self.dirichletNodes = dirichletNodes  # type: Optional[physicell_api.ExternalInput.ExternalInputT]
 
@@ -138,10 +123,7 @@ class FieldOptionsT(object):
     def _UnPack(self, fieldOptions):
         if fieldOptions is None:
             return
-        if fieldOptions._tab.Offset(10):
-            raise ValueError("Legacy FlatBuffer FieldOptions.dirichlet_nodes. Export YAML with the original Python version and reload with Model.from_yaml().")
-        self.calculateGradients = fieldOptions.CalculateGradients()
-        self.trackInternalizedSubstratesInEachAgent = fieldOptions.TrackInternalizedSubstratesInEachAgent()
+        self.trackInternalizedSubstrates = fieldOptions.TrackInternalizedSubstrates()
         if fieldOptions.InitialCondition() is not None:
             self.initialCondition = physicell_api.ExternalInput.ExternalInputT.InitFromObj(fieldOptions.InitialCondition())
         if fieldOptions.DirichletNodes() is not None:
@@ -154,8 +136,7 @@ class FieldOptionsT(object):
         if self.dirichletNodes is not None:
             dirichletNodes = self.dirichletNodes.Pack(builder)
         FieldOptionsStart(builder)
-        FieldOptionsAddCalculateGradients(builder, self.calculateGradients)
-        FieldOptionsAddTrackInternalizedSubstratesInEachAgent(builder, self.trackInternalizedSubstratesInEachAgent)
+        FieldOptionsAddTrackInternalizedSubstrates(builder, self.trackInternalizedSubstrates)
         if self.initialCondition is not None:
             FieldOptionsAddInitialCondition(builder, initialCondition)
         if self.dirichletNodes is not None:

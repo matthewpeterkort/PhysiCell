@@ -53,7 +53,7 @@ class LiquidEvent(object):
         return None
 
     # LiquidEvent
-    def FreshMM(self, j):
+    def FreshMm(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             x = self._tab.Vector(o)
@@ -66,14 +66,14 @@ class LiquidEvent(object):
         return None
 
     # LiquidEvent
-    def FreshMMLength(self):
+    def FreshMmLength(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # LiquidEvent
-    def FreshMMIsNone(self):
+    def FreshMmIsNone(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         return o == 0
 
@@ -202,23 +202,23 @@ def LiquidEventAddAddMl(builder, addMl):
 def AddAddMl(builder, addMl):
     LiquidEventAddAddMl(builder, addMl)
 
-def LiquidEventAddFreshMM(builder, freshMM):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(freshMM), 0)
+def LiquidEventAddFreshMm(builder, freshMm):
+    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(freshMm), 0)
 
-def AddFreshMM(builder, freshMM):
-    LiquidEventAddFreshMM(builder, freshMM)
+def AddFreshMm(builder, freshMm):
+    LiquidEventAddFreshMm(builder, freshMm)
 
-def LiquidEventStartFreshMMVector(builder, numElems):
+def LiquidEventStartFreshMmVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartFreshMMVector(builder, numElems):
-    return LiquidEventStartFreshMMVector(builder, numElems)
+def StartFreshMmVector(builder, numElems):
+    return LiquidEventStartFreshMmVector(builder, numElems)
 
-def LiquidEventCreateFreshMMVector(builder, data):
+def LiquidEventCreateFreshMmVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateFreshMMVector(builder, data):
-    return LiquidEventCreateFreshMMVector(builder, data)
+def CreateFreshMmVector(builder, data):
+    return LiquidEventCreateFreshMmVector(builder, data)
 
 def LiquidEventAddReturnSample(builder, returnSample):
     builder.PrependBoolSlot(5, returnSample, None)
@@ -319,7 +319,7 @@ class LiquidEventT(object):
         withdrawMl = None,
         evaporateMl = None,
         addMl = None,
-        freshMM = None,
+        freshMm = None,
         returnSample = None,
         durationMin = None,
         withdrawalMask = None,
@@ -330,7 +330,7 @@ class LiquidEventT(object):
         self.withdrawMl = withdrawMl  # type: Optional[float]
         self.evaporateMl = evaporateMl  # type: Optional[float]
         self.addMl = addMl  # type: Optional[float]
-        self.freshMM = freshMM  # type: Optional[List[physicell_api.NumberEntry.NumberEntryT]]
+        self.freshMm = freshMm  # type: Optional[List[physicell_api.NumberEntry.NumberEntryT]]
         self.returnSample = returnSample  # type: Optional[bool]
         self.durationMin = durationMin  # type: Optional[float]
         self.withdrawalMask = withdrawalMask  # type: Optional[List[float]]
@@ -362,14 +362,14 @@ class LiquidEventT(object):
         self.withdrawMl = liquidEvent.WithdrawMl()
         self.evaporateMl = liquidEvent.EvaporateMl()
         self.addMl = liquidEvent.AddMl()
-        if not liquidEvent.FreshMMIsNone():
-            self.freshMM = []
-            for i in range(liquidEvent.FreshMMLength()):
-                if liquidEvent.FreshMM(i) is None:
-                    self.freshMM.append(None)
+        if not liquidEvent.FreshMmIsNone():
+            self.freshMm = []
+            for i in range(liquidEvent.FreshMmLength()):
+                if liquidEvent.FreshMm(i) is None:
+                    self.freshMm.append(None)
                 else:
-                    numberEntry_ = physicell_api.NumberEntry.NumberEntryT.InitFromObj(liquidEvent.FreshMM(i))
-                    self.freshMM.append(numberEntry_)
+                    numberEntry_ = physicell_api.NumberEntry.NumberEntryT.InitFromObj(liquidEvent.FreshMm(i))
+                    self.freshMm.append(numberEntry_)
         self.returnSample = liquidEvent.ReturnSample()
         self.durationMin = liquidEvent.DurationMin()
         if not liquidEvent.WithdrawalMaskIsNone():
@@ -396,14 +396,14 @@ class LiquidEventT(object):
 
     # LiquidEventT
     def Pack(self, builder):
-        if self.freshMM is not None:
-            freshMMlist = []
-            for i in range(len(self.freshMM)):
-                freshMMlist.append(self.freshMM[i].Pack(builder))
-            LiquidEventStartFreshMMVector(builder, len(self.freshMM))
-            for i in reversed(range(len(self.freshMM))):
-                builder.PrependUOffsetTRelative(freshMMlist[i])
-            freshMM = builder.EndVector()
+        if self.freshMm is not None:
+            freshMmlist = []
+            for i in range(len(self.freshMm)):
+                freshMmlist.append(self.freshMm[i].Pack(builder))
+            LiquidEventStartFreshMmVector(builder, len(self.freshMm))
+            for i in reversed(range(len(self.freshMm))):
+                builder.PrependUOffsetTRelative(freshMmlist[i])
+            freshMm = builder.EndVector()
         if self.withdrawalMask is not None:
             if np is not None and type(self.withdrawalMask) is np.ndarray:
                 withdrawalMask = builder.CreateNumpyVector(self.withdrawalMask)
@@ -433,8 +433,8 @@ class LiquidEventT(object):
         LiquidEventAddWithdrawMl(builder, self.withdrawMl)
         LiquidEventAddEvaporateMl(builder, self.evaporateMl)
         LiquidEventAddAddMl(builder, self.addMl)
-        if self.freshMM is not None:
-            LiquidEventAddFreshMM(builder, freshMM)
+        if self.freshMm is not None:
+            LiquidEventAddFreshMm(builder, freshMm)
         LiquidEventAddReturnSample(builder, self.returnSample)
         LiquidEventAddDurationMin(builder, self.durationMin)
         if self.withdrawalMask is not None:

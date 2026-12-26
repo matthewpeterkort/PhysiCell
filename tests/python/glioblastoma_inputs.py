@@ -156,17 +156,17 @@ def write_model(directory: Path, levels: np.ndarray, schedule: str, seed: int) -
         levels = np.random.default_rng(1701).permutation(levels)
     prepare(inputs, marker_map=levels.tolist())
     model = Model.from_yaml(EXAMPLE / "model.yaml", input_root=Path.cwd(), seed=seed)
-    model.settings["initial_conditions"]["cell_positions"] = dict(enabled=True, type="csv", filename=inputs / "tumor.csv")
+    model.settings["initial"] = dict(enabled=True, filename=inputs / "tumor.csv")
     model.settings["save"]["folder"] = str(directory / "run")
-    model.settings["cell_insertions"] = [{"time": 0, "positions": str(inputs / "dose.csv")}]
+    model.settings["insertions"] = [{"time": 0, "positions": str(inputs / "dose.csv")}]
     if schedule == "sequential":
         header, *rows = (inputs / "dose.csv").read_text().splitlines()
-        model.settings["cell_insertions"] = []
+        model.settings["insertions"] = []
         for marker, minute in (("IL13", 0), ("HER2", 10080), ("EGFR", 20160)):
             group = [r for r in rows if r.endswith("immune cell " + marker)]
             if len(group) != 100:
                 raise ValueError(f"Expected 100 CAR T cells for {marker}")
             dose = inputs / f"{marker}.csv"
             dose.write_text("\n".join([header, *group]) + "\n")
-            model.settings["cell_insertions"].append({"time": minute, "positions": str(dose)})
+            model.settings["insertions"].append({"time": minute, "positions": str(dose)})
     (directory / "model.yaml").write_text(model.to_yaml())

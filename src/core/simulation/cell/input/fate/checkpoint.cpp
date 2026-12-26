@@ -14,7 +14,7 @@ Molecular_Checkpoint_Config read_checkpoint(const physicell_api::MolecularCheckp
     required(node.next_phase, "next_phase");
     Molecular_Checkpoint_Config result{
         integer(node.phase, "phase", 0, 255), integer(node.next_phase, "next_phase", 0, 255), name(node.activity, "activity"),
-        required_rate(node.pause_mM, "pause_mM"), number(node.resume_mM, "resume_mM"), number(node.commit_mM, "commit_mM"), mode == "molecular"};
+        required_rate(node.pause_mm, "pause_mm"), number(node.resume_mm, "resume_mm"), number(node.commit_mm, "commit_mm"), mode == "molecular"};
     if ((!result.molecular && mode != "gated_clock") || result.phase == result.next_phase ||
         !(BioFVM::real(result.pause) < BioFVM::real(result.resume) && result.resume <= result.commit))
         throw std::invalid_argument("Invalid molecular checkpoint mode, phase or activity thresholds");

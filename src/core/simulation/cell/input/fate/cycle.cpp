@@ -94,8 +94,8 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
     };
     for (const auto& transition : transitions)
     {
-        const auto start = checked_integer(transition->start_index.value_or(0));
-        const auto end = checked_integer(transition->end_index.value_or(0));
+        const auto start = checked_integer(transition->start.value_or(0));
+        const auto end = checked_integer(transition->end.value_or(0));
         if (!valid_phase(start) || !valid_phase(end))
             throw std::invalid_argument("Invalid transition phase index in " + model.name);
         auto& links = model.phase_links[start];
@@ -104,17 +104,17 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
         if (link == links.end())
             throw std::invalid_argument("No transition from phase " + std::to_string(start) +
                                         " to phase " + std::to_string(end) + " in " + model.name);
-        data.transition_rate(start, end) = transition->value.value_or(0);
+        data.transition_rate(start, end) = transition->rate.value_or(0);
         link->fixed_duration = transition->fixed_duration.value_or(false);
         link->erlang_stages = 0;
     }
     for (const auto& duration : durations)
     {
-        const auto index = checked_integer(duration->index.value_or(0));
+        const auto index = checked_integer(duration->phase.value_or(0));
         if (!valid_phase(index) || model.phase_links[index].empty())
             throw std::invalid_argument("Invalid duration phase index in " + model.name);
         auto& link = model.phase_links[index].front();
-        const double value = duration->value.value_or(0);
+        const double value = duration->duration.value_or(0);
         link.fixed_duration = duration->fixed_duration.value_or(false);
         link.erlang_stages = 0;
         if (const auto stages = duration->erlang_stages)
@@ -129,74 +129,54 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
         data.exit_rate(index) = link.erlang_stages ? 1.0 / value : 1.0 / (value + 1e-16);
     }
 }
+
+const Cycle_Model& selected_cycle(int model)
+{
+    const auto& models = standard_models();
+    using C = PhysiCell_constants;
+    if (model == C::advanced_Ki67_cycle_model) return models.Ki67_advanced;
+    if (model == C::basic_Ki67_cycle_model) return models.Ki67_basic;
+    if (model == C::flow_cytometry_cycle_model) return models.flow_cytometry_cycle_model;
+    if (model == C::flow_cytometry_separated_cycle_model) return models.flow_cytometry_separated_cycle_model;
+    if (model == C::cycling_quiescent_model) return models.cycling_quiescent;
+    if (model == C::live_cells_cycle_model) return models.live;
+    if (model == C::live_apoptotic_cycle_model || model == C::total_cells_cycle_model)
+    {
+        const auto name = model == C::live_apoptotic_cycle_model ? "live_apoptotic_cycle_model" : "total_cells_cycle_model";
+        std::cout << "Warning: " << name << " not directly supported.\n"
+                  << "         Substituting standard_models().live cells model. Set death rates=0.\n";
+        return models.live;
+    }
+    throw std::invalid_argument("Warning: Unknown cycle model " + std::to_string(model));
+}
 }
 
 void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
-                               const physicell_api::PhenotypeT& phenotype, const Cell_Definitions& definitions)
+                               const physicell_api::CellTraitsT& phenotype, const Cell_Definitions& definitions)
 {
 	if (const auto& node = phenotype.cycle)
 	{
-		const auto code = node->code;
-		const auto name = node->name;
-		const auto model = code ? checked_integer(*code) : find_cycle_model_code(name);
-		if (model < 0)
-			throw std::invalid_argument("Unable to identify cycle model " + std::string(name));
-
-		if (model == PhysiCell_constants::advanced_Ki67_cycle_model)
-		{
-			cell.cycle_model = standard_models().Ki67_advanced;
-		}
-		else if (model == PhysiCell_constants::basic_Ki67_cycle_model)
-		{
-			cell.cycle_model = standard_models().Ki67_basic;
-		}
-		else if (model == PhysiCell_constants::flow_cytometry_cycle_model)
-		{
-			cell.cycle_model = standard_models().flow_cytometry_cycle_model;
-		}
-		else if (model == PhysiCell_constants::live_apoptotic_cycle_model) // ?
-		{
-			cell.cycle_model = standard_models().live;  // ?
-			std::cout << "Warning: live_apoptotic_cycle_model not directly supported." << std::endl
-						<< "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
-		}
-		else if (model == PhysiCell_constants::total_cells_cycle_model)
-		{
-			cell.cycle_model = standard_models().live;
-			std::cout << "Warning: total_cells_cycle_model not directly supported." << std::endl
-						<< "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
-		}
-		else if (model == PhysiCell_constants::live_cells_cycle_model)
-		{
-			cell.cycle_model = standard_models().live;
-		}
-		else if (model == PhysiCell_constants::flow_cytometry_separated_cycle_model)
-		{
-			cell.cycle_model = standard_models().flow_cytometry_separated_cycle_model;
-		}
-		else if (model == PhysiCell_constants::cycling_quiescent_model)
-		{
-			cell.cycle_model = standard_models().cycling_quiescent;
-		}
-		else
-		{
-			std::ostringstream message;
-			message << "Warning: Unknown cycle model ";
-			throw std::invalid_argument(message.str());
-		}
-		cell.phenotype.cycle.sync_to_cycle_model(cell.cycle_model);
-
-		auto& cycle = cell.phenotype.cycle;
-		if (pParent && cycle.model().code == pParent->phenotype.cycle.model().code)
-		{
-			// A duration's distribution and rate are inherited together.
-			cell.cycle_model.phase_links = pParent->phenotype.cycle.model().phase_links;
-			cycle.data = pParent->phenotype.cycle.data;
-			cycle.data.pCycle_Model = &cell.cycle_model;
-		}
+        auto& cycle = cell.phenotype.cycle;
+        if (!node->model.empty())
+        {
+            const auto model = find_cycle_model_code(node->model);
+            if (model < 0)
+                throw std::invalid_argument("Unable to identify cycle model " + node->model);
+            const auto& selected = selected_cycle(model);
+            if (!pParent || cycle.model().code != selected.code)
+            {
+                cell.cycle_model = selected;
+                cycle.sync_to_cycle_model(cell.cycle_model);
+            }
+        }
+        else if (!pParent && (!node->transitions.empty() || !node->durations.empty() ||
+                              node->initial_phase || node->initial_elapsed))
+        {
+            throw std::invalid_argument("Cycle timing requires a cycle model for " + cell.name);
+        }
 
 		configure_phase_times(cycle.model(), cycle.data,
-		                      node->phase_transition_rates, node->phase_durations);
+		                      node->transitions, node->durations);
 
         if (const auto initial = node->initial_phase)
         {
@@ -214,52 +194,34 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
             cycle.data.elapsed_time_in_phase = time;
         }
 
-		const auto& division = node->standard_asymmetric_division;
-		if( division && division->enabled.value_or(false) )
-		{
-			Asymmetric_Division *pAD = &(cell.phenotype.cycle.asymmetric_division);
-
-			// asymmetric division rates
-			for (const auto& node_adp : division->probabilities)
-			{
-				// get the name of the target cell type
-				std::string target_name = node_adp->name;
-				// now find its index
-				const auto target_index = definitions.declared_index(target_name);
-				if (target_index >= 0)
-				{
-
-					double asymmetric_division_probability = node_adp->value.value_or(0);
-					pAD->asymmetric_division_probabilities[target_index] = asymmetric_division_probability;
-				}
-				else
-				{
-					std::ostringstream message;
-					message << "Error: When processing the " << cell.name << " cell definition: " << std::endl
-						<< "\tCould not find cell type " << target_name << " for asymmetric division." << std::endl
-						<< "\tRemove this cell type from the asymmetric division probabilities!" << std::endl;
-					throw std::invalid_argument(message.str());
-				}
-			}
-			std::cout << "Asymmetric division probabilities for " << cell.name << ": ";
-			for (int i = 0; i < pAD->asymmetric_division_probabilities.size(); i++)
-			{
-				std::cout << pAD->asymmetric_division_probabilities[i] << " ";
-			}
-			std::cout << std::endl;
-			cell.behavior.asymmetric_division = true;
-		}
+        if (const auto& division = node->asymmetric_division)
+        {
+            auto& probabilities = cycle.asymmetric_division.asymmetric_division_probabilities;
+            if (division->enabled)
+                cell.behavior.asymmetric_division = *division->enabled;
+            if (division->has_probabilities() && division->probabilities.empty())
+                std::ranges::fill(probabilities, 0);
+            if (cell.behavior.asymmetric_division)
+                for (const auto& probability : division->probabilities)
+                {
+                    const auto target = definitions.declared_index(probability->name);
+                    if (target < 0)
+                        throw std::invalid_argument("Could not find cell type " + probability->name +
+                                                    " for asymmetric division in " + cell.name);
+                    probabilities[target] = probability->value.value_or(0);
+                }
+        }
 	}
 
 	{
 		for (const auto& node : phenotype.death)
 		{
-			const int model = node->code ? checked_integer(*node->code) : find_cycle_model_code(node->name);
+			const int model = find_cycle_model_code(node->model);
 			if( model < 0 )
 			{
 				std::ostringstream message;
 				message << "Error. Unable to identify death model "
-					<< node->name
+					<< node->model
 					<< " (" << model << ")";
 				throw std::invalid_argument(message.str());
 			}
@@ -277,17 +239,13 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 
 			// add the death model and its death rate
 
-			const double rate = node->death_rate.value_or(0);
+			const double rate = node->rate.value_or(death_model_already_exists ? pD->rates[death_index] : 0);
 
 			// get death model parameters
 
 			Death_Parameters death_params;
-			// if there is a parent and we already found this model,
-			// start with the inherited parameters
-			if( death_model_already_exists && pParent != NULL )
-			{
-				death_params = pParent->phenotype.death.parameters(death_index);
-			}
+			if (death_model_already_exists && pParent)
+				death_params = pD->parameters(death_index);
 
 			if (const auto& params = node->parameters)
 			{
@@ -334,6 +292,7 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
             {
                 std::cout << "Warning: autophagy_death_model not yet supported." << std::endl
                             << "         Skipping this model." << std::endl;
+                continue;
             }
             else
             {
@@ -342,10 +301,8 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
                 throw std::invalid_argument(message.str());
             }
 
-			if (node->has_transition_rates())
-				std::cout << "Warning: transition_rates is deprecated. Use death.model.phase_transition_rates.\n";
-			const auto& transitions = node->has_transition_rates() ? node->transition_rates : node->phase_transition_rates;
-			const auto& durations = node->phase_durations;
+            const auto& transitions = node->transitions;
+			const auto& durations = node->durations;
 			if (!transitions.empty() || !durations.empty())
 			{
 				auto& model = pD->edit_model(death_index);

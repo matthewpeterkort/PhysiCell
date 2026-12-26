@@ -16,8 +16,8 @@ def check_imports(directory, *, memcheck=False):
         model, _ = configure(directory, "seed-v1" if case == "positions" else case)
         if case == "positions":
             config = read_model(model)
-            config["user_parameters"]["number_of_cells"]["value"] = "0"
-            config["initial_conditions"]["cell_positions"]["filename"] = "positions.csv"
+            config["initial"]["random_per_type"] = "0"
+            config["initial"]["filename"] = "positions.csv"
             (directory / "positions.csv").write_text("x,y,z,type\n1,2,3,tumor\n72,5,0,t_cell\n")
             write_model(config, model)
         states = []
@@ -36,9 +36,9 @@ def check_custom_imports(directory, *, memcheck=False):
     """Sparse scalar overrides must preserve type defaults and adjacent vector data."""
     model, _ = configure(directory, "custom")
     config = read_model(model)
-    config["initial_conditions"]["cell_positions"].update(folder=str(directory), filename="custom.csv")
-    for definition in config["cell_definitions"]:
-        definition["custom_data"]["pair"] = {"value": "3,4", "conserved": "false", "units": "none"}
+    config["initial"].update(filename=str(directory / ("custom.csv")))
+    for definition in config["cells"].values():
+        definition["custom_data"]["pair"] = {"value": [3, 4], "conserved": "false", "units": "none"}
     (directory / "custom.csv").write_text(
         "x,y,z,type,custom:sample,custom 0\n"
         "10,10,0,tumor,,\n"
@@ -48,12 +48,9 @@ def check_custom_imports(directory, *, memcheck=False):
     )
     for distributed, expected in [(False, [1, 2.5, 7, 0]), (True, [5, 2.5, 5, 0])]:
         if distributed:
-            named(config["cell_definitions"], "tumor")["initial_parameter_distributions"] = {
-                "enabled": "true",
-                "distributions": [
-                    {"type": "Uniform", "check_base": "false", "behavior": "custom:sample", "min": "5", "max": "5"}
-                ],
-            }
+            named(config["cells"], "tumor")["distributions"] = [
+                    {"type": "uniform", "check_base": "false", "behavior": {'custom': 'sample'}, "min": "5", "max": "5"}
+                ]
         write_model(config, model)
         target = directory / f"custom-{distributed}"
         result = simulate(model, target, 64, snapshots=True, memcheck=memcheck)
@@ -68,13 +65,13 @@ def check_rate_columns(directory, *, memcheck=False):
     """Two mutable rates keep separate GPU and host placement across births."""
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "240"
-    config["user_parameters"]["number_of_cells"]["value"] = "0"
+        config["domain"][axis][1] = "240"
+    config["initial"]["random_per_type"] = "0"
     config["overall"]["max_time"] = "0.02"
-    config["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(directory), filename="rates.csv"
+    config["initial"].update(
+        enabled="true", filename=str(directory / ("rates.csv"))
     )
-    named(config["cell_definitions"], "tumor")["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = (
+    named(config["cells"], "tumor")["cycle"]["transitions"][0]["rate"] = (
         "100"
     )
     (directory / "rates.csv").write_text(
@@ -102,14 +99,14 @@ def check_growth(directory, *, memcheck=False):
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"]["max_time"] = "0.01"
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "1500"
+        config["domain"][axis][1] = "1500"
     per_type = 100_001
-    config["user_parameters"]["number_of_cells"]["value"] = str(per_type)
-    for definition in config["cell_definitions"]:
-        transition = definition["phenotype"]["cycle"]["phase_transition_rates"][0]
-        transition["value"] = "100"
+    config["initial"]["random_per_type"] = str(per_type)
+    for definition in config["cells"].values():
+        transition = definition["cycle"]["transitions"][0]
+        transition["rate"] = "100"
     write_model(config, model)
-    initial = per_type * len(config["cell_definitions"])
+    initial = per_type * len(config["cells"])
     final = initial * 2
     observations = []
     for slots in (0, initial - 5, final):
@@ -134,11 +131,11 @@ def check_motility(directory, *, memcheck=False):
     """Check mixed motility across the host volume boundary."""
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "600"
-    config["user_parameters"]["number_of_cells"]["value"] = "23334"
+        config["domain"][axis][1] = "600"
+    config["initial"]["random_per_type"] = "23334"
     config["overall"]["max_time"] = "0.21"
-    for index, definition in enumerate(config["cell_definitions"]):
-        options = definition["phenotype"]["motility"]["options"]
+    for index, definition in enumerate(config["cells"].values()):
+        options = definition["motility"]
         options["enabled"] = "false" if index == 1 else "true"
     model = directory / "directions.yaml"
     write_model(config, model)
@@ -158,20 +155,19 @@ def check_compaction(directory, mode, divide, empty, *, memcheck=False):
     if divide:
         config["options"]["gpu_mechanics_bin_width"] = "30"
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "360"
+        config["domain"][axis][1] = "360"
     block = 1_537
-    config["user_parameters"]["number_of_cells"]["value"] = str(block)
-    for definition in config["cell_definitions"]:
-        phenotype = definition["phenotype"]
-        if definition["name"] == "t_cell":
-            phase = phenotype["cycle"]["phase_transition_rates"][0]
-            phase.update(value="100" if divide else "0.001", fixed_duration="true")
+    config["initial"]["random_per_type"] = str(block)
+    for name, phenotype in config["cells"].items():
+        if name == "t_cell":
+            phase = phenotype["cycle"]["transitions"][0]
+            phase.update(rate="100" if divide else "0.001", fixed_duration="true")
             if not empty:
                 continue
-        apoptosis = named(phenotype["death"], "apoptosis")
-        apoptosis["death_rate"] = "100"
-        apoptosis.pop("phase_transition_rates", None)
-        apoptosis["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": "0.05"}]
+        apoptosis = named(phenotype["death"], "apoptosis", field="model")
+        apoptosis["rate"] = "100"
+        apoptosis.pop("transitions", None)
+        apoptosis["durations"] = [{"phase": "0", "fixed_duration": "true", "duration": "0.05"}]
     write_model(config, model)
 
     expected = 0 if empty else block * (2 if divide else 1)

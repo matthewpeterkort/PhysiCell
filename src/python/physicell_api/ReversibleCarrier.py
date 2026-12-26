@@ -32,7 +32,7 @@ class ReversibleCarrier(object):
         return None
 
     # ReversibleCarrier
-    def HalfMM(self):
+    def HalfMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -46,7 +46,7 @@ class ReversibleCarrier(object):
         return None
 
     # ReversibleCarrier
-    def CompetitorHalfMM(self):
+    def CompetitorHalfMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -64,11 +64,11 @@ def ReversibleCarrierAddCapacityFmolPerMin(builder, capacityFmolPerMin):
 def AddCapacityFmolPerMin(builder, capacityFmolPerMin):
     ReversibleCarrierAddCapacityFmolPerMin(builder, capacityFmolPerMin)
 
-def ReversibleCarrierAddHalfMM(builder, halfMM):
-    builder.PrependFloat64Slot(1, halfMM, None)
+def ReversibleCarrierAddHalfMm(builder, halfMm):
+    builder.PrependFloat64Slot(1, halfMm, None)
 
-def AddHalfMM(builder, halfMM):
-    ReversibleCarrierAddHalfMM(builder, halfMM)
+def AddHalfMm(builder, halfMm):
+    ReversibleCarrierAddHalfMm(builder, halfMm)
 
 def ReversibleCarrierAddCompetitor(builder, competitor):
     builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(competitor), 0)
@@ -76,11 +76,11 @@ def ReversibleCarrierAddCompetitor(builder, competitor):
 def AddCompetitor(builder, competitor):
     ReversibleCarrierAddCompetitor(builder, competitor)
 
-def ReversibleCarrierAddCompetitorHalfMM(builder, competitorHalfMM):
-    builder.PrependFloat64Slot(3, competitorHalfMM, None)
+def ReversibleCarrierAddCompetitorHalfMm(builder, competitorHalfMm):
+    builder.PrependFloat64Slot(3, competitorHalfMm, None)
 
-def AddCompetitorHalfMM(builder, competitorHalfMM):
-    ReversibleCarrierAddCompetitorHalfMM(builder, competitorHalfMM)
+def AddCompetitorHalfMm(builder, competitorHalfMm):
+    ReversibleCarrierAddCompetitorHalfMm(builder, competitorHalfMm)
 
 def ReversibleCarrierEnd(builder):
     return builder.EndObject()
@@ -99,14 +99,14 @@ class ReversibleCarrierT(object):
     def __init__(
         self,
         capacityFmolPerMin = None,
-        halfMM = None,
+        halfMm = None,
         competitor = None,
-        competitorHalfMM = None,
+        competitorHalfMm = None,
     ):
         self.capacityFmolPerMin = capacityFmolPerMin  # type: Optional[float]
-        self.halfMM = halfMM  # type: Optional[float]
+        self.halfMm = halfMm  # type: Optional[float]
         self.competitor = competitor  # type: Optional[str]
-        self.competitorHalfMM = competitorHalfMM  # type: Optional[float]
+        self.competitorHalfMm = competitorHalfMm  # type: Optional[float]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -130,9 +130,9 @@ class ReversibleCarrierT(object):
         if reversibleCarrier is None:
             return
         self.capacityFmolPerMin = reversibleCarrier.CapacityFmolPerMin()
-        self.halfMM = reversibleCarrier.HalfMM()
+        self.halfMm = reversibleCarrier.HalfMm()
         self.competitor = reversibleCarrier.Competitor()
-        self.competitorHalfMM = reversibleCarrier.CompetitorHalfMM()
+        self.competitorHalfMm = reversibleCarrier.CompetitorHalfMm()
 
     # ReversibleCarrierT
     def Pack(self, builder):
@@ -140,9 +140,9 @@ class ReversibleCarrierT(object):
             competitor = builder.CreateString(self.competitor)
         ReversibleCarrierStart(builder)
         ReversibleCarrierAddCapacityFmolPerMin(builder, self.capacityFmolPerMin)
-        ReversibleCarrierAddHalfMM(builder, self.halfMM)
+        ReversibleCarrierAddHalfMm(builder, self.halfMm)
         if self.competitor is not None:
             ReversibleCarrierAddCompetitor(builder, competitor)
-        ReversibleCarrierAddCompetitorHalfMM(builder, self.competitorHalfMM)
+        ReversibleCarrierAddCompetitorHalfMm(builder, self.competitorHalfMm)
         reversibleCarrier = ReversibleCarrierEnd(builder)
         return reversibleCarrier

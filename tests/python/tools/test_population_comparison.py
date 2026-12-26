@@ -17,9 +17,9 @@ def test_precision_inputs_only_differ_by_seed(tmp_path):
         path = tmp_path / f"model-{seed}.yaml"
         assert main(["prepare", "--seed", str(seed), "--output", str(path)]) == 0
         model = Model.from_yaml(path).settings
-        assert int(model["options"].pop("random_seed")) == seed
-        assert model["initial_conditions"]["cell_positions"]["enabled"] == "false"
-        assert int(model["user_parameters"]["number_of_cells"]["value"]) == 10_000_000
+        assert int(model["options"].pop("seed")) == seed
+        assert model["initial"]["enabled"] == "false"
+        assert int(model["initial"]["random_per_type"]) == 10_000_000
         models.append(model)
     assert models[0] == models[1]
 

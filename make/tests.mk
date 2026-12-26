@@ -90,12 +90,12 @@ AUDIT := $(BUILD)/architecture
 AUDIT_HEADERS := $(wildcard tools/architecture/*.h)
 $(AUDIT): tools/architecture/check.cpp $(AUDIT_HEADERS) $(HOST_STAMP) $(TEST_RULES)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_WARNINGS) $< $(LDFLAGS) -o $@
+	$(CXX) $(CPPFLAGS) $(YAML_CFLAGS) $(CXXFLAGS) $(HOST_WARNINGS) $< $(LDFLAGS) $(YAML_LIBS) -o $@
 
 $(BUILD)/test_architecture: $(BUILD)/tests/cpp/test_architecture.o $(BUILD)/tests/cpp/$(call register_test,test_contracts).o $(HOST_LINK_STAMP)
-	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
 
-$(BUILD)/tests/cpp/test_architecture.o: CPPFLAGS += -I.
+$(BUILD)/tests/cpp/test_architecture.o: CPPFLAGS += -I. $(YAML_CFLAGS)
 $(BUILD)/tests/cpp/test_contracts.o: tests/cpp/test_contracts.cpp $(HOST_STAMP) $(TEST_RULES)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
@@ -109,8 +109,14 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 	@set -e; for test in $^; do "$$test" --gtest_fail_if_no_test_linked; done
 
 .PHONY: lint check-includes check-boundaries check-architecture check-native-contracts check-native-with-bindings
-.PHONY: check-schema
-check-schema: $(AUDIT)
+.PHONY: check-schema check-config-schema check-config-examples
+check-config-schema: $(AUDIT)
+	$(AUDIT) config-schema
+
+check-config-examples: $(AUDIT)
+	$(AUDIT) config-examples "$(PYTHON)"
+
+check-schema: $(AUDIT) check-config-schema
 	$(AUDIT) schema
 	$(MAKE) $(BUILD)/schema_reader
 	PHYSICELL_SCHEMA_READER="$(abspath $(BUILD)/schema_reader)" $(PYTEST) tests/python/api/test_schema_contract.py tests/python/api/test_composition.py tests/python/api/test_authoring.py
@@ -134,7 +140,7 @@ check-includes: $(AUDIT)
 		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) $(CORE)/python_module.cpp \
 		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
 
-check-architecture: check-includes check-state check-schema
+check-architecture: check-includes check-state check-schema check-config-examples
 	$(PYTHON) -m tools.validation.check_python_api
 	$(PYTEST) -q --collect-only --native-contracts -m 'native and not gpu' $(CONTRACT_SUITES)
 

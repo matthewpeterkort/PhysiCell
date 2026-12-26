@@ -45,24 +45,24 @@ def regrowth_model(directory):
     model = directory / "regrowth.yaml"
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"].update(max_time="1.11", dt_mechanics="0.3")
-    config["save"]["full_data"].update(enable="true", interval="0.20")
+    config["save"]["full_data"].update(enabled="true", interval="0.20")
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "1500"
-    for definition in config["cell_definitions"]:
-        phenotype = definition["phenotype"]
-        if definition["name"] == "t_cell":
-            rate = phenotype["cycle"]["phase_transition_rates"][0]
-            rate.update(value=str(1 / 0.6), fixed_duration="true")
+        config["domain"][axis][1] = "1500"
+    for name, definition in config["cells"].items():
+        phenotype = definition
+        if name == "t_cell":
+            rate = phenotype["cycle"]["transitions"][0]
+            rate.update(rate=str(1 / 0.6), fixed_duration="true")
         else:
-            apoptosis = named(phenotype["death"], "apoptosis")
-            apoptosis["death_rate"] = "100"
-            apoptosis.pop("phase_transition_rates", None)
-            apoptosis["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": "0.15"}]
+            apoptosis = named(phenotype["death"], "apoptosis", field="model")
+            apoptosis["rate"] = "100"
+            apoptosis.pop("transitions", None)
+            apoptosis["durations"] = [{"phase": "0", "fixed_duration": "true", "duration": "0.15"}]
     # Leave room for daughter placement and interleave survivors with vacancies.
     path = directory / "regrowth.csv"
-    config["user_parameters"]["number_of_cells"]["value"] = "0"
-    config["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(directory), filename=path.name
+    config["initial"]["random_per_type"] = "0"
+    config["initial"].update(
+        enabled="true", filename=str(path)
     )
     with path.open("w") as stream:
         stream.write("x,y,z,type\n")

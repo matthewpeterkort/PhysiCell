@@ -115,6 +115,8 @@ struct MetabolismT : public ::flatbuffers::NativeTable {
   MetabolismT &operator=(MetabolismT o) FLATBUFFERS_NOEXCEPT;
   bool uptake_present = false;
   bool has_uptake() const { return uptake_present || !uptake.empty(); }
+  bool membrane_present = false;
+  bool has_membrane() const { return membrane_present || !membrane.empty(); }
 };
 
 struct Metabolism FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -674,9 +676,9 @@ inline ::flatbuffers::Offset<MembraneExchange> CreateMembraneExchangeDirect(
 struct ReversibleCarrierT : public ::flatbuffers::NativeTable {
   typedef ReversibleCarrier TableType;
   ::flatbuffers::Optional<double> capacity_fmol_per_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> half_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> half_mm = ::flatbuffers::nullopt;
   std::string competitor{};
-  ::flatbuffers::Optional<double> competitor_half_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> competitor_half_mm = ::flatbuffers::nullopt;
   bool competitor_present = false;
   bool has_competitor() const { return competitor_present || !competitor.empty(); }
 };
@@ -694,21 +696,21 @@ struct ReversibleCarrier FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table 
   ::flatbuffers::Optional<double> capacity_fmol_per_min() const {
     return GetOptional<double, double>(VT_CAPACITY_FMOL_PER_MIN);
   }
-  ::flatbuffers::Optional<double> half_mM() const {
+  ::flatbuffers::Optional<double> half_mm() const {
     return GetOptional<double, double>(VT_HALF_MM);
   }
   const ::flatbuffers::String *competitor() const {
     return GetPointer<const ::flatbuffers::String *>(VT_COMPETITOR);
   }
-  ::flatbuffers::Optional<double> competitor_half_mM() const {
+  ::flatbuffers::Optional<double> competitor_half_mm() const {
     return GetOptional<double, double>(VT_COMPETITOR_HALF_MM);
   }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return capacity_fmol_per_min();
-    else if constexpr (Index == 1) return half_mM();
+    else if constexpr (Index == 1) return half_mm();
     else if constexpr (Index == 2) return competitor();
-    else if constexpr (Index == 3) return competitor_half_mM();
+    else if constexpr (Index == 3) return competitor_half_mm();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -733,14 +735,14 @@ struct ReversibleCarrierBuilder {
   void add_capacity_fmol_per_min(double capacity_fmol_per_min) {
     fbb_.AddElement<double>(ReversibleCarrier::VT_CAPACITY_FMOL_PER_MIN, capacity_fmol_per_min);
   }
-  void add_half_mM(double half_mM) {
-    fbb_.AddElement<double>(ReversibleCarrier::VT_HALF_MM, half_mM);
+  void add_half_mm(double half_mm) {
+    fbb_.AddElement<double>(ReversibleCarrier::VT_HALF_MM, half_mm);
   }
   void add_competitor(::flatbuffers::Offset<::flatbuffers::String> competitor) {
     fbb_.AddOffset(ReversibleCarrier::VT_COMPETITOR, competitor);
   }
-  void add_competitor_half_mM(double competitor_half_mM) {
-    fbb_.AddElement<double>(ReversibleCarrier::VT_COMPETITOR_HALF_MM, competitor_half_mM);
+  void add_competitor_half_mm(double competitor_half_mm) {
+    fbb_.AddElement<double>(ReversibleCarrier::VT_COMPETITOR_HALF_MM, competitor_half_mm);
   }
   explicit ReversibleCarrierBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -756,12 +758,12 @@ struct ReversibleCarrierBuilder {
 inline ::flatbuffers::Offset<ReversibleCarrier> CreateReversibleCarrier(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<double> capacity_fmol_per_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> half_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> competitor = 0,
-    ::flatbuffers::Optional<double> competitor_half_mM = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> competitor_half_mm = ::flatbuffers::nullopt) {
   ReversibleCarrierBuilder builder_(_fbb);
-  if(competitor_half_mM) { builder_.add_competitor_half_mM(*competitor_half_mM); }
-  if(half_mM) { builder_.add_half_mM(*half_mM); }
+  if(competitor_half_mm) { builder_.add_competitor_half_mm(*competitor_half_mm); }
+  if(half_mm) { builder_.add_half_mm(*half_mm); }
   if(capacity_fmol_per_min) { builder_.add_capacity_fmol_per_min(*capacity_fmol_per_min); }
   builder_.add_competitor(competitor);
   return builder_.Finish();
@@ -775,9 +777,9 @@ struct ReversibleCarrier::Traits {
   static constexpr size_t fields_number = 4;
   static constexpr std::array<const char *, fields_number> field_names = {
     "capacity_fmol_per_min",
-    "half_mM",
+    "half_mm",
     "competitor",
-    "competitor_half_mM"
+    "competitor_half_mm"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -786,16 +788,16 @@ struct ReversibleCarrier::Traits {
 inline ::flatbuffers::Offset<ReversibleCarrier> CreateReversibleCarrierDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<double> capacity_fmol_per_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> half_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_mm = ::flatbuffers::nullopt,
     const char *competitor = nullptr,
-    ::flatbuffers::Optional<double> competitor_half_mM = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> competitor_half_mm = ::flatbuffers::nullopt) {
   auto competitor__ = competitor ? _fbb.CreateString(competitor) : 0;
   return physicell_api::CreateReversibleCarrier(
       _fbb,
       capacity_fmol_per_min,
-      half_mM,
+      half_mm,
       competitor__,
-      competitor_half_mM);
+      competitor_half_mm);
 }
 
 ::flatbuffers::Offset<ReversibleCarrier> CreateReversibleCarrier(::flatbuffers::FlatBufferBuilder &_fbb, const ReversibleCarrierT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -1474,6 +1476,8 @@ struct BiosynthesisT : public ::flatbuffers::NativeTable {
   BiosynthesisT(const BiosynthesisT &o);
   BiosynthesisT(BiosynthesisT&&) FLATBUFFERS_NOEXCEPT = default;
   BiosynthesisT &operator=(BiosynthesisT o) FLATBUFFERS_NOEXCEPT;
+  bool stoichiometry_present = false;
+  bool has_stoichiometry() const { return stoichiometry_present || !stoichiometry.empty(); }
   bool maintenance_present = false;
   bool has_maintenance() const { return maintenance_present || !maintenance.empty(); }
 };
@@ -1949,6 +1953,8 @@ struct CarbonEntryT : public ::flatbuffers::NativeTable {
   CarbonEntryT(const CarbonEntryT &o);
   CarbonEntryT(CarbonEntryT&&) FLATBUFFERS_NOEXCEPT = default;
   CarbonEntryT &operator=(CarbonEntryT o) FLATBUFFERS_NOEXCEPT;
+  bool species_present = false;
+  bool has_species() const { return species_present || !species.empty(); }
 };
 
 struct CarbonEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2153,6 +2159,10 @@ struct CarbonReactionT : public ::flatbuffers::NativeTable {
   CarbonReactionT(const CarbonReactionT &o);
   CarbonReactionT(CarbonReactionT&&) FLATBUFFERS_NOEXCEPT = default;
   CarbonReactionT &operator=(CarbonReactionT o) FLATBUFFERS_NOEXCEPT;
+  bool inputs_present = false;
+  bool has_inputs() const { return inputs_present || !inputs.empty(); }
+  bool outputs_present = false;
+  bool has_outputs() const { return outputs_present || !outputs.empty(); }
 };
 
 struct CarbonReaction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2855,6 +2865,7 @@ inline MetabolismT::MetabolismT(const MetabolismT &o)
         carbon_entry((o.carbon_entry) ? new physicell_api::CarbonEntryT(*o.carbon_entry) : nullptr),
         share_voxel_response(o.share_voxel_response),
         support_footprint(o.support_footprint) {
+  membrane_present = o.membrane_present;
   uptake_present = o.uptake_present;
   uptake.reserve(o.uptake.size());
   for (const auto &uptake_ : o.uptake) { uptake.emplace_back((uptake_) ? new physicell_api::MichaelisMentenT(*uptake_) : nullptr); }
@@ -2867,6 +2878,7 @@ inline MetabolismT::MetabolismT(const MetabolismT &o)
 inline MetabolismT &MetabolismT::operator=(MetabolismT o) FLATBUFFERS_NOEXCEPT {
   std::swap(uptake_present, o.uptake_present);
   std::swap(uptake, o.uptake);
+  std::swap(membrane_present, o.membrane_present);
   std::swap(membrane, o.membrane);
   std::swap(glycolysis, o.glycolysis);
   std::swap(conversions, o.conversions);
@@ -2890,6 +2902,7 @@ inline void Metabolism::UnPackTo(MetabolismT *_o, const ::flatbuffers::resolver_
   (void)_resolver;
   _o->uptake_present = uptake() != nullptr;
   { auto _e = uptake(); if (_e) { _o->uptake.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->uptake[_i]) { _e->Get(_i)->UnPackTo(_o->uptake[_i].get(), _resolver); } else { _o->uptake[_i] = std::unique_ptr<physicell_api::MichaelisMentenT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->uptake.resize(0); } }
+  _o->membrane_present = membrane() != nullptr;
   { auto _e = membrane(); if (_e) { _o->membrane.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->membrane[_i]) { _e->Get(_i)->UnPackTo(_o->membrane[_i].get(), _resolver); } else { _o->membrane[_i] = std::unique_ptr<physicell_api::MembraneExchangeT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->membrane.resize(0); } }
   { auto _e = glycolysis(); if (_e) { if(_o->glycolysis) { _e->UnPackTo(_o->glycolysis.get(), _resolver); } else { _o->glycolysis = std::unique_ptr<physicell_api::GlycolysisT>(_e->UnPack(_resolver)); } } else if (_o->glycolysis) { _o->glycolysis.reset(); } }
   { auto _e = conversions(); if (_e) { _o->conversions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->conversions[_i]) { _e->Get(_i)->UnPackTo(_o->conversions[_i].get(), _resolver); } else { _o->conversions[_i] = std::unique_ptr<physicell_api::ConversionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->conversions.resize(0); } }
@@ -2910,7 +2923,7 @@ inline ::flatbuffers::Offset<Metabolism> Metabolism::Pack(::flatbuffers::FlatBuf
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MetabolismT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _uptake = _o->has_uptake() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MichaelisMenten>> (_o->uptake.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMichaelisMenten(*__va->__fbb, __va->__o->uptake[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _membrane = _o->membrane.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MembraneExchange>> (_o->membrane.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMembraneExchange(*__va->__fbb, __va->__o->membrane[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _membrane = _o->has_membrane() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MembraneExchange>> (_o->membrane.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMembraneExchange(*__va->__fbb, __va->__o->membrane[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _glycolysis = _o->glycolysis ? physicell_api::CreateGlycolysis(_fbb, _o->glycolysis.get(), _rehasher) : 0;
   auto _conversions = _o->conversions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Conversion>> (_o->conversions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateConversion(*__va->__fbb, __va->__o->conversions[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _atp = _o->atp ? physicell_api::CreateATPAccounting(_fbb, _o->atp.get(), _rehasher) : 0;
@@ -3057,10 +3070,10 @@ inline void ReversibleCarrier::UnPackTo(ReversibleCarrierT *_o, const ::flatbuff
   (void)_o;
   (void)_resolver;
   { auto _e = capacity_fmol_per_min(); _o->capacity_fmol_per_min = _e; }
-  { auto _e = half_mM(); _o->half_mM = _e; }
+  { auto _e = half_mm(); _o->half_mm = _e; }
   _o->competitor_present = competitor() != nullptr;
   { auto _e = competitor(); if (_e) _o->competitor = _e->str(); }
-  { auto _e = competitor_half_mM(); _o->competitor_half_mM = _e; }
+  { auto _e = competitor_half_mm(); _o->competitor_half_mm = _e; }
 }
 
 inline ::flatbuffers::Offset<ReversibleCarrier> CreateReversibleCarrier(::flatbuffers::FlatBufferBuilder &_fbb, const ReversibleCarrierT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3072,15 +3085,15 @@ inline ::flatbuffers::Offset<ReversibleCarrier> ReversibleCarrier::Pack(::flatbu
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ReversibleCarrierT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _capacity_fmol_per_min = _o->capacity_fmol_per_min;
-  auto _half_mM = _o->half_mM;
+  auto _half_mm = _o->half_mm;
   auto _competitor = !_o->has_competitor() ? 0 : _fbb.CreateString(_o->competitor);
-  auto _competitor_half_mM = _o->competitor_half_mM;
+  auto _competitor_half_mm = _o->competitor_half_mm;
   return physicell_api::CreateReversibleCarrier(
       _fbb,
       _capacity_fmol_per_min,
-      _half_mM,
+      _half_mm,
       _competitor,
-      _competitor_half_mM);
+      _competitor_half_mm);
 }
 
 inline GlycolysisT *Glycolysis::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -3279,6 +3292,7 @@ inline BiosynthesisT::BiosynthesisT(const BiosynthesisT &o)
       : requested_biomass_rate(o.requested_biomass_rate),
         volume_per_biomass_fmol(o.volume_per_biomass_fmol) {
   maintenance_present = o.maintenance_present;
+  stoichiometry_present = o.stoichiometry_present;
   stoichiometry.reserve(o.stoichiometry.size());
   for (const auto &stoichiometry_ : o.stoichiometry) { stoichiometry.emplace_back((stoichiometry_) ? new physicell_api::SubstrateCoefficientT(*stoichiometry_) : nullptr); }
   maintenance.reserve(o.maintenance.size());
@@ -3286,6 +3300,7 @@ inline BiosynthesisT::BiosynthesisT(const BiosynthesisT &o)
 }
 
 inline BiosynthesisT &BiosynthesisT::operator=(BiosynthesisT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(stoichiometry_present, o.stoichiometry_present);
   std::swap(stoichiometry, o.stoichiometry);
   std::swap(maintenance_present, o.maintenance_present);
   std::swap(maintenance, o.maintenance);
@@ -3303,6 +3318,7 @@ inline BiosynthesisT *Biosynthesis::UnPack(const ::flatbuffers::resolver_functio
 inline void Biosynthesis::UnPackTo(BiosynthesisT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
+  _o->stoichiometry_present = stoichiometry() != nullptr;
   { auto _e = stoichiometry(); if (_e) { _o->stoichiometry.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->stoichiometry[_i]) { _e->Get(_i)->UnPackTo(_o->stoichiometry[_i].get(), _resolver); } else { _o->stoichiometry[_i] = std::unique_ptr<physicell_api::SubstrateCoefficientT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->stoichiometry.resize(0); } }
   _o->maintenance_present = maintenance() != nullptr;
   { auto _e = maintenance(); if (_e) { _o->maintenance.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->maintenance[_i]) { _e->Get(_i)->UnPackTo(_o->maintenance[_i].get(), _resolver); } else { _o->maintenance[_i] = std::unique_ptr<physicell_api::MaintenanceDemandT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->maintenance.resize(0); } }
@@ -3318,7 +3334,7 @@ inline ::flatbuffers::Offset<Biosynthesis> Biosynthesis::Pack(::flatbuffers::Fla
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const BiosynthesisT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _stoichiometry = _o->stoichiometry.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SubstrateCoefficient>> (_o->stoichiometry.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrateCoefficient(*__va->__fbb, __va->__o->stoichiometry[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _stoichiometry = _o->has_stoichiometry() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SubstrateCoefficient>> (_o->stoichiometry.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrateCoefficient(*__va->__fbb, __va->__o->stoichiometry[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _maintenance = _o->has_maintenance() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MaintenanceDemand>> (_o->maintenance.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMaintenanceDemand(*__va->__fbb, __va->__o->maintenance[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _requested_biomass_rate = _o->requested_biomass_rate;
   auto _volume_per_biomass_fmol = _o->volume_per_biomass_fmol;
@@ -3427,6 +3443,7 @@ inline ::flatbuffers::Offset<Oxidation> Oxidation::Pack(::flatbuffers::FlatBuffe
 }
 
 inline CarbonEntryT::CarbonEntryT(const CarbonEntryT &o) {
+  species_present = o.species_present;
   species.reserve(o.species.size());
   for (const auto &species_ : o.species) { species.emplace_back((species_) ? new physicell_api::CarbonSpeciesT(*species_) : nullptr); }
   reactions.reserve(o.reactions.size());
@@ -3434,6 +3451,7 @@ inline CarbonEntryT::CarbonEntryT(const CarbonEntryT &o) {
 }
 
 inline CarbonEntryT &CarbonEntryT::operator=(CarbonEntryT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(species_present, o.species_present);
   std::swap(species, o.species);
   std::swap(reactions, o.reactions);
   return *this;
@@ -3448,6 +3466,7 @@ inline CarbonEntryT *CarbonEntry::UnPack(const ::flatbuffers::resolver_function_
 inline void CarbonEntry::UnPackTo(CarbonEntryT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
+  _o->species_present = species() != nullptr;
   { auto _e = species(); if (_e) { _o->species.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->species[_i]) { _e->Get(_i)->UnPackTo(_o->species[_i].get(), _resolver); } else { _o->species[_i] = std::unique_ptr<physicell_api::CarbonSpeciesT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->species.resize(0); } }
   { auto _e = reactions(); if (_e) { _o->reactions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->reactions[_i]) { _e->Get(_i)->UnPackTo(_o->reactions[_i].get(), _resolver); } else { _o->reactions[_i] = std::unique_ptr<physicell_api::CarbonReactionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->reactions.resize(0); } }
 }
@@ -3460,7 +3479,7 @@ inline ::flatbuffers::Offset<CarbonEntry> CarbonEntry::Pack(::flatbuffers::FlatB
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CarbonEntryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _species = _o->species.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CarbonSpecies>> (_o->species.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCarbonSpecies(*__va->__fbb, __va->__o->species[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _species = _o->has_species() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CarbonSpecies>> (_o->species.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCarbonSpecies(*__va->__fbb, __va->__o->species[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _reactions = _o->reactions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CarbonReaction>> (_o->reactions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCarbonReaction(*__va->__fbb, __va->__o->reactions[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateCarbonEntry(
       _fbb,
@@ -3500,6 +3519,8 @@ inline ::flatbuffers::Offset<CarbonSpecies> CarbonSpecies::Pack(::flatbuffers::F
 inline CarbonReactionT::CarbonReactionT(const CarbonReactionT &o)
       : name(o.name),
         requested_rate(o.requested_rate) {
+  outputs_present = o.outputs_present;
+  inputs_present = o.inputs_present;
   inputs.reserve(o.inputs.size());
   for (const auto &inputs_ : o.inputs) { inputs.emplace_back((inputs_) ? new physicell_api::SubstrateCoefficientT(*inputs_) : nullptr); }
   outputs.reserve(o.outputs.size());
@@ -3508,7 +3529,9 @@ inline CarbonReactionT::CarbonReactionT(const CarbonReactionT &o)
 
 inline CarbonReactionT &CarbonReactionT::operator=(CarbonReactionT o) FLATBUFFERS_NOEXCEPT {
   std::swap(name, o.name);
+  std::swap(inputs_present, o.inputs_present);
   std::swap(inputs, o.inputs);
+  std::swap(outputs_present, o.outputs_present);
   std::swap(outputs, o.outputs);
   std::swap(requested_rate, o.requested_rate);
   return *this;
@@ -3524,7 +3547,9 @@ inline void CarbonReaction::UnPackTo(CarbonReactionT *_o, const ::flatbuffers::r
   (void)_o;
   (void)_resolver;
   { auto _e = name(); if (_e) _o->name = _e->str(); }
+  _o->inputs_present = inputs() != nullptr;
   { auto _e = inputs(); if (_e) { _o->inputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->inputs[_i]) { _e->Get(_i)->UnPackTo(_o->inputs[_i].get(), _resolver); } else { _o->inputs[_i] = std::unique_ptr<physicell_api::SubstrateCoefficientT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->inputs.resize(0); } }
+  _o->outputs_present = outputs() != nullptr;
   { auto _e = outputs(); if (_e) { _o->outputs.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->outputs[_i]) { _e->Get(_i)->UnPackTo(_o->outputs[_i].get(), _resolver); } else { _o->outputs[_i] = std::unique_ptr<physicell_api::SubstrateCoefficientT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->outputs.resize(0); } }
   { auto _e = requested_rate(); _o->requested_rate = _e; }
 }
@@ -3538,8 +3563,8 @@ inline ::flatbuffers::Offset<CarbonReaction> CarbonReaction::Pack(::flatbuffers:
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CarbonReactionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
-  auto _inputs = _o->inputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SubstrateCoefficient>> (_o->inputs.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrateCoefficient(*__va->__fbb, __va->__o->inputs[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _outputs = _o->outputs.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SubstrateCoefficient>> (_o->outputs.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrateCoefficient(*__va->__fbb, __va->__o->outputs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _inputs = _o->has_inputs() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SubstrateCoefficient>> (_o->inputs.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrateCoefficient(*__va->__fbb, __va->__o->inputs[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _outputs = _o->has_outputs() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SubstrateCoefficient>> (_o->outputs.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrateCoefficient(*__va->__fbb, __va->__o->outputs[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _requested_rate = _o->requested_rate;
   return physicell_api::CreateCarbonReaction(
       _fbb,

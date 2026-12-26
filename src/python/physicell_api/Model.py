@@ -11,6 +11,8 @@ class Model(object):
 
     @classmethod
     def GetRootAs(cls, buf, offset=0):
+        if offset < 0 or bytes(buf[offset + 4:offset + 8]) != b'PCM2':
+            raise ValueError('Unsupported FlatBuffer configuration. This runtime requires PCM2.')
         n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, offset)
         x = Model()
         x.Init(buf, n + offset)
@@ -20,6 +22,10 @@ class Model(object):
     def GetRootAsModel(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def ModelBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x50\x43\x4D\x32", size_prefixed=size_prefixed)
+
     # Model
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -69,80 +75,130 @@ class Model(object):
         return None
 
     # Model
-    def MicroenvironmentSetup(self):
+    def Substrates(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
-        if o != 0:
-            x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.Microenvironment import Microenvironment
-            obj = Microenvironment()
-            obj.Init(self._tab.Bytes, x)
-            return obj
-        return None
-
-    # Model
-    def InitialConditions(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
-        if o != 0:
-            x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.InitialConditions import InitialConditions
-            obj = InitialConditions()
-            obj.Init(self._tab.Bytes, x)
-            return obj
-        return None
-
-    # Model
-    def CellDefinitions(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.CellDefinition import CellDefinition
-            obj = CellDefinition()
+            from physicell_api.Substrate import Substrate
+            obj = Substrate()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
 
     # Model
-    def CellDefinitionsLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+    def SubstratesLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
-    def CellDefinitionsIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+    def SubstratesIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         return o == 0
 
     # Model
-    def UserParameters(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
+    def FieldOptions(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
         if o != 0:
-            x = self._tab.Vector(o)
-            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
-            x = self._tab.Indirect(x)
-            from physicell_api.UserParameterEntry import UserParameterEntry
-            obj = UserParameterEntry()
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.FieldOptions import FieldOptions
+            obj = FieldOptions()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
 
     # Model
-    def UserParametersLength(self):
+    def Initial(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.InitialPopulation import InitialPopulation
+            obj = InitialPopulation()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Model
+    def CellProfiles(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
+        if o != 0:
+            x = self._tab.Vector(o)
+            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
+            x = self._tab.Indirect(x)
+            from physicell_api.CellProfile import CellProfile
+            obj = CellProfile()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Model
+    def CellProfilesLength(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
-    def UserParametersIsNone(self):
+    def CellProfilesIsNone(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
+        return o == 0
+
+    # Model
+    def Cells(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
+        if o != 0:
+            x = self._tab.Vector(o)
+            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
+            x = self._tab.Indirect(x)
+            from physicell_api.Cell import Cell
+            obj = Cell()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Model
+    def CellsLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # Model
+    def CellsIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
+        return o == 0
+
+    # Model
+    def Parameters(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
+        if o != 0:
+            x = self._tab.Vector(o)
+            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
+            x = self._tab.Indirect(x)
+            from physicell_api.ParameterEntry import ParameterEntry
+            obj = ParameterEntry()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Model
+    def ParametersLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # Model
+    def ParametersIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
         return o == 0
 
     # Model
     def BufferModel(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(24))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.BufferModel import BufferModel
@@ -153,7 +209,7 @@ class Model(object):
 
     # Model
     def Matrix(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(26))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.FiberMatrix import FiberMatrix
@@ -164,7 +220,7 @@ class Model(object):
 
     # Model
     def VascularSupply(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(24))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(28))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.PerfusedVessels import PerfusedVessels
@@ -175,7 +231,7 @@ class Model(object):
 
     # Model
     def PlateSurface(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(26))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(30))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.PlateSurface import PlateSurface
@@ -186,7 +242,7 @@ class Model(object):
 
     # Model
     def FiniteVoronoi(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(28))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(32))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.FiniteVoronoi import FiniteVoronoi
@@ -196,8 +252,8 @@ class Model(object):
         return None
 
     # Model
-    def CellRules(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(30))
+    def Rules(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -209,20 +265,20 @@ class Model(object):
         return None
 
     # Model
-    def CellRulesLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(30))
+    def RulesLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
-    def CellRulesIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(30))
+    def RulesIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
         return o == 0
 
     # Model
-    def CellInsertions(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(32))
+    def Insertions(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -234,20 +290,20 @@ class Model(object):
         return None
 
     # Model
-    def CellInsertionsLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(32))
+    def InsertionsLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
-    def CellInsertionsIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(32))
+    def InsertionsIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
         return o == 0
 
     # Model
     def MediumSchedule(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -260,19 +316,19 @@ class Model(object):
 
     # Model
     def MediumScheduleLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
     def MediumScheduleIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
         return o == 0
 
     # Model
     def BoundarySchedule(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -285,19 +341,19 @@ class Model(object):
 
     # Model
     def BoundaryScheduleLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
     def BoundaryScheduleIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
         return o == 0
 
     # Model
     def PlateWashes(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -310,19 +366,19 @@ class Model(object):
 
     # Model
     def PlateWashesLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
     def PlateWashesIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
         return o == 0
 
     # Model
     def WellFluid(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(44))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.WellFluid import WellFluid
@@ -333,21 +389,32 @@ class Model(object):
 
     # Model
     def TrackLineage(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(46))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # Model
     def TrackMedium(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(44))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(48))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # Model
+    def NativeNames(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(50))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.NativeNames import NativeNames
+            obj = NativeNames()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Model
     def CustomMetadata(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(46))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(52))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.YamlValue import YamlValue
@@ -358,7 +425,7 @@ class Model(object):
 
     # Model
     def Settings(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(48))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(54))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.YamlValue import YamlValue
@@ -368,7 +435,7 @@ class Model(object):
         return None
 
 def ModelStart(builder):
-    builder.StartObject(23)
+    builder.StartObject(26)
 
 def Start(builder):
     ModelStart(builder)
@@ -397,122 +464,158 @@ def ModelAddSave(builder, save):
 def AddSave(builder, save):
     ModelAddSave(builder, save)
 
-def ModelAddMicroenvironmentSetup(builder, microenvironmentSetup):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(microenvironmentSetup), 0)
+def ModelAddSubstrates(builder, substrates):
+    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(substrates), 0)
 
-def AddMicroenvironmentSetup(builder, microenvironmentSetup):
-    ModelAddMicroenvironmentSetup(builder, microenvironmentSetup)
+def AddSubstrates(builder, substrates):
+    ModelAddSubstrates(builder, substrates)
 
-def ModelAddInitialConditions(builder, initialConditions):
-    builder.PrependUOffsetTRelativeSlot(5, flatbuffers.number_types.UOffsetTFlags.py_type(initialConditions), 0)
-
-def AddInitialConditions(builder, initialConditions):
-    ModelAddInitialConditions(builder, initialConditions)
-
-def ModelAddCellDefinitions(builder, cellDefinitions):
-    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(cellDefinitions), 0)
-
-def AddCellDefinitions(builder, cellDefinitions):
-    ModelAddCellDefinitions(builder, cellDefinitions)
-
-def ModelStartCellDefinitionsVector(builder, numElems):
+def ModelStartSubstratesVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartCellDefinitionsVector(builder, numElems):
-    return ModelStartCellDefinitionsVector(builder, numElems)
+def StartSubstratesVector(builder, numElems):
+    return ModelStartSubstratesVector(builder, numElems)
 
-def ModelCreateCellDefinitionsVector(builder, data):
+def ModelCreateSubstratesVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateCellDefinitionsVector(builder, data):
-    return ModelCreateCellDefinitionsVector(builder, data)
+def CreateSubstratesVector(builder, data):
+    return ModelCreateSubstratesVector(builder, data)
 
-def ModelAddUserParameters(builder, userParameters):
-    builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(userParameters), 0)
+def ModelAddFieldOptions(builder, fieldOptions):
+    builder.PrependUOffsetTRelativeSlot(5, flatbuffers.number_types.UOffsetTFlags.py_type(fieldOptions), 0)
 
-def AddUserParameters(builder, userParameters):
-    ModelAddUserParameters(builder, userParameters)
+def AddFieldOptions(builder, fieldOptions):
+    ModelAddFieldOptions(builder, fieldOptions)
 
-def ModelStartUserParametersVector(builder, numElems):
+def ModelAddInitial(builder, initial):
+    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(initial), 0)
+
+def AddInitial(builder, initial):
+    ModelAddInitial(builder, initial)
+
+def ModelAddCellProfiles(builder, cellProfiles):
+    builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(cellProfiles), 0)
+
+def AddCellProfiles(builder, cellProfiles):
+    ModelAddCellProfiles(builder, cellProfiles)
+
+def ModelStartCellProfilesVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartUserParametersVector(builder, numElems):
-    return ModelStartUserParametersVector(builder, numElems)
+def StartCellProfilesVector(builder, numElems):
+    return ModelStartCellProfilesVector(builder, numElems)
 
-def ModelCreateUserParametersVector(builder, data):
+def ModelCreateCellProfilesVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateUserParametersVector(builder, data):
-    return ModelCreateUserParametersVector(builder, data)
+def CreateCellProfilesVector(builder, data):
+    return ModelCreateCellProfilesVector(builder, data)
+
+def ModelAddCells(builder, cells):
+    builder.PrependUOffsetTRelativeSlot(8, flatbuffers.number_types.UOffsetTFlags.py_type(cells), 0)
+
+def AddCells(builder, cells):
+    ModelAddCells(builder, cells)
+
+def ModelStartCellsVector(builder, numElems):
+    return builder.StartVector(4, numElems, 4)
+
+def StartCellsVector(builder, numElems):
+    return ModelStartCellsVector(builder, numElems)
+
+def ModelCreateCellsVector(builder, data):
+    return builder.CreateVectorOfTables(data)
+
+def CreateCellsVector(builder, data):
+    return ModelCreateCellsVector(builder, data)
+
+def ModelAddParameters(builder, parameters):
+    builder.PrependUOffsetTRelativeSlot(9, flatbuffers.number_types.UOffsetTFlags.py_type(parameters), 0)
+
+def AddParameters(builder, parameters):
+    ModelAddParameters(builder, parameters)
+
+def ModelStartParametersVector(builder, numElems):
+    return builder.StartVector(4, numElems, 4)
+
+def StartParametersVector(builder, numElems):
+    return ModelStartParametersVector(builder, numElems)
+
+def ModelCreateParametersVector(builder, data):
+    return builder.CreateVectorOfTables(data)
+
+def CreateParametersVector(builder, data):
+    return ModelCreateParametersVector(builder, data)
 
 def ModelAddBufferModel(builder, bufferModel):
-    builder.PrependUOffsetTRelativeSlot(8, flatbuffers.number_types.UOffsetTFlags.py_type(bufferModel), 0)
+    builder.PrependUOffsetTRelativeSlot(10, flatbuffers.number_types.UOffsetTFlags.py_type(bufferModel), 0)
 
 def AddBufferModel(builder, bufferModel):
     ModelAddBufferModel(builder, bufferModel)
 
 def ModelAddMatrix(builder, matrix):
-    builder.PrependUOffsetTRelativeSlot(9, flatbuffers.number_types.UOffsetTFlags.py_type(matrix), 0)
+    builder.PrependUOffsetTRelativeSlot(11, flatbuffers.number_types.UOffsetTFlags.py_type(matrix), 0)
 
 def AddMatrix(builder, matrix):
     ModelAddMatrix(builder, matrix)
 
 def ModelAddVascularSupply(builder, vascularSupply):
-    builder.PrependUOffsetTRelativeSlot(10, flatbuffers.number_types.UOffsetTFlags.py_type(vascularSupply), 0)
+    builder.PrependUOffsetTRelativeSlot(12, flatbuffers.number_types.UOffsetTFlags.py_type(vascularSupply), 0)
 
 def AddVascularSupply(builder, vascularSupply):
     ModelAddVascularSupply(builder, vascularSupply)
 
 def ModelAddPlateSurface(builder, plateSurface):
-    builder.PrependUOffsetTRelativeSlot(11, flatbuffers.number_types.UOffsetTFlags.py_type(plateSurface), 0)
+    builder.PrependUOffsetTRelativeSlot(13, flatbuffers.number_types.UOffsetTFlags.py_type(plateSurface), 0)
 
 def AddPlateSurface(builder, plateSurface):
     ModelAddPlateSurface(builder, plateSurface)
 
 def ModelAddFiniteVoronoi(builder, finiteVoronoi):
-    builder.PrependUOffsetTRelativeSlot(12, flatbuffers.number_types.UOffsetTFlags.py_type(finiteVoronoi), 0)
+    builder.PrependUOffsetTRelativeSlot(14, flatbuffers.number_types.UOffsetTFlags.py_type(finiteVoronoi), 0)
 
 def AddFiniteVoronoi(builder, finiteVoronoi):
     ModelAddFiniteVoronoi(builder, finiteVoronoi)
 
-def ModelAddCellRules(builder, cellRules):
-    builder.PrependUOffsetTRelativeSlot(13, flatbuffers.number_types.UOffsetTFlags.py_type(cellRules), 0)
+def ModelAddRules(builder, rules):
+    builder.PrependUOffsetTRelativeSlot(15, flatbuffers.number_types.UOffsetTFlags.py_type(rules), 0)
 
-def AddCellRules(builder, cellRules):
-    ModelAddCellRules(builder, cellRules)
+def AddRules(builder, rules):
+    ModelAddRules(builder, rules)
 
-def ModelStartCellRulesVector(builder, numElems):
+def ModelStartRulesVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartCellRulesVector(builder, numElems):
-    return ModelStartCellRulesVector(builder, numElems)
+def StartRulesVector(builder, numElems):
+    return ModelStartRulesVector(builder, numElems)
 
-def ModelCreateCellRulesVector(builder, data):
+def ModelCreateRulesVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateCellRulesVector(builder, data):
-    return ModelCreateCellRulesVector(builder, data)
+def CreateRulesVector(builder, data):
+    return ModelCreateRulesVector(builder, data)
 
-def ModelAddCellInsertions(builder, cellInsertions):
-    builder.PrependUOffsetTRelativeSlot(14, flatbuffers.number_types.UOffsetTFlags.py_type(cellInsertions), 0)
+def ModelAddInsertions(builder, insertions):
+    builder.PrependUOffsetTRelativeSlot(16, flatbuffers.number_types.UOffsetTFlags.py_type(insertions), 0)
 
-def AddCellInsertions(builder, cellInsertions):
-    ModelAddCellInsertions(builder, cellInsertions)
+def AddInsertions(builder, insertions):
+    ModelAddInsertions(builder, insertions)
 
-def ModelStartCellInsertionsVector(builder, numElems):
+def ModelStartInsertionsVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartCellInsertionsVector(builder, numElems):
-    return ModelStartCellInsertionsVector(builder, numElems)
+def StartInsertionsVector(builder, numElems):
+    return ModelStartInsertionsVector(builder, numElems)
 
-def ModelCreateCellInsertionsVector(builder, data):
+def ModelCreateInsertionsVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateCellInsertionsVector(builder, data):
-    return ModelCreateCellInsertionsVector(builder, data)
+def CreateInsertionsVector(builder, data):
+    return ModelCreateInsertionsVector(builder, data)
 
 def ModelAddMediumSchedule(builder, mediumSchedule):
-    builder.PrependUOffsetTRelativeSlot(15, flatbuffers.number_types.UOffsetTFlags.py_type(mediumSchedule), 0)
+    builder.PrependUOffsetTRelativeSlot(17, flatbuffers.number_types.UOffsetTFlags.py_type(mediumSchedule), 0)
 
 def AddMediumSchedule(builder, mediumSchedule):
     ModelAddMediumSchedule(builder, mediumSchedule)
@@ -530,7 +633,7 @@ def CreateMediumScheduleVector(builder, data):
     return ModelCreateMediumScheduleVector(builder, data)
 
 def ModelAddBoundarySchedule(builder, boundarySchedule):
-    builder.PrependUOffsetTRelativeSlot(16, flatbuffers.number_types.UOffsetTFlags.py_type(boundarySchedule), 0)
+    builder.PrependUOffsetTRelativeSlot(18, flatbuffers.number_types.UOffsetTFlags.py_type(boundarySchedule), 0)
 
 def AddBoundarySchedule(builder, boundarySchedule):
     ModelAddBoundarySchedule(builder, boundarySchedule)
@@ -548,7 +651,7 @@ def CreateBoundaryScheduleVector(builder, data):
     return ModelCreateBoundaryScheduleVector(builder, data)
 
 def ModelAddPlateWashes(builder, plateWashes):
-    builder.PrependUOffsetTRelativeSlot(17, flatbuffers.number_types.UOffsetTFlags.py_type(plateWashes), 0)
+    builder.PrependUOffsetTRelativeSlot(19, flatbuffers.number_types.UOffsetTFlags.py_type(plateWashes), 0)
 
 def AddPlateWashes(builder, plateWashes):
     ModelAddPlateWashes(builder, plateWashes)
@@ -566,31 +669,37 @@ def CreatePlateWashesVector(builder, data):
     return ModelCreatePlateWashesVector(builder, data)
 
 def ModelAddWellFluid(builder, wellFluid):
-    builder.PrependUOffsetTRelativeSlot(18, flatbuffers.number_types.UOffsetTFlags.py_type(wellFluid), 0)
+    builder.PrependUOffsetTRelativeSlot(20, flatbuffers.number_types.UOffsetTFlags.py_type(wellFluid), 0)
 
 def AddWellFluid(builder, wellFluid):
     ModelAddWellFluid(builder, wellFluid)
 
 def ModelAddTrackLineage(builder, trackLineage):
-    builder.PrependBoolSlot(19, trackLineage, None)
+    builder.PrependBoolSlot(21, trackLineage, None)
 
 def AddTrackLineage(builder, trackLineage):
     ModelAddTrackLineage(builder, trackLineage)
 
 def ModelAddTrackMedium(builder, trackMedium):
-    builder.PrependBoolSlot(20, trackMedium, None)
+    builder.PrependBoolSlot(22, trackMedium, None)
 
 def AddTrackMedium(builder, trackMedium):
     ModelAddTrackMedium(builder, trackMedium)
 
+def ModelAddNativeNames(builder, nativeNames):
+    builder.PrependUOffsetTRelativeSlot(23, flatbuffers.number_types.UOffsetTFlags.py_type(nativeNames), 0)
+
+def AddNativeNames(builder, nativeNames):
+    ModelAddNativeNames(builder, nativeNames)
+
 def ModelAddCustomMetadata(builder, customMetadata):
-    builder.PrependUOffsetTRelativeSlot(21, flatbuffers.number_types.UOffsetTFlags.py_type(customMetadata), 0)
+    builder.PrependUOffsetTRelativeSlot(24, flatbuffers.number_types.UOffsetTFlags.py_type(customMetadata), 0)
 
 def AddCustomMetadata(builder, customMetadata):
     ModelAddCustomMetadata(builder, customMetadata)
 
 def ModelAddSettings(builder, settings):
-    builder.PrependUOffsetTRelativeSlot(22, flatbuffers.number_types.UOffsetTFlags.py_type(settings), 0)
+    builder.PrependUOffsetTRelativeSlot(25, flatbuffers.number_types.UOffsetTFlags.py_type(settings), 0)
 
 def AddSettings(builder, settings):
     ModelAddSettings(builder, settings)
@@ -603,22 +712,25 @@ def End(builder):
 
 import physicell_api.BoundaryEvent
 import physicell_api.BufferModel
-import physicell_api.CellDefinition
+import physicell_api.Cell
+import physicell_api.CellProfile
 import physicell_api.Domain
 import physicell_api.FiberMatrix
+import physicell_api.FieldOptions
 import physicell_api.FiniteVoronoi
-import physicell_api.InitialConditions
+import physicell_api.InitialPopulation
 import physicell_api.Insertion
 import physicell_api.MediumEvent
-import physicell_api.Microenvironment
+import physicell_api.NativeNames
 import physicell_api.Options
 import physicell_api.Overall
+import physicell_api.ParameterEntry
 import physicell_api.PerfusedVessels
 import physicell_api.PlateSurface
 import physicell_api.PlateWash
 import physicell_api.Ruleset
 import physicell_api.Save
-import physicell_api.UserParameterEntry
+import physicell_api.Substrate
 import physicell_api.WellFluid
 import physicell_api.YamlValue
 try:
@@ -635,23 +747,26 @@ class ModelT(object):
         overall = None,
         options = None,
         save = None,
-        microenvironmentSetup = None,
-        initialConditions = None,
-        cellDefinitions = None,
-        userParameters = None,
+        substrates = None,
+        fieldOptions = None,
+        initial = None,
+        cellProfiles = None,
+        cells = None,
+        parameters = None,
         bufferModel = None,
         matrix = None,
         vascularSupply = None,
         plateSurface = None,
         finiteVoronoi = None,
-        cellRules = None,
-        cellInsertions = None,
+        rules = None,
+        insertions = None,
         mediumSchedule = None,
         boundarySchedule = None,
         plateWashes = None,
         wellFluid = None,
         trackLineage = None,
         trackMedium = None,
+        nativeNames = None,
         customMetadata = None,
         settings = None,
     ):
@@ -659,23 +774,26 @@ class ModelT(object):
         self.overall = overall  # type: Optional[physicell_api.Overall.OverallT]
         self.options = options  # type: Optional[physicell_api.Options.OptionsT]
         self.save = save  # type: Optional[physicell_api.Save.SaveT]
-        self.microenvironmentSetup = microenvironmentSetup  # type: Optional[physicell_api.Microenvironment.MicroenvironmentT]
-        self.initialConditions = initialConditions  # type: Optional[physicell_api.InitialConditions.InitialConditionsT]
-        self.cellDefinitions = cellDefinitions  # type: Optional[List[physicell_api.CellDefinition.CellDefinitionT]]
-        self.userParameters = userParameters  # type: Optional[List[physicell_api.UserParameterEntry.UserParameterEntryT]]
+        self.substrates = substrates  # type: Optional[List[physicell_api.Substrate.SubstrateT]]
+        self.fieldOptions = fieldOptions  # type: Optional[physicell_api.FieldOptions.FieldOptionsT]
+        self.initial = initial  # type: Optional[physicell_api.InitialPopulation.InitialPopulationT]
+        self.cellProfiles = cellProfiles  # type: Optional[List[physicell_api.CellProfile.CellProfileT]]
+        self.cells = cells  # type: Optional[List[physicell_api.Cell.CellT]]
+        self.parameters = parameters  # type: Optional[List[physicell_api.ParameterEntry.ParameterEntryT]]
         self.bufferModel = bufferModel  # type: Optional[physicell_api.BufferModel.BufferModelT]
         self.matrix = matrix  # type: Optional[physicell_api.FiberMatrix.FiberMatrixT]
         self.vascularSupply = vascularSupply  # type: Optional[physicell_api.PerfusedVessels.PerfusedVesselsT]
         self.plateSurface = plateSurface  # type: Optional[physicell_api.PlateSurface.PlateSurfaceT]
         self.finiteVoronoi = finiteVoronoi  # type: Optional[physicell_api.FiniteVoronoi.FiniteVoronoiT]
-        self.cellRules = cellRules  # type: Optional[List[physicell_api.Ruleset.RulesetT]]
-        self.cellInsertions = cellInsertions  # type: Optional[List[physicell_api.Insertion.InsertionT]]
+        self.rules = rules  # type: Optional[List[physicell_api.Ruleset.RulesetT]]
+        self.insertions = insertions  # type: Optional[List[physicell_api.Insertion.InsertionT]]
         self.mediumSchedule = mediumSchedule  # type: Optional[List[physicell_api.MediumEvent.MediumEventT]]
         self.boundarySchedule = boundarySchedule  # type: Optional[List[physicell_api.BoundaryEvent.BoundaryEventT]]
         self.plateWashes = plateWashes  # type: Optional[List[physicell_api.PlateWash.PlateWashT]]
         self.wellFluid = wellFluid  # type: Optional[physicell_api.WellFluid.WellFluidT]
         self.trackLineage = trackLineage  # type: Optional[bool]
         self.trackMedium = trackMedium  # type: Optional[bool]
+        self.nativeNames = nativeNames  # type: Optional[physicell_api.NativeNames.NativeNamesT]
         self.customMetadata = customMetadata  # type: Optional[physicell_api.YamlValue.YamlValueT]
         self.settings = settings  # type: Optional[physicell_api.YamlValue.YamlValueT]
 
@@ -687,6 +805,8 @@ class ModelT(object):
 
     @classmethod
     def InitFromPackedBuf(cls, buf, pos=0):
+        if pos < 0 or bytes(buf[pos + 4:pos + 8]) != b'PCM2':
+            raise ValueError('Unsupported FlatBuffer configuration. This runtime requires PCM2.')
         n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, pos)
         return cls.InitFromBuf(buf, pos+n)
 
@@ -708,26 +828,42 @@ class ModelT(object):
             self.options = physicell_api.Options.OptionsT.InitFromObj(model.Options())
         if model.Save() is not None:
             self.save = physicell_api.Save.SaveT.InitFromObj(model.Save())
-        if model.MicroenvironmentSetup() is not None:
-            self.microenvironmentSetup = physicell_api.Microenvironment.MicroenvironmentT.InitFromObj(model.MicroenvironmentSetup())
-        if model.InitialConditions() is not None:
-            self.initialConditions = physicell_api.InitialConditions.InitialConditionsT.InitFromObj(model.InitialConditions())
-        if not model.CellDefinitionsIsNone():
-            self.cellDefinitions = []
-            for i in range(model.CellDefinitionsLength()):
-                if model.CellDefinitions(i) is None:
-                    self.cellDefinitions.append(None)
+        if not model.SubstratesIsNone():
+            self.substrates = []
+            for i in range(model.SubstratesLength()):
+                if model.Substrates(i) is None:
+                    self.substrates.append(None)
                 else:
-                    cellDefinition_ = physicell_api.CellDefinition.CellDefinitionT.InitFromObj(model.CellDefinitions(i))
-                    self.cellDefinitions.append(cellDefinition_)
-        if not model.UserParametersIsNone():
-            self.userParameters = []
-            for i in range(model.UserParametersLength()):
-                if model.UserParameters(i) is None:
-                    self.userParameters.append(None)
+                    substrate_ = physicell_api.Substrate.SubstrateT.InitFromObj(model.Substrates(i))
+                    self.substrates.append(substrate_)
+        if model.FieldOptions() is not None:
+            self.fieldOptions = physicell_api.FieldOptions.FieldOptionsT.InitFromObj(model.FieldOptions())
+        if model.Initial() is not None:
+            self.initial = physicell_api.InitialPopulation.InitialPopulationT.InitFromObj(model.Initial())
+        if not model.CellProfilesIsNone():
+            self.cellProfiles = []
+            for i in range(model.CellProfilesLength()):
+                if model.CellProfiles(i) is None:
+                    self.cellProfiles.append(None)
                 else:
-                    userParameterEntry_ = physicell_api.UserParameterEntry.UserParameterEntryT.InitFromObj(model.UserParameters(i))
-                    self.userParameters.append(userParameterEntry_)
+                    cellProfile_ = physicell_api.CellProfile.CellProfileT.InitFromObj(model.CellProfiles(i))
+                    self.cellProfiles.append(cellProfile_)
+        if not model.CellsIsNone():
+            self.cells = []
+            for i in range(model.CellsLength()):
+                if model.Cells(i) is None:
+                    self.cells.append(None)
+                else:
+                    cell_ = physicell_api.Cell.CellT.InitFromObj(model.Cells(i))
+                    self.cells.append(cell_)
+        if not model.ParametersIsNone():
+            self.parameters = []
+            for i in range(model.ParametersLength()):
+                if model.Parameters(i) is None:
+                    self.parameters.append(None)
+                else:
+                    parameterEntry_ = physicell_api.ParameterEntry.ParameterEntryT.InitFromObj(model.Parameters(i))
+                    self.parameters.append(parameterEntry_)
         if model.BufferModel() is not None:
             self.bufferModel = physicell_api.BufferModel.BufferModelT.InitFromObj(model.BufferModel())
         if model.Matrix() is not None:
@@ -738,22 +874,22 @@ class ModelT(object):
             self.plateSurface = physicell_api.PlateSurface.PlateSurfaceT.InitFromObj(model.PlateSurface())
         if model.FiniteVoronoi() is not None:
             self.finiteVoronoi = physicell_api.FiniteVoronoi.FiniteVoronoiT.InitFromObj(model.FiniteVoronoi())
-        if not model.CellRulesIsNone():
-            self.cellRules = []
-            for i in range(model.CellRulesLength()):
-                if model.CellRules(i) is None:
-                    self.cellRules.append(None)
+        if not model.RulesIsNone():
+            self.rules = []
+            for i in range(model.RulesLength()):
+                if model.Rules(i) is None:
+                    self.rules.append(None)
                 else:
-                    ruleset_ = physicell_api.Ruleset.RulesetT.InitFromObj(model.CellRules(i))
-                    self.cellRules.append(ruleset_)
-        if not model.CellInsertionsIsNone():
-            self.cellInsertions = []
-            for i in range(model.CellInsertionsLength()):
-                if model.CellInsertions(i) is None:
-                    self.cellInsertions.append(None)
+                    ruleset_ = physicell_api.Ruleset.RulesetT.InitFromObj(model.Rules(i))
+                    self.rules.append(ruleset_)
+        if not model.InsertionsIsNone():
+            self.insertions = []
+            for i in range(model.InsertionsLength()):
+                if model.Insertions(i) is None:
+                    self.insertions.append(None)
                 else:
-                    insertion_ = physicell_api.Insertion.InsertionT.InitFromObj(model.CellInsertions(i))
-                    self.cellInsertions.append(insertion_)
+                    insertion_ = physicell_api.Insertion.InsertionT.InitFromObj(model.Insertions(i))
+                    self.insertions.append(insertion_)
         if not model.MediumScheduleIsNone():
             self.mediumSchedule = []
             for i in range(model.MediumScheduleLength()):
@@ -782,6 +918,8 @@ class ModelT(object):
             self.wellFluid = physicell_api.WellFluid.WellFluidT.InitFromObj(model.WellFluid())
         self.trackLineage = model.TrackLineage()
         self.trackMedium = model.TrackMedium()
+        if model.NativeNames() is not None:
+            self.nativeNames = physicell_api.NativeNames.NativeNamesT.InitFromObj(model.NativeNames())
         if model.CustomMetadata() is not None:
             self.customMetadata = physicell_api.YamlValue.YamlValueT.InitFromObj(model.CustomMetadata())
         if model.Settings() is not None:
@@ -797,26 +935,42 @@ class ModelT(object):
             options = self.options.Pack(builder)
         if self.save is not None:
             save = self.save.Pack(builder)
-        if self.microenvironmentSetup is not None:
-            microenvironmentSetup = self.microenvironmentSetup.Pack(builder)
-        if self.initialConditions is not None:
-            initialConditions = self.initialConditions.Pack(builder)
-        if self.cellDefinitions is not None:
-            cellDefinitionslist = []
-            for i in range(len(self.cellDefinitions)):
-                cellDefinitionslist.append(self.cellDefinitions[i].Pack(builder))
-            ModelStartCellDefinitionsVector(builder, len(self.cellDefinitions))
-            for i in reversed(range(len(self.cellDefinitions))):
-                builder.PrependUOffsetTRelative(cellDefinitionslist[i])
-            cellDefinitions = builder.EndVector()
-        if self.userParameters is not None:
-            userParameterslist = []
-            for i in range(len(self.userParameters)):
-                userParameterslist.append(self.userParameters[i].Pack(builder))
-            ModelStartUserParametersVector(builder, len(self.userParameters))
-            for i in reversed(range(len(self.userParameters))):
-                builder.PrependUOffsetTRelative(userParameterslist[i])
-            userParameters = builder.EndVector()
+        if self.substrates is not None:
+            substrateslist = []
+            for i in range(len(self.substrates)):
+                substrateslist.append(self.substrates[i].Pack(builder))
+            ModelStartSubstratesVector(builder, len(self.substrates))
+            for i in reversed(range(len(self.substrates))):
+                builder.PrependUOffsetTRelative(substrateslist[i])
+            substrates = builder.EndVector()
+        if self.fieldOptions is not None:
+            fieldOptions = self.fieldOptions.Pack(builder)
+        if self.initial is not None:
+            initial = self.initial.Pack(builder)
+        if self.cellProfiles is not None:
+            cellProfileslist = []
+            for i in range(len(self.cellProfiles)):
+                cellProfileslist.append(self.cellProfiles[i].Pack(builder))
+            ModelStartCellProfilesVector(builder, len(self.cellProfiles))
+            for i in reversed(range(len(self.cellProfiles))):
+                builder.PrependUOffsetTRelative(cellProfileslist[i])
+            cellProfiles = builder.EndVector()
+        if self.cells is not None:
+            cellslist = []
+            for i in range(len(self.cells)):
+                cellslist.append(self.cells[i].Pack(builder))
+            ModelStartCellsVector(builder, len(self.cells))
+            for i in reversed(range(len(self.cells))):
+                builder.PrependUOffsetTRelative(cellslist[i])
+            cells = builder.EndVector()
+        if self.parameters is not None:
+            parameterslist = []
+            for i in range(len(self.parameters)):
+                parameterslist.append(self.parameters[i].Pack(builder))
+            ModelStartParametersVector(builder, len(self.parameters))
+            for i in reversed(range(len(self.parameters))):
+                builder.PrependUOffsetTRelative(parameterslist[i])
+            parameters = builder.EndVector()
         if self.bufferModel is not None:
             bufferModel = self.bufferModel.Pack(builder)
         if self.matrix is not None:
@@ -827,22 +981,22 @@ class ModelT(object):
             plateSurface = self.plateSurface.Pack(builder)
         if self.finiteVoronoi is not None:
             finiteVoronoi = self.finiteVoronoi.Pack(builder)
-        if self.cellRules is not None:
-            cellRuleslist = []
-            for i in range(len(self.cellRules)):
-                cellRuleslist.append(self.cellRules[i].Pack(builder))
-            ModelStartCellRulesVector(builder, len(self.cellRules))
-            for i in reversed(range(len(self.cellRules))):
-                builder.PrependUOffsetTRelative(cellRuleslist[i])
-            cellRules = builder.EndVector()
-        if self.cellInsertions is not None:
-            cellInsertionslist = []
-            for i in range(len(self.cellInsertions)):
-                cellInsertionslist.append(self.cellInsertions[i].Pack(builder))
-            ModelStartCellInsertionsVector(builder, len(self.cellInsertions))
-            for i in reversed(range(len(self.cellInsertions))):
-                builder.PrependUOffsetTRelative(cellInsertionslist[i])
-            cellInsertions = builder.EndVector()
+        if self.rules is not None:
+            ruleslist = []
+            for i in range(len(self.rules)):
+                ruleslist.append(self.rules[i].Pack(builder))
+            ModelStartRulesVector(builder, len(self.rules))
+            for i in reversed(range(len(self.rules))):
+                builder.PrependUOffsetTRelative(ruleslist[i])
+            rules = builder.EndVector()
+        if self.insertions is not None:
+            insertionslist = []
+            for i in range(len(self.insertions)):
+                insertionslist.append(self.insertions[i].Pack(builder))
+            ModelStartInsertionsVector(builder, len(self.insertions))
+            for i in reversed(range(len(self.insertions))):
+                builder.PrependUOffsetTRelative(insertionslist[i])
+            insertions = builder.EndVector()
         if self.mediumSchedule is not None:
             mediumSchedulelist = []
             for i in range(len(self.mediumSchedule)):
@@ -869,6 +1023,8 @@ class ModelT(object):
             plateWashes = builder.EndVector()
         if self.wellFluid is not None:
             wellFluid = self.wellFluid.Pack(builder)
+        if self.nativeNames is not None:
+            nativeNames = self.nativeNames.Pack(builder)
         if self.customMetadata is not None:
             customMetadata = self.customMetadata.Pack(builder)
         if self.settings is not None:
@@ -882,14 +1038,18 @@ class ModelT(object):
             ModelAddOptions(builder, options)
         if self.save is not None:
             ModelAddSave(builder, save)
-        if self.microenvironmentSetup is not None:
-            ModelAddMicroenvironmentSetup(builder, microenvironmentSetup)
-        if self.initialConditions is not None:
-            ModelAddInitialConditions(builder, initialConditions)
-        if self.cellDefinitions is not None:
-            ModelAddCellDefinitions(builder, cellDefinitions)
-        if self.userParameters is not None:
-            ModelAddUserParameters(builder, userParameters)
+        if self.substrates is not None:
+            ModelAddSubstrates(builder, substrates)
+        if self.fieldOptions is not None:
+            ModelAddFieldOptions(builder, fieldOptions)
+        if self.initial is not None:
+            ModelAddInitial(builder, initial)
+        if self.cellProfiles is not None:
+            ModelAddCellProfiles(builder, cellProfiles)
+        if self.cells is not None:
+            ModelAddCells(builder, cells)
+        if self.parameters is not None:
+            ModelAddParameters(builder, parameters)
         if self.bufferModel is not None:
             ModelAddBufferModel(builder, bufferModel)
         if self.matrix is not None:
@@ -900,10 +1060,10 @@ class ModelT(object):
             ModelAddPlateSurface(builder, plateSurface)
         if self.finiteVoronoi is not None:
             ModelAddFiniteVoronoi(builder, finiteVoronoi)
-        if self.cellRules is not None:
-            ModelAddCellRules(builder, cellRules)
-        if self.cellInsertions is not None:
-            ModelAddCellInsertions(builder, cellInsertions)
+        if self.rules is not None:
+            ModelAddRules(builder, rules)
+        if self.insertions is not None:
+            ModelAddInsertions(builder, insertions)
         if self.mediumSchedule is not None:
             ModelAddMediumSchedule(builder, mediumSchedule)
         if self.boundarySchedule is not None:
@@ -914,6 +1074,8 @@ class ModelT(object):
             ModelAddWellFluid(builder, wellFluid)
         ModelAddTrackLineage(builder, self.trackLineage)
         ModelAddTrackMedium(builder, self.trackMedium)
+        if self.nativeNames is not None:
+            ModelAddNativeNames(builder, nativeNames)
         if self.customMetadata is not None:
             ModelAddCustomMetadata(builder, customMetadata)
         if self.settings is not None:

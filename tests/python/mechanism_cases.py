@@ -20,21 +20,18 @@ def one_voxel(cells=1, steps=1):
         max_time=(steps - 1) * DT, dt_diffusion=DT, dt_phenotype=DT, dt_mechanics=DT
     )
     settings["save"]["full_data"]["interval"] = DT
-    settings["user_parameters"]["number_of_cells"]["value"] = 0
-    settings["initial_conditions"] = {"cell_positions": {
-        "enabled": True, "defaults": {"cell_type": "HCT116"},
+    settings["initial"] = {
+        "enabled": True, "random_per_type": 0, "defaults": {"cell_type": "hct116"},
         "cells": [{"position_um": [25 * (i - (cells - 1) / 2), 0, 0]} for i in range(cells)],
-    }}
+    }
     return model
 
 
 def limited_resource():
     model = one_voxel(cells=2)
     # 200 x 200 x 50 cubic microns at 0.001 mM holds 2 fmol.
-    model.settings["microenvironment_setup"]["substrates"][0]["initial_condition"] = 0.001
-    model.settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"] = [
-        dict(substrate="glucose", max_rate=12, half_saturation=0.001)
-    ]
+    model.settings["substrates"]["glucose"]["initial_condition"] = 0.001
+    next(iter(model.settings["cells"].values()))["metabolism"]["uptake"] = {'glucose': {'max_rate': 12, 'half_saturation': 0.001}}
     return model
 
 
@@ -42,49 +39,44 @@ def add_product(model):
     product = deepcopy(composition.require_substrate(model, "glucose"))
     product.name = "product"
     product.initialCondition = 0
-    composition.add_named(model.to_object().microenvironmentSetup.substrates, product)
+    composition.add_named(model.to_object().substrates, product)
 
 
 def composed_model():
     model = limited_resource()
     add_product(model)
-    cell = composition.require_cell(model, "HCT116")
-    cell.phenotype.intracellularChemistry = api.IntracellularChemistry()
-    composition.extend_chemistry(model, cell, species=[api.IntracellularSpecies(name="A", initialFmol=2)])
-    composition.require_species(cell, "A", compartment="cell")
+    cell = composition.require_cell(model, "hct116")
+    cell.traits.intracellularChemistry = api.IntracellularChemistry()
+    composition.extend_chemistry(model, cell, species=[api.IntracellularSpecies(name='a', initial_fmol=2)])
+    composition.require_species(cell, "a", compartment="cell")
     composition.extend_chemistry(
-        model, cell, species=[api.IntracellularSpecies(name="B", initialFmol=0)],
-        reactions=[api.IntracellularReaction(
-            name="transfer", law="constant", rate=1,
-            reactants=[api.NumberEntry(key="A", value=1)], products=[api.NumberEntry(key="B", value=1)],
-        )],
+        model, cell, species=[api.IntracellularSpecies(name='b', initial_fmol=0)],
+        reactions=[api.IntracellularReaction(name='transfer', law='constant', rate=1, reactants={'a': 1}, products={'b': 1})],
     )
     composition.add_conversion(model, cell, api.Conversion(
-        substrate="glucose", product="product", yieldPerUptake=1.5
+        substrate="glucose", product="product", yield_per_uptake=1.5
     ))
+    model.settings["native_names"]["species"] = {"a": "A", "b": "B"}
     return model
 
 
 def explicit_model():
     model = limited_resource()
     root = model.to_object()
-    substrates = root.microenvironmentSetup.substrates
+    substrates = root.substrates
     product = deepcopy(next(row for row in substrates if row.name == "glucose"))
     product.name = "product"
     product.initialCondition = 0
     substrates.append(product)
-    phenotype = root.cellDefinitions[0].phenotype
+    phenotype = root.cells[0].traits
     phenotype.intracellularChemistry = api.IntracellularChemistry(
-        species=[api.IntracellularSpecies(name="A", initialFmol=2),
-                 api.IntracellularSpecies(name="B", initialFmol=0)],
-        reactions=[api.IntracellularReaction(
-            name="transfer", law="constant", rate=1,
-            reactants=[api.NumberEntry(key="A", value=1)], products=[api.NumberEntry(key="B", value=1)],
-        )],
+        species={'a': api.IntracellularSpecies(initial_fmol=2), 'b': api.IntracellularSpecies(initial_fmol=0)},
+        reactions={'transfer': api.IntracellularReaction(law='constant', rate=1, reactants={'a': 1}, products={'b': 1})},
     )
     phenotype.metabolism.conversions = [
-        api.Conversion(substrate="glucose", product="product", yieldPerUptake=1.5)
+        api.Conversion(substrate="glucose", product="product", yield_per_uptake=1.5)
     ]
+    model.settings["native_names"]["species"] = {"a": "A", "b": "B"}
     return model
 
 
@@ -92,6 +84,7 @@ def schema_witnesses():
     return [
         ROOT / "examples/metabolism/model.yaml",
         ROOT / "examples/glioblastoma/model.yaml",
+        ROOT / "examples/immune_heterogeneity/model.yaml",
         *sorted((ROOT / "tests/fixtures/schema").glob("*.yaml")),
     ]
 
@@ -100,45 +93,37 @@ def lifecycle_model():
     """Remove two rows, reuse one at 0.5 min and divide the survivor at 1.25 min."""
     model = one_voxel(cells=4, steps=6)
     settings = model.settings
-    definitions = settings["cell_definitions"]
-    base = deepcopy(definitions[0])
-    positions = settings["initial_conditions"]["cell_positions"]["cells"]
+    definitions = settings["cells"]
+    base = deepcopy(next(iter(definitions.values())))
+    positions = settings["initial"]["cells"]
     for i, (name, memory, amount) in enumerate([
-        ("HCT116", 0.1, 1), ("transient", 0.4, 4), ("survivor", 0.9, 9), ("inserted", 0.2, 2)
+        ("hct116", 0.1, 1), ("transient", 0.4, 4), ("survivor", 0.9, 9), ("inserted", 0.2, 2)
     ]):
         definition = deepcopy(base)
-        definition.update(name=name, ID=i)
-        phenotype = definition["phenotype"]
+        definition["id"] = i
+        phenotype = definition
         phenotype["adaptation"] = dict(
             oxygen="oxygen", threshold=0.05, induction_time=1, recovery_time=1, initial=memory
         )
-        phenotype["intracellular_chemistry"] = dict(species=[dict(name="marker", initial_fmol=amount)])
-        phenotype["metabolism"]["uptake"][0]["max_rate"] = i + 1
+        phenotype["intracellular_chemistry"] = dict(species={'marker': {'initial_fmol': amount}})
+        tuple(phenotype["metabolism"]["uptake"].values())[0]["max_rate"] = i + 1
         if name == "transient":
             phenotype["death"][0].update(
-                death_rate=100, phase_durations=[dict(index=0, fixed_duration=True, value=DT)]
+                rate=100, durations=[dict(phase=0, fixed_duration=True, duration=DT)]
             )
         if name == "survivor":
             # Both persistent values differ from their seeds at the checkpoint.
-            phenotype["intracellular_chemistry"]["reactions"] = [
-                dict(name="label", law="constant", products={"marker": 1}, rate=1, external=True)
-            ]
+            phenotype["intracellular_chemistry"]["reactions"] = {'label': {'law': 'constant', 'products': {'marker': 1}, 'rate': 1, 'external': True}}
             # Neutral output isolates occupancy inheritance from marker production.
-            phenotype["intracellular_chemistry"]["chromatin"] = [dict(
-                name="site", transcription=["label"], initial_accessible=0.5,
-                initial_reversible=0.3, initial_persistent=0.2,
-                write_per_min=0, lock_per_min=0, reopen_per_min=1, erase_per_min=0,
-                accessible_output=1, reversible_output=1, persistent_output=1, maintenance=1,
-            )]
-            phenotype["metabolism"]["uptake"][0]["hypoxic_uptake_factor"] = 2
-            phenotype["cycle"] = dict(code=5, phase_durations=[dict(index=0, fixed_duration=True, value=1.25)])
+            phenotype["intracellular_chemistry"]["chromatin"] = {'site': {'transcription': ['label'], 'initial_accessible': 0.5, 'initial_reversible': 0.3, 'initial_persistent': 0.2, 'write_per_min': 0, 'lock_per_min': 0, 'reopen_per_min': 1, 'erase_per_min': 0, 'accessible_output': 1, 'reversible_output': 1, 'persistent_output': 1, 'maintenance': 1}}
+            tuple(phenotype["metabolism"]["uptake"].values())[0]["hypoxic_uptake_factor"] = 2
+            phenotype["cycle"] = dict(model="live", durations=[dict(phase=0, fixed_duration=True, duration=1.25)])
         if i:
-            definitions.append(definition)
-        else:
-            definitions[0] = definition
+            definition["parent"] = "hct116"
+        definitions[name] = definition
         # Two removals leave stale rows for both insertion and division.
         positions[i]["cell_type"] = "transient" if i == 3 else name
-    settings["cell_insertions"] = [dict(time=0.5, cells=[dict(cell_type="inserted", position_um=[50, 0, 0])])]
+    settings["insertions"] = [dict(time=0.5, cells=[dict(cell_type="inserted", position_um=[50, 0, 0])])]
     return model
 
 

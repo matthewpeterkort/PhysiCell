@@ -277,7 +277,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
                 throw std::invalid_argument(std::string("Invalid plate_surface ") + key);
             return BioFVM::real(x);
         };
-        settings.surface = {read(surface->stiffness_kPa, "stiffness_kPa"), read(surface->ligand_sites_per_um2, "ligand_sites_per_um2"), true,
+        settings.surface = {read(surface->stiffness_kpa, "stiffness_kpa"), read(surface->ligand_sites_per_um2, "ligand_sites_per_um2"), true,
                             read_coating(surface->coating_disk.get())};
     }
     settings.plate_washes = read_washes(model.plate_washes, field, settings);
@@ -304,8 +304,8 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
             const std::string name = required(node->name, "name");
             const auto kind = node->has_kind() ? std::string_view(node->kind) : "closed";
             const auto pka = required(node->pka, "pka");
-            const auto total = node->total_mM.value_or(0);
-            const auto co2 = node->co2_mM.value_or(0);
+            const auto total = node->total_mm.value_or(0);
+            const auto co2 = node->co2_mm.value_or(0);
             if (name.empty() || !names.insert(name).second || !std::isfinite(pka) || pka <= 0 ||
                 pka > BioFVM::largest_real || !std::isfinite(total) || total < 0 || total > BioFVM::largest_real ||
                 !std::isfinite(co2) || co2 < 0 || co2 > BioFVM::largest_real)

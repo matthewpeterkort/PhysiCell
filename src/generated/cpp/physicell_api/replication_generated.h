@@ -401,11 +401,11 @@ struct ReplicationForksT : public ::flatbuffers::NativeTable {
   std::string licensing_kinase{};
   std::string early_kinase{};
   std::string late_kinase{};
-  ::flatbuffers::Optional<double> phosphorylation_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> phosphorylation_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> dephosphorylation_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> initial_phosphorylated = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> early_firing_per_mM_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> late_firing_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> early_firing_per_mm_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> late_firing_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> stall_per_analog = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> collapse_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> bp_per_collapse = ::flatbuffers::nullopt;
@@ -507,7 +507,7 @@ struct ReplicationForks FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *late_kinase() const {
     return GetPointer<const ::flatbuffers::String *>(VT_LATE_KINASE);
   }
-  ::flatbuffers::Optional<double> phosphorylation_per_mM_min() const {
+  ::flatbuffers::Optional<double> phosphorylation_per_mm_min() const {
     return GetOptional<double, double>(VT_PHOSPHORYLATION_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> dephosphorylation_per_min() const {
@@ -516,10 +516,10 @@ struct ReplicationForks FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> initial_phosphorylated() const {
     return GetOptional<double, double>(VT_INITIAL_PHOSPHORYLATED);
   }
-  ::flatbuffers::Optional<double> early_firing_per_mM_min() const {
+  ::flatbuffers::Optional<double> early_firing_per_mm_min() const {
     return GetOptional<double, double>(VT_EARLY_FIRING_PER_MM_MIN);
   }
-  ::flatbuffers::Optional<double> late_firing_per_mM_min() const {
+  ::flatbuffers::Optional<double> late_firing_per_mm_min() const {
     return GetOptional<double, double>(VT_LATE_FIRING_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> stall_per_analog() const {
@@ -595,11 +595,11 @@ struct ReplicationForks FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 8) return licensing_kinase();
     else if constexpr (Index == 9) return early_kinase();
     else if constexpr (Index == 10) return late_kinase();
-    else if constexpr (Index == 11) return phosphorylation_per_mM_min();
+    else if constexpr (Index == 11) return phosphorylation_per_mm_min();
     else if constexpr (Index == 12) return dephosphorylation_per_min();
     else if constexpr (Index == 13) return initial_phosphorylated();
-    else if constexpr (Index == 14) return early_firing_per_mM_min();
-    else if constexpr (Index == 15) return late_firing_per_mM_min();
+    else if constexpr (Index == 14) return early_firing_per_mm_min();
+    else if constexpr (Index == 15) return late_firing_per_mm_min();
     else if constexpr (Index == 16) return stall_per_analog();
     else if constexpr (Index == 17) return collapse_per_min();
     else if constexpr (Index == 18) return bp_per_collapse();
@@ -725,8 +725,8 @@ struct ReplicationForksBuilder {
   void add_late_kinase(::flatbuffers::Offset<::flatbuffers::String> late_kinase) {
     fbb_.AddOffset(ReplicationForks::VT_LATE_KINASE, late_kinase);
   }
-  void add_phosphorylation_per_mM_min(double phosphorylation_per_mM_min) {
-    fbb_.AddElement<double>(ReplicationForks::VT_PHOSPHORYLATION_PER_MM_MIN, phosphorylation_per_mM_min);
+  void add_phosphorylation_per_mm_min(double phosphorylation_per_mm_min) {
+    fbb_.AddElement<double>(ReplicationForks::VT_PHOSPHORYLATION_PER_MM_MIN, phosphorylation_per_mm_min);
   }
   void add_dephosphorylation_per_min(double dephosphorylation_per_min) {
     fbb_.AddElement<double>(ReplicationForks::VT_DEPHOSPHORYLATION_PER_MIN, dephosphorylation_per_min);
@@ -734,11 +734,11 @@ struct ReplicationForksBuilder {
   void add_initial_phosphorylated(double initial_phosphorylated) {
     fbb_.AddElement<double>(ReplicationForks::VT_INITIAL_PHOSPHORYLATED, initial_phosphorylated);
   }
-  void add_early_firing_per_mM_min(double early_firing_per_mM_min) {
-    fbb_.AddElement<double>(ReplicationForks::VT_EARLY_FIRING_PER_MM_MIN, early_firing_per_mM_min);
+  void add_early_firing_per_mm_min(double early_firing_per_mm_min) {
+    fbb_.AddElement<double>(ReplicationForks::VT_EARLY_FIRING_PER_MM_MIN, early_firing_per_mm_min);
   }
-  void add_late_firing_per_mM_min(double late_firing_per_mM_min) {
-    fbb_.AddElement<double>(ReplicationForks::VT_LATE_FIRING_PER_MM_MIN, late_firing_per_mM_min);
+  void add_late_firing_per_mm_min(double late_firing_per_mm_min) {
+    fbb_.AddElement<double>(ReplicationForks::VT_LATE_FIRING_PER_MM_MIN, late_firing_per_mm_min);
   }
   void add_stall_per_analog(double stall_per_analog) {
     fbb_.AddElement<double>(ReplicationForks::VT_STALL_PER_ANALOG, stall_per_analog);
@@ -824,11 +824,11 @@ inline ::flatbuffers::Offset<ReplicationForks> CreateReplicationForks(
     ::flatbuffers::Offset<::flatbuffers::String> licensing_kinase = 0,
     ::flatbuffers::Offset<::flatbuffers::String> early_kinase = 0,
     ::flatbuffers::Offset<::flatbuffers::String> late_kinase = 0,
-    ::flatbuffers::Optional<double> phosphorylation_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> phosphorylation_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> dephosphorylation_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> initial_phosphorylated = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> early_firing_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> late_firing_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> early_firing_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> late_firing_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> stall_per_analog = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> collapse_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> bp_per_collapse = ::flatbuffers::nullopt,
@@ -857,11 +857,11 @@ inline ::flatbuffers::Offset<ReplicationForks> CreateReplicationForks(
   if(bp_per_collapse) { builder_.add_bp_per_collapse(*bp_per_collapse); }
   if(collapse_per_min) { builder_.add_collapse_per_min(*collapse_per_min); }
   if(stall_per_analog) { builder_.add_stall_per_analog(*stall_per_analog); }
-  if(late_firing_per_mM_min) { builder_.add_late_firing_per_mM_min(*late_firing_per_mM_min); }
-  if(early_firing_per_mM_min) { builder_.add_early_firing_per_mM_min(*early_firing_per_mM_min); }
+  if(late_firing_per_mm_min) { builder_.add_late_firing_per_mm_min(*late_firing_per_mm_min); }
+  if(early_firing_per_mm_min) { builder_.add_early_firing_per_mm_min(*early_firing_per_mm_min); }
   if(initial_phosphorylated) { builder_.add_initial_phosphorylated(*initial_phosphorylated); }
   if(dephosphorylation_per_min) { builder_.add_dephosphorylation_per_min(*dephosphorylation_per_min); }
-  if(phosphorylation_per_mM_min) { builder_.add_phosphorylation_per_mM_min(*phosphorylation_per_mM_min); }
+  if(phosphorylation_per_mm_min) { builder_.add_phosphorylation_per_mm_min(*phosphorylation_per_mm_min); }
   if(initial_fired_origins) { builder_.add_initial_fired_origins(*initial_fired_origins); }
   if(restart_per_min) { builder_.add_restart_per_min(*restart_per_min); }
   if(stall_per_min) { builder_.add_stall_per_min(*stall_per_min); }
@@ -907,11 +907,11 @@ struct ReplicationForks::Traits {
     "licensing_kinase",
     "early_kinase",
     "late_kinase",
-    "phosphorylation_per_mM_min",
+    "phosphorylation_per_mm_min",
     "dephosphorylation_per_min",
     "initial_phosphorylated",
-    "early_firing_per_mM_min",
-    "late_firing_per_mM_min",
+    "early_firing_per_mm_min",
+    "late_firing_per_mm_min",
     "stall_per_analog",
     "collapse_per_min",
     "bp_per_collapse",
@@ -950,11 +950,11 @@ inline ::flatbuffers::Offset<ReplicationForks> CreateReplicationForksDirect(
     const char *licensing_kinase = nullptr,
     const char *early_kinase = nullptr,
     const char *late_kinase = nullptr,
-    ::flatbuffers::Optional<double> phosphorylation_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> phosphorylation_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> dephosphorylation_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> initial_phosphorylated = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> early_firing_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> late_firing_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> early_firing_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> late_firing_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> stall_per_analog = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> collapse_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> bp_per_collapse = ::flatbuffers::nullopt,
@@ -995,11 +995,11 @@ inline ::flatbuffers::Offset<ReplicationForks> CreateReplicationForksDirect(
       licensing_kinase__,
       early_kinase__,
       late_kinase__,
-      phosphorylation_per_mM_min,
+      phosphorylation_per_mm_min,
       dephosphorylation_per_min,
       initial_phosphorylated,
-      early_firing_per_mM_min,
-      late_firing_per_mM_min,
+      early_firing_per_mm_min,
+      late_firing_per_mm_min,
       stall_per_analog,
       collapse_per_min,
       bp_per_collapse,
@@ -1336,7 +1336,7 @@ struct DormantOriginsT : public ::flatbuffers::NativeTable {
   typedef DormantOrigins TableType;
   std::string kinase{};
   ::flatbuffers::Optional<double> sites_per_stalled_fork = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> firing_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> firing_per_mm_min = ::flatbuffers::nullopt;
   std::vector<std::unique_ptr<physicell_api::ReactionRegulatorT>> regulators{};
   DormantOriginsT() = default;
   DormantOriginsT(const DormantOriginsT &o);
@@ -1360,7 +1360,7 @@ struct DormantOrigins FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> sites_per_stalled_fork() const {
     return GetOptional<double, double>(VT_SITES_PER_STALLED_FORK);
   }
-  ::flatbuffers::Optional<double> firing_per_mM_min() const {
+  ::flatbuffers::Optional<double> firing_per_mm_min() const {
     return GetOptional<double, double>(VT_FIRING_PER_MM_MIN);
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *regulators() const {
@@ -1370,7 +1370,7 @@ struct DormantOrigins FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   auto get_field() const {
          if constexpr (Index == 0) return kinase();
     else if constexpr (Index == 1) return sites_per_stalled_fork();
-    else if constexpr (Index == 2) return firing_per_mM_min();
+    else if constexpr (Index == 2) return firing_per_mm_min();
     else if constexpr (Index == 3) return regulators();
     else static_assert(Index != -1, "Invalid Field Index");
   }
@@ -1401,8 +1401,8 @@ struct DormantOriginsBuilder {
   void add_sites_per_stalled_fork(double sites_per_stalled_fork) {
     fbb_.AddElement<double>(DormantOrigins::VT_SITES_PER_STALLED_FORK, sites_per_stalled_fork);
   }
-  void add_firing_per_mM_min(double firing_per_mM_min) {
-    fbb_.AddElement<double>(DormantOrigins::VT_FIRING_PER_MM_MIN, firing_per_mM_min);
+  void add_firing_per_mm_min(double firing_per_mm_min) {
+    fbb_.AddElement<double>(DormantOrigins::VT_FIRING_PER_MM_MIN, firing_per_mm_min);
   }
   void add_regulators(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> regulators) {
     fbb_.AddOffset(DormantOrigins::VT_REGULATORS, regulators);
@@ -1422,10 +1422,10 @@ inline ::flatbuffers::Offset<DormantOrigins> CreateDormantOrigins(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> kinase = 0,
     ::flatbuffers::Optional<double> sites_per_stalled_fork = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> firing_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> firing_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> regulators = 0) {
   DormantOriginsBuilder builder_(_fbb);
-  if(firing_per_mM_min) { builder_.add_firing_per_mM_min(*firing_per_mM_min); }
+  if(firing_per_mm_min) { builder_.add_firing_per_mm_min(*firing_per_mm_min); }
   if(sites_per_stalled_fork) { builder_.add_sites_per_stalled_fork(*sites_per_stalled_fork); }
   builder_.add_regulators(regulators);
   builder_.add_kinase(kinase);
@@ -1441,7 +1441,7 @@ struct DormantOrigins::Traits {
   static constexpr std::array<const char *, fields_number> field_names = {
     "kinase",
     "sites_per_stalled_fork",
-    "firing_per_mM_min",
+    "firing_per_mm_min",
     "regulators"
   };
   template<size_t Index>
@@ -1452,7 +1452,7 @@ inline ::flatbuffers::Offset<DormantOrigins> CreateDormantOriginsDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *kinase = nullptr,
     ::flatbuffers::Optional<double> sites_per_stalled_fork = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> firing_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> firing_per_mm_min = ::flatbuffers::nullopt,
     const std::vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *regulators = nullptr) {
   auto kinase__ = kinase ? _fbb.CreateString(kinase) : 0;
   auto regulators__ = regulators ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>(*regulators) : 0;
@@ -1460,7 +1460,7 @@ inline ::flatbuffers::Offset<DormantOrigins> CreateDormantOriginsDirect(
       _fbb,
       kinase__,
       sites_per_stalled_fork,
-      firing_per_mM_min,
+      firing_per_mm_min,
       regulators__);
 }
 
@@ -1469,8 +1469,8 @@ inline ::flatbuffers::Offset<DormantOrigins> CreateDormantOriginsDirect(
 struct ForkPolymeraseT : public ::flatbuffers::NativeTable {
   typedef ForkPolymerase TableType;
   std::string enzyme{};
-  ::flatbuffers::Optional<double> nucleotide_km_mM = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> analog_km_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> nucleotide_km_mm = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> analog_km_mm = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> nucleotide_kcat_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> analog_kcat_per_min = ::flatbuffers::nullopt;
 };
@@ -1489,10 +1489,10 @@ struct ForkPolymerase FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *enzyme() const {
     return GetPointer<const ::flatbuffers::String *>(VT_ENZYME);
   }
-  ::flatbuffers::Optional<double> nucleotide_km_mM() const {
+  ::flatbuffers::Optional<double> nucleotide_km_mm() const {
     return GetOptional<double, double>(VT_NUCLEOTIDE_KM_MM);
   }
-  ::flatbuffers::Optional<double> analog_km_mM() const {
+  ::flatbuffers::Optional<double> analog_km_mm() const {
     return GetOptional<double, double>(VT_ANALOG_KM_MM);
   }
   ::flatbuffers::Optional<double> nucleotide_kcat_per_min() const {
@@ -1504,8 +1504,8 @@ struct ForkPolymerase FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return enzyme();
-    else if constexpr (Index == 1) return nucleotide_km_mM();
-    else if constexpr (Index == 2) return analog_km_mM();
+    else if constexpr (Index == 1) return nucleotide_km_mm();
+    else if constexpr (Index == 2) return analog_km_mm();
     else if constexpr (Index == 3) return nucleotide_kcat_per_min();
     else if constexpr (Index == 4) return analog_kcat_per_min();
     else static_assert(Index != -1, "Invalid Field Index");
@@ -1533,11 +1533,11 @@ struct ForkPolymeraseBuilder {
   void add_enzyme(::flatbuffers::Offset<::flatbuffers::String> enzyme) {
     fbb_.AddOffset(ForkPolymerase::VT_ENZYME, enzyme);
   }
-  void add_nucleotide_km_mM(double nucleotide_km_mM) {
-    fbb_.AddElement<double>(ForkPolymerase::VT_NUCLEOTIDE_KM_MM, nucleotide_km_mM);
+  void add_nucleotide_km_mm(double nucleotide_km_mm) {
+    fbb_.AddElement<double>(ForkPolymerase::VT_NUCLEOTIDE_KM_MM, nucleotide_km_mm);
   }
-  void add_analog_km_mM(double analog_km_mM) {
-    fbb_.AddElement<double>(ForkPolymerase::VT_ANALOG_KM_MM, analog_km_mM);
+  void add_analog_km_mm(double analog_km_mm) {
+    fbb_.AddElement<double>(ForkPolymerase::VT_ANALOG_KM_MM, analog_km_mm);
   }
   void add_nucleotide_kcat_per_min(double nucleotide_kcat_per_min) {
     fbb_.AddElement<double>(ForkPolymerase::VT_NUCLEOTIDE_KCAT_PER_MIN, nucleotide_kcat_per_min);
@@ -1559,15 +1559,15 @@ struct ForkPolymeraseBuilder {
 inline ::flatbuffers::Offset<ForkPolymerase> CreateForkPolymerase(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> enzyme = 0,
-    ::flatbuffers::Optional<double> nucleotide_km_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> analog_km_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> nucleotide_km_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> analog_km_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> nucleotide_kcat_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> analog_kcat_per_min = ::flatbuffers::nullopt) {
   ForkPolymeraseBuilder builder_(_fbb);
   if(analog_kcat_per_min) { builder_.add_analog_kcat_per_min(*analog_kcat_per_min); }
   if(nucleotide_kcat_per_min) { builder_.add_nucleotide_kcat_per_min(*nucleotide_kcat_per_min); }
-  if(analog_km_mM) { builder_.add_analog_km_mM(*analog_km_mM); }
-  if(nucleotide_km_mM) { builder_.add_nucleotide_km_mM(*nucleotide_km_mM); }
+  if(analog_km_mm) { builder_.add_analog_km_mm(*analog_km_mm); }
+  if(nucleotide_km_mm) { builder_.add_nucleotide_km_mm(*nucleotide_km_mm); }
   builder_.add_enzyme(enzyme);
   return builder_.Finish();
 }
@@ -1580,8 +1580,8 @@ struct ForkPolymerase::Traits {
   static constexpr size_t fields_number = 5;
   static constexpr std::array<const char *, fields_number> field_names = {
     "enzyme",
-    "nucleotide_km_mM",
-    "analog_km_mM",
+    "nucleotide_km_mm",
+    "analog_km_mm",
     "nucleotide_kcat_per_min",
     "analog_kcat_per_min"
   };
@@ -1592,16 +1592,16 @@ struct ForkPolymerase::Traits {
 inline ::flatbuffers::Offset<ForkPolymerase> CreateForkPolymeraseDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *enzyme = nullptr,
-    ::flatbuffers::Optional<double> nucleotide_km_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> analog_km_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> nucleotide_km_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> analog_km_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> nucleotide_kcat_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> analog_kcat_per_min = ::flatbuffers::nullopt) {
   auto enzyme__ = enzyme ? _fbb.CreateString(enzyme) : 0;
   return physicell_api::CreateForkPolymerase(
       _fbb,
       enzyme__,
-      nucleotide_km_mM,
-      analog_km_mM,
+      nucleotide_km_mm,
+      analog_km_mm,
       nucleotide_kcat_per_min,
       analog_kcat_per_min);
 }
@@ -1612,13 +1612,13 @@ struct ForkToleranceT : public ::flatbuffers::NativeTable {
   typedef ForkTolerance TableType;
   std::string polymerase{};
   std::string bound_polymerase{};
-  ::flatbuffers::Optional<double> recruitment_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> recruitment_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> release_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> tract_bp = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> speed_bp_per_min = ::flatbuffers::nullopt;
   std::vector<std::unique_ptr<physicell_api::ReactionRegulatorT>> regulators{};
   std::vector<std::unique_ptr<physicell_api::ReactionRegulatorT>> extension_regulators{};
-  ::flatbuffers::Optional<double> handoff_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> handoff_per_mm_min = ::flatbuffers::nullopt;
   ForkToleranceT() = default;
   ForkToleranceT(const ForkToleranceT &o);
   ForkToleranceT(ForkToleranceT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1646,7 +1646,7 @@ struct ForkTolerance FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *bound_polymerase() const {
     return GetPointer<const ::flatbuffers::String *>(VT_BOUND_POLYMERASE);
   }
-  ::flatbuffers::Optional<double> recruitment_per_mM_min() const {
+  ::flatbuffers::Optional<double> recruitment_per_mm_min() const {
     return GetOptional<double, double>(VT_RECRUITMENT_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> release_per_min() const {
@@ -1664,20 +1664,20 @@ struct ForkTolerance FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *extension_regulators() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *>(VT_EXTENSION_REGULATORS);
   }
-  ::flatbuffers::Optional<double> handoff_per_mM_min() const {
+  ::flatbuffers::Optional<double> handoff_per_mm_min() const {
     return GetOptional<double, double>(VT_HANDOFF_PER_MM_MIN);
   }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return polymerase();
     else if constexpr (Index == 1) return bound_polymerase();
-    else if constexpr (Index == 2) return recruitment_per_mM_min();
+    else if constexpr (Index == 2) return recruitment_per_mm_min();
     else if constexpr (Index == 3) return release_per_min();
     else if constexpr (Index == 4) return tract_bp();
     else if constexpr (Index == 5) return speed_bp_per_min();
     else if constexpr (Index == 6) return regulators();
     else if constexpr (Index == 7) return extension_regulators();
-    else if constexpr (Index == 8) return handoff_per_mM_min();
+    else if constexpr (Index == 8) return handoff_per_mm_min();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1715,8 +1715,8 @@ struct ForkToleranceBuilder {
   void add_bound_polymerase(::flatbuffers::Offset<::flatbuffers::String> bound_polymerase) {
     fbb_.AddOffset(ForkTolerance::VT_BOUND_POLYMERASE, bound_polymerase);
   }
-  void add_recruitment_per_mM_min(double recruitment_per_mM_min) {
-    fbb_.AddElement<double>(ForkTolerance::VT_RECRUITMENT_PER_MM_MIN, recruitment_per_mM_min);
+  void add_recruitment_per_mm_min(double recruitment_per_mm_min) {
+    fbb_.AddElement<double>(ForkTolerance::VT_RECRUITMENT_PER_MM_MIN, recruitment_per_mm_min);
   }
   void add_release_per_min(double release_per_min) {
     fbb_.AddElement<double>(ForkTolerance::VT_RELEASE_PER_MIN, release_per_min);
@@ -1733,8 +1733,8 @@ struct ForkToleranceBuilder {
   void add_extension_regulators(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> extension_regulators) {
     fbb_.AddOffset(ForkTolerance::VT_EXTENSION_REGULATORS, extension_regulators);
   }
-  void add_handoff_per_mM_min(double handoff_per_mM_min) {
-    fbb_.AddElement<double>(ForkTolerance::VT_HANDOFF_PER_MM_MIN, handoff_per_mM_min);
+  void add_handoff_per_mm_min(double handoff_per_mm_min) {
+    fbb_.AddElement<double>(ForkTolerance::VT_HANDOFF_PER_MM_MIN, handoff_per_mm_min);
   }
   explicit ForkToleranceBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -1751,19 +1751,19 @@ inline ::flatbuffers::Offset<ForkTolerance> CreateForkTolerance(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> polymerase = 0,
     ::flatbuffers::Offset<::flatbuffers::String> bound_polymerase = 0,
-    ::flatbuffers::Optional<double> recruitment_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> recruitment_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> release_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> tract_bp = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> speed_bp_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> regulators = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> extension_regulators = 0,
-    ::flatbuffers::Optional<double> handoff_per_mM_min = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> handoff_per_mm_min = ::flatbuffers::nullopt) {
   ForkToleranceBuilder builder_(_fbb);
-  if(handoff_per_mM_min) { builder_.add_handoff_per_mM_min(*handoff_per_mM_min); }
+  if(handoff_per_mm_min) { builder_.add_handoff_per_mm_min(*handoff_per_mm_min); }
   if(speed_bp_per_min) { builder_.add_speed_bp_per_min(*speed_bp_per_min); }
   if(tract_bp) { builder_.add_tract_bp(*tract_bp); }
   if(release_per_min) { builder_.add_release_per_min(*release_per_min); }
-  if(recruitment_per_mM_min) { builder_.add_recruitment_per_mM_min(*recruitment_per_mM_min); }
+  if(recruitment_per_mm_min) { builder_.add_recruitment_per_mm_min(*recruitment_per_mm_min); }
   builder_.add_extension_regulators(extension_regulators);
   builder_.add_regulators(regulators);
   builder_.add_bound_polymerase(bound_polymerase);
@@ -1780,13 +1780,13 @@ struct ForkTolerance::Traits {
   static constexpr std::array<const char *, fields_number> field_names = {
     "polymerase",
     "bound_polymerase",
-    "recruitment_per_mM_min",
+    "recruitment_per_mm_min",
     "release_per_min",
     "tract_bp",
     "speed_bp_per_min",
     "regulators",
     "extension_regulators",
-    "handoff_per_mM_min"
+    "handoff_per_mm_min"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -1796,13 +1796,13 @@ inline ::flatbuffers::Offset<ForkTolerance> CreateForkToleranceDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *polymerase = nullptr,
     const char *bound_polymerase = nullptr,
-    ::flatbuffers::Optional<double> recruitment_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> recruitment_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> release_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> tract_bp = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> speed_bp_per_min = ::flatbuffers::nullopt,
     const std::vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *regulators = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *extension_regulators = nullptr,
-    ::flatbuffers::Optional<double> handoff_per_mM_min = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> handoff_per_mm_min = ::flatbuffers::nullopt) {
   auto polymerase__ = polymerase ? _fbb.CreateString(polymerase) : 0;
   auto bound_polymerase__ = bound_polymerase ? _fbb.CreateString(bound_polymerase) : 0;
   auto regulators__ = regulators ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>(*regulators) : 0;
@@ -1811,13 +1811,13 @@ inline ::flatbuffers::Offset<ForkTolerance> CreateForkToleranceDirect(
       _fbb,
       polymerase__,
       bound_polymerase__,
-      recruitment_per_mM_min,
+      recruitment_per_mm_min,
       release_per_min,
       tract_bp,
       speed_bp_per_min,
       regulators__,
       extension_regulators__,
-      handoff_per_mM_min);
+      handoff_per_mm_min);
 }
 
 ::flatbuffers::Offset<ForkTolerance> CreateForkTolerance(::flatbuffers::FlatBufferBuilder &_fbb, const ForkToleranceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -1826,7 +1826,7 @@ struct ForkReprimingT : public ::flatbuffers::NativeTable {
   typedef ForkRepriming TableType;
   std::string primase{};
   std::string fill_enzyme{};
-  ::flatbuffers::Optional<double> recruitment_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> recruitment_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> gap_bp = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> fill_bp_per_min = ::flatbuffers::nullopt;
   std::string exit_policy{};
@@ -1856,7 +1856,7 @@ struct ForkRepriming FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *fill_enzyme() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FILL_ENZYME);
   }
-  ::flatbuffers::Optional<double> recruitment_per_mM_min() const {
+  ::flatbuffers::Optional<double> recruitment_per_mm_min() const {
     return GetOptional<double, double>(VT_RECRUITMENT_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> gap_bp() const {
@@ -1875,7 +1875,7 @@ struct ForkRepriming FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   auto get_field() const {
          if constexpr (Index == 0) return primase();
     else if constexpr (Index == 1) return fill_enzyme();
-    else if constexpr (Index == 2) return recruitment_per_mM_min();
+    else if constexpr (Index == 2) return recruitment_per_mm_min();
     else if constexpr (Index == 3) return gap_bp();
     else if constexpr (Index == 4) return fill_bp_per_min();
     else if constexpr (Index == 5) return exit_policy();
@@ -1914,8 +1914,8 @@ struct ForkReprimingBuilder {
   void add_fill_enzyme(::flatbuffers::Offset<::flatbuffers::String> fill_enzyme) {
     fbb_.AddOffset(ForkRepriming::VT_FILL_ENZYME, fill_enzyme);
   }
-  void add_recruitment_per_mM_min(double recruitment_per_mM_min) {
-    fbb_.AddElement<double>(ForkRepriming::VT_RECRUITMENT_PER_MM_MIN, recruitment_per_mM_min);
+  void add_recruitment_per_mm_min(double recruitment_per_mm_min) {
+    fbb_.AddElement<double>(ForkRepriming::VT_RECRUITMENT_PER_MM_MIN, recruitment_per_mm_min);
   }
   void add_gap_bp(double gap_bp) {
     fbb_.AddElement<double>(ForkRepriming::VT_GAP_BP, gap_bp);
@@ -1944,7 +1944,7 @@ inline ::flatbuffers::Offset<ForkRepriming> CreateForkRepriming(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> primase = 0,
     ::flatbuffers::Offset<::flatbuffers::String> fill_enzyme = 0,
-    ::flatbuffers::Optional<double> recruitment_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> recruitment_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> gap_bp = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> fill_bp_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> exit_policy = 0,
@@ -1952,7 +1952,7 @@ inline ::flatbuffers::Offset<ForkRepriming> CreateForkRepriming(
   ForkReprimingBuilder builder_(_fbb);
   if(fill_bp_per_min) { builder_.add_fill_bp_per_min(*fill_bp_per_min); }
   if(gap_bp) { builder_.add_gap_bp(*gap_bp); }
-  if(recruitment_per_mM_min) { builder_.add_recruitment_per_mM_min(*recruitment_per_mM_min); }
+  if(recruitment_per_mm_min) { builder_.add_recruitment_per_mm_min(*recruitment_per_mm_min); }
   builder_.add_regulators(regulators);
   builder_.add_exit_policy(exit_policy);
   builder_.add_fill_enzyme(fill_enzyme);
@@ -1969,7 +1969,7 @@ struct ForkRepriming::Traits {
   static constexpr std::array<const char *, fields_number> field_names = {
     "primase",
     "fill_enzyme",
-    "recruitment_per_mM_min",
+    "recruitment_per_mm_min",
     "gap_bp",
     "fill_bp_per_min",
     "exit_policy",
@@ -1983,7 +1983,7 @@ inline ::flatbuffers::Offset<ForkRepriming> CreateForkReprimingDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *primase = nullptr,
     const char *fill_enzyme = nullptr,
-    ::flatbuffers::Optional<double> recruitment_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> recruitment_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> gap_bp = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> fill_bp_per_min = ::flatbuffers::nullopt,
     const char *exit_policy = nullptr,
@@ -1996,7 +1996,7 @@ inline ::flatbuffers::Offset<ForkRepriming> CreateForkReprimingDirect(
       _fbb,
       primase__,
       fill_enzyme__,
-      recruitment_per_mM_min,
+      recruitment_per_mm_min,
       gap_bp,
       fill_bp_per_min,
       exit_policy__,
@@ -2014,9 +2014,9 @@ struct ForkRemodelingT : public ::flatbuffers::NativeTable {
   std::string nuclease{};
   std::string energy_pool{};
   std::string spent_energy_pool{};
-  ::flatbuffers::Optional<double> reversal_per_mM_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> restore_per_mM_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> binding_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> reversal_per_mm_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> restore_per_mm_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> binding_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> release_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> collapse_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> degradation_bp_per_min = ::flatbuffers::nullopt;
@@ -2082,13 +2082,13 @@ struct ForkRemodeling FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *spent_energy_pool() const {
     return GetPointer<const ::flatbuffers::String *>(VT_SPENT_ENERGY_POOL);
   }
-  ::flatbuffers::Optional<double> reversal_per_mM_min() const {
+  ::flatbuffers::Optional<double> reversal_per_mm_min() const {
     return GetOptional<double, double>(VT_REVERSAL_PER_MM_MIN);
   }
-  ::flatbuffers::Optional<double> restore_per_mM_min() const {
+  ::flatbuffers::Optional<double> restore_per_mm_min() const {
     return GetOptional<double, double>(VT_RESTORE_PER_MM_MIN);
   }
-  ::flatbuffers::Optional<double> binding_per_mM_min() const {
+  ::flatbuffers::Optional<double> binding_per_mm_min() const {
     return GetOptional<double, double>(VT_BINDING_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> release_per_min() const {
@@ -2130,9 +2130,9 @@ struct ForkRemodeling FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 4) return nuclease();
     else if constexpr (Index == 5) return energy_pool();
     else if constexpr (Index == 6) return spent_energy_pool();
-    else if constexpr (Index == 7) return reversal_per_mM_min();
-    else if constexpr (Index == 8) return restore_per_mM_min();
-    else if constexpr (Index == 9) return binding_per_mM_min();
+    else if constexpr (Index == 7) return reversal_per_mm_min();
+    else if constexpr (Index == 8) return restore_per_mm_min();
+    else if constexpr (Index == 9) return binding_per_mm_min();
     else if constexpr (Index == 10) return release_per_min();
     else if constexpr (Index == 11) return collapse_per_min();
     else if constexpr (Index == 12) return degradation_bp_per_min();
@@ -2212,14 +2212,14 @@ struct ForkRemodelingBuilder {
   void add_spent_energy_pool(::flatbuffers::Offset<::flatbuffers::String> spent_energy_pool) {
     fbb_.AddOffset(ForkRemodeling::VT_SPENT_ENERGY_POOL, spent_energy_pool);
   }
-  void add_reversal_per_mM_min(double reversal_per_mM_min) {
-    fbb_.AddElement<double>(ForkRemodeling::VT_REVERSAL_PER_MM_MIN, reversal_per_mM_min);
+  void add_reversal_per_mm_min(double reversal_per_mm_min) {
+    fbb_.AddElement<double>(ForkRemodeling::VT_REVERSAL_PER_MM_MIN, reversal_per_mm_min);
   }
-  void add_restore_per_mM_min(double restore_per_mM_min) {
-    fbb_.AddElement<double>(ForkRemodeling::VT_RESTORE_PER_MM_MIN, restore_per_mM_min);
+  void add_restore_per_mm_min(double restore_per_mm_min) {
+    fbb_.AddElement<double>(ForkRemodeling::VT_RESTORE_PER_MM_MIN, restore_per_mm_min);
   }
-  void add_binding_per_mM_min(double binding_per_mM_min) {
-    fbb_.AddElement<double>(ForkRemodeling::VT_BINDING_PER_MM_MIN, binding_per_mM_min);
+  void add_binding_per_mm_min(double binding_per_mm_min) {
+    fbb_.AddElement<double>(ForkRemodeling::VT_BINDING_PER_MM_MIN, binding_per_mm_min);
   }
   void add_release_per_min(double release_per_min) {
     fbb_.AddElement<double>(ForkRemodeling::VT_RELEASE_PER_MIN, release_per_min);
@@ -2271,9 +2271,9 @@ inline ::flatbuffers::Offset<ForkRemodeling> CreateForkRemodeling(
     ::flatbuffers::Offset<::flatbuffers::String> nuclease = 0,
     ::flatbuffers::Offset<::flatbuffers::String> energy_pool = 0,
     ::flatbuffers::Offset<::flatbuffers::String> spent_energy_pool = 0,
-    ::flatbuffers::Optional<double> reversal_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> restore_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> binding_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> reversal_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> restore_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> binding_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> release_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> collapse_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> degradation_bp_per_min = ::flatbuffers::nullopt,
@@ -2292,9 +2292,9 @@ inline ::flatbuffers::Offset<ForkRemodeling> CreateForkRemodeling(
   if(degradation_bp_per_min) { builder_.add_degradation_bp_per_min(*degradation_bp_per_min); }
   if(collapse_per_min) { builder_.add_collapse_per_min(*collapse_per_min); }
   if(release_per_min) { builder_.add_release_per_min(*release_per_min); }
-  if(binding_per_mM_min) { builder_.add_binding_per_mM_min(*binding_per_mM_min); }
-  if(restore_per_mM_min) { builder_.add_restore_per_mM_min(*restore_per_mM_min); }
-  if(reversal_per_mM_min) { builder_.add_reversal_per_mM_min(*reversal_per_mM_min); }
+  if(binding_per_mm_min) { builder_.add_binding_per_mm_min(*binding_per_mm_min); }
+  if(restore_per_mm_min) { builder_.add_restore_per_mm_min(*restore_per_mm_min); }
+  if(reversal_per_mm_min) { builder_.add_reversal_per_mm_min(*reversal_per_mm_min); }
   builder_.add_regulators(regulators);
   builder_.add_products(products);
   builder_.add_obstruction(obstruction);
@@ -2322,9 +2322,9 @@ struct ForkRemodeling::Traits {
     "nuclease",
     "energy_pool",
     "spent_energy_pool",
-    "reversal_per_mM_min",
-    "restore_per_mM_min",
-    "binding_per_mM_min",
+    "reversal_per_mm_min",
+    "restore_per_mm_min",
+    "binding_per_mm_min",
     "release_per_min",
     "collapse_per_min",
     "degradation_bp_per_min",
@@ -2349,9 +2349,9 @@ inline ::flatbuffers::Offset<ForkRemodeling> CreateForkRemodelingDirect(
     const char *nuclease = nullptr,
     const char *energy_pool = nullptr,
     const char *spent_energy_pool = nullptr,
-    ::flatbuffers::Optional<double> reversal_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> restore_per_mM_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> binding_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> reversal_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> restore_per_mm_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> binding_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> release_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> collapse_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> degradation_bp_per_min = ::flatbuffers::nullopt,
@@ -2381,9 +2381,9 @@ inline ::flatbuffers::Offset<ForkRemodeling> CreateForkRemodelingDirect(
       nuclease__,
       energy_pool__,
       spent_energy_pool__,
-      reversal_per_mM_min,
-      restore_per_mM_min,
-      binding_per_mM_min,
+      reversal_per_mm_min,
+      restore_per_mm_min,
+      binding_per_mm_min,
       release_per_min,
       collapse_per_min,
       degradation_bp_per_min,
@@ -2401,7 +2401,7 @@ inline ::flatbuffers::Offset<ForkRemodeling> CreateForkRemodelingDirect(
 struct ForkCleavageT : public ::flatbuffers::NativeTable {
   typedef ForkCleavage TableType;
   std::string nuclease{};
-  ::flatbuffers::Optional<double> rate_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> rate_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> turnover_per_min = ::flatbuffers::nullopt;
   std::vector<std::unique_ptr<physicell_api::ReactionRegulatorT>> regulators{};
   ForkCleavageT() = default;
@@ -2423,7 +2423,7 @@ struct ForkCleavage FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *nuclease() const {
     return GetPointer<const ::flatbuffers::String *>(VT_NUCLEASE);
   }
-  ::flatbuffers::Optional<double> rate_per_mM_min() const {
+  ::flatbuffers::Optional<double> rate_per_mm_min() const {
     return GetOptional<double, double>(VT_RATE_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> turnover_per_min() const {
@@ -2435,7 +2435,7 @@ struct ForkCleavage FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return nuclease();
-    else if constexpr (Index == 1) return rate_per_mM_min();
+    else if constexpr (Index == 1) return rate_per_mm_min();
     else if constexpr (Index == 2) return turnover_per_min();
     else if constexpr (Index == 3) return regulators();
     else static_assert(Index != -1, "Invalid Field Index");
@@ -2464,8 +2464,8 @@ struct ForkCleavageBuilder {
   void add_nuclease(::flatbuffers::Offset<::flatbuffers::String> nuclease) {
     fbb_.AddOffset(ForkCleavage::VT_NUCLEASE, nuclease);
   }
-  void add_rate_per_mM_min(double rate_per_mM_min) {
-    fbb_.AddElement<double>(ForkCleavage::VT_RATE_PER_MM_MIN, rate_per_mM_min);
+  void add_rate_per_mm_min(double rate_per_mm_min) {
+    fbb_.AddElement<double>(ForkCleavage::VT_RATE_PER_MM_MIN, rate_per_mm_min);
   }
   void add_turnover_per_min(double turnover_per_min) {
     fbb_.AddElement<double>(ForkCleavage::VT_TURNOVER_PER_MIN, turnover_per_min);
@@ -2487,12 +2487,12 @@ struct ForkCleavageBuilder {
 inline ::flatbuffers::Offset<ForkCleavage> CreateForkCleavage(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> nuclease = 0,
-    ::flatbuffers::Optional<double> rate_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> rate_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> turnover_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>>> regulators = 0) {
   ForkCleavageBuilder builder_(_fbb);
   if(turnover_per_min) { builder_.add_turnover_per_min(*turnover_per_min); }
-  if(rate_per_mM_min) { builder_.add_rate_per_mM_min(*rate_per_mM_min); }
+  if(rate_per_mm_min) { builder_.add_rate_per_mm_min(*rate_per_mm_min); }
   builder_.add_regulators(regulators);
   builder_.add_nuclease(nuclease);
   return builder_.Finish();
@@ -2506,7 +2506,7 @@ struct ForkCleavage::Traits {
   static constexpr size_t fields_number = 4;
   static constexpr std::array<const char *, fields_number> field_names = {
     "nuclease",
-    "rate_per_mM_min",
+    "rate_per_mm_min",
     "turnover_per_min",
     "regulators"
   };
@@ -2517,7 +2517,7 @@ struct ForkCleavage::Traits {
 inline ::flatbuffers::Offset<ForkCleavage> CreateForkCleavageDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *nuclease = nullptr,
-    ::flatbuffers::Optional<double> rate_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> rate_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> turnover_per_min = ::flatbuffers::nullopt,
     const std::vector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> *regulators = nullptr) {
   auto nuclease__ = nuclease ? _fbb.CreateString(nuclease) : 0;
@@ -2525,7 +2525,7 @@ inline ::flatbuffers::Offset<ForkCleavage> CreateForkCleavageDirect(
   return physicell_api::CreateForkCleavage(
       _fbb,
       nuclease__,
-      rate_per_mM_min,
+      rate_per_mm_min,
       turnover_per_min,
       regulators__);
 }
@@ -2878,6 +2878,8 @@ struct LesionClassT : public ::flatbuffers::NativeTable {
   LesionClassT(const LesionClassT &o);
   LesionClassT(LesionClassT&&) FLATBUFFERS_NOEXCEPT = default;
   LesionClassT &operator=(LesionClassT o) FLATBUFFERS_NOEXCEPT;
+  bool repair_routes_present = false;
+  bool has_repair_routes() const { return repair_routes_present || !repair_routes.empty(); }
 };
 
 struct LesionClass FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -3475,11 +3477,11 @@ inline ReplicationForksT::ReplicationForksT(const ReplicationForksT &o)
         licensing_kinase(o.licensing_kinase),
         early_kinase(o.early_kinase),
         late_kinase(o.late_kinase),
-        phosphorylation_per_mM_min(o.phosphorylation_per_mM_min),
+        phosphorylation_per_mm_min(o.phosphorylation_per_mm_min),
         dephosphorylation_per_min(o.dephosphorylation_per_min),
         initial_phosphorylated(o.initial_phosphorylated),
-        early_firing_per_mM_min(o.early_firing_per_mM_min),
-        late_firing_per_mM_min(o.late_firing_per_mM_min),
+        early_firing_per_mm_min(o.early_firing_per_mm_min),
+        late_firing_per_mm_min(o.late_firing_per_mm_min),
         stall_per_analog(o.stall_per_analog),
         collapse_per_min(o.collapse_per_min),
         bp_per_collapse(o.bp_per_collapse),
@@ -3518,11 +3520,11 @@ inline ReplicationForksT &ReplicationForksT::operator=(ReplicationForksT o) FLAT
   std::swap(licensing_kinase, o.licensing_kinase);
   std::swap(early_kinase, o.early_kinase);
   std::swap(late_kinase, o.late_kinase);
-  std::swap(phosphorylation_per_mM_min, o.phosphorylation_per_mM_min);
+  std::swap(phosphorylation_per_mm_min, o.phosphorylation_per_mm_min);
   std::swap(dephosphorylation_per_min, o.dephosphorylation_per_min);
   std::swap(initial_phosphorylated, o.initial_phosphorylated);
-  std::swap(early_firing_per_mM_min, o.early_firing_per_mM_min);
-  std::swap(late_firing_per_mM_min, o.late_firing_per_mM_min);
+  std::swap(early_firing_per_mm_min, o.early_firing_per_mm_min);
+  std::swap(late_firing_per_mm_min, o.late_firing_per_mm_min);
   std::swap(stall_per_analog, o.stall_per_analog);
   std::swap(collapse_per_min, o.collapse_per_min);
   std::swap(bp_per_collapse, o.bp_per_collapse);
@@ -3566,11 +3568,11 @@ inline void ReplicationForks::UnPackTo(ReplicationForksT *_o, const ::flatbuffer
   { auto _e = licensing_kinase(); if (_e) _o->licensing_kinase = _e->str(); }
   { auto _e = early_kinase(); if (_e) _o->early_kinase = _e->str(); }
   { auto _e = late_kinase(); if (_e) _o->late_kinase = _e->str(); }
-  { auto _e = phosphorylation_per_mM_min(); _o->phosphorylation_per_mM_min = _e; }
+  { auto _e = phosphorylation_per_mm_min(); _o->phosphorylation_per_mm_min = _e; }
   { auto _e = dephosphorylation_per_min(); _o->dephosphorylation_per_min = _e; }
   { auto _e = initial_phosphorylated(); _o->initial_phosphorylated = _e; }
-  { auto _e = early_firing_per_mM_min(); _o->early_firing_per_mM_min = _e; }
-  { auto _e = late_firing_per_mM_min(); _o->late_firing_per_mM_min = _e; }
+  { auto _e = early_firing_per_mm_min(); _o->early_firing_per_mm_min = _e; }
+  { auto _e = late_firing_per_mm_min(); _o->late_firing_per_mm_min = _e; }
   { auto _e = stall_per_analog(); _o->stall_per_analog = _e; }
   { auto _e = collapse_per_min(); _o->collapse_per_min = _e; }
   { auto _e = bp_per_collapse(); _o->bp_per_collapse = _e; }
@@ -3612,11 +3614,11 @@ inline ::flatbuffers::Offset<ReplicationForks> ReplicationForks::Pack(::flatbuff
   auto _licensing_kinase = _o->licensing_kinase.empty() ? 0 : _fbb.CreateString(_o->licensing_kinase);
   auto _early_kinase = _o->early_kinase.empty() ? 0 : _fbb.CreateString(_o->early_kinase);
   auto _late_kinase = _o->late_kinase.empty() ? 0 : _fbb.CreateString(_o->late_kinase);
-  auto _phosphorylation_per_mM_min = _o->phosphorylation_per_mM_min;
+  auto _phosphorylation_per_mm_min = _o->phosphorylation_per_mm_min;
   auto _dephosphorylation_per_min = _o->dephosphorylation_per_min;
   auto _initial_phosphorylated = _o->initial_phosphorylated;
-  auto _early_firing_per_mM_min = _o->early_firing_per_mM_min;
-  auto _late_firing_per_mM_min = _o->late_firing_per_mM_min;
+  auto _early_firing_per_mm_min = _o->early_firing_per_mm_min;
+  auto _late_firing_per_mm_min = _o->late_firing_per_mm_min;
   auto _stall_per_analog = _o->stall_per_analog;
   auto _collapse_per_min = _o->collapse_per_min;
   auto _bp_per_collapse = _o->bp_per_collapse;
@@ -3650,11 +3652,11 @@ inline ::flatbuffers::Offset<ReplicationForks> ReplicationForks::Pack(::flatbuff
       _licensing_kinase,
       _early_kinase,
       _late_kinase,
-      _phosphorylation_per_mM_min,
+      _phosphorylation_per_mm_min,
       _dephosphorylation_per_min,
       _initial_phosphorylated,
-      _early_firing_per_mM_min,
-      _late_firing_per_mM_min,
+      _early_firing_per_mm_min,
+      _late_firing_per_mm_min,
       _stall_per_analog,
       _collapse_per_min,
       _bp_per_collapse,
@@ -3779,7 +3781,7 @@ inline ::flatbuffers::Offset<ForkRecovery> ForkRecovery::Pack(::flatbuffers::Fla
 inline DormantOriginsT::DormantOriginsT(const DormantOriginsT &o)
       : kinase(o.kinase),
         sites_per_stalled_fork(o.sites_per_stalled_fork),
-        firing_per_mM_min(o.firing_per_mM_min) {
+        firing_per_mm_min(o.firing_per_mm_min) {
   regulators.reserve(o.regulators.size());
   for (const auto &regulators_ : o.regulators) { regulators.emplace_back((regulators_) ? new physicell_api::ReactionRegulatorT(*regulators_) : nullptr); }
 }
@@ -3787,7 +3789,7 @@ inline DormantOriginsT::DormantOriginsT(const DormantOriginsT &o)
 inline DormantOriginsT &DormantOriginsT::operator=(DormantOriginsT o) FLATBUFFERS_NOEXCEPT {
   std::swap(kinase, o.kinase);
   std::swap(sites_per_stalled_fork, o.sites_per_stalled_fork);
-  std::swap(firing_per_mM_min, o.firing_per_mM_min);
+  std::swap(firing_per_mm_min, o.firing_per_mm_min);
   std::swap(regulators, o.regulators);
   return *this;
 }
@@ -3803,7 +3805,7 @@ inline void DormantOrigins::UnPackTo(DormantOriginsT *_o, const ::flatbuffers::r
   (void)_resolver;
   { auto _e = kinase(); if (_e) _o->kinase = _e->str(); }
   { auto _e = sites_per_stalled_fork(); _o->sites_per_stalled_fork = _e; }
-  { auto _e = firing_per_mM_min(); _o->firing_per_mM_min = _e; }
+  { auto _e = firing_per_mm_min(); _o->firing_per_mm_min = _e; }
   { auto _e = regulators(); if (_e) { _o->regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->regulators[_i]) { _e->Get(_i)->UnPackTo(_o->regulators[_i].get(), _resolver); } else { _o->regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->regulators.resize(0); } }
 }
 
@@ -3817,13 +3819,13 @@ inline ::flatbuffers::Offset<DormantOrigins> DormantOrigins::Pack(::flatbuffers:
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const DormantOriginsT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _kinase = _o->kinase.empty() ? 0 : _fbb.CreateString(_o->kinase);
   auto _sites_per_stalled_fork = _o->sites_per_stalled_fork;
-  auto _firing_per_mM_min = _o->firing_per_mM_min;
+  auto _firing_per_mm_min = _o->firing_per_mm_min;
   auto _regulators = _o->regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateDormantOrigins(
       _fbb,
       _kinase,
       _sites_per_stalled_fork,
-      _firing_per_mM_min,
+      _firing_per_mm_min,
       _regulators);
 }
 
@@ -3837,8 +3839,8 @@ inline void ForkPolymerase::UnPackTo(ForkPolymeraseT *_o, const ::flatbuffers::r
   (void)_o;
   (void)_resolver;
   { auto _e = enzyme(); if (_e) _o->enzyme = _e->str(); }
-  { auto _e = nucleotide_km_mM(); _o->nucleotide_km_mM = _e; }
-  { auto _e = analog_km_mM(); _o->analog_km_mM = _e; }
+  { auto _e = nucleotide_km_mm(); _o->nucleotide_km_mm = _e; }
+  { auto _e = analog_km_mm(); _o->analog_km_mm = _e; }
   { auto _e = nucleotide_kcat_per_min(); _o->nucleotide_kcat_per_min = _e; }
   { auto _e = analog_kcat_per_min(); _o->analog_kcat_per_min = _e; }
 }
@@ -3852,15 +3854,15 @@ inline ::flatbuffers::Offset<ForkPolymerase> ForkPolymerase::Pack(::flatbuffers:
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ForkPolymeraseT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _enzyme = _o->enzyme.empty() ? 0 : _fbb.CreateString(_o->enzyme);
-  auto _nucleotide_km_mM = _o->nucleotide_km_mM;
-  auto _analog_km_mM = _o->analog_km_mM;
+  auto _nucleotide_km_mm = _o->nucleotide_km_mm;
+  auto _analog_km_mm = _o->analog_km_mm;
   auto _nucleotide_kcat_per_min = _o->nucleotide_kcat_per_min;
   auto _analog_kcat_per_min = _o->analog_kcat_per_min;
   return physicell_api::CreateForkPolymerase(
       _fbb,
       _enzyme,
-      _nucleotide_km_mM,
-      _analog_km_mM,
+      _nucleotide_km_mm,
+      _analog_km_mm,
       _nucleotide_kcat_per_min,
       _analog_kcat_per_min);
 }
@@ -3868,11 +3870,11 @@ inline ::flatbuffers::Offset<ForkPolymerase> ForkPolymerase::Pack(::flatbuffers:
 inline ForkToleranceT::ForkToleranceT(const ForkToleranceT &o)
       : polymerase(o.polymerase),
         bound_polymerase(o.bound_polymerase),
-        recruitment_per_mM_min(o.recruitment_per_mM_min),
+        recruitment_per_mm_min(o.recruitment_per_mm_min),
         release_per_min(o.release_per_min),
         tract_bp(o.tract_bp),
         speed_bp_per_min(o.speed_bp_per_min),
-        handoff_per_mM_min(o.handoff_per_mM_min) {
+        handoff_per_mm_min(o.handoff_per_mm_min) {
   regulators.reserve(o.regulators.size());
   for (const auto &regulators_ : o.regulators) { regulators.emplace_back((regulators_) ? new physicell_api::ReactionRegulatorT(*regulators_) : nullptr); }
   extension_regulators.reserve(o.extension_regulators.size());
@@ -3882,13 +3884,13 @@ inline ForkToleranceT::ForkToleranceT(const ForkToleranceT &o)
 inline ForkToleranceT &ForkToleranceT::operator=(ForkToleranceT o) FLATBUFFERS_NOEXCEPT {
   std::swap(polymerase, o.polymerase);
   std::swap(bound_polymerase, o.bound_polymerase);
-  std::swap(recruitment_per_mM_min, o.recruitment_per_mM_min);
+  std::swap(recruitment_per_mm_min, o.recruitment_per_mm_min);
   std::swap(release_per_min, o.release_per_min);
   std::swap(tract_bp, o.tract_bp);
   std::swap(speed_bp_per_min, o.speed_bp_per_min);
   std::swap(regulators, o.regulators);
   std::swap(extension_regulators, o.extension_regulators);
-  std::swap(handoff_per_mM_min, o.handoff_per_mM_min);
+  std::swap(handoff_per_mm_min, o.handoff_per_mm_min);
   return *this;
 }
 
@@ -3903,13 +3905,13 @@ inline void ForkTolerance::UnPackTo(ForkToleranceT *_o, const ::flatbuffers::res
   (void)_resolver;
   { auto _e = polymerase(); if (_e) _o->polymerase = _e->str(); }
   { auto _e = bound_polymerase(); if (_e) _o->bound_polymerase = _e->str(); }
-  { auto _e = recruitment_per_mM_min(); _o->recruitment_per_mM_min = _e; }
+  { auto _e = recruitment_per_mm_min(); _o->recruitment_per_mm_min = _e; }
   { auto _e = release_per_min(); _o->release_per_min = _e; }
   { auto _e = tract_bp(); _o->tract_bp = _e; }
   { auto _e = speed_bp_per_min(); _o->speed_bp_per_min = _e; }
   { auto _e = regulators(); if (_e) { _o->regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->regulators[_i]) { _e->Get(_i)->UnPackTo(_o->regulators[_i].get(), _resolver); } else { _o->regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->regulators.resize(0); } }
   { auto _e = extension_regulators(); if (_e) { _o->extension_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->extension_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->extension_regulators[_i].get(), _resolver); } else { _o->extension_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->extension_regulators.resize(0); } }
-  { auto _e = handoff_per_mM_min(); _o->handoff_per_mM_min = _e; }
+  { auto _e = handoff_per_mm_min(); _o->handoff_per_mm_min = _e; }
 }
 
 inline ::flatbuffers::Offset<ForkTolerance> CreateForkTolerance(::flatbuffers::FlatBufferBuilder &_fbb, const ForkToleranceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3922,30 +3924,30 @@ inline ::flatbuffers::Offset<ForkTolerance> ForkTolerance::Pack(::flatbuffers::F
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ForkToleranceT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _polymerase = _o->polymerase.empty() ? 0 : _fbb.CreateString(_o->polymerase);
   auto _bound_polymerase = _o->bound_polymerase.empty() ? 0 : _fbb.CreateString(_o->bound_polymerase);
-  auto _recruitment_per_mM_min = _o->recruitment_per_mM_min;
+  auto _recruitment_per_mm_min = _o->recruitment_per_mm_min;
   auto _release_per_min = _o->release_per_min;
   auto _tract_bp = _o->tract_bp;
   auto _speed_bp_per_min = _o->speed_bp_per_min;
   auto _regulators = _o->regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _extension_regulators = _o->extension_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->extension_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->extension_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _handoff_per_mM_min = _o->handoff_per_mM_min;
+  auto _handoff_per_mm_min = _o->handoff_per_mm_min;
   return physicell_api::CreateForkTolerance(
       _fbb,
       _polymerase,
       _bound_polymerase,
-      _recruitment_per_mM_min,
+      _recruitment_per_mm_min,
       _release_per_min,
       _tract_bp,
       _speed_bp_per_min,
       _regulators,
       _extension_regulators,
-      _handoff_per_mM_min);
+      _handoff_per_mm_min);
 }
 
 inline ForkReprimingT::ForkReprimingT(const ForkReprimingT &o)
       : primase(o.primase),
         fill_enzyme(o.fill_enzyme),
-        recruitment_per_mM_min(o.recruitment_per_mM_min),
+        recruitment_per_mm_min(o.recruitment_per_mm_min),
         gap_bp(o.gap_bp),
         fill_bp_per_min(o.fill_bp_per_min),
         exit_policy(o.exit_policy) {
@@ -3956,7 +3958,7 @@ inline ForkReprimingT::ForkReprimingT(const ForkReprimingT &o)
 inline ForkReprimingT &ForkReprimingT::operator=(ForkReprimingT o) FLATBUFFERS_NOEXCEPT {
   std::swap(primase, o.primase);
   std::swap(fill_enzyme, o.fill_enzyme);
-  std::swap(recruitment_per_mM_min, o.recruitment_per_mM_min);
+  std::swap(recruitment_per_mm_min, o.recruitment_per_mm_min);
   std::swap(gap_bp, o.gap_bp);
   std::swap(fill_bp_per_min, o.fill_bp_per_min);
   std::swap(exit_policy, o.exit_policy);
@@ -3975,7 +3977,7 @@ inline void ForkRepriming::UnPackTo(ForkReprimingT *_o, const ::flatbuffers::res
   (void)_resolver;
   { auto _e = primase(); if (_e) _o->primase = _e->str(); }
   { auto _e = fill_enzyme(); if (_e) _o->fill_enzyme = _e->str(); }
-  { auto _e = recruitment_per_mM_min(); _o->recruitment_per_mM_min = _e; }
+  { auto _e = recruitment_per_mm_min(); _o->recruitment_per_mm_min = _e; }
   { auto _e = gap_bp(); _o->gap_bp = _e; }
   { auto _e = fill_bp_per_min(); _o->fill_bp_per_min = _e; }
   { auto _e = exit_policy(); if (_e) _o->exit_policy = _e->str(); }
@@ -3992,7 +3994,7 @@ inline ::flatbuffers::Offset<ForkRepriming> ForkRepriming::Pack(::flatbuffers::F
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ForkReprimingT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _primase = _o->primase.empty() ? 0 : _fbb.CreateString(_o->primase);
   auto _fill_enzyme = _o->fill_enzyme.empty() ? 0 : _fbb.CreateString(_o->fill_enzyme);
-  auto _recruitment_per_mM_min = _o->recruitment_per_mM_min;
+  auto _recruitment_per_mm_min = _o->recruitment_per_mm_min;
   auto _gap_bp = _o->gap_bp;
   auto _fill_bp_per_min = _o->fill_bp_per_min;
   auto _exit_policy = _o->exit_policy.empty() ? 0 : _fbb.CreateString(_o->exit_policy);
@@ -4001,7 +4003,7 @@ inline ::flatbuffers::Offset<ForkRepriming> ForkRepriming::Pack(::flatbuffers::F
       _fbb,
       _primase,
       _fill_enzyme,
-      _recruitment_per_mM_min,
+      _recruitment_per_mm_min,
       _gap_bp,
       _fill_bp_per_min,
       _exit_policy,
@@ -4016,9 +4018,9 @@ inline ForkRemodelingT::ForkRemodelingT(const ForkRemodelingT &o)
         nuclease(o.nuclease),
         energy_pool(o.energy_pool),
         spent_energy_pool(o.spent_energy_pool),
-        reversal_per_mM_min(o.reversal_per_mM_min),
-        restore_per_mM_min(o.restore_per_mM_min),
-        binding_per_mM_min(o.binding_per_mM_min),
+        reversal_per_mm_min(o.reversal_per_mm_min),
+        restore_per_mm_min(o.restore_per_mm_min),
+        binding_per_mm_min(o.binding_per_mm_min),
         release_per_min(o.release_per_min),
         collapse_per_min(o.collapse_per_min),
         degradation_bp_per_min(o.degradation_bp_per_min),
@@ -4042,9 +4044,9 @@ inline ForkRemodelingT &ForkRemodelingT::operator=(ForkRemodelingT o) FLATBUFFER
   std::swap(nuclease, o.nuclease);
   std::swap(energy_pool, o.energy_pool);
   std::swap(spent_energy_pool, o.spent_energy_pool);
-  std::swap(reversal_per_mM_min, o.reversal_per_mM_min);
-  std::swap(restore_per_mM_min, o.restore_per_mM_min);
-  std::swap(binding_per_mM_min, o.binding_per_mM_min);
+  std::swap(reversal_per_mm_min, o.reversal_per_mm_min);
+  std::swap(restore_per_mm_min, o.restore_per_mm_min);
+  std::swap(binding_per_mm_min, o.binding_per_mm_min);
   std::swap(release_per_min, o.release_per_min);
   std::swap(collapse_per_min, o.collapse_per_min);
   std::swap(degradation_bp_per_min, o.degradation_bp_per_min);
@@ -4075,9 +4077,9 @@ inline void ForkRemodeling::UnPackTo(ForkRemodelingT *_o, const ::flatbuffers::r
   { auto _e = nuclease(); if (_e) _o->nuclease = _e->str(); }
   { auto _e = energy_pool(); if (_e) _o->energy_pool = _e->str(); }
   { auto _e = spent_energy_pool(); if (_e) _o->spent_energy_pool = _e->str(); }
-  { auto _e = reversal_per_mM_min(); _o->reversal_per_mM_min = _e; }
-  { auto _e = restore_per_mM_min(); _o->restore_per_mM_min = _e; }
-  { auto _e = binding_per_mM_min(); _o->binding_per_mM_min = _e; }
+  { auto _e = reversal_per_mm_min(); _o->reversal_per_mm_min = _e; }
+  { auto _e = restore_per_mm_min(); _o->restore_per_mm_min = _e; }
+  { auto _e = binding_per_mm_min(); _o->binding_per_mm_min = _e; }
   { auto _e = release_per_min(); _o->release_per_min = _e; }
   { auto _e = collapse_per_min(); _o->collapse_per_min = _e; }
   { auto _e = degradation_bp_per_min(); _o->degradation_bp_per_min = _e; }
@@ -4106,9 +4108,9 @@ inline ::flatbuffers::Offset<ForkRemodeling> ForkRemodeling::Pack(::flatbuffers:
   auto _nuclease = _o->nuclease.empty() ? 0 : _fbb.CreateString(_o->nuclease);
   auto _energy_pool = _o->energy_pool.empty() ? 0 : _fbb.CreateString(_o->energy_pool);
   auto _spent_energy_pool = _o->spent_energy_pool.empty() ? 0 : _fbb.CreateString(_o->spent_energy_pool);
-  auto _reversal_per_mM_min = _o->reversal_per_mM_min;
-  auto _restore_per_mM_min = _o->restore_per_mM_min;
-  auto _binding_per_mM_min = _o->binding_per_mM_min;
+  auto _reversal_per_mm_min = _o->reversal_per_mm_min;
+  auto _restore_per_mm_min = _o->restore_per_mm_min;
+  auto _binding_per_mm_min = _o->binding_per_mm_min;
   auto _release_per_min = _o->release_per_min;
   auto _collapse_per_min = _o->collapse_per_min;
   auto _degradation_bp_per_min = _o->degradation_bp_per_min;
@@ -4128,9 +4130,9 @@ inline ::flatbuffers::Offset<ForkRemodeling> ForkRemodeling::Pack(::flatbuffers:
       _nuclease,
       _energy_pool,
       _spent_energy_pool,
-      _reversal_per_mM_min,
-      _restore_per_mM_min,
-      _binding_per_mM_min,
+      _reversal_per_mm_min,
+      _restore_per_mm_min,
+      _binding_per_mm_min,
       _release_per_min,
       _collapse_per_min,
       _degradation_bp_per_min,
@@ -4145,7 +4147,7 @@ inline ::flatbuffers::Offset<ForkRemodeling> ForkRemodeling::Pack(::flatbuffers:
 
 inline ForkCleavageT::ForkCleavageT(const ForkCleavageT &o)
       : nuclease(o.nuclease),
-        rate_per_mM_min(o.rate_per_mM_min),
+        rate_per_mm_min(o.rate_per_mm_min),
         turnover_per_min(o.turnover_per_min) {
   regulators.reserve(o.regulators.size());
   for (const auto &regulators_ : o.regulators) { regulators.emplace_back((regulators_) ? new physicell_api::ReactionRegulatorT(*regulators_) : nullptr); }
@@ -4153,7 +4155,7 @@ inline ForkCleavageT::ForkCleavageT(const ForkCleavageT &o)
 
 inline ForkCleavageT &ForkCleavageT::operator=(ForkCleavageT o) FLATBUFFERS_NOEXCEPT {
   std::swap(nuclease, o.nuclease);
-  std::swap(rate_per_mM_min, o.rate_per_mM_min);
+  std::swap(rate_per_mm_min, o.rate_per_mm_min);
   std::swap(turnover_per_min, o.turnover_per_min);
   std::swap(regulators, o.regulators);
   return *this;
@@ -4169,7 +4171,7 @@ inline void ForkCleavage::UnPackTo(ForkCleavageT *_o, const ::flatbuffers::resol
   (void)_o;
   (void)_resolver;
   { auto _e = nuclease(); if (_e) _o->nuclease = _e->str(); }
-  { auto _e = rate_per_mM_min(); _o->rate_per_mM_min = _e; }
+  { auto _e = rate_per_mm_min(); _o->rate_per_mm_min = _e; }
   { auto _e = turnover_per_min(); _o->turnover_per_min = _e; }
   { auto _e = regulators(); if (_e) { _o->regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->regulators[_i]) { _e->Get(_i)->UnPackTo(_o->regulators[_i].get(), _resolver); } else { _o->regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->regulators.resize(0); } }
 }
@@ -4183,13 +4185,13 @@ inline ::flatbuffers::Offset<ForkCleavage> ForkCleavage::Pack(::flatbuffers::Fla
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ForkCleavageT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _nuclease = _o->nuclease.empty() ? 0 : _fbb.CreateString(_o->nuclease);
-  auto _rate_per_mM_min = _o->rate_per_mM_min;
+  auto _rate_per_mm_min = _o->rate_per_mm_min;
   auto _turnover_per_min = _o->turnover_per_min;
   auto _regulators = _o->regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateForkCleavage(
       _fbb,
       _nuclease,
-      _rate_per_mM_min,
+      _rate_per_mm_min,
       _turnover_per_min,
       _regulators);
 }
@@ -4321,6 +4323,7 @@ inline LesionClassT::LesionClassT(const LesionClassT &o)
         shortage_lesions_per_fmol(o.shortage_lesions_per_fmol),
         daughter_fraction(o.daughter_fraction),
         lesions_per_cleavage(o.lesions_per_cleavage) {
+  repair_routes_present = o.repair_routes_present;
   induction_regulators.reserve(o.induction_regulators.size());
   for (const auto &induction_regulators_ : o.induction_regulators) { induction_regulators.emplace_back((induction_regulators_) ? new physicell_api::ReactionRegulatorT(*induction_regulators_) : nullptr); }
   repair_regulators.reserve(o.repair_regulators.size());
@@ -4342,6 +4345,7 @@ inline LesionClassT &LesionClassT::operator=(LesionClassT o) FLATBUFFERS_NOEXCEP
   std::swap(induction_regulators, o.induction_regulators);
   std::swap(repair_regulators, o.repair_regulators);
   std::swap(lesions_per_cleavage, o.lesions_per_cleavage);
+  std::swap(repair_routes_present, o.repair_routes_present);
   std::swap(repair_routes, o.repair_routes);
   return *this;
 }
@@ -4367,6 +4371,7 @@ inline void LesionClass::UnPackTo(LesionClassT *_o, const ::flatbuffers::resolve
   { auto _e = induction_regulators(); if (_e) { _o->induction_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->induction_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->induction_regulators[_i].get(), _resolver); } else { _o->induction_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->induction_regulators.resize(0); } }
   { auto _e = repair_regulators(); if (_e) { _o->repair_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->repair_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->repair_regulators[_i].get(), _resolver); } else { _o->repair_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->repair_regulators.resize(0); } }
   { auto _e = lesions_per_cleavage(); _o->lesions_per_cleavage = _e; }
+  _o->repair_routes_present = repair_routes() != nullptr;
   { auto _e = repair_routes(); if (_e) { _o->repair_routes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->repair_routes[_i]) { _e->Get(_i)->UnPackTo(_o->repair_routes[_i].get(), _resolver); } else { _o->repair_routes[_i] = std::unique_ptr<physicell_api::LesionRepairT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->repair_routes.resize(0); } }
 }
 
@@ -4390,7 +4395,7 @@ inline ::flatbuffers::Offset<LesionClass> LesionClass::Pack(::flatbuffers::FlatB
   auto _induction_regulators = _o->induction_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->induction_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->induction_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _repair_regulators = _o->repair_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->repair_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->repair_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _lesions_per_cleavage = _o->lesions_per_cleavage;
-  auto _repair_routes = _o->repair_routes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LesionRepair>> (_o->repair_routes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLesionRepair(*__va->__fbb, __va->__o->repair_routes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _repair_routes = _o->has_repair_routes() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LesionRepair>> (_o->repair_routes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLesionRepair(*__va->__fbb, __va->__o->repair_routes[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateLesionClass(
       _fbb,
       _lesion_class,

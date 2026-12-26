@@ -102,7 +102,7 @@ class ReplicationForks(object):
         return None
 
     # ReplicationForks
-    def PhosphorylationPerMMMin(self):
+    def PhosphorylationPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(26))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -123,14 +123,14 @@ class ReplicationForks(object):
         return None
 
     # ReplicationForks
-    def EarlyFiringPerMMMin(self):
+    def EarlyFiringPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(32))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # ReplicationForks
-    def LateFiringPerMMMin(self):
+    def LateFiringPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -456,11 +456,11 @@ def ReplicationForksAddLateKinase(builder, lateKinase):
 def AddLateKinase(builder, lateKinase):
     ReplicationForksAddLateKinase(builder, lateKinase)
 
-def ReplicationForksAddPhosphorylationPerMMMin(builder, phosphorylationPerMMMin):
-    builder.PrependFloat64Slot(11, phosphorylationPerMMMin, None)
+def ReplicationForksAddPhosphorylationPerMmMin(builder, phosphorylationPerMmMin):
+    builder.PrependFloat64Slot(11, phosphorylationPerMmMin, None)
 
-def AddPhosphorylationPerMMMin(builder, phosphorylationPerMMMin):
-    ReplicationForksAddPhosphorylationPerMMMin(builder, phosphorylationPerMMMin)
+def AddPhosphorylationPerMmMin(builder, phosphorylationPerMmMin):
+    ReplicationForksAddPhosphorylationPerMmMin(builder, phosphorylationPerMmMin)
 
 def ReplicationForksAddDephosphorylationPerMin(builder, dephosphorylationPerMin):
     builder.PrependFloat64Slot(12, dephosphorylationPerMin, None)
@@ -474,17 +474,17 @@ def ReplicationForksAddInitialPhosphorylated(builder, initialPhosphorylated):
 def AddInitialPhosphorylated(builder, initialPhosphorylated):
     ReplicationForksAddInitialPhosphorylated(builder, initialPhosphorylated)
 
-def ReplicationForksAddEarlyFiringPerMMMin(builder, earlyFiringPerMMMin):
-    builder.PrependFloat64Slot(14, earlyFiringPerMMMin, None)
+def ReplicationForksAddEarlyFiringPerMmMin(builder, earlyFiringPerMmMin):
+    builder.PrependFloat64Slot(14, earlyFiringPerMmMin, None)
 
-def AddEarlyFiringPerMMMin(builder, earlyFiringPerMMMin):
-    ReplicationForksAddEarlyFiringPerMMMin(builder, earlyFiringPerMMMin)
+def AddEarlyFiringPerMmMin(builder, earlyFiringPerMmMin):
+    ReplicationForksAddEarlyFiringPerMmMin(builder, earlyFiringPerMmMin)
 
-def ReplicationForksAddLateFiringPerMMMin(builder, lateFiringPerMMMin):
-    builder.PrependFloat64Slot(15, lateFiringPerMMMin, None)
+def ReplicationForksAddLateFiringPerMmMin(builder, lateFiringPerMmMin):
+    builder.PrependFloat64Slot(15, lateFiringPerMmMin, None)
 
-def AddLateFiringPerMMMin(builder, lateFiringPerMMMin):
-    ReplicationForksAddLateFiringPerMMMin(builder, lateFiringPerMMMin)
+def AddLateFiringPerMmMin(builder, lateFiringPerMmMin):
+    ReplicationForksAddLateFiringPerMmMin(builder, lateFiringPerMmMin)
 
 def ReplicationForksAddStallPerAnalog(builder, stallPerAnalog):
     builder.PrependFloat64Slot(16, stallPerAnalog, None)
@@ -692,11 +692,11 @@ class ReplicationForksT(object):
         licensingKinase = None,
         earlyKinase = None,
         lateKinase = None,
-        phosphorylationPerMMMin = None,
+        phosphorylationPerMmMin = None,
         dephosphorylationPerMin = None,
         initialPhosphorylated = None,
-        earlyFiringPerMMMin = None,
-        lateFiringPerMMMin = None,
+        earlyFiringPerMmMin = None,
+        lateFiringPerMmMin = None,
         stallPerAnalog = None,
         collapsePerMin = None,
         bpPerCollapse = None,
@@ -729,11 +729,11 @@ class ReplicationForksT(object):
         self.licensingKinase = licensingKinase  # type: Optional[str]
         self.earlyKinase = earlyKinase  # type: Optional[str]
         self.lateKinase = lateKinase  # type: Optional[str]
-        self.phosphorylationPerMMMin = phosphorylationPerMMMin  # type: Optional[float]
+        self.phosphorylationPerMmMin = phosphorylationPerMmMin  # type: Optional[float]
         self.dephosphorylationPerMin = dephosphorylationPerMin  # type: Optional[float]
         self.initialPhosphorylated = initialPhosphorylated  # type: Optional[float]
-        self.earlyFiringPerMMMin = earlyFiringPerMMMin  # type: Optional[float]
-        self.lateFiringPerMMMin = lateFiringPerMMMin  # type: Optional[float]
+        self.earlyFiringPerMmMin = earlyFiringPerMmMin  # type: Optional[float]
+        self.lateFiringPerMmMin = lateFiringPerMmMin  # type: Optional[float]
         self.stallPerAnalog = stallPerAnalog  # type: Optional[float]
         self.collapsePerMin = collapsePerMin  # type: Optional[float]
         self.bpPerCollapse = bpPerCollapse  # type: Optional[float]
@@ -787,11 +787,11 @@ class ReplicationForksT(object):
         self.licensingKinase = replicationForks.LicensingKinase()
         self.earlyKinase = replicationForks.EarlyKinase()
         self.lateKinase = replicationForks.LateKinase()
-        self.phosphorylationPerMMMin = replicationForks.PhosphorylationPerMMMin()
+        self.phosphorylationPerMmMin = replicationForks.PhosphorylationPerMmMin()
         self.dephosphorylationPerMin = replicationForks.DephosphorylationPerMin()
         self.initialPhosphorylated = replicationForks.InitialPhosphorylated()
-        self.earlyFiringPerMMMin = replicationForks.EarlyFiringPerMMMin()
-        self.lateFiringPerMMMin = replicationForks.LateFiringPerMMMin()
+        self.earlyFiringPerMmMin = replicationForks.EarlyFiringPerMmMin()
+        self.lateFiringPerMmMin = replicationForks.LateFiringPerMmMin()
         self.stallPerAnalog = replicationForks.StallPerAnalog()
         self.collapsePerMin = replicationForks.CollapsePerMin()
         self.bpPerCollapse = replicationForks.BpPerCollapse()
@@ -923,11 +923,11 @@ class ReplicationForksT(object):
             ReplicationForksAddEarlyKinase(builder, earlyKinase)
         if self.lateKinase is not None:
             ReplicationForksAddLateKinase(builder, lateKinase)
-        ReplicationForksAddPhosphorylationPerMMMin(builder, self.phosphorylationPerMMMin)
+        ReplicationForksAddPhosphorylationPerMmMin(builder, self.phosphorylationPerMmMin)
         ReplicationForksAddDephosphorylationPerMin(builder, self.dephosphorylationPerMin)
         ReplicationForksAddInitialPhosphorylated(builder, self.initialPhosphorylated)
-        ReplicationForksAddEarlyFiringPerMMMin(builder, self.earlyFiringPerMMMin)
-        ReplicationForksAddLateFiringPerMMMin(builder, self.lateFiringPerMMMin)
+        ReplicationForksAddEarlyFiringPerMmMin(builder, self.earlyFiringPerMmMin)
+        ReplicationForksAddLateFiringPerMmMin(builder, self.lateFiringPerMmMin)
         ReplicationForksAddStallPerAnalog(builder, self.stallPerAnalog)
         ReplicationForksAddCollapsePerMin(builder, self.collapsePerMin)
         ReplicationForksAddBpPerCollapse(builder, self.bpPerCollapse)

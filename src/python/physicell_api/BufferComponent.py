@@ -46,14 +46,14 @@ class BufferComponent(object):
         return None
 
     # BufferComponent
-    def TotalMM(self):
+    def TotalMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # BufferComponent
-    def Co2MM(self):
+    def Co2Mm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -83,17 +83,17 @@ def BufferComponentAddKind(builder, kind):
 def AddKind(builder, kind):
     BufferComponentAddKind(builder, kind)
 
-def BufferComponentAddTotalMM(builder, totalMM):
-    builder.PrependFloat64Slot(3, totalMM, None)
+def BufferComponentAddTotalMm(builder, totalMm):
+    builder.PrependFloat64Slot(3, totalMm, None)
 
-def AddTotalMM(builder, totalMM):
-    BufferComponentAddTotalMM(builder, totalMM)
+def AddTotalMm(builder, totalMm):
+    BufferComponentAddTotalMm(builder, totalMm)
 
-def BufferComponentAddCo2MM(builder, co2MM):
-    builder.PrependFloat64Slot(4, co2MM, None)
+def BufferComponentAddCo2Mm(builder, co2Mm):
+    builder.PrependFloat64Slot(4, co2Mm, None)
 
-def AddCo2MM(builder, co2MM):
-    BufferComponentAddCo2MM(builder, co2MM)
+def AddCo2Mm(builder, co2Mm):
+    BufferComponentAddCo2Mm(builder, co2Mm)
 
 def BufferComponentEnd(builder):
     return builder.EndObject()
@@ -114,14 +114,14 @@ class BufferComponentT(object):
         name = None,
         pka = None,
         kind = None,
-        totalMM = None,
-        co2MM = None,
+        totalMm = None,
+        co2Mm = None,
     ):
         self.name = name  # type: Optional[str]
         self.pka = pka  # type: Optional[float]
         self.kind = kind  # type: Optional[str]
-        self.totalMM = totalMM  # type: Optional[float]
-        self.co2MM = co2MM  # type: Optional[float]
+        self.totalMm = totalMm  # type: Optional[float]
+        self.co2Mm = co2Mm  # type: Optional[float]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -147,8 +147,8 @@ class BufferComponentT(object):
         self.name = bufferComponent.Name()
         self.pka = bufferComponent.Pka()
         self.kind = bufferComponent.Kind()
-        self.totalMM = bufferComponent.TotalMM()
-        self.co2MM = bufferComponent.Co2MM()
+        self.totalMm = bufferComponent.TotalMm()
+        self.co2Mm = bufferComponent.Co2Mm()
 
     # BufferComponentT
     def Pack(self, builder):
@@ -162,7 +162,7 @@ class BufferComponentT(object):
         BufferComponentAddPka(builder, self.pka)
         if self.kind is not None:
             BufferComponentAddKind(builder, kind)
-        BufferComponentAddTotalMM(builder, self.totalMM)
-        BufferComponentAddCo2MM(builder, self.co2MM)
+        BufferComponentAddTotalMm(builder, self.totalMm)
+        BufferComponentAddCo2Mm(builder, self.co2Mm)
         bufferComponent = BufferComponentEnd(builder)
         return bufferComponent

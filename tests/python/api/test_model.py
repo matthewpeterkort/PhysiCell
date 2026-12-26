@@ -9,7 +9,7 @@ from unittest.mock import patch
 import flatbuffers
 import physicell_api as api
 import yaml
-from physicell import Model
+from physicell import Model, messages
 
 
 class TestModel(unittest.TestCase):
@@ -25,8 +25,7 @@ class TestModel(unittest.TestCase):
         source = inputs / "model.yaml"
         source.write_text(
             "overall: {max_time: 1}\n"
-            "initial_conditions:\n"
-            "  cell_positions: {enabled: true, type: csv, filename: cells.csv}\n"
+            "initial: {enabled: true, filename: cells.csv}\n"
             "custom_metadata: {off: {parameter: 2026-12-17}}\n",
             encoding="utf-8",
         )
@@ -49,7 +48,7 @@ class TestModel(unittest.TestCase):
             obj = api.Model.InitFromPackedBuf(model_buffer)
             self.assertEqual(obj.overall.maxTime, 2)
             config = Model.from_object(obj).settings
-            filename = config["initial_conditions"]["cell_positions"]["filename"]
+            filename = config["initial"]["filename"]
             self.assertEqual(Path(filename).read_text(encoding="utf-8"), "test data")
             (directory / "run.json").write_text(json.dumps(summary), encoding="utf-8")
 
@@ -62,22 +61,23 @@ class TestModel(unittest.TestCase):
         saved = (output / "model.bin").read_bytes()
         restored = Model.from_object(api.Model.InitFromPackedBuf(saved))
         settings = restored.settings
-        positions = settings["initial_conditions"]["cell_positions"]
+        positions = settings["initial"]
         self.assertEqual(positions["filename"], str(inputs / "cells.csv"))
         self.assertEqual(settings["custom_metadata"], {"off": {"parameter": "2026-12-17"}})
         self.assertEqual(restored.to_bytes(), saved)
-        self.assertEqual(model.settings["initial_conditions"]["cell_positions"]["filename"], "cells.csv")
+        self.assertEqual(model.settings["initial"]["filename"], "cells.csv")
 
-    def test_explicit_seed_overrides_legacy_integer_seed(self):
-        settings = {
-            "options": {"random_seed": 3},
-            "user_parameters": {"random_seed": {"type": "int", "value": 9}, "other": {"value": 2}},
-        }
-        self.assertEqual(Model(settings=settings).settings, settings)
+    def test_explicit_seed_overrides_clock_seed(self):
+        settings = {"options": {"clock_seed": True}, "parameters": {"other": {"integer": 2}}}
         overridden = Model(settings=settings, seed=0).settings
-        self.assertEqual(overridden["options"]["random_seed"], 0)
-        self.assertEqual(overridden["user_parameters"], {"other": {"value": 2}})
-        self.assertEqual(settings["user_parameters"]["random_seed"]["value"], 9)
+        self.assertEqual(overridden["options"], {"seed": 0})
+        self.assertEqual(overridden["parameters"], {"other": {"integer": 2}})
+        self.assertEqual(settings["options"], {"clock_seed": True})
+
+    def test_seed_requires_an_unsigned_integer(self):
+        for seed in ("random", "system_clock"):
+            with self.subTest(seed=seed), self.assertRaisesRegex(ValueError, "unsigned 32-bit seed"):
+                Model(seed=seed)
 
     def test_yaml_retains_scalar_text(self):
         source = self.root / "model.yaml"
@@ -99,41 +99,53 @@ class TestModel(unittest.TestCase):
     def test_input_root_overrides_the_config_directory(self):
         source = self.root / "model.yaml"
         source.write_text(
-            "cell_rules: [{filename: rules.csv, folder: config, enabled: true}]\n"
-            "cell_insertions: [{time: 1, positions: extra.csv}]\n"
-            "microenvironment_setup:\n"
-            "  options: {initial_condition: {filename: field.csv, enabled: true}}\n",
+            "rules: [{filename: config/rules.csv, enabled: true}]\n"
+            "insertions: [{time: 1, positions: extra.csv}]\n"
+            "field_options: {initial_condition: {filename: field.csv, enabled: true}}\n",
             encoding="utf-8",
         )
         root = self.root / "project"
         root.mkdir()
         settings = yaml.safe_load(Model.from_yaml(source, input_root=root).to_yaml())
-        self.assertEqual(settings["cell_rules"][0]["filename"], str(root / "config/rules.csv"))
-        self.assertEqual(settings["cell_insertions"][0]["positions"], str(root / "extra.csv"))
-        field = settings["microenvironment_setup"]["options"]["initial_condition"]
+        self.assertEqual(settings["rules"][0]["filename"], str(root / "config/rules.csv"))
+        self.assertEqual(settings["insertions"][0]["positions"], str(root / "extra.csv"))
+        field = settings["field_options"]["initial_condition"]
         self.assertEqual(field["filename"], str(root / "field.csv"))
+
+    def test_selected_record_uses_the_yaml_directory(self):
+        source = self.root / "assays.yaml"
+        source.write_text(
+            "records:\n"
+            "  control: {initial: {filename: control.csv}}\n"
+            "  treatment: {initial: {filename: treated.csv}}\n",
+            encoding="utf-8",
+        )
+        model = Model.from_yaml(f"{source}#control")
+        self.assertEqual(model.to_object().initial.filename, "control.csv")
+        self.assertEqual(yaml.safe_load(model.to_yaml())["initial"]["filename"], str(self.root / "control.csv"))
+        with self.assertRaisesRegex(ValueError, "missing YAML record"):
+            Model.from_yaml(f"{source}#absent")
 
     def test_packed_paths_resolve_without_mutating_unpacked_input(self):
         source = Model(settings={
-            "initial_conditions": {"cell_positions": {"folder": "cells", "filename": "initial.csv"}},
+            "initial": {"filename": "cells/initial.csv"},
             "matrix": {"geometry": "matrix.csv"},
             "vascular_supply": {"geometry": "vessels.csv"},
-            "cell_rules": [{"folder": "rules", "filename": "rules.csv"}],
-            "cell_insertions": [{"time": 0, "positions": "dose.csv"}],
-            "microenvironment_setup": {"options": {"initial_condition": {"filename": "field.csv"}}},
+            "rules": [{"filename": "rules/rules.csv"}],
+            "insertions": [{"time": 0, "positions": "dose.csv"}],
+            "field_options": {"initial_condition": {"filename": "field.csv"}},
         })
         builder = flatbuffers.Builder(0)
-        builder.Finish(source.to_object().Pack(builder))
+        builder.Finish(source.to_object().Pack(builder), file_identifier=messages.FILE_IDENTIFIER)
         obj = api.Model.InitFromPackedBuf(builder.Output())
         model = Model.from_object(obj, input_root=self.root)
         resolved = api.Model.InitFromPackedBuf(model.to_bytes())
-        self.assertEqual(resolved.initialConditions.cellPositions.filename.decode(), str(self.root / "cells/initial.csv"))
-        self.assertIsNone(resolved.initialConditions.cellPositions.folder)
+        self.assertEqual(resolved.initial.filename.decode(), str(self.root / "cells/initial.csv"))
         self.assertEqual(resolved.matrix.geometry.decode(), str(self.root / "matrix.csv"))
         self.assertEqual(resolved.vascularSupply.geometry.decode(), str(self.root / "vessels.csv"))
-        self.assertEqual(resolved.cellRules[0].filename.decode(), str(self.root / "rules/rules.csv"))
-        self.assertEqual(resolved.cellInsertions[0].positions.decode(), str(self.root / "dose.csv"))
-        initial = resolved.microenvironmentSetup.options.initialCondition
+        self.assertEqual(resolved.rules[0].filename.decode(), str(self.root / "rules/rules.csv"))
+        self.assertEqual(resolved.insertions[0].positions.decode(), str(self.root / "dose.csv"))
+        initial = resolved.fieldOptions.initialCondition
         self.assertEqual(initial.filename.decode(), str(self.root / "field.csv"))
         self.assertEqual(model.settings, source.settings)
         self.assertEqual(model.to_bytes(), Model.from_object(resolved).to_bytes())

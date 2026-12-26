@@ -37,21 +37,17 @@ struct FullData;
 struct FullDataBuilder;
 struct FullDataT;
 
-struct Microenvironment;
-struct MicroenvironmentBuilder;
-struct MicroenvironmentT;
-
 struct Substrate;
 struct SubstrateBuilder;
 struct SubstrateT;
 
-struct Physical;
-struct PhysicalBuilder;
-struct PhysicalT;
-
 struct FixedBoundary;
 struct FixedBoundaryBuilder;
 struct FixedBoundaryT;
+
+struct BoundaryFace;
+struct BoundaryFaceBuilder;
+struct BoundaryFaceT;
 
 struct FieldOptions;
 struct FieldOptionsBuilder;
@@ -73,26 +69,35 @@ struct Ruleset;
 struct RulesetBuilder;
 struct RulesetT;
 
-struct UserParameter;
-struct UserParameterBuilder;
-struct UserParameterT;
+struct Rule;
+struct RuleBuilder;
+struct RuleT;
 
-struct UserParameterEntry;
-struct UserParameterEntryBuilder;
-struct UserParameterEntryT;
+struct Signal;
+struct SignalBuilder;
+struct SignalT;
+
+struct Behavior;
+struct BehaviorBuilder;
+struct BehaviorT;
+
+struct Parameter;
+struct ParameterBuilder;
+struct ParameterT;
+
+struct ParameterEntry;
+struct ParameterEntryBuilder;
+struct ParameterEntryT;
 
 struct DomainT : public ::flatbuffers::NativeTable {
   typedef Domain TableType;
-  ::flatbuffers::Optional<double> x_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> x_max = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> y_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> y_max = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> z_min = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> z_max = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> dx = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> dy = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> dz = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<bool> use_2D = ::flatbuffers::nullopt;
+  std::vector<double> x{};
+  std::vector<double> y{};
+  std::vector<double> z{};
+  ::flatbuffers::Optional<double> spacing = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> thickness = ::flatbuffers::nullopt;
+  bool z_present = false;
+  bool has_z() const { return z_present || !z.empty(); }
 };
 
 struct Domain FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -100,74 +105,47 @@ struct Domain FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef DomainBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_X_MIN = 4,
-    VT_X_MAX = 6,
-    VT_Y_MIN = 8,
-    VT_Y_MAX = 10,
-    VT_Z_MIN = 12,
-    VT_Z_MAX = 14,
-    VT_DX = 16,
-    VT_DY = 18,
-    VT_DZ = 20,
-    VT_USE_2D = 22
+    VT_X = 4,
+    VT_Y = 6,
+    VT_Z = 8,
+    VT_SPACING = 10,
+    VT_THICKNESS = 12
   };
-  ::flatbuffers::Optional<double> x_min() const {
-    return GetOptional<double, double>(VT_X_MIN);
+  const ::flatbuffers::Vector<double> *x() const {
+    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_X);
   }
-  ::flatbuffers::Optional<double> x_max() const {
-    return GetOptional<double, double>(VT_X_MAX);
+  const ::flatbuffers::Vector<double> *y() const {
+    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_Y);
   }
-  ::flatbuffers::Optional<double> y_min() const {
-    return GetOptional<double, double>(VT_Y_MIN);
+  const ::flatbuffers::Vector<double> *z() const {
+    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_Z);
   }
-  ::flatbuffers::Optional<double> y_max() const {
-    return GetOptional<double, double>(VT_Y_MAX);
+  ::flatbuffers::Optional<double> spacing() const {
+    return GetOptional<double, double>(VT_SPACING);
   }
-  ::flatbuffers::Optional<double> z_min() const {
-    return GetOptional<double, double>(VT_Z_MIN);
-  }
-  ::flatbuffers::Optional<double> z_max() const {
-    return GetOptional<double, double>(VT_Z_MAX);
-  }
-  ::flatbuffers::Optional<double> dx() const {
-    return GetOptional<double, double>(VT_DX);
-  }
-  ::flatbuffers::Optional<double> dy() const {
-    return GetOptional<double, double>(VT_DY);
-  }
-  ::flatbuffers::Optional<double> dz() const {
-    return GetOptional<double, double>(VT_DZ);
-  }
-  ::flatbuffers::Optional<bool> use_2D() const {
-    return GetOptional<uint8_t, bool>(VT_USE_2D);
+  ::flatbuffers::Optional<double> thickness() const {
+    return GetOptional<double, double>(VT_THICKNESS);
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return x_min();
-    else if constexpr (Index == 1) return x_max();
-    else if constexpr (Index == 2) return y_min();
-    else if constexpr (Index == 3) return y_max();
-    else if constexpr (Index == 4) return z_min();
-    else if constexpr (Index == 5) return z_max();
-    else if constexpr (Index == 6) return dx();
-    else if constexpr (Index == 7) return dy();
-    else if constexpr (Index == 8) return dz();
-    else if constexpr (Index == 9) return use_2D();
+         if constexpr (Index == 0) return x();
+    else if constexpr (Index == 1) return y();
+    else if constexpr (Index == 2) return z();
+    else if constexpr (Index == 3) return spacing();
+    else if constexpr (Index == 4) return thickness();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<double>(verifier, VT_X_MIN, 8) &&
-           VerifyField<double>(verifier, VT_X_MAX, 8) &&
-           VerifyField<double>(verifier, VT_Y_MIN, 8) &&
-           VerifyField<double>(verifier, VT_Y_MAX, 8) &&
-           VerifyField<double>(verifier, VT_Z_MIN, 8) &&
-           VerifyField<double>(verifier, VT_Z_MAX, 8) &&
-           VerifyField<double>(verifier, VT_DX, 8) &&
-           VerifyField<double>(verifier, VT_DY, 8) &&
-           VerifyField<double>(verifier, VT_DZ, 8) &&
-           VerifyField<uint8_t>(verifier, VT_USE_2D, 1) &&
+           VerifyOffset(verifier, VT_X) &&
+           verifier.VerifyVector(x()) &&
+           VerifyOffset(verifier, VT_Y) &&
+           verifier.VerifyVector(y()) &&
+           VerifyOffset(verifier, VT_Z) &&
+           verifier.VerifyVector(z()) &&
+           VerifyField<double>(verifier, VT_SPACING, 8) &&
+           VerifyField<double>(verifier, VT_THICKNESS, 8) &&
            verifier.EndTable();
   }
   DomainT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -179,35 +157,20 @@ struct DomainBuilder {
   typedef Domain Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_x_min(double x_min) {
-    fbb_.AddElement<double>(Domain::VT_X_MIN, x_min);
+  void add_x(::flatbuffers::Offset<::flatbuffers::Vector<double>> x) {
+    fbb_.AddOffset(Domain::VT_X, x);
   }
-  void add_x_max(double x_max) {
-    fbb_.AddElement<double>(Domain::VT_X_MAX, x_max);
+  void add_y(::flatbuffers::Offset<::flatbuffers::Vector<double>> y) {
+    fbb_.AddOffset(Domain::VT_Y, y);
   }
-  void add_y_min(double y_min) {
-    fbb_.AddElement<double>(Domain::VT_Y_MIN, y_min);
+  void add_z(::flatbuffers::Offset<::flatbuffers::Vector<double>> z) {
+    fbb_.AddOffset(Domain::VT_Z, z);
   }
-  void add_y_max(double y_max) {
-    fbb_.AddElement<double>(Domain::VT_Y_MAX, y_max);
+  void add_spacing(double spacing) {
+    fbb_.AddElement<double>(Domain::VT_SPACING, spacing);
   }
-  void add_z_min(double z_min) {
-    fbb_.AddElement<double>(Domain::VT_Z_MIN, z_min);
-  }
-  void add_z_max(double z_max) {
-    fbb_.AddElement<double>(Domain::VT_Z_MAX, z_max);
-  }
-  void add_dx(double dx) {
-    fbb_.AddElement<double>(Domain::VT_DX, dx);
-  }
-  void add_dy(double dy) {
-    fbb_.AddElement<double>(Domain::VT_DY, dy);
-  }
-  void add_dz(double dz) {
-    fbb_.AddElement<double>(Domain::VT_DZ, dz);
-  }
-  void add_use_2D(bool use_2D) {
-    fbb_.AddElement<uint8_t>(Domain::VT_USE_2D, static_cast<uint8_t>(use_2D));
+  void add_thickness(double thickness) {
+    fbb_.AddElement<double>(Domain::VT_THICKNESS, thickness);
   }
   explicit DomainBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -222,27 +185,17 @@ struct DomainBuilder {
 
 inline ::flatbuffers::Offset<Domain> CreateDomain(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> x_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> x_max = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> y_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> y_max = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> z_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> z_max = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> dx = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> dy = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> dz = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> use_2D = ::flatbuffers::nullopt) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<double>> x = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<double>> y = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<double>> z = 0,
+    ::flatbuffers::Optional<double> spacing = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> thickness = ::flatbuffers::nullopt) {
   DomainBuilder builder_(_fbb);
-  if(dz) { builder_.add_dz(*dz); }
-  if(dy) { builder_.add_dy(*dy); }
-  if(dx) { builder_.add_dx(*dx); }
-  if(z_max) { builder_.add_z_max(*z_max); }
-  if(z_min) { builder_.add_z_min(*z_min); }
-  if(y_max) { builder_.add_y_max(*y_max); }
-  if(y_min) { builder_.add_y_min(*y_min); }
-  if(x_max) { builder_.add_x_max(*x_max); }
-  if(x_min) { builder_.add_x_min(*x_min); }
-  if(use_2D) { builder_.add_use_2D(*use_2D); }
+  if(thickness) { builder_.add_thickness(*thickness); }
+  if(spacing) { builder_.add_spacing(*spacing); }
+  builder_.add_z(z);
+  builder_.add_y(y);
+  builder_.add_x(x);
   return builder_.Finish();
 }
 
@@ -251,22 +204,36 @@ struct Domain::Traits {
   static auto constexpr Create = CreateDomain;
   static constexpr auto name = "Domain";
   static constexpr auto fully_qualified_name = "physicell_api.Domain";
-  static constexpr size_t fields_number = 10;
+  static constexpr size_t fields_number = 5;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "x_min",
-    "x_max",
-    "y_min",
-    "y_max",
-    "z_min",
-    "z_max",
-    "dx",
-    "dy",
-    "dz",
-    "use_2D"
+    "x",
+    "y",
+    "z",
+    "spacing",
+    "thickness"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
+
+inline ::flatbuffers::Offset<Domain> CreateDomainDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<double> *x = nullptr,
+    const std::vector<double> *y = nullptr,
+    const std::vector<double> *z = nullptr,
+    ::flatbuffers::Optional<double> spacing = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> thickness = ::flatbuffers::nullopt) {
+  auto x__ = x ? _fbb.CreateVector<double>(*x) : 0;
+  auto y__ = y ? _fbb.CreateVector<double>(*y) : 0;
+  auto z__ = z ? _fbb.CreateVector<double>(*z) : 0;
+  return physicell_api::CreateDomain(
+      _fbb,
+      x__,
+      y__,
+      z__,
+      spacing,
+      thickness);
+}
 
 ::flatbuffers::Offset<Domain> CreateDomain(::flatbuffers::FlatBufferBuilder &_fbb, const DomainT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
@@ -278,6 +245,10 @@ struct OverallT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> dt_phenotype = ::flatbuffers::nullopt;
   std::string time_units{};
   std::string space_units{};
+  bool time_units_present = false;
+  bool has_time_units() const { return time_units_present || !time_units.empty(); }
+  bool space_units_present = false;
+  bool has_space_units() const { return space_units_present || !space_units.empty(); }
 };
 
 struct Overall FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -431,14 +402,13 @@ inline ::flatbuffers::Offset<Overall> CreateOverallDirect(
 
 struct OptionsT : public ::flatbuffers::NativeTable {
   typedef Options TableType;
-  ::flatbuffers::Optional<bool> legacy_random_points_on_sphere_in_divide = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<bool> disable_automated_spring_adhesions = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> automated_spring_adhesions = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<bool> virtual_wall_at_domain_edge = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt;
   std::string gpu_mechanics_work{};
-  std::string random_seed{};
-  ::flatbuffers::Optional<bool> legacy_cell_defaults_copy = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<uint32_t> seed = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> clock_seed = ::flatbuffers::nullopt;
   bool gpu_mechanics_work_present = false;
   bool has_gpu_mechanics_work() const { return gpu_mechanics_work_present || !gpu_mechanics_work.empty(); }
 };
@@ -448,20 +418,16 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef OptionsBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_LEGACY_RANDOM_POINTS_ON_SPHERE_IN_DIVIDE = 4,
-    VT_DISABLE_AUTOMATED_SPRING_ADHESIONS = 6,
-    VT_VIRTUAL_WALL_AT_DOMAIN_EDGE = 8,
-    VT_GPU_MECHANICS_BIN_WIDTH = 10,
-    VT_GPU_SPRING_DEGREE = 12,
-    VT_GPU_MECHANICS_WORK = 14,
-    VT_RANDOM_SEED = 16,
-    VT_LEGACY_CELL_DEFAULTS_COPY = 18
+    VT_AUTOMATED_SPRING_ADHESIONS = 4,
+    VT_VIRTUAL_WALL_AT_DOMAIN_EDGE = 6,
+    VT_GPU_MECHANICS_BIN_WIDTH = 8,
+    VT_GPU_SPRING_DEGREE = 10,
+    VT_GPU_MECHANICS_WORK = 12,
+    VT_SEED = 14,
+    VT_CLOCK_SEED = 16
   };
-  ::flatbuffers::Optional<bool> legacy_random_points_on_sphere_in_divide() const {
-    return GetOptional<uint8_t, bool>(VT_LEGACY_RANDOM_POINTS_ON_SPHERE_IN_DIVIDE);
-  }
-  ::flatbuffers::Optional<bool> disable_automated_spring_adhesions() const {
-    return GetOptional<uint8_t, bool>(VT_DISABLE_AUTOMATED_SPRING_ADHESIONS);
+  ::flatbuffers::Optional<bool> automated_spring_adhesions() const {
+    return GetOptional<uint8_t, bool>(VT_AUTOMATED_SPRING_ADHESIONS);
   }
   ::flatbuffers::Optional<bool> virtual_wall_at_domain_edge() const {
     return GetOptional<uint8_t, bool>(VT_VIRTUAL_WALL_AT_DOMAIN_EDGE);
@@ -475,37 +441,34 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *gpu_mechanics_work() const {
     return GetPointer<const ::flatbuffers::String *>(VT_GPU_MECHANICS_WORK);
   }
-  const ::flatbuffers::String *random_seed() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_RANDOM_SEED);
+  ::flatbuffers::Optional<uint32_t> seed() const {
+    return GetOptional<uint32_t, uint32_t>(VT_SEED);
   }
-  ::flatbuffers::Optional<bool> legacy_cell_defaults_copy() const {
-    return GetOptional<uint8_t, bool>(VT_LEGACY_CELL_DEFAULTS_COPY);
+  ::flatbuffers::Optional<bool> clock_seed() const {
+    return GetOptional<uint8_t, bool>(VT_CLOCK_SEED);
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return legacy_random_points_on_sphere_in_divide();
-    else if constexpr (Index == 1) return disable_automated_spring_adhesions();
-    else if constexpr (Index == 2) return virtual_wall_at_domain_edge();
-    else if constexpr (Index == 3) return gpu_mechanics_bin_width();
-    else if constexpr (Index == 4) return gpu_spring_degree();
-    else if constexpr (Index == 5) return gpu_mechanics_work();
-    else if constexpr (Index == 6) return random_seed();
-    else if constexpr (Index == 7) return legacy_cell_defaults_copy();
+         if constexpr (Index == 0) return automated_spring_adhesions();
+    else if constexpr (Index == 1) return virtual_wall_at_domain_edge();
+    else if constexpr (Index == 2) return gpu_mechanics_bin_width();
+    else if constexpr (Index == 3) return gpu_spring_degree();
+    else if constexpr (Index == 4) return gpu_mechanics_work();
+    else if constexpr (Index == 5) return seed();
+    else if constexpr (Index == 6) return clock_seed();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint8_t>(verifier, VT_LEGACY_RANDOM_POINTS_ON_SPHERE_IN_DIVIDE, 1) &&
-           VerifyField<uint8_t>(verifier, VT_DISABLE_AUTOMATED_SPRING_ADHESIONS, 1) &&
+           VerifyField<uint8_t>(verifier, VT_AUTOMATED_SPRING_ADHESIONS, 1) &&
            VerifyField<uint8_t>(verifier, VT_VIRTUAL_WALL_AT_DOMAIN_EDGE, 1) &&
            VerifyField<int64_t>(verifier, VT_GPU_MECHANICS_BIN_WIDTH, 8) &&
            VerifyField<int64_t>(verifier, VT_GPU_SPRING_DEGREE, 8) &&
            VerifyOffset(verifier, VT_GPU_MECHANICS_WORK) &&
            verifier.VerifyString(gpu_mechanics_work()) &&
-           VerifyOffset(verifier, VT_RANDOM_SEED) &&
-           verifier.VerifyString(random_seed()) &&
-           VerifyField<uint8_t>(verifier, VT_LEGACY_CELL_DEFAULTS_COPY, 1) &&
+           VerifyField<uint32_t>(verifier, VT_SEED, 4) &&
+           VerifyField<uint8_t>(verifier, VT_CLOCK_SEED, 1) &&
            verifier.EndTable();
   }
   OptionsT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -517,11 +480,8 @@ struct OptionsBuilder {
   typedef Options Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_legacy_random_points_on_sphere_in_divide(bool legacy_random_points_on_sphere_in_divide) {
-    fbb_.AddElement<uint8_t>(Options::VT_LEGACY_RANDOM_POINTS_ON_SPHERE_IN_DIVIDE, static_cast<uint8_t>(legacy_random_points_on_sphere_in_divide));
-  }
-  void add_disable_automated_spring_adhesions(bool disable_automated_spring_adhesions) {
-    fbb_.AddElement<uint8_t>(Options::VT_DISABLE_AUTOMATED_SPRING_ADHESIONS, static_cast<uint8_t>(disable_automated_spring_adhesions));
+  void add_automated_spring_adhesions(bool automated_spring_adhesions) {
+    fbb_.AddElement<uint8_t>(Options::VT_AUTOMATED_SPRING_ADHESIONS, static_cast<uint8_t>(automated_spring_adhesions));
   }
   void add_virtual_wall_at_domain_edge(bool virtual_wall_at_domain_edge) {
     fbb_.AddElement<uint8_t>(Options::VT_VIRTUAL_WALL_AT_DOMAIN_EDGE, static_cast<uint8_t>(virtual_wall_at_domain_edge));
@@ -535,11 +495,11 @@ struct OptionsBuilder {
   void add_gpu_mechanics_work(::flatbuffers::Offset<::flatbuffers::String> gpu_mechanics_work) {
     fbb_.AddOffset(Options::VT_GPU_MECHANICS_WORK, gpu_mechanics_work);
   }
-  void add_random_seed(::flatbuffers::Offset<::flatbuffers::String> random_seed) {
-    fbb_.AddOffset(Options::VT_RANDOM_SEED, random_seed);
+  void add_seed(uint32_t seed) {
+    fbb_.AddElement<uint32_t>(Options::VT_SEED, seed);
   }
-  void add_legacy_cell_defaults_copy(bool legacy_cell_defaults_copy) {
-    fbb_.AddElement<uint8_t>(Options::VT_LEGACY_CELL_DEFAULTS_COPY, static_cast<uint8_t>(legacy_cell_defaults_copy));
+  void add_clock_seed(bool clock_seed) {
+    fbb_.AddElement<uint8_t>(Options::VT_CLOCK_SEED, static_cast<uint8_t>(clock_seed));
   }
   explicit OptionsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -554,23 +514,21 @@ struct OptionsBuilder {
 
 inline ::flatbuffers::Offset<Options> CreateOptions(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<bool> legacy_random_points_on_sphere_in_divide = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> disable_automated_spring_adhesions = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> automated_spring_adhesions = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> virtual_wall_at_domain_edge = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> gpu_mechanics_work = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> random_seed = 0,
-    ::flatbuffers::Optional<bool> legacy_cell_defaults_copy = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<uint32_t> seed = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> clock_seed = ::flatbuffers::nullopt) {
   OptionsBuilder builder_(_fbb);
   if(gpu_spring_degree) { builder_.add_gpu_spring_degree(*gpu_spring_degree); }
   if(gpu_mechanics_bin_width) { builder_.add_gpu_mechanics_bin_width(*gpu_mechanics_bin_width); }
-  builder_.add_random_seed(random_seed);
+  if(seed) { builder_.add_seed(*seed); }
   builder_.add_gpu_mechanics_work(gpu_mechanics_work);
-  if(legacy_cell_defaults_copy) { builder_.add_legacy_cell_defaults_copy(*legacy_cell_defaults_copy); }
+  if(clock_seed) { builder_.add_clock_seed(*clock_seed); }
   if(virtual_wall_at_domain_edge) { builder_.add_virtual_wall_at_domain_edge(*virtual_wall_at_domain_edge); }
-  if(disable_automated_spring_adhesions) { builder_.add_disable_automated_spring_adhesions(*disable_automated_spring_adhesions); }
-  if(legacy_random_points_on_sphere_in_divide) { builder_.add_legacy_random_points_on_sphere_in_divide(*legacy_random_points_on_sphere_in_divide); }
+  if(automated_spring_adhesions) { builder_.add_automated_spring_adhesions(*automated_spring_adhesions); }
   return builder_.Finish();
 }
 
@@ -579,16 +537,15 @@ struct Options::Traits {
   static auto constexpr Create = CreateOptions;
   static constexpr auto name = "Options";
   static constexpr auto fully_qualified_name = "physicell_api.Options";
-  static constexpr size_t fields_number = 8;
+  static constexpr size_t fields_number = 7;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "legacy_random_points_on_sphere_in_divide",
-    "disable_automated_spring_adhesions",
+    "automated_spring_adhesions",
     "virtual_wall_at_domain_edge",
     "gpu_mechanics_bin_width",
     "gpu_spring_degree",
     "gpu_mechanics_work",
-    "random_seed",
-    "legacy_cell_defaults_copy"
+    "seed",
+    "clock_seed"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -596,26 +553,23 @@ struct Options::Traits {
 
 inline ::flatbuffers::Offset<Options> CreateOptionsDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<bool> legacy_random_points_on_sphere_in_divide = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> disable_automated_spring_adhesions = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> automated_spring_adhesions = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> virtual_wall_at_domain_edge = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt,
     const char *gpu_mechanics_work = nullptr,
-    const char *random_seed = nullptr,
-    ::flatbuffers::Optional<bool> legacy_cell_defaults_copy = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<uint32_t> seed = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> clock_seed = ::flatbuffers::nullopt) {
   auto gpu_mechanics_work__ = gpu_mechanics_work ? _fbb.CreateString(gpu_mechanics_work) : 0;
-  auto random_seed__ = random_seed ? _fbb.CreateString(random_seed) : 0;
   return physicell_api::CreateOptions(
       _fbb,
-      legacy_random_points_on_sphere_in_divide,
-      disable_automated_spring_adhesions,
+      automated_spring_adhesions,
       virtual_wall_at_domain_edge,
       gpu_mechanics_bin_width,
       gpu_spring_degree,
       gpu_mechanics_work__,
-      random_seed__,
-      legacy_cell_defaults_copy);
+      seed,
+      clock_seed);
 }
 
 ::flatbuffers::Offset<Options> CreateOptions(::flatbuffers::FlatBufferBuilder &_fbb, const OptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -624,8 +578,7 @@ struct SaveT : public ::flatbuffers::NativeTable {
   typedef Save TableType;
   std::string folder{};
   std::unique_ptr<physicell_api::FullDataT> full_data{};
-  std::unique_ptr<physicell_api::YamlValueT> SVG{};
-  std::unique_ptr<physicell_api::YamlValueT> legacy_data{};
+  std::unique_ptr<physicell_api::YamlValueT> svg{};
   SaveT() = default;
   SaveT(const SaveT &o);
   SaveT(SaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -641,8 +594,7 @@ struct Save FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_FOLDER = 4,
     VT_FULL_DATA = 6,
-    VT_SVG = 8,
-    VT_LEGACY_DATA = 10
+    VT_SVG = 8
   };
   const ::flatbuffers::String *folder() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FOLDER);
@@ -650,18 +602,14 @@ struct Save FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::FullData *full_data() const {
     return GetPointer<const physicell_api::FullData *>(VT_FULL_DATA);
   }
-  const physicell_api::YamlValue *SVG() const {
+  const physicell_api::YamlValue *svg() const {
     return GetPointer<const physicell_api::YamlValue *>(VT_SVG);
-  }
-  const physicell_api::YamlValue *legacy_data() const {
-    return GetPointer<const physicell_api::YamlValue *>(VT_LEGACY_DATA);
   }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return folder();
     else if constexpr (Index == 1) return full_data();
-    else if constexpr (Index == 2) return SVG();
-    else if constexpr (Index == 3) return legacy_data();
+    else if constexpr (Index == 2) return svg();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -672,9 +620,7 @@ struct Save FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_FULL_DATA) &&
            verifier.VerifyTable(full_data()) &&
            VerifyOffset(verifier, VT_SVG) &&
-           verifier.VerifyTable(SVG()) &&
-           VerifyOffset(verifier, VT_LEGACY_DATA) &&
-           verifier.VerifyTable(legacy_data()) &&
+           verifier.VerifyTable(svg()) &&
            verifier.EndTable();
   }
   SaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -692,11 +638,8 @@ struct SaveBuilder {
   void add_full_data(::flatbuffers::Offset<physicell_api::FullData> full_data) {
     fbb_.AddOffset(Save::VT_FULL_DATA, full_data);
   }
-  void add_SVG(::flatbuffers::Offset<physicell_api::YamlValue> SVG) {
-    fbb_.AddOffset(Save::VT_SVG, SVG);
-  }
-  void add_legacy_data(::flatbuffers::Offset<physicell_api::YamlValue> legacy_data) {
-    fbb_.AddOffset(Save::VT_LEGACY_DATA, legacy_data);
+  void add_svg(::flatbuffers::Offset<physicell_api::YamlValue> svg) {
+    fbb_.AddOffset(Save::VT_SVG, svg);
   }
   explicit SaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -713,11 +656,9 @@ inline ::flatbuffers::Offset<Save> CreateSave(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> folder = 0,
     ::flatbuffers::Offset<physicell_api::FullData> full_data = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> SVG = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> legacy_data = 0) {
+    ::flatbuffers::Offset<physicell_api::YamlValue> svg = 0) {
   SaveBuilder builder_(_fbb);
-  builder_.add_legacy_data(legacy_data);
-  builder_.add_SVG(SVG);
+  builder_.add_svg(svg);
   builder_.add_full_data(full_data);
   builder_.add_folder(folder);
   return builder_.Finish();
@@ -728,12 +669,11 @@ struct Save::Traits {
   static auto constexpr Create = CreateSave;
   static constexpr auto name = "Save";
   static constexpr auto fully_qualified_name = "physicell_api.Save";
-  static constexpr size_t fields_number = 4;
+  static constexpr size_t fields_number = 3;
   static constexpr std::array<const char *, fields_number> field_names = {
     "folder",
     "full_data",
-    "SVG",
-    "legacy_data"
+    "svg"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -743,22 +683,20 @@ inline ::flatbuffers::Offset<Save> CreateSaveDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *folder = nullptr,
     ::flatbuffers::Offset<physicell_api::FullData> full_data = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> SVG = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> legacy_data = 0) {
+    ::flatbuffers::Offset<physicell_api::YamlValue> svg = 0) {
   auto folder__ = folder ? _fbb.CreateString(folder) : 0;
   return physicell_api::CreateSave(
       _fbb,
       folder__,
       full_data,
-      SVG,
-      legacy_data);
+      svg);
 }
 
 ::flatbuffers::Offset<Save> CreateSave(::flatbuffers::FlatBufferBuilder &_fbb, const SaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct FullDataT : public ::flatbuffers::NativeTable {
   typedef FullData TableType;
-  ::flatbuffers::Optional<bool> enable = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> interval = ::flatbuffers::nullopt;
   std::vector<std::string> flux_columns{};
   std::vector<std::string> lineage_columns{};
@@ -771,13 +709,13 @@ struct FullData FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef FullDataBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_ENABLE = 4,
+    VT_ENABLED = 4,
     VT_INTERVAL = 6,
     VT_FLUX_COLUMNS = 8,
     VT_LINEAGE_COLUMNS = 10
   };
-  ::flatbuffers::Optional<bool> enable() const {
-    return GetOptional<uint8_t, bool>(VT_ENABLE);
+  ::flatbuffers::Optional<bool> enabled() const {
+    return GetOptional<uint8_t, bool>(VT_ENABLED);
   }
   ::flatbuffers::Optional<double> interval() const {
     return GetOptional<double, double>(VT_INTERVAL);
@@ -790,7 +728,7 @@ struct FullData FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return enable();
+         if constexpr (Index == 0) return enabled();
     else if constexpr (Index == 1) return interval();
     else if constexpr (Index == 2) return flux_columns();
     else if constexpr (Index == 3) return lineage_columns();
@@ -799,7 +737,7 @@ struct FullData FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint8_t>(verifier, VT_ENABLE, 1) &&
+           VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
            VerifyField<double>(verifier, VT_INTERVAL, 8) &&
            VerifyOffset(verifier, VT_FLUX_COLUMNS) &&
            verifier.VerifyVector(flux_columns()) &&
@@ -818,8 +756,8 @@ struct FullDataBuilder {
   typedef FullData Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_enable(bool enable) {
-    fbb_.AddElement<uint8_t>(FullData::VT_ENABLE, static_cast<uint8_t>(enable));
+  void add_enabled(bool enabled) {
+    fbb_.AddElement<uint8_t>(FullData::VT_ENABLED, static_cast<uint8_t>(enabled));
   }
   void add_interval(double interval) {
     fbb_.AddElement<double>(FullData::VT_INTERVAL, interval);
@@ -843,7 +781,7 @@ struct FullDataBuilder {
 
 inline ::flatbuffers::Offset<FullData> CreateFullData(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<bool> enable = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> interval = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> flux_columns = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> lineage_columns = 0) {
@@ -851,7 +789,7 @@ inline ::flatbuffers::Offset<FullData> CreateFullData(
   if(interval) { builder_.add_interval(*interval); }
   builder_.add_lineage_columns(lineage_columns);
   builder_.add_flux_columns(flux_columns);
-  if(enable) { builder_.add_enable(*enable); }
+  if(enabled) { builder_.add_enabled(*enabled); }
   return builder_.Finish();
 }
 
@@ -862,7 +800,7 @@ struct FullData::Traits {
   static constexpr auto fully_qualified_name = "physicell_api.FullData";
   static constexpr size_t fields_number = 4;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "enable",
+    "enabled",
     "interval",
     "flux_columns",
     "lineage_columns"
@@ -873,7 +811,7 @@ struct FullData::Traits {
 
 inline ::flatbuffers::Offset<FullData> CreateFullDataDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<bool> enable = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> interval = ::flatbuffers::nullopt,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *flux_columns = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *lineage_columns = nullptr) {
@@ -881,7 +819,7 @@ inline ::flatbuffers::Offset<FullData> CreateFullDataDirect(
   auto lineage_columns__ = lineage_columns ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*lineage_columns) : 0;
   return physicell_api::CreateFullData(
       _fbb,
-      enable,
+      enabled,
       interval,
       flux_columns__,
       lineage_columns__);
@@ -889,122 +827,24 @@ inline ::flatbuffers::Offset<FullData> CreateFullDataDirect(
 
 ::flatbuffers::Offset<FullData> CreateFullData(::flatbuffers::FlatBufferBuilder &_fbb, const FullDataT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct MicroenvironmentT : public ::flatbuffers::NativeTable {
-  typedef Microenvironment TableType;
-  std::vector<std::unique_ptr<physicell_api::SubstrateT>> substrates{};
-  std::unique_ptr<physicell_api::FieldOptionsT> options{};
-  MicroenvironmentT() = default;
-  MicroenvironmentT(const MicroenvironmentT &o);
-  MicroenvironmentT(MicroenvironmentT&&) FLATBUFFERS_NOEXCEPT = default;
-  MicroenvironmentT &operator=(MicroenvironmentT o) FLATBUFFERS_NOEXCEPT;
-};
-
-struct Microenvironment FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef MicroenvironmentT NativeTableType;
-  typedef MicroenvironmentBuilder Builder;
-  struct Traits;
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SUBSTRATES = 4,
-    VT_OPTIONS = 6
-  };
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>> *substrates() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>> *>(VT_SUBSTRATES);
-  }
-  const physicell_api::FieldOptions *options() const {
-    return GetPointer<const physicell_api::FieldOptions *>(VT_OPTIONS);
-  }
-  template<size_t Index>
-  auto get_field() const {
-         if constexpr (Index == 0) return substrates();
-    else if constexpr (Index == 1) return options();
-    else static_assert(Index != -1, "Invalid Field Index");
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_SUBSTRATES) &&
-           verifier.VerifyVector(substrates()) &&
-           verifier.VerifyVectorOfTables(substrates()) &&
-           VerifyOffset(verifier, VT_OPTIONS) &&
-           verifier.VerifyTable(options()) &&
-           verifier.EndTable();
-  }
-  MicroenvironmentT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(MicroenvironmentT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<Microenvironment> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MicroenvironmentT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct MicroenvironmentBuilder {
-  typedef Microenvironment Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_substrates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>>> substrates) {
-    fbb_.AddOffset(Microenvironment::VT_SUBSTRATES, substrates);
-  }
-  void add_options(::flatbuffers::Offset<physicell_api::FieldOptions> options) {
-    fbb_.AddOffset(Microenvironment::VT_OPTIONS, options);
-  }
-  explicit MicroenvironmentBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<Microenvironment> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<Microenvironment>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<Microenvironment> CreateMicroenvironment(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>>> substrates = 0,
-    ::flatbuffers::Offset<physicell_api::FieldOptions> options = 0) {
-  MicroenvironmentBuilder builder_(_fbb);
-  builder_.add_options(options);
-  builder_.add_substrates(substrates);
-  return builder_.Finish();
-}
-
-struct Microenvironment::Traits {
-  using type = Microenvironment;
-  static auto constexpr Create = CreateMicroenvironment;
-  static constexpr auto name = "Microenvironment";
-  static constexpr auto fully_qualified_name = "physicell_api.Microenvironment";
-  static constexpr size_t fields_number = 2;
-  static constexpr std::array<const char *, fields_number> field_names = {
-    "substrates",
-    "options"
-  };
-  template<size_t Index>
-  using FieldType = decltype(std::declval<type>().get_field<Index>());
-};
-
-inline ::flatbuffers::Offset<Microenvironment> CreateMicroenvironmentDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    const std::vector<::flatbuffers::Offset<physicell_api::Substrate>> *substrates = nullptr,
-    ::flatbuffers::Offset<physicell_api::FieldOptions> options = 0) {
-  auto substrates__ = substrates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Substrate>>(*substrates) : 0;
-  return physicell_api::CreateMicroenvironment(
-      _fbb,
-      substrates__,
-      options);
-}
-
-::flatbuffers::Offset<Microenvironment> CreateMicroenvironment(::flatbuffers::FlatBufferBuilder &_fbb, const MicroenvironmentT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct SubstrateT : public ::flatbuffers::NativeTable {
   typedef Substrate TableType;
   std::string name{};
+  std::string label{};
   std::string units{};
-  ::flatbuffers::Optional<int64_t> ID = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> initial_condition = ::flatbuffers::nullopt;
-  std::unique_ptr<physicell_api::PhysicalT> physical_parameter_set{};
-  std::unique_ptr<physicell_api::FixedBoundaryT> Dirichlet_boundary_condition{};
-  std::vector<std::unique_ptr<physicell_api::FixedBoundaryT>> Dirichlet_options{};
+  ::flatbuffers::Optional<double> diffusion_coefficient = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> decay_rate = ::flatbuffers::nullopt;
+  std::unique_ptr<physicell_api::FixedBoundaryT> boundary{};
+  std::vector<std::unique_ptr<physicell_api::BoundaryFaceT>> faces{};
   SubstrateT() = default;
   SubstrateT(const SubstrateT &o);
   SubstrateT(SubstrateT&&) FLATBUFFERS_NOEXCEPT = default;
   SubstrateT &operator=(SubstrateT o) FLATBUFFERS_NOEXCEPT;
+  bool label_present = false;
+  bool has_label() const { return label_present || !label.empty(); }
+  bool faces_present = false;
+  bool has_faces() const { return faces_present || !faces.empty(); }
 };
 
 struct Substrate FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1013,43 +853,48 @@ struct Substrate FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_NAME = 4,
-    VT_UNITS = 6,
-    VT_ID = 8,
+    VT_LABEL = 6,
+    VT_UNITS = 8,
     VT_INITIAL_CONDITION = 10,
-    VT_PHYSICAL_PARAMETER_SET = 12,
-    VT_DIRICHLET_BOUNDARY_CONDITION = 14,
-    VT_DIRICHLET_OPTIONS = 16
+    VT_DIFFUSION_COEFFICIENT = 12,
+    VT_DECAY_RATE = 14,
+    VT_BOUNDARY = 16,
+    VT_FACES = 18
   };
   const ::flatbuffers::String *name() const {
     return GetPointer<const ::flatbuffers::String *>(VT_NAME);
   }
+  const ::flatbuffers::String *label() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_LABEL);
+  }
   const ::flatbuffers::String *units() const {
     return GetPointer<const ::flatbuffers::String *>(VT_UNITS);
-  }
-  ::flatbuffers::Optional<int64_t> ID() const {
-    return GetOptional<int64_t, int64_t>(VT_ID);
   }
   ::flatbuffers::Optional<double> initial_condition() const {
     return GetOptional<double, double>(VT_INITIAL_CONDITION);
   }
-  const physicell_api::Physical *physical_parameter_set() const {
-    return GetPointer<const physicell_api::Physical *>(VT_PHYSICAL_PARAMETER_SET);
+  ::flatbuffers::Optional<double> diffusion_coefficient() const {
+    return GetOptional<double, double>(VT_DIFFUSION_COEFFICIENT);
   }
-  const physicell_api::FixedBoundary *Dirichlet_boundary_condition() const {
-    return GetPointer<const physicell_api::FixedBoundary *>(VT_DIRICHLET_BOUNDARY_CONDITION);
+  ::flatbuffers::Optional<double> decay_rate() const {
+    return GetOptional<double, double>(VT_DECAY_RATE);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::FixedBoundary>> *Dirichlet_options() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::FixedBoundary>> *>(VT_DIRICHLET_OPTIONS);
+  const physicell_api::FixedBoundary *boundary() const {
+    return GetPointer<const physicell_api::FixedBoundary *>(VT_BOUNDARY);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::BoundaryFace>> *faces() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::BoundaryFace>> *>(VT_FACES);
   }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return name();
-    else if constexpr (Index == 1) return units();
-    else if constexpr (Index == 2) return ID();
+    else if constexpr (Index == 1) return label();
+    else if constexpr (Index == 2) return units();
     else if constexpr (Index == 3) return initial_condition();
-    else if constexpr (Index == 4) return physical_parameter_set();
-    else if constexpr (Index == 5) return Dirichlet_boundary_condition();
-    else if constexpr (Index == 6) return Dirichlet_options();
+    else if constexpr (Index == 4) return diffusion_coefficient();
+    else if constexpr (Index == 5) return decay_rate();
+    else if constexpr (Index == 6) return boundary();
+    else if constexpr (Index == 7) return faces();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1057,17 +902,18 @@ struct Substrate FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     return VerifyTableStart(verifier) &&
            VerifyOffset(verifier, VT_NAME) &&
            verifier.VerifyString(name()) &&
+           VerifyOffset(verifier, VT_LABEL) &&
+           verifier.VerifyString(label()) &&
            VerifyOffset(verifier, VT_UNITS) &&
            verifier.VerifyString(units()) &&
-           VerifyField<int64_t>(verifier, VT_ID, 8) &&
            VerifyField<double>(verifier, VT_INITIAL_CONDITION, 8) &&
-           VerifyOffset(verifier, VT_PHYSICAL_PARAMETER_SET) &&
-           verifier.VerifyTable(physical_parameter_set()) &&
-           VerifyOffset(verifier, VT_DIRICHLET_BOUNDARY_CONDITION) &&
-           verifier.VerifyTable(Dirichlet_boundary_condition()) &&
-           VerifyOffset(verifier, VT_DIRICHLET_OPTIONS) &&
-           verifier.VerifyVector(Dirichlet_options()) &&
-           verifier.VerifyVectorOfTables(Dirichlet_options()) &&
+           VerifyField<double>(verifier, VT_DIFFUSION_COEFFICIENT, 8) &&
+           VerifyField<double>(verifier, VT_DECAY_RATE, 8) &&
+           VerifyOffset(verifier, VT_BOUNDARY) &&
+           verifier.VerifyTable(boundary()) &&
+           VerifyOffset(verifier, VT_FACES) &&
+           verifier.VerifyVector(faces()) &&
+           verifier.VerifyVectorOfTables(faces()) &&
            verifier.EndTable();
   }
   SubstrateT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1082,23 +928,26 @@ struct SubstrateBuilder {
   void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
     fbb_.AddOffset(Substrate::VT_NAME, name);
   }
+  void add_label(::flatbuffers::Offset<::flatbuffers::String> label) {
+    fbb_.AddOffset(Substrate::VT_LABEL, label);
+  }
   void add_units(::flatbuffers::Offset<::flatbuffers::String> units) {
     fbb_.AddOffset(Substrate::VT_UNITS, units);
-  }
-  void add_ID(int64_t ID) {
-    fbb_.AddElement<int64_t>(Substrate::VT_ID, ID);
   }
   void add_initial_condition(double initial_condition) {
     fbb_.AddElement<double>(Substrate::VT_INITIAL_CONDITION, initial_condition);
   }
-  void add_physical_parameter_set(::flatbuffers::Offset<physicell_api::Physical> physical_parameter_set) {
-    fbb_.AddOffset(Substrate::VT_PHYSICAL_PARAMETER_SET, physical_parameter_set);
+  void add_diffusion_coefficient(double diffusion_coefficient) {
+    fbb_.AddElement<double>(Substrate::VT_DIFFUSION_COEFFICIENT, diffusion_coefficient);
   }
-  void add_Dirichlet_boundary_condition(::flatbuffers::Offset<physicell_api::FixedBoundary> Dirichlet_boundary_condition) {
-    fbb_.AddOffset(Substrate::VT_DIRICHLET_BOUNDARY_CONDITION, Dirichlet_boundary_condition);
+  void add_decay_rate(double decay_rate) {
+    fbb_.AddElement<double>(Substrate::VT_DECAY_RATE, decay_rate);
   }
-  void add_Dirichlet_options(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::FixedBoundary>>> Dirichlet_options) {
-    fbb_.AddOffset(Substrate::VT_DIRICHLET_OPTIONS, Dirichlet_options);
+  void add_boundary(::flatbuffers::Offset<physicell_api::FixedBoundary> boundary) {
+    fbb_.AddOffset(Substrate::VT_BOUNDARY, boundary);
+  }
+  void add_faces(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::BoundaryFace>>> faces) {
+    fbb_.AddOffset(Substrate::VT_FACES, faces);
   }
   explicit SubstrateBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -1114,19 +963,21 @@ struct SubstrateBuilder {
 inline ::flatbuffers::Offset<Substrate> CreateSubstrate(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> label = 0,
     ::flatbuffers::Offset<::flatbuffers::String> units = 0,
-    ::flatbuffers::Optional<int64_t> ID = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> initial_condition = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<physicell_api::Physical> physical_parameter_set = 0,
-    ::flatbuffers::Offset<physicell_api::FixedBoundary> Dirichlet_boundary_condition = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::FixedBoundary>>> Dirichlet_options = 0) {
+    ::flatbuffers::Optional<double> diffusion_coefficient = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> decay_rate = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::FixedBoundary> boundary = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::BoundaryFace>>> faces = 0) {
   SubstrateBuilder builder_(_fbb);
+  if(decay_rate) { builder_.add_decay_rate(*decay_rate); }
+  if(diffusion_coefficient) { builder_.add_diffusion_coefficient(*diffusion_coefficient); }
   if(initial_condition) { builder_.add_initial_condition(*initial_condition); }
-  if(ID) { builder_.add_ID(*ID); }
-  builder_.add_Dirichlet_options(Dirichlet_options);
-  builder_.add_Dirichlet_boundary_condition(Dirichlet_boundary_condition);
-  builder_.add_physical_parameter_set(physical_parameter_set);
+  builder_.add_faces(faces);
+  builder_.add_boundary(boundary);
   builder_.add_units(units);
+  builder_.add_label(label);
   builder_.add_name(name);
   return builder_.Finish();
 }
@@ -1136,15 +987,16 @@ struct Substrate::Traits {
   static auto constexpr Create = CreateSubstrate;
   static constexpr auto name = "Substrate";
   static constexpr auto fully_qualified_name = "physicell_api.Substrate";
-  static constexpr size_t fields_number = 7;
+  static constexpr size_t fields_number = 8;
   static constexpr std::array<const char *, fields_number> field_names = {
     "name",
+    "label",
     "units",
-    "ID",
     "initial_condition",
-    "physical_parameter_set",
-    "Dirichlet_boundary_condition",
-    "Dirichlet_options"
+    "diffusion_coefficient",
+    "decay_rate",
+    "boundary",
+    "faces"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -1153,116 +1005,33 @@ struct Substrate::Traits {
 inline ::flatbuffers::Offset<Substrate> CreateSubstrateDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *name = nullptr,
+    const char *label = nullptr,
     const char *units = nullptr,
-    ::flatbuffers::Optional<int64_t> ID = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> initial_condition = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<physicell_api::Physical> physical_parameter_set = 0,
-    ::flatbuffers::Offset<physicell_api::FixedBoundary> Dirichlet_boundary_condition = 0,
-    const std::vector<::flatbuffers::Offset<physicell_api::FixedBoundary>> *Dirichlet_options = nullptr) {
+    ::flatbuffers::Optional<double> diffusion_coefficient = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> decay_rate = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::FixedBoundary> boundary = 0,
+    const std::vector<::flatbuffers::Offset<physicell_api::BoundaryFace>> *faces = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
+  auto label__ = label ? _fbb.CreateString(label) : 0;
   auto units__ = units ? _fbb.CreateString(units) : 0;
-  auto Dirichlet_options__ = Dirichlet_options ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::FixedBoundary>>(*Dirichlet_options) : 0;
+  auto faces__ = faces ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BoundaryFace>>(*faces) : 0;
   return physicell_api::CreateSubstrate(
       _fbb,
       name__,
+      label__,
       units__,
-      ID,
       initial_condition,
-      physical_parameter_set,
-      Dirichlet_boundary_condition,
-      Dirichlet_options__);
+      diffusion_coefficient,
+      decay_rate,
+      boundary,
+      faces__);
 }
 
 ::flatbuffers::Offset<Substrate> CreateSubstrate(::flatbuffers::FlatBufferBuilder &_fbb, const SubstrateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct PhysicalT : public ::flatbuffers::NativeTable {
-  typedef Physical TableType;
-  ::flatbuffers::Optional<double> diffusion_coefficient = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> decay_rate = ::flatbuffers::nullopt;
-};
-
-struct Physical FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef PhysicalT NativeTableType;
-  typedef PhysicalBuilder Builder;
-  struct Traits;
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_DIFFUSION_COEFFICIENT = 4,
-    VT_DECAY_RATE = 6
-  };
-  ::flatbuffers::Optional<double> diffusion_coefficient() const {
-    return GetOptional<double, double>(VT_DIFFUSION_COEFFICIENT);
-  }
-  ::flatbuffers::Optional<double> decay_rate() const {
-    return GetOptional<double, double>(VT_DECAY_RATE);
-  }
-  template<size_t Index>
-  auto get_field() const {
-         if constexpr (Index == 0) return diffusion_coefficient();
-    else if constexpr (Index == 1) return decay_rate();
-    else static_assert(Index != -1, "Invalid Field Index");
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<double>(verifier, VT_DIFFUSION_COEFFICIENT, 8) &&
-           VerifyField<double>(verifier, VT_DECAY_RATE, 8) &&
-           verifier.EndTable();
-  }
-  PhysicalT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(PhysicalT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<Physical> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const PhysicalT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct PhysicalBuilder {
-  typedef Physical Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_diffusion_coefficient(double diffusion_coefficient) {
-    fbb_.AddElement<double>(Physical::VT_DIFFUSION_COEFFICIENT, diffusion_coefficient);
-  }
-  void add_decay_rate(double decay_rate) {
-    fbb_.AddElement<double>(Physical::VT_DECAY_RATE, decay_rate);
-  }
-  explicit PhysicalBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<Physical> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<Physical>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<Physical> CreatePhysical(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> diffusion_coefficient = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> decay_rate = ::flatbuffers::nullopt) {
-  PhysicalBuilder builder_(_fbb);
-  if(decay_rate) { builder_.add_decay_rate(*decay_rate); }
-  if(diffusion_coefficient) { builder_.add_diffusion_coefficient(*diffusion_coefficient); }
-  return builder_.Finish();
-}
-
-struct Physical::Traits {
-  using type = Physical;
-  static auto constexpr Create = CreatePhysical;
-  static constexpr auto name = "Physical";
-  static constexpr auto fully_qualified_name = "physicell_api.Physical";
-  static constexpr size_t fields_number = 2;
-  static constexpr std::array<const char *, fields_number> field_names = {
-    "diffusion_coefficient",
-    "decay_rate"
-  };
-  template<size_t Index>
-  using FieldType = decltype(std::declval<type>().get_field<Index>());
-};
-
-::flatbuffers::Offset<Physical> CreatePhysical(::flatbuffers::FlatBufferBuilder &_fbb, const PhysicalT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
 struct FixedBoundaryT : public ::flatbuffers::NativeTable {
   typedef FixedBoundary TableType;
-  std::string ID{};
   ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt;
 };
@@ -1272,13 +1041,9 @@ struct FixedBoundary FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef FixedBoundaryBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_ID = 4,
-    VT_ENABLED = 6,
-    VT_VALUE = 8
+    VT_ENABLED = 4,
+    VT_VALUE = 6
   };
-  const ::flatbuffers::String *ID() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_ID);
-  }
   ::flatbuffers::Optional<bool> enabled() const {
     return GetOptional<uint8_t, bool>(VT_ENABLED);
   }
@@ -1287,16 +1052,13 @@ struct FixedBoundary FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return ID();
-    else if constexpr (Index == 1) return enabled();
-    else if constexpr (Index == 2) return value();
+         if constexpr (Index == 0) return enabled();
+    else if constexpr (Index == 1) return value();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_ID) &&
-           verifier.VerifyString(ID()) &&
            VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
            VerifyField<double>(verifier, VT_VALUE, 8) &&
            verifier.EndTable();
@@ -1310,9 +1072,6 @@ struct FixedBoundaryBuilder {
   typedef FixedBoundary Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_ID(::flatbuffers::Offset<::flatbuffers::String> ID) {
-    fbb_.AddOffset(FixedBoundary::VT_ID, ID);
-  }
   void add_enabled(bool enabled) {
     fbb_.AddElement<uint8_t>(FixedBoundary::VT_ENABLED, static_cast<uint8_t>(enabled));
   }
@@ -1332,12 +1091,10 @@ struct FixedBoundaryBuilder {
 
 inline ::flatbuffers::Offset<FixedBoundary> CreateFixedBoundary(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::String> ID = 0,
     ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt) {
   FixedBoundaryBuilder builder_(_fbb);
   if(value) { builder_.add_value(*value); }
-  builder_.add_ID(ID);
   if(enabled) { builder_.add_enabled(*enabled); }
   return builder_.Finish();
 }
@@ -1347,9 +1104,8 @@ struct FixedBoundary::Traits {
   static auto constexpr Create = CreateFixedBoundary;
   static constexpr auto name = "FixedBoundary";
   static constexpr auto fully_qualified_name = "physicell_api.FixedBoundary";
-  static constexpr size_t fields_number = 3;
+  static constexpr size_t fields_number = 2;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "ID",
     "enabled",
     "value"
   };
@@ -1357,27 +1113,124 @@ struct FixedBoundary::Traits {
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
-inline ::flatbuffers::Offset<FixedBoundary> CreateFixedBoundaryDirect(
+::flatbuffers::Offset<FixedBoundary> CreateFixedBoundary(::flatbuffers::FlatBufferBuilder &_fbb, const FixedBoundaryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct BoundaryFaceT : public ::flatbuffers::NativeTable {
+  typedef BoundaryFace TableType;
+  std::string face{};
+  ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt;
+};
+
+struct BoundaryFace FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef BoundaryFaceT NativeTableType;
+  typedef BoundaryFaceBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_FACE = 4,
+    VT_ENABLED = 6,
+    VT_VALUE = 8
+  };
+  const ::flatbuffers::String *face() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_FACE);
+  }
+  ::flatbuffers::Optional<bool> enabled() const {
+    return GetOptional<uint8_t, bool>(VT_ENABLED);
+  }
+  ::flatbuffers::Optional<double> value() const {
+    return GetOptional<double, double>(VT_VALUE);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return face();
+    else if constexpr (Index == 1) return enabled();
+    else if constexpr (Index == 2) return value();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_FACE) &&
+           verifier.VerifyString(face()) &&
+           VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
+           VerifyField<double>(verifier, VT_VALUE, 8) &&
+           verifier.EndTable();
+  }
+  BoundaryFaceT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(BoundaryFaceT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<BoundaryFace> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const BoundaryFaceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct BoundaryFaceBuilder {
+  typedef BoundaryFace Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_face(::flatbuffers::Offset<::flatbuffers::String> face) {
+    fbb_.AddOffset(BoundaryFace::VT_FACE, face);
+  }
+  void add_enabled(bool enabled) {
+    fbb_.AddElement<uint8_t>(BoundaryFace::VT_ENABLED, static_cast<uint8_t>(enabled));
+  }
+  void add_value(double value) {
+    fbb_.AddElement<double>(BoundaryFace::VT_VALUE, value);
+  }
+  explicit BoundaryFaceBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<BoundaryFace> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<BoundaryFace>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<BoundaryFace> CreateBoundaryFace(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    const char *ID = nullptr,
+    ::flatbuffers::Offset<::flatbuffers::String> face = 0,
     ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt) {
-  auto ID__ = ID ? _fbb.CreateString(ID) : 0;
-  return physicell_api::CreateFixedBoundary(
+  BoundaryFaceBuilder builder_(_fbb);
+  if(value) { builder_.add_value(*value); }
+  builder_.add_face(face);
+  if(enabled) { builder_.add_enabled(*enabled); }
+  return builder_.Finish();
+}
+
+struct BoundaryFace::Traits {
+  using type = BoundaryFace;
+  static auto constexpr Create = CreateBoundaryFace;
+  static constexpr auto name = "BoundaryFace";
+  static constexpr auto fully_qualified_name = "physicell_api.BoundaryFace";
+  static constexpr size_t fields_number = 3;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "face",
+    "enabled",
+    "value"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<BoundaryFace> CreateBoundaryFaceDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *face = nullptr,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt) {
+  auto face__ = face ? _fbb.CreateString(face) : 0;
+  return physicell_api::CreateBoundaryFace(
       _fbb,
-      ID__,
+      face__,
       enabled,
       value);
 }
 
-::flatbuffers::Offset<FixedBoundary> CreateFixedBoundary(::flatbuffers::FlatBufferBuilder &_fbb, const FixedBoundaryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+::flatbuffers::Offset<BoundaryFace> CreateBoundaryFace(::flatbuffers::FlatBufferBuilder &_fbb, const BoundaryFaceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct FieldOptionsT : public ::flatbuffers::NativeTable {
   typedef FieldOptions TableType;
-  ::flatbuffers::Optional<bool> calculate_gradients = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<bool> track_internalized_substrates_in_each_agent = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> track_internalized_substrates = ::flatbuffers::nullopt;
   std::unique_ptr<physicell_api::ExternalInputT> initial_condition{};
-  std::unique_ptr<physicell_api::YamlValueT> legacy_dirichlet_nodes{};
   std::unique_ptr<physicell_api::ExternalInputT> dirichlet_nodes{};
   FieldOptionsT() = default;
   FieldOptionsT(const FieldOptionsT &o);
@@ -1390,45 +1243,32 @@ struct FieldOptions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef FieldOptionsBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_CALCULATE_GRADIENTS = 4,
-    VT_TRACK_INTERNALIZED_SUBSTRATES_IN_EACH_AGENT = 6,
-    VT_INITIAL_CONDITION = 8,
-    VT_LEGACY_DIRICHLET_NODES = 10,
-    VT_DIRICHLET_NODES = 12
+    VT_TRACK_INTERNALIZED_SUBSTRATES = 4,
+    VT_INITIAL_CONDITION = 6,
+    VT_DIRICHLET_NODES = 8
   };
-  ::flatbuffers::Optional<bool> calculate_gradients() const {
-    return GetOptional<uint8_t, bool>(VT_CALCULATE_GRADIENTS);
-  }
-  ::flatbuffers::Optional<bool> track_internalized_substrates_in_each_agent() const {
-    return GetOptional<uint8_t, bool>(VT_TRACK_INTERNALIZED_SUBSTRATES_IN_EACH_AGENT);
+  ::flatbuffers::Optional<bool> track_internalized_substrates() const {
+    return GetOptional<uint8_t, bool>(VT_TRACK_INTERNALIZED_SUBSTRATES);
   }
   const physicell_api::ExternalInput *initial_condition() const {
     return GetPointer<const physicell_api::ExternalInput *>(VT_INITIAL_CONDITION);
-  }
-  const physicell_api::YamlValue *legacy_dirichlet_nodes() const {
-    return GetPointer<const physicell_api::YamlValue *>(VT_LEGACY_DIRICHLET_NODES);
   }
   const physicell_api::ExternalInput *dirichlet_nodes() const {
     return GetPointer<const physicell_api::ExternalInput *>(VT_DIRICHLET_NODES);
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return calculate_gradients();
-    else if constexpr (Index == 1) return track_internalized_substrates_in_each_agent();
-    else if constexpr (Index == 2) return initial_condition();
-    else if constexpr (Index == 3) return legacy_dirichlet_nodes();
-    else if constexpr (Index == 4) return dirichlet_nodes();
+         if constexpr (Index == 0) return track_internalized_substrates();
+    else if constexpr (Index == 1) return initial_condition();
+    else if constexpr (Index == 2) return dirichlet_nodes();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint8_t>(verifier, VT_CALCULATE_GRADIENTS, 1) &&
-           VerifyField<uint8_t>(verifier, VT_TRACK_INTERNALIZED_SUBSTRATES_IN_EACH_AGENT, 1) &&
+           VerifyField<uint8_t>(verifier, VT_TRACK_INTERNALIZED_SUBSTRATES, 1) &&
            VerifyOffset(verifier, VT_INITIAL_CONDITION) &&
            verifier.VerifyTable(initial_condition()) &&
-           VerifyOffset(verifier, VT_LEGACY_DIRICHLET_NODES) &&
-           verifier.VerifyTable(legacy_dirichlet_nodes()) &&
            VerifyOffset(verifier, VT_DIRICHLET_NODES) &&
            verifier.VerifyTable(dirichlet_nodes()) &&
            verifier.EndTable();
@@ -1442,17 +1282,11 @@ struct FieldOptionsBuilder {
   typedef FieldOptions Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_calculate_gradients(bool calculate_gradients) {
-    fbb_.AddElement<uint8_t>(FieldOptions::VT_CALCULATE_GRADIENTS, static_cast<uint8_t>(calculate_gradients));
-  }
-  void add_track_internalized_substrates_in_each_agent(bool track_internalized_substrates_in_each_agent) {
-    fbb_.AddElement<uint8_t>(FieldOptions::VT_TRACK_INTERNALIZED_SUBSTRATES_IN_EACH_AGENT, static_cast<uint8_t>(track_internalized_substrates_in_each_agent));
+  void add_track_internalized_substrates(bool track_internalized_substrates) {
+    fbb_.AddElement<uint8_t>(FieldOptions::VT_TRACK_INTERNALIZED_SUBSTRATES, static_cast<uint8_t>(track_internalized_substrates));
   }
   void add_initial_condition(::flatbuffers::Offset<physicell_api::ExternalInput> initial_condition) {
     fbb_.AddOffset(FieldOptions::VT_INITIAL_CONDITION, initial_condition);
-  }
-  void add_legacy_dirichlet_nodes(::flatbuffers::Offset<physicell_api::YamlValue> legacy_dirichlet_nodes) {
-    fbb_.AddOffset(FieldOptions::VT_LEGACY_DIRICHLET_NODES, legacy_dirichlet_nodes);
   }
   void add_dirichlet_nodes(::flatbuffers::Offset<physicell_api::ExternalInput> dirichlet_nodes) {
     fbb_.AddOffset(FieldOptions::VT_DIRICHLET_NODES, dirichlet_nodes);
@@ -1470,17 +1304,13 @@ struct FieldOptionsBuilder {
 
 inline ::flatbuffers::Offset<FieldOptions> CreateFieldOptions(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<bool> calculate_gradients = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> track_internalized_substrates_in_each_agent = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> track_internalized_substrates = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<physicell_api::ExternalInput> initial_condition = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> legacy_dirichlet_nodes = 0,
     ::flatbuffers::Offset<physicell_api::ExternalInput> dirichlet_nodes = 0) {
   FieldOptionsBuilder builder_(_fbb);
   builder_.add_dirichlet_nodes(dirichlet_nodes);
-  builder_.add_legacy_dirichlet_nodes(legacy_dirichlet_nodes);
   builder_.add_initial_condition(initial_condition);
-  if(track_internalized_substrates_in_each_agent) { builder_.add_track_internalized_substrates_in_each_agent(*track_internalized_substrates_in_each_agent); }
-  if(calculate_gradients) { builder_.add_calculate_gradients(*calculate_gradients); }
+  if(track_internalized_substrates) { builder_.add_track_internalized_substrates(*track_internalized_substrates); }
   return builder_.Finish();
 }
 
@@ -1489,12 +1319,10 @@ struct FieldOptions::Traits {
   static auto constexpr Create = CreateFieldOptions;
   static constexpr auto name = "FieldOptions";
   static constexpr auto fully_qualified_name = "physicell_api.FieldOptions";
-  static constexpr size_t fields_number = 5;
+  static constexpr size_t fields_number = 3;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "calculate_gradients",
-    "track_internalized_substrates_in_each_agent",
+    "track_internalized_substrates",
     "initial_condition",
-    "legacy_dirichlet_nodes",
     "dirichlet_nodes"
   };
   template<size_t Index>
@@ -1506,7 +1334,6 @@ struct FieldOptions::Traits {
 struct ExternalInputT : public ::flatbuffers::NativeTable {
   typedef ExternalInput TableType;
   std::string type{};
-  std::string folder{};
   std::string filename{};
   ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
 };
@@ -1517,15 +1344,11 @@ struct ExternalInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_TYPE = 4,
-    VT_FOLDER = 6,
-    VT_FILENAME = 8,
-    VT_ENABLED = 10
+    VT_FILENAME = 6,
+    VT_ENABLED = 8
   };
   const ::flatbuffers::String *type() const {
     return GetPointer<const ::flatbuffers::String *>(VT_TYPE);
-  }
-  const ::flatbuffers::String *folder() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_FOLDER);
   }
   const ::flatbuffers::String *filename() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FILENAME);
@@ -1536,9 +1359,8 @@ struct ExternalInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return type();
-    else if constexpr (Index == 1) return folder();
-    else if constexpr (Index == 2) return filename();
-    else if constexpr (Index == 3) return enabled();
+    else if constexpr (Index == 1) return filename();
+    else if constexpr (Index == 2) return enabled();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1546,8 +1368,6 @@ struct ExternalInput FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     return VerifyTableStart(verifier) &&
            VerifyOffset(verifier, VT_TYPE) &&
            verifier.VerifyString(type()) &&
-           VerifyOffset(verifier, VT_FOLDER) &&
-           verifier.VerifyString(folder()) &&
            VerifyOffset(verifier, VT_FILENAME) &&
            verifier.VerifyString(filename()) &&
            VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
@@ -1564,9 +1384,6 @@ struct ExternalInputBuilder {
   ::flatbuffers::uoffset_t start_;
   void add_type(::flatbuffers::Offset<::flatbuffers::String> type) {
     fbb_.AddOffset(ExternalInput::VT_TYPE, type);
-  }
-  void add_folder(::flatbuffers::Offset<::flatbuffers::String> folder) {
-    fbb_.AddOffset(ExternalInput::VT_FOLDER, folder);
   }
   void add_filename(::flatbuffers::Offset<::flatbuffers::String> filename) {
     fbb_.AddOffset(ExternalInput::VT_FILENAME, filename);
@@ -1588,12 +1405,10 @@ struct ExternalInputBuilder {
 inline ::flatbuffers::Offset<ExternalInput> CreateExternalInput(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> type = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> folder = 0,
     ::flatbuffers::Offset<::flatbuffers::String> filename = 0,
     ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt) {
   ExternalInputBuilder builder_(_fbb);
   builder_.add_filename(filename);
-  builder_.add_folder(folder);
   builder_.add_type(type);
   if(enabled) { builder_.add_enabled(*enabled); }
   return builder_.Finish();
@@ -1604,10 +1419,9 @@ struct ExternalInput::Traits {
   static auto constexpr Create = CreateExternalInput;
   static constexpr auto name = "ExternalInput";
   static constexpr auto fully_qualified_name = "physicell_api.ExternalInput";
-  static constexpr size_t fields_number = 4;
+  static constexpr size_t fields_number = 3;
   static constexpr std::array<const char *, fields_number> field_names = {
     "type",
-    "folder",
     "filename",
     "enabled"
   };
@@ -1618,16 +1432,13 @@ struct ExternalInput::Traits {
 inline ::flatbuffers::Offset<ExternalInput> CreateExternalInputDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *type = nullptr,
-    const char *folder = nullptr,
     const char *filename = nullptr,
     ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt) {
   auto type__ = type ? _fbb.CreateString(type) : 0;
-  auto folder__ = folder ? _fbb.CreateString(folder) : 0;
   auto filename__ = filename ? _fbb.CreateString(filename) : 0;
   return physicell_api::CreateExternalInput(
       _fbb,
       type__,
-      folder__,
       filename__,
       enabled);
 }
@@ -1913,21 +1724,27 @@ inline ::flatbuffers::Offset<BoundaryEvent> CreateBoundaryEventDirect(
 
 struct RulesetT : public ::flatbuffers::NativeTable {
   typedef Ruleset TableType;
-  ::flatbuffers::Optional<double> version = ::flatbuffers::nullopt;
-  std::string protocol{};
-  std::string format{};
-  std::string folder{};
+  ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
+  std::vector<std::unique_ptr<physicell_api::RuleT>> rows{};
   std::string filename{};
   std::string csv_data{};
-  ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
+  std::string protocol{};
+  ::flatbuffers::Optional<double> version = ::flatbuffers::nullopt;
+  std::string format{};
+  RulesetT() = default;
+  RulesetT(const RulesetT &o);
+  RulesetT(RulesetT&&) FLATBUFFERS_NOEXCEPT = default;
+  RulesetT &operator=(RulesetT o) FLATBUFFERS_NOEXCEPT;
+  bool rows_present = false;
+  bool has_rows() const { return rows_present || !rows.empty(); }
+  bool filename_present = false;
+  bool has_filename() const { return filename_present || !filename.empty(); }
+  bool csv_data_present = false;
+  bool has_csv_data() const { return csv_data_present || !csv_data.empty(); }
   bool protocol_present = false;
   bool has_protocol() const { return protocol_present || !protocol.empty(); }
   bool format_present = false;
   bool has_format() const { return format_present || !format.empty(); }
-  bool folder_present = false;
-  bool has_folder() const { return folder_present || !folder.empty(); }
-  bool csv_data_present = false;
-  bool has_csv_data() const { return csv_data_present || !csv_data.empty(); }
 };
 
 struct Ruleset FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1935,25 +1752,19 @@ struct Ruleset FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef RulesetBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_VERSION = 4,
-    VT_PROTOCOL = 6,
-    VT_FORMAT = 8,
-    VT_FOLDER = 10,
-    VT_FILENAME = 12,
-    VT_CSV_DATA = 14,
-    VT_ENABLED = 16
+    VT_ENABLED = 4,
+    VT_ROWS = 6,
+    VT_FILENAME = 8,
+    VT_CSV_DATA = 10,
+    VT_PROTOCOL = 12,
+    VT_VERSION = 14,
+    VT_FORMAT = 16
   };
-  ::flatbuffers::Optional<double> version() const {
-    return GetOptional<double, double>(VT_VERSION);
+  ::flatbuffers::Optional<bool> enabled() const {
+    return GetOptional<uint8_t, bool>(VT_ENABLED);
   }
-  const ::flatbuffers::String *protocol() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_PROTOCOL);
-  }
-  const ::flatbuffers::String *format() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_FORMAT);
-  }
-  const ::flatbuffers::String *folder() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_FOLDER);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>> *rows() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>> *>(VT_ROWS);
   }
   const ::flatbuffers::String *filename() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FILENAME);
@@ -1961,35 +1772,42 @@ struct Ruleset FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *csv_data() const {
     return GetPointer<const ::flatbuffers::String *>(VT_CSV_DATA);
   }
-  ::flatbuffers::Optional<bool> enabled() const {
-    return GetOptional<uint8_t, bool>(VT_ENABLED);
+  const ::flatbuffers::String *protocol() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_PROTOCOL);
+  }
+  ::flatbuffers::Optional<double> version() const {
+    return GetOptional<double, double>(VT_VERSION);
+  }
+  const ::flatbuffers::String *format() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_FORMAT);
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return version();
-    else if constexpr (Index == 1) return protocol();
-    else if constexpr (Index == 2) return format();
-    else if constexpr (Index == 3) return folder();
-    else if constexpr (Index == 4) return filename();
-    else if constexpr (Index == 5) return csv_data();
-    else if constexpr (Index == 6) return enabled();
+         if constexpr (Index == 0) return enabled();
+    else if constexpr (Index == 1) return rows();
+    else if constexpr (Index == 2) return filename();
+    else if constexpr (Index == 3) return csv_data();
+    else if constexpr (Index == 4) return protocol();
+    else if constexpr (Index == 5) return version();
+    else if constexpr (Index == 6) return format();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<double>(verifier, VT_VERSION, 8) &&
-           VerifyOffset(verifier, VT_PROTOCOL) &&
-           verifier.VerifyString(protocol()) &&
-           VerifyOffset(verifier, VT_FORMAT) &&
-           verifier.VerifyString(format()) &&
-           VerifyOffset(verifier, VT_FOLDER) &&
-           verifier.VerifyString(folder()) &&
+           VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
+           VerifyOffset(verifier, VT_ROWS) &&
+           verifier.VerifyVector(rows()) &&
+           verifier.VerifyVectorOfTables(rows()) &&
            VerifyOffset(verifier, VT_FILENAME) &&
            verifier.VerifyString(filename()) &&
            VerifyOffset(verifier, VT_CSV_DATA) &&
            verifier.VerifyString(csv_data()) &&
-           VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
+           VerifyOffset(verifier, VT_PROTOCOL) &&
+           verifier.VerifyString(protocol()) &&
+           VerifyField<double>(verifier, VT_VERSION, 8) &&
+           VerifyOffset(verifier, VT_FORMAT) &&
+           verifier.VerifyString(format()) &&
            verifier.EndTable();
   }
   RulesetT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2001,17 +1819,11 @@ struct RulesetBuilder {
   typedef Ruleset Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_version(double version) {
-    fbb_.AddElement<double>(Ruleset::VT_VERSION, version);
+  void add_enabled(bool enabled) {
+    fbb_.AddElement<uint8_t>(Ruleset::VT_ENABLED, static_cast<uint8_t>(enabled));
   }
-  void add_protocol(::flatbuffers::Offset<::flatbuffers::String> protocol) {
-    fbb_.AddOffset(Ruleset::VT_PROTOCOL, protocol);
-  }
-  void add_format(::flatbuffers::Offset<::flatbuffers::String> format) {
-    fbb_.AddOffset(Ruleset::VT_FORMAT, format);
-  }
-  void add_folder(::flatbuffers::Offset<::flatbuffers::String> folder) {
-    fbb_.AddOffset(Ruleset::VT_FOLDER, folder);
+  void add_rows(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>>> rows) {
+    fbb_.AddOffset(Ruleset::VT_ROWS, rows);
   }
   void add_filename(::flatbuffers::Offset<::flatbuffers::String> filename) {
     fbb_.AddOffset(Ruleset::VT_FILENAME, filename);
@@ -2019,8 +1831,14 @@ struct RulesetBuilder {
   void add_csv_data(::flatbuffers::Offset<::flatbuffers::String> csv_data) {
     fbb_.AddOffset(Ruleset::VT_CSV_DATA, csv_data);
   }
-  void add_enabled(bool enabled) {
-    fbb_.AddElement<uint8_t>(Ruleset::VT_ENABLED, static_cast<uint8_t>(enabled));
+  void add_protocol(::flatbuffers::Offset<::flatbuffers::String> protocol) {
+    fbb_.AddOffset(Ruleset::VT_PROTOCOL, protocol);
+  }
+  void add_version(double version) {
+    fbb_.AddElement<double>(Ruleset::VT_VERSION, version);
+  }
+  void add_format(::flatbuffers::Offset<::flatbuffers::String> format) {
+    fbb_.AddOffset(Ruleset::VT_FORMAT, format);
   }
   explicit RulesetBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -2035,20 +1853,20 @@ struct RulesetBuilder {
 
 inline ::flatbuffers::Offset<Ruleset> CreateRuleset(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> version = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::String> protocol = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> format = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> folder = 0,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>>> rows = 0,
     ::flatbuffers::Offset<::flatbuffers::String> filename = 0,
     ::flatbuffers::Offset<::flatbuffers::String> csv_data = 0,
-    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt) {
+    ::flatbuffers::Offset<::flatbuffers::String> protocol = 0,
+    ::flatbuffers::Optional<double> version = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::String> format = 0) {
   RulesetBuilder builder_(_fbb);
   if(version) { builder_.add_version(*version); }
-  builder_.add_csv_data(csv_data);
-  builder_.add_filename(filename);
-  builder_.add_folder(folder);
   builder_.add_format(format);
   builder_.add_protocol(protocol);
+  builder_.add_csv_data(csv_data);
+  builder_.add_filename(filename);
+  builder_.add_rows(rows);
   if(enabled) { builder_.add_enabled(*enabled); }
   return builder_.Finish();
 }
@@ -2060,13 +1878,13 @@ struct Ruleset::Traits {
   static constexpr auto fully_qualified_name = "physicell_api.Ruleset";
   static constexpr size_t fields_number = 7;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "version",
-    "protocol",
-    "format",
-    "folder",
+    "enabled",
+    "rows",
     "filename",
     "csv_data",
-    "enabled"
+    "protocol",
+    "version",
+    "format"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -2074,160 +1892,666 @@ struct Ruleset::Traits {
 
 inline ::flatbuffers::Offset<Ruleset> CreateRulesetDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> version = ::flatbuffers::nullopt,
-    const char *protocol = nullptr,
-    const char *format = nullptr,
-    const char *folder = nullptr,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
+    const std::vector<::flatbuffers::Offset<physicell_api::Rule>> *rows = nullptr,
     const char *filename = nullptr,
     const char *csv_data = nullptr,
-    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt) {
-  auto protocol__ = protocol ? _fbb.CreateString(protocol) : 0;
-  auto format__ = format ? _fbb.CreateString(format) : 0;
-  auto folder__ = folder ? _fbb.CreateString(folder) : 0;
+    const char *protocol = nullptr,
+    ::flatbuffers::Optional<double> version = ::flatbuffers::nullopt,
+    const char *format = nullptr) {
+  auto rows__ = rows ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Rule>>(*rows) : 0;
   auto filename__ = filename ? _fbb.CreateString(filename) : 0;
   auto csv_data__ = csv_data ? _fbb.CreateString(csv_data) : 0;
+  auto protocol__ = protocol ? _fbb.CreateString(protocol) : 0;
+  auto format__ = format ? _fbb.CreateString(format) : 0;
   return physicell_api::CreateRuleset(
       _fbb,
-      version,
-      protocol__,
-      format__,
-      folder__,
+      enabled,
+      rows__,
       filename__,
       csv_data__,
-      enabled);
+      protocol__,
+      version,
+      format__);
 }
 
 ::flatbuffers::Offset<Ruleset> CreateRuleset(::flatbuffers::FlatBufferBuilder &_fbb, const RulesetT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct UserParameterT : public ::flatbuffers::NativeTable {
-  typedef UserParameter TableType;
-  std::string type{};
-  std::string units{};
-  std::string value{};
+struct RuleT : public ::flatbuffers::NativeTable {
+  typedef Rule TableType;
+  std::string cell{};
+  std::unique_ptr<physicell_api::SignalT> signal{};
+  std::string response{};
+  std::unique_ptr<physicell_api::BehaviorT> behavior{};
+  ::flatbuffers::Optional<double> limit = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> half_max = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> hill = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> apply_to_dead = ::flatbuffers::nullopt;
+  RuleT() = default;
+  RuleT(const RuleT &o);
+  RuleT(RuleT&&) FLATBUFFERS_NOEXCEPT = default;
+  RuleT &operator=(RuleT o) FLATBUFFERS_NOEXCEPT;
 };
 
-struct UserParameter FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef UserParameterT NativeTableType;
-  typedef UserParameterBuilder Builder;
+struct Rule FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RuleT NativeTableType;
+  typedef RuleBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_TYPE = 4,
-    VT_UNITS = 6,
-    VT_VALUE = 8
+    VT_CELL = 4,
+    VT_SIGNAL = 6,
+    VT_RESPONSE = 8,
+    VT_BEHAVIOR = 10,
+    VT_LIMIT = 12,
+    VT_HALF_MAX = 14,
+    VT_HILL = 16,
+    VT_APPLY_TO_DEAD = 18
   };
-  const ::flatbuffers::String *type() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_TYPE);
+  const ::flatbuffers::String *cell() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CELL);
   }
-  const ::flatbuffers::String *units() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_UNITS);
+  const physicell_api::Signal *signal() const {
+    return GetPointer<const physicell_api::Signal *>(VT_SIGNAL);
   }
-  const ::flatbuffers::String *value() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_VALUE);
+  const ::flatbuffers::String *response() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_RESPONSE);
+  }
+  const physicell_api::Behavior *behavior() const {
+    return GetPointer<const physicell_api::Behavior *>(VT_BEHAVIOR);
+  }
+  ::flatbuffers::Optional<double> limit() const {
+    return GetOptional<double, double>(VT_LIMIT);
+  }
+  ::flatbuffers::Optional<double> half_max() const {
+    return GetOptional<double, double>(VT_HALF_MAX);
+  }
+  ::flatbuffers::Optional<double> hill() const {
+    return GetOptional<double, double>(VT_HILL);
+  }
+  ::flatbuffers::Optional<bool> apply_to_dead() const {
+    return GetOptional<uint8_t, bool>(VT_APPLY_TO_DEAD);
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return type();
-    else if constexpr (Index == 1) return units();
-    else if constexpr (Index == 2) return value();
+         if constexpr (Index == 0) return cell();
+    else if constexpr (Index == 1) return signal();
+    else if constexpr (Index == 2) return response();
+    else if constexpr (Index == 3) return behavior();
+    else if constexpr (Index == 4) return limit();
+    else if constexpr (Index == 5) return half_max();
+    else if constexpr (Index == 6) return hill();
+    else if constexpr (Index == 7) return apply_to_dead();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_TYPE) &&
-           verifier.VerifyString(type()) &&
-           VerifyOffset(verifier, VT_UNITS) &&
-           verifier.VerifyString(units()) &&
-           VerifyOffset(verifier, VT_VALUE) &&
-           verifier.VerifyString(value()) &&
+           VerifyOffset(verifier, VT_CELL) &&
+           verifier.VerifyString(cell()) &&
+           VerifyOffset(verifier, VT_SIGNAL) &&
+           verifier.VerifyTable(signal()) &&
+           VerifyOffset(verifier, VT_RESPONSE) &&
+           verifier.VerifyString(response()) &&
+           VerifyOffset(verifier, VT_BEHAVIOR) &&
+           verifier.VerifyTable(behavior()) &&
+           VerifyField<double>(verifier, VT_LIMIT, 8) &&
+           VerifyField<double>(verifier, VT_HALF_MAX, 8) &&
+           VerifyField<double>(verifier, VT_HILL, 8) &&
+           VerifyField<uint8_t>(verifier, VT_APPLY_TO_DEAD, 1) &&
            verifier.EndTable();
   }
-  UserParameterT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(UserParameterT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<UserParameter> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+  RuleT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(RuleT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Rule> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RuleT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 };
 
-struct UserParameterBuilder {
-  typedef UserParameter Table;
+struct RuleBuilder {
+  typedef Rule Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_type(::flatbuffers::Offset<::flatbuffers::String> type) {
-    fbb_.AddOffset(UserParameter::VT_TYPE, type);
+  void add_cell(::flatbuffers::Offset<::flatbuffers::String> cell) {
+    fbb_.AddOffset(Rule::VT_CELL, cell);
   }
-  void add_units(::flatbuffers::Offset<::flatbuffers::String> units) {
-    fbb_.AddOffset(UserParameter::VT_UNITS, units);
+  void add_signal(::flatbuffers::Offset<physicell_api::Signal> signal) {
+    fbb_.AddOffset(Rule::VT_SIGNAL, signal);
   }
-  void add_value(::flatbuffers::Offset<::flatbuffers::String> value) {
-    fbb_.AddOffset(UserParameter::VT_VALUE, value);
+  void add_response(::flatbuffers::Offset<::flatbuffers::String> response) {
+    fbb_.AddOffset(Rule::VT_RESPONSE, response);
   }
-  explicit UserParameterBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+  void add_behavior(::flatbuffers::Offset<physicell_api::Behavior> behavior) {
+    fbb_.AddOffset(Rule::VT_BEHAVIOR, behavior);
+  }
+  void add_limit(double limit) {
+    fbb_.AddElement<double>(Rule::VT_LIMIT, limit);
+  }
+  void add_half_max(double half_max) {
+    fbb_.AddElement<double>(Rule::VT_HALF_MAX, half_max);
+  }
+  void add_hill(double hill) {
+    fbb_.AddElement<double>(Rule::VT_HILL, hill);
+  }
+  void add_apply_to_dead(bool apply_to_dead) {
+    fbb_.AddElement<uint8_t>(Rule::VT_APPLY_TO_DEAD, static_cast<uint8_t>(apply_to_dead));
+  }
+  explicit RuleBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
   }
-  ::flatbuffers::Offset<UserParameter> Finish() {
+  ::flatbuffers::Offset<Rule> Finish() {
     const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<UserParameter>(end);
+    auto o = ::flatbuffers::Offset<Rule>(end);
     return o;
   }
 };
 
-inline ::flatbuffers::Offset<UserParameter> CreateUserParameter(
+inline ::flatbuffers::Offset<Rule> CreateRule(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::String> type = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> units = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> value = 0) {
-  UserParameterBuilder builder_(_fbb);
-  builder_.add_value(value);
-  builder_.add_units(units);
-  builder_.add_type(type);
+    ::flatbuffers::Offset<::flatbuffers::String> cell = 0,
+    ::flatbuffers::Offset<physicell_api::Signal> signal = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> response = 0,
+    ::flatbuffers::Offset<physicell_api::Behavior> behavior = 0,
+    ::flatbuffers::Optional<double> limit = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_max = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> hill = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> apply_to_dead = ::flatbuffers::nullopt) {
+  RuleBuilder builder_(_fbb);
+  if(hill) { builder_.add_hill(*hill); }
+  if(half_max) { builder_.add_half_max(*half_max); }
+  if(limit) { builder_.add_limit(*limit); }
+  builder_.add_behavior(behavior);
+  builder_.add_response(response);
+  builder_.add_signal(signal);
+  builder_.add_cell(cell);
+  if(apply_to_dead) { builder_.add_apply_to_dead(*apply_to_dead); }
   return builder_.Finish();
 }
 
-struct UserParameter::Traits {
-  using type = UserParameter;
-  static auto constexpr Create = CreateUserParameter;
-  static constexpr auto name = "UserParameter";
-  static constexpr auto fully_qualified_name = "physicell_api.UserParameter";
-  static constexpr size_t fields_number = 3;
+struct Rule::Traits {
+  using type = Rule;
+  static auto constexpr Create = CreateRule;
+  static constexpr auto name = "Rule";
+  static constexpr auto fully_qualified_name = "physicell_api.Rule";
+  static constexpr size_t fields_number = 8;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "type",
-    "units",
-    "value"
+    "cell",
+    "signal",
+    "response",
+    "behavior",
+    "limit",
+    "half_max",
+    "hill",
+    "apply_to_dead"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
-inline ::flatbuffers::Offset<UserParameter> CreateUserParameterDirect(
+inline ::flatbuffers::Offset<Rule> CreateRuleDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    const char *type = nullptr,
-    const char *units = nullptr,
-    const char *value = nullptr) {
-  auto type__ = type ? _fbb.CreateString(type) : 0;
-  auto units__ = units ? _fbb.CreateString(units) : 0;
-  auto value__ = value ? _fbb.CreateString(value) : 0;
-  return physicell_api::CreateUserParameter(
+    const char *cell = nullptr,
+    ::flatbuffers::Offset<physicell_api::Signal> signal = 0,
+    const char *response = nullptr,
+    ::flatbuffers::Offset<physicell_api::Behavior> behavior = 0,
+    ::flatbuffers::Optional<double> limit = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> half_max = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> hill = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> apply_to_dead = ::flatbuffers::nullopt) {
+  auto cell__ = cell ? _fbb.CreateString(cell) : 0;
+  auto response__ = response ? _fbb.CreateString(response) : 0;
+  return physicell_api::CreateRule(
       _fbb,
-      type__,
-      units__,
-      value__);
+      cell__,
+      signal,
+      response__,
+      behavior,
+      limit,
+      half_max,
+      hill,
+      apply_to_dead);
 }
 
-::flatbuffers::Offset<UserParameter> CreateUserParameter(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+::flatbuffers::Offset<Rule> CreateRule(::flatbuffers::FlatBufferBuilder &_fbb, const RuleT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct UserParameterEntryT : public ::flatbuffers::NativeTable {
-  typedef UserParameterEntry TableType;
-  std::string key{};
-  std::unique_ptr<physicell_api::UserParameterT> value{};
-  UserParameterEntryT() = default;
-  UserParameterEntryT(const UserParameterEntryT &o);
-  UserParameterEntryT(UserParameterEntryT&&) FLATBUFFERS_NOEXCEPT = default;
-  UserParameterEntryT &operator=(UserParameterEntryT o) FLATBUFFERS_NOEXCEPT;
+struct SignalT : public ::flatbuffers::NativeTable {
+  typedef Signal TableType;
+  std::string kind{};
+  std::string substrate{};
+  std::string cell{};
+  std::string custom{};
 };
 
-struct UserParameterEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef UserParameterEntryT NativeTableType;
-  typedef UserParameterEntryBuilder Builder;
+struct Signal FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef SignalT NativeTableType;
+  typedef SignalBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_KIND = 4,
+    VT_SUBSTRATE = 6,
+    VT_CELL = 8,
+    VT_CUSTOM = 10
+  };
+  const ::flatbuffers::String *kind() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_KIND);
+  }
+  const ::flatbuffers::String *substrate() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SUBSTRATE);
+  }
+  const ::flatbuffers::String *cell() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CELL);
+  }
+  const ::flatbuffers::String *custom() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CUSTOM);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return kind();
+    else if constexpr (Index == 1) return substrate();
+    else if constexpr (Index == 2) return cell();
+    else if constexpr (Index == 3) return custom();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_KIND) &&
+           verifier.VerifyString(kind()) &&
+           VerifyOffset(verifier, VT_SUBSTRATE) &&
+           verifier.VerifyString(substrate()) &&
+           VerifyOffset(verifier, VT_CELL) &&
+           verifier.VerifyString(cell()) &&
+           VerifyOffset(verifier, VT_CUSTOM) &&
+           verifier.VerifyString(custom()) &&
+           verifier.EndTable();
+  }
+  SignalT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(SignalT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Signal> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SignalT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct SignalBuilder {
+  typedef Signal Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_kind(::flatbuffers::Offset<::flatbuffers::String> kind) {
+    fbb_.AddOffset(Signal::VT_KIND, kind);
+  }
+  void add_substrate(::flatbuffers::Offset<::flatbuffers::String> substrate) {
+    fbb_.AddOffset(Signal::VT_SUBSTRATE, substrate);
+  }
+  void add_cell(::flatbuffers::Offset<::flatbuffers::String> cell) {
+    fbb_.AddOffset(Signal::VT_CELL, cell);
+  }
+  void add_custom(::flatbuffers::Offset<::flatbuffers::String> custom) {
+    fbb_.AddOffset(Signal::VT_CUSTOM, custom);
+  }
+  explicit SignalBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Signal> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Signal>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Signal> CreateSignal(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> kind = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> substrate = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> cell = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> custom = 0) {
+  SignalBuilder builder_(_fbb);
+  builder_.add_custom(custom);
+  builder_.add_cell(cell);
+  builder_.add_substrate(substrate);
+  builder_.add_kind(kind);
+  return builder_.Finish();
+}
+
+struct Signal::Traits {
+  using type = Signal;
+  static auto constexpr Create = CreateSignal;
+  static constexpr auto name = "Signal";
+  static constexpr auto fully_qualified_name = "physicell_api.Signal";
+  static constexpr size_t fields_number = 4;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "kind",
+    "substrate",
+    "cell",
+    "custom"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<Signal> CreateSignalDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *kind = nullptr,
+    const char *substrate = nullptr,
+    const char *cell = nullptr,
+    const char *custom = nullptr) {
+  auto kind__ = kind ? _fbb.CreateString(kind) : 0;
+  auto substrate__ = substrate ? _fbb.CreateString(substrate) : 0;
+  auto cell__ = cell ? _fbb.CreateString(cell) : 0;
+  auto custom__ = custom ? _fbb.CreateString(custom) : 0;
+  return physicell_api::CreateSignal(
+      _fbb,
+      kind__,
+      substrate__,
+      cell__,
+      custom__);
+}
+
+::flatbuffers::Offset<Signal> CreateSignal(::flatbuffers::FlatBufferBuilder &_fbb, const SignalT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct BehaviorT : public ::flatbuffers::NativeTable {
+  typedef Behavior TableType;
+  std::string kind{};
+  std::string substrate{};
+  std::string cell{};
+  std::string custom{};
+  ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt;
+};
+
+struct Behavior FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef BehaviorT NativeTableType;
+  typedef BehaviorBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_KIND = 4,
+    VT_SUBSTRATE = 6,
+    VT_CELL = 8,
+    VT_CUSTOM = 10,
+    VT_PHASE = 12
+  };
+  const ::flatbuffers::String *kind() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_KIND);
+  }
+  const ::flatbuffers::String *substrate() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SUBSTRATE);
+  }
+  const ::flatbuffers::String *cell() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CELL);
+  }
+  const ::flatbuffers::String *custom() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CUSTOM);
+  }
+  ::flatbuffers::Optional<int64_t> phase() const {
+    return GetOptional<int64_t, int64_t>(VT_PHASE);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return kind();
+    else if constexpr (Index == 1) return substrate();
+    else if constexpr (Index == 2) return cell();
+    else if constexpr (Index == 3) return custom();
+    else if constexpr (Index == 4) return phase();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_KIND) &&
+           verifier.VerifyString(kind()) &&
+           VerifyOffset(verifier, VT_SUBSTRATE) &&
+           verifier.VerifyString(substrate()) &&
+           VerifyOffset(verifier, VT_CELL) &&
+           verifier.VerifyString(cell()) &&
+           VerifyOffset(verifier, VT_CUSTOM) &&
+           verifier.VerifyString(custom()) &&
+           VerifyField<int64_t>(verifier, VT_PHASE, 8) &&
+           verifier.EndTable();
+  }
+  BehaviorT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(BehaviorT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Behavior> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const BehaviorT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct BehaviorBuilder {
+  typedef Behavior Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_kind(::flatbuffers::Offset<::flatbuffers::String> kind) {
+    fbb_.AddOffset(Behavior::VT_KIND, kind);
+  }
+  void add_substrate(::flatbuffers::Offset<::flatbuffers::String> substrate) {
+    fbb_.AddOffset(Behavior::VT_SUBSTRATE, substrate);
+  }
+  void add_cell(::flatbuffers::Offset<::flatbuffers::String> cell) {
+    fbb_.AddOffset(Behavior::VT_CELL, cell);
+  }
+  void add_custom(::flatbuffers::Offset<::flatbuffers::String> custom) {
+    fbb_.AddOffset(Behavior::VT_CUSTOM, custom);
+  }
+  void add_phase(int64_t phase) {
+    fbb_.AddElement<int64_t>(Behavior::VT_PHASE, phase);
+  }
+  explicit BehaviorBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Behavior> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Behavior>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Behavior> CreateBehavior(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> kind = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> substrate = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> cell = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> custom = 0,
+    ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt) {
+  BehaviorBuilder builder_(_fbb);
+  if(phase) { builder_.add_phase(*phase); }
+  builder_.add_custom(custom);
+  builder_.add_cell(cell);
+  builder_.add_substrate(substrate);
+  builder_.add_kind(kind);
+  return builder_.Finish();
+}
+
+struct Behavior::Traits {
+  using type = Behavior;
+  static auto constexpr Create = CreateBehavior;
+  static constexpr auto name = "Behavior";
+  static constexpr auto fully_qualified_name = "physicell_api.Behavior";
+  static constexpr size_t fields_number = 5;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "kind",
+    "substrate",
+    "cell",
+    "custom",
+    "phase"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<Behavior> CreateBehaviorDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *kind = nullptr,
+    const char *substrate = nullptr,
+    const char *cell = nullptr,
+    const char *custom = nullptr,
+    ::flatbuffers::Optional<int64_t> phase = ::flatbuffers::nullopt) {
+  auto kind__ = kind ? _fbb.CreateString(kind) : 0;
+  auto substrate__ = substrate ? _fbb.CreateString(substrate) : 0;
+  auto cell__ = cell ? _fbb.CreateString(cell) : 0;
+  auto custom__ = custom ? _fbb.CreateString(custom) : 0;
+  return physicell_api::CreateBehavior(
+      _fbb,
+      kind__,
+      substrate__,
+      cell__,
+      custom__,
+      phase);
+}
+
+::flatbuffers::Offset<Behavior> CreateBehavior(::flatbuffers::FlatBufferBuilder &_fbb, const BehaviorT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ParameterT : public ::flatbuffers::NativeTable {
+  typedef Parameter TableType;
+  ::flatbuffers::Optional<int64_t> integer = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> number = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> flag = ::flatbuffers::nullopt;
+  std::string text{};
+  std::string units{};
+  bool text_present = false;
+  bool has_text() const { return text_present || !text.empty(); }
+};
+
+struct Parameter FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ParameterT NativeTableType;
+  typedef ParameterBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_INTEGER = 4,
+    VT_NUMBER = 6,
+    VT_FLAG = 8,
+    VT_TEXT = 10,
+    VT_UNITS = 12
+  };
+  ::flatbuffers::Optional<int64_t> integer() const {
+    return GetOptional<int64_t, int64_t>(VT_INTEGER);
+  }
+  ::flatbuffers::Optional<double> number() const {
+    return GetOptional<double, double>(VT_NUMBER);
+  }
+  ::flatbuffers::Optional<bool> flag() const {
+    return GetOptional<uint8_t, bool>(VT_FLAG);
+  }
+  const ::flatbuffers::String *text() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_TEXT);
+  }
+  const ::flatbuffers::String *units() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_UNITS);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return integer();
+    else if constexpr (Index == 1) return number();
+    else if constexpr (Index == 2) return flag();
+    else if constexpr (Index == 3) return text();
+    else if constexpr (Index == 4) return units();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int64_t>(verifier, VT_INTEGER, 8) &&
+           VerifyField<double>(verifier, VT_NUMBER, 8) &&
+           VerifyField<uint8_t>(verifier, VT_FLAG, 1) &&
+           VerifyOffset(verifier, VT_TEXT) &&
+           verifier.VerifyString(text()) &&
+           VerifyOffset(verifier, VT_UNITS) &&
+           verifier.VerifyString(units()) &&
+           verifier.EndTable();
+  }
+  ParameterT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ParameterT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Parameter> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ParameterBuilder {
+  typedef Parameter Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_integer(int64_t integer) {
+    fbb_.AddElement<int64_t>(Parameter::VT_INTEGER, integer);
+  }
+  void add_number(double number) {
+    fbb_.AddElement<double>(Parameter::VT_NUMBER, number);
+  }
+  void add_flag(bool flag) {
+    fbb_.AddElement<uint8_t>(Parameter::VT_FLAG, static_cast<uint8_t>(flag));
+  }
+  void add_text(::flatbuffers::Offset<::flatbuffers::String> text) {
+    fbb_.AddOffset(Parameter::VT_TEXT, text);
+  }
+  void add_units(::flatbuffers::Offset<::flatbuffers::String> units) {
+    fbb_.AddOffset(Parameter::VT_UNITS, units);
+  }
+  explicit ParameterBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Parameter> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Parameter>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Parameter> CreateParameter(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<int64_t> integer = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> number = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> flag = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::String> text = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> units = 0) {
+  ParameterBuilder builder_(_fbb);
+  if(number) { builder_.add_number(*number); }
+  if(integer) { builder_.add_integer(*integer); }
+  builder_.add_units(units);
+  builder_.add_text(text);
+  if(flag) { builder_.add_flag(*flag); }
+  return builder_.Finish();
+}
+
+struct Parameter::Traits {
+  using type = Parameter;
+  static auto constexpr Create = CreateParameter;
+  static constexpr auto name = "Parameter";
+  static constexpr auto fully_qualified_name = "physicell_api.Parameter";
+  static constexpr size_t fields_number = 5;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "integer",
+    "number",
+    "flag",
+    "text",
+    "units"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<Parameter> CreateParameterDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<int64_t> integer = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> number = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> flag = ::flatbuffers::nullopt,
+    const char *text = nullptr,
+    const char *units = nullptr) {
+  auto text__ = text ? _fbb.CreateString(text) : 0;
+  auto units__ = units ? _fbb.CreateString(units) : 0;
+  return physicell_api::CreateParameter(
+      _fbb,
+      integer,
+      number,
+      flag,
+      text__,
+      units__);
+}
+
+::flatbuffers::Offset<Parameter> CreateParameter(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ParameterEntryT : public ::flatbuffers::NativeTable {
+  typedef ParameterEntry TableType;
+  std::string key{};
+  std::unique_ptr<physicell_api::ParameterT> value{};
+  ParameterEntryT() = default;
+  ParameterEntryT(const ParameterEntryT &o);
+  ParameterEntryT(ParameterEntryT&&) FLATBUFFERS_NOEXCEPT = default;
+  ParameterEntryT &operator=(ParameterEntryT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct ParameterEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ParameterEntryT NativeTableType;
+  typedef ParameterEntryBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_KEY = 4,
@@ -2236,8 +2560,8 @@ struct UserParameterEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   const ::flatbuffers::String *key() const {
     return GetPointer<const ::flatbuffers::String *>(VT_KEY);
   }
-  const physicell_api::UserParameter *value() const {
-    return GetPointer<const physicell_api::UserParameter *>(VT_VALUE);
+  const physicell_api::Parameter *value() const {
+    return GetPointer<const physicell_api::Parameter *>(VT_VALUE);
   }
   template<size_t Index>
   auto get_field() const {
@@ -2254,47 +2578,47 @@ struct UserParameterEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
            verifier.VerifyTable(value()) &&
            verifier.EndTable();
   }
-  UserParameterEntryT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(UserParameterEntryT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<UserParameterEntry> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterEntryT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+  ParameterEntryT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ParameterEntryT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<ParameterEntry> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterEntryT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 };
 
-struct UserParameterEntryBuilder {
-  typedef UserParameterEntry Table;
+struct ParameterEntryBuilder {
+  typedef ParameterEntry Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
   void add_key(::flatbuffers::Offset<::flatbuffers::String> key) {
-    fbb_.AddOffset(UserParameterEntry::VT_KEY, key);
+    fbb_.AddOffset(ParameterEntry::VT_KEY, key);
   }
-  void add_value(::flatbuffers::Offset<physicell_api::UserParameter> value) {
-    fbb_.AddOffset(UserParameterEntry::VT_VALUE, value);
+  void add_value(::flatbuffers::Offset<physicell_api::Parameter> value) {
+    fbb_.AddOffset(ParameterEntry::VT_VALUE, value);
   }
-  explicit UserParameterEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+  explicit ParameterEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
   }
-  ::flatbuffers::Offset<UserParameterEntry> Finish() {
+  ::flatbuffers::Offset<ParameterEntry> Finish() {
     const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<UserParameterEntry>(end);
+    auto o = ::flatbuffers::Offset<ParameterEntry>(end);
     return o;
   }
 };
 
-inline ::flatbuffers::Offset<UserParameterEntry> CreateUserParameterEntry(
+inline ::flatbuffers::Offset<ParameterEntry> CreateParameterEntry(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> key = 0,
-    ::flatbuffers::Offset<physicell_api::UserParameter> value = 0) {
-  UserParameterEntryBuilder builder_(_fbb);
+    ::flatbuffers::Offset<physicell_api::Parameter> value = 0) {
+  ParameterEntryBuilder builder_(_fbb);
   builder_.add_value(value);
   builder_.add_key(key);
   return builder_.Finish();
 }
 
-struct UserParameterEntry::Traits {
-  using type = UserParameterEntry;
-  static auto constexpr Create = CreateUserParameterEntry;
-  static constexpr auto name = "UserParameterEntry";
-  static constexpr auto fully_qualified_name = "physicell_api.UserParameterEntry";
+struct ParameterEntry::Traits {
+  using type = ParameterEntry;
+  static auto constexpr Create = CreateParameterEntry;
+  static constexpr auto name = "ParameterEntry";
+  static constexpr auto fully_qualified_name = "physicell_api.ParameterEntry";
   static constexpr size_t fields_number = 2;
   static constexpr std::array<const char *, fields_number> field_names = {
     "key",
@@ -2304,18 +2628,18 @@ struct UserParameterEntry::Traits {
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
-inline ::flatbuffers::Offset<UserParameterEntry> CreateUserParameterEntryDirect(
+inline ::flatbuffers::Offset<ParameterEntry> CreateParameterEntryDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *key = nullptr,
-    ::flatbuffers::Offset<physicell_api::UserParameter> value = 0) {
+    ::flatbuffers::Offset<physicell_api::Parameter> value = 0) {
   auto key__ = key ? _fbb.CreateString(key) : 0;
-  return physicell_api::CreateUserParameterEntry(
+  return physicell_api::CreateParameterEntry(
       _fbb,
       key__,
       value);
 }
 
-::flatbuffers::Offset<UserParameterEntry> CreateUserParameterEntry(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterEntryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+::flatbuffers::Offset<ParameterEntry> CreateParameterEntry(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterEntryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 inline DomainT *Domain::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<DomainT>();
@@ -2326,16 +2650,12 @@ inline DomainT *Domain::UnPack(const ::flatbuffers::resolver_function_t *_resolv
 inline void Domain::UnPackTo(DomainT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = x_min(); _o->x_min = _e; }
-  { auto _e = x_max(); _o->x_max = _e; }
-  { auto _e = y_min(); _o->y_min = _e; }
-  { auto _e = y_max(); _o->y_max = _e; }
-  { auto _e = z_min(); _o->z_min = _e; }
-  { auto _e = z_max(); _o->z_max = _e; }
-  { auto _e = dx(); _o->dx = _e; }
-  { auto _e = dy(); _o->dy = _e; }
-  { auto _e = dz(); _o->dz = _e; }
-  { auto _e = use_2D(); _o->use_2D = _e; }
+  { auto _e = x(); if (_e) { _o->x.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->x[_i] = _e->Get(_i); } } else { _o->x.resize(0); } }
+  { auto _e = y(); if (_e) { _o->y.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->y[_i] = _e->Get(_i); } } else { _o->y.resize(0); } }
+  _o->z_present = z() != nullptr;
+  { auto _e = z(); if (_e) { _o->z.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->z[_i] = _e->Get(_i); } } else { _o->z.resize(0); } }
+  { auto _e = spacing(); _o->spacing = _e; }
+  { auto _e = thickness(); _o->thickness = _e; }
 }
 
 inline ::flatbuffers::Offset<Domain> CreateDomain(::flatbuffers::FlatBufferBuilder &_fbb, const DomainT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2346,28 +2666,18 @@ inline ::flatbuffers::Offset<Domain> Domain::Pack(::flatbuffers::FlatBufferBuild
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const DomainT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _x_min = _o->x_min;
-  auto _x_max = _o->x_max;
-  auto _y_min = _o->y_min;
-  auto _y_max = _o->y_max;
-  auto _z_min = _o->z_min;
-  auto _z_max = _o->z_max;
-  auto _dx = _o->dx;
-  auto _dy = _o->dy;
-  auto _dz = _o->dz;
-  auto _use_2D = _o->use_2D;
+  auto _x = _o->x.size() ? _fbb.CreateVector(_o->x) : 0;
+  auto _y = _o->y.size() ? _fbb.CreateVector(_o->y) : 0;
+  auto _z = _o->has_z() ? _fbb.CreateVector(_o->z) : 0;
+  auto _spacing = _o->spacing;
+  auto _thickness = _o->thickness;
   return physicell_api::CreateDomain(
       _fbb,
-      _x_min,
-      _x_max,
-      _y_min,
-      _y_max,
-      _z_min,
-      _z_max,
-      _dx,
-      _dy,
-      _dz,
-      _use_2D);
+      _x,
+      _y,
+      _z,
+      _spacing,
+      _thickness);
 }
 
 inline OverallT *Overall::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -2383,7 +2693,9 @@ inline void Overall::UnPackTo(OverallT *_o, const ::flatbuffers::resolver_functi
   { auto _e = dt_diffusion(); _o->dt_diffusion = _e; }
   { auto _e = dt_mechanics(); _o->dt_mechanics = _e; }
   { auto _e = dt_phenotype(); _o->dt_phenotype = _e; }
+  _o->time_units_present = time_units() != nullptr;
   { auto _e = time_units(); if (_e) _o->time_units = _e->str(); }
+  _o->space_units_present = space_units() != nullptr;
   { auto _e = space_units(); if (_e) _o->space_units = _e->str(); }
 }
 
@@ -2399,8 +2711,8 @@ inline ::flatbuffers::Offset<Overall> Overall::Pack(::flatbuffers::FlatBufferBui
   auto _dt_diffusion = _o->dt_diffusion;
   auto _dt_mechanics = _o->dt_mechanics;
   auto _dt_phenotype = _o->dt_phenotype;
-  auto _time_units = _o->time_units.empty() ? 0 : _fbb.CreateString(_o->time_units);
-  auto _space_units = _o->space_units.empty() ? 0 : _fbb.CreateString(_o->space_units);
+  auto _time_units = !_o->has_time_units() ? 0 : _fbb.CreateString(_o->time_units);
+  auto _space_units = !_o->has_space_units() ? 0 : _fbb.CreateString(_o->space_units);
   return physicell_api::CreateOverall(
       _fbb,
       _max_time,
@@ -2420,15 +2732,14 @@ inline OptionsT *Options::UnPack(const ::flatbuffers::resolver_function_t *_reso
 inline void Options::UnPackTo(OptionsT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = legacy_random_points_on_sphere_in_divide(); _o->legacy_random_points_on_sphere_in_divide = _e; }
-  { auto _e = disable_automated_spring_adhesions(); _o->disable_automated_spring_adhesions = _e; }
+  { auto _e = automated_spring_adhesions(); _o->automated_spring_adhesions = _e; }
   { auto _e = virtual_wall_at_domain_edge(); _o->virtual_wall_at_domain_edge = _e; }
   { auto _e = gpu_mechanics_bin_width(); _o->gpu_mechanics_bin_width = _e; }
   { auto _e = gpu_spring_degree(); _o->gpu_spring_degree = _e; }
   _o->gpu_mechanics_work_present = gpu_mechanics_work() != nullptr;
   { auto _e = gpu_mechanics_work(); if (_e) _o->gpu_mechanics_work = _e->str(); }
-  { auto _e = random_seed(); if (_e) _o->random_seed = _e->str(); }
-  { auto _e = legacy_cell_defaults_copy(); _o->legacy_cell_defaults_copy = _e; }
+  { auto _e = seed(); _o->seed = _e; }
+  { auto _e = clock_seed(); _o->clock_seed = _e; }
 }
 
 inline ::flatbuffers::Offset<Options> CreateOptions(::flatbuffers::FlatBufferBuilder &_fbb, const OptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2439,31 +2750,28 @@ inline ::flatbuffers::Offset<Options> Options::Pack(::flatbuffers::FlatBufferBui
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const OptionsT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _legacy_random_points_on_sphere_in_divide = _o->legacy_random_points_on_sphere_in_divide;
-  auto _disable_automated_spring_adhesions = _o->disable_automated_spring_adhesions;
+  auto _automated_spring_adhesions = _o->automated_spring_adhesions;
   auto _virtual_wall_at_domain_edge = _o->virtual_wall_at_domain_edge;
   auto _gpu_mechanics_bin_width = _o->gpu_mechanics_bin_width;
   auto _gpu_spring_degree = _o->gpu_spring_degree;
   auto _gpu_mechanics_work = !_o->has_gpu_mechanics_work() ? 0 : _fbb.CreateString(_o->gpu_mechanics_work);
-  auto _random_seed = _o->random_seed.empty() ? 0 : _fbb.CreateString(_o->random_seed);
-  auto _legacy_cell_defaults_copy = _o->legacy_cell_defaults_copy;
+  auto _seed = _o->seed;
+  auto _clock_seed = _o->clock_seed;
   return physicell_api::CreateOptions(
       _fbb,
-      _legacy_random_points_on_sphere_in_divide,
-      _disable_automated_spring_adhesions,
+      _automated_spring_adhesions,
       _virtual_wall_at_domain_edge,
       _gpu_mechanics_bin_width,
       _gpu_spring_degree,
       _gpu_mechanics_work,
-      _random_seed,
-      _legacy_cell_defaults_copy);
+      _seed,
+      _clock_seed);
 }
 
 inline SaveT::SaveT(const SaveT &o)
       : folder(o.folder),
         full_data((o.full_data) ? new physicell_api::FullDataT(*o.full_data) : nullptr),
-        SVG((o.SVG) ? new physicell_api::YamlValueT(*o.SVG) : nullptr),
-        legacy_data((o.legacy_data) ? new physicell_api::YamlValueT(*o.legacy_data) : nullptr) {
+        svg((o.svg) ? new physicell_api::YamlValueT(*o.svg) : nullptr) {
   folder_present = o.folder_present;
 }
 
@@ -2471,8 +2779,7 @@ inline SaveT &SaveT::operator=(SaveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(folder_present, o.folder_present);
   std::swap(folder, o.folder);
   std::swap(full_data, o.full_data);
-  std::swap(SVG, o.SVG);
-  std::swap(legacy_data, o.legacy_data);
+  std::swap(svg, o.svg);
   return *this;
 }
 
@@ -2488,8 +2795,7 @@ inline void Save::UnPackTo(SaveT *_o, const ::flatbuffers::resolver_function_t *
   _o->folder_present = folder() != nullptr;
   { auto _e = folder(); if (_e) _o->folder = _e->str(); }
   { auto _e = full_data(); if (_e) { if(_o->full_data) { _e->UnPackTo(_o->full_data.get(), _resolver); } else { _o->full_data = std::unique_ptr<physicell_api::FullDataT>(_e->UnPack(_resolver)); } } else if (_o->full_data) { _o->full_data.reset(); } }
-  { auto _e = SVG(); if (_e) { if(_o->SVG) { _e->UnPackTo(_o->SVG.get(), _resolver); } else { _o->SVG = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->SVG) { _o->SVG.reset(); } }
-  { auto _e = legacy_data(); if (_e) { if(_o->legacy_data) { _e->UnPackTo(_o->legacy_data.get(), _resolver); } else { _o->legacy_data = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->legacy_data) { _o->legacy_data.reset(); } }
+  { auto _e = svg(); if (_e) { if(_o->svg) { _e->UnPackTo(_o->svg.get(), _resolver); } else { _o->svg = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->svg) { _o->svg.reset(); } }
 }
 
 inline ::flatbuffers::Offset<Save> CreateSave(::flatbuffers::FlatBufferBuilder &_fbb, const SaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2502,14 +2808,12 @@ inline ::flatbuffers::Offset<Save> Save::Pack(::flatbuffers::FlatBufferBuilder &
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _folder = !_o->has_folder() ? 0 : _fbb.CreateString(_o->folder);
   auto _full_data = _o->full_data ? physicell_api::CreateFullData(_fbb, _o->full_data.get(), _rehasher) : 0;
-  auto _SVG = _o->SVG ? physicell_api::CreateYamlValue(_fbb, _o->SVG.get(), _rehasher) : 0;
-  auto _legacy_data = _o->legacy_data ? physicell_api::CreateYamlValue(_fbb, _o->legacy_data.get(), _rehasher) : 0;
+  auto _svg = _o->svg ? physicell_api::CreateYamlValue(_fbb, _o->svg.get(), _rehasher) : 0;
   return physicell_api::CreateSave(
       _fbb,
       _folder,
       _full_data,
-      _SVG,
-      _legacy_data);
+      _svg);
 }
 
 inline FullDataT *FullData::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -2521,7 +2825,7 @@ inline FullDataT *FullData::UnPack(const ::flatbuffers::resolver_function_t *_re
 inline void FullData::UnPackTo(FullDataT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = enable(); _o->enable = _e; }
+  { auto _e = enabled(); _o->enabled = _e; }
   { auto _e = interval(); _o->interval = _e; }
   _o->flux_columns_present = flux_columns() != nullptr;
   { auto _e = flux_columns(); if (_e) { _o->flux_columns.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->flux_columns[_i] = _e->Get(_i)->str(); } } else { _o->flux_columns.resize(0); } }
@@ -2536,78 +2840,43 @@ inline ::flatbuffers::Offset<FullData> FullData::Pack(::flatbuffers::FlatBufferB
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FullDataT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _enable = _o->enable;
+  auto _enabled = _o->enabled;
   auto _interval = _o->interval;
   auto _flux_columns = _o->has_flux_columns() ? _fbb.CreateVectorOfStrings(_o->flux_columns) : 0;
   auto _lineage_columns = _o->lineage_columns.size() ? _fbb.CreateVectorOfStrings(_o->lineage_columns) : 0;
   return physicell_api::CreateFullData(
       _fbb,
-      _enable,
+      _enabled,
       _interval,
       _flux_columns,
       _lineage_columns);
 }
 
-inline MicroenvironmentT::MicroenvironmentT(const MicroenvironmentT &o)
-      : options((o.options) ? new physicell_api::FieldOptionsT(*o.options) : nullptr) {
-  substrates.reserve(o.substrates.size());
-  for (const auto &substrates_ : o.substrates) { substrates.emplace_back((substrates_) ? new physicell_api::SubstrateT(*substrates_) : nullptr); }
-}
-
-inline MicroenvironmentT &MicroenvironmentT::operator=(MicroenvironmentT o) FLATBUFFERS_NOEXCEPT {
-  std::swap(substrates, o.substrates);
-  std::swap(options, o.options);
-  return *this;
-}
-
-inline MicroenvironmentT *Microenvironment::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<MicroenvironmentT>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void Microenvironment::UnPackTo(MicroenvironmentT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = substrates(); if (_e) { _o->substrates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->substrates[_i]) { _e->Get(_i)->UnPackTo(_o->substrates[_i].get(), _resolver); } else { _o->substrates[_i] = std::unique_ptr<physicell_api::SubstrateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->substrates.resize(0); } }
-  { auto _e = options(); if (_e) { if(_o->options) { _e->UnPackTo(_o->options.get(), _resolver); } else { _o->options = std::unique_ptr<physicell_api::FieldOptionsT>(_e->UnPack(_resolver)); } } else if (_o->options) { _o->options.reset(); } }
-}
-
-inline ::flatbuffers::Offset<Microenvironment> CreateMicroenvironment(::flatbuffers::FlatBufferBuilder &_fbb, const MicroenvironmentT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return Microenvironment::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<Microenvironment> Microenvironment::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const MicroenvironmentT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const MicroenvironmentT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _substrates = _o->substrates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Substrate>> (_o->substrates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrate(*__va->__fbb, __va->__o->substrates[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _options = _o->options ? physicell_api::CreateFieldOptions(_fbb, _o->options.get(), _rehasher) : 0;
-  return physicell_api::CreateMicroenvironment(
-      _fbb,
-      _substrates,
-      _options);
-}
-
 inline SubstrateT::SubstrateT(const SubstrateT &o)
       : name(o.name),
+        label(o.label),
         units(o.units),
-        ID(o.ID),
         initial_condition(o.initial_condition),
-        physical_parameter_set((o.physical_parameter_set) ? new physicell_api::PhysicalT(*o.physical_parameter_set) : nullptr),
-        Dirichlet_boundary_condition((o.Dirichlet_boundary_condition) ? new physicell_api::FixedBoundaryT(*o.Dirichlet_boundary_condition) : nullptr) {
-  Dirichlet_options.reserve(o.Dirichlet_options.size());
-  for (const auto &Dirichlet_options_ : o.Dirichlet_options) { Dirichlet_options.emplace_back((Dirichlet_options_) ? new physicell_api::FixedBoundaryT(*Dirichlet_options_) : nullptr); }
+        diffusion_coefficient(o.diffusion_coefficient),
+        decay_rate(o.decay_rate),
+        boundary((o.boundary) ? new physicell_api::FixedBoundaryT(*o.boundary) : nullptr) {
+  faces_present = o.faces_present;
+  label_present = o.label_present;
+  faces.reserve(o.faces.size());
+  for (const auto &faces_ : o.faces) { faces.emplace_back((faces_) ? new physicell_api::BoundaryFaceT(*faces_) : nullptr); }
 }
 
 inline SubstrateT &SubstrateT::operator=(SubstrateT o) FLATBUFFERS_NOEXCEPT {
   std::swap(name, o.name);
+  std::swap(label_present, o.label_present);
+  std::swap(label, o.label);
   std::swap(units, o.units);
-  std::swap(ID, o.ID);
   std::swap(initial_condition, o.initial_condition);
-  std::swap(physical_parameter_set, o.physical_parameter_set);
-  std::swap(Dirichlet_boundary_condition, o.Dirichlet_boundary_condition);
-  std::swap(Dirichlet_options, o.Dirichlet_options);
+  std::swap(diffusion_coefficient, o.diffusion_coefficient);
+  std::swap(decay_rate, o.decay_rate);
+  std::swap(boundary, o.boundary);
+  std::swap(faces_present, o.faces_present);
+  std::swap(faces, o.faces);
   return *this;
 }
 
@@ -2621,12 +2890,15 @@ inline void Substrate::UnPackTo(SubstrateT *_o, const ::flatbuffers::resolver_fu
   (void)_o;
   (void)_resolver;
   { auto _e = name(); if (_e) _o->name = _e->str(); }
+  _o->label_present = label() != nullptr;
+  { auto _e = label(); if (_e) _o->label = _e->str(); }
   { auto _e = units(); if (_e) _o->units = _e->str(); }
-  { auto _e = ID(); _o->ID = _e; }
   { auto _e = initial_condition(); _o->initial_condition = _e; }
-  { auto _e = physical_parameter_set(); if (_e) { if(_o->physical_parameter_set) { _e->UnPackTo(_o->physical_parameter_set.get(), _resolver); } else { _o->physical_parameter_set = std::unique_ptr<physicell_api::PhysicalT>(_e->UnPack(_resolver)); } } else if (_o->physical_parameter_set) { _o->physical_parameter_set.reset(); } }
-  { auto _e = Dirichlet_boundary_condition(); if (_e) { if(_o->Dirichlet_boundary_condition) { _e->UnPackTo(_o->Dirichlet_boundary_condition.get(), _resolver); } else { _o->Dirichlet_boundary_condition = std::unique_ptr<physicell_api::FixedBoundaryT>(_e->UnPack(_resolver)); } } else if (_o->Dirichlet_boundary_condition) { _o->Dirichlet_boundary_condition.reset(); } }
-  { auto _e = Dirichlet_options(); if (_e) { _o->Dirichlet_options.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->Dirichlet_options[_i]) { _e->Get(_i)->UnPackTo(_o->Dirichlet_options[_i].get(), _resolver); } else { _o->Dirichlet_options[_i] = std::unique_ptr<physicell_api::FixedBoundaryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->Dirichlet_options.resize(0); } }
+  { auto _e = diffusion_coefficient(); _o->diffusion_coefficient = _e; }
+  { auto _e = decay_rate(); _o->decay_rate = _e; }
+  { auto _e = boundary(); if (_e) { if(_o->boundary) { _e->UnPackTo(_o->boundary.get(), _resolver); } else { _o->boundary = std::unique_ptr<physicell_api::FixedBoundaryT>(_e->UnPack(_resolver)); } } else if (_o->boundary) { _o->boundary.reset(); } }
+  _o->faces_present = faces() != nullptr;
+  { auto _e = faces(); if (_e) { _o->faces.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->faces[_i]) { _e->Get(_i)->UnPackTo(_o->faces[_i].get(), _resolver); } else { _o->faces[_i] = std::unique_ptr<physicell_api::BoundaryFaceT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->faces.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<Substrate> CreateSubstrate(::flatbuffers::FlatBufferBuilder &_fbb, const SubstrateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2638,50 +2910,23 @@ inline ::flatbuffers::Offset<Substrate> Substrate::Pack(::flatbuffers::FlatBuffe
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SubstrateT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
+  auto _label = !_o->has_label() ? 0 : _fbb.CreateString(_o->label);
   auto _units = _o->units.empty() ? 0 : _fbb.CreateString(_o->units);
-  auto _ID = _o->ID;
   auto _initial_condition = _o->initial_condition;
-  auto _physical_parameter_set = _o->physical_parameter_set ? physicell_api::CreatePhysical(_fbb, _o->physical_parameter_set.get(), _rehasher) : 0;
-  auto _Dirichlet_boundary_condition = _o->Dirichlet_boundary_condition ? physicell_api::CreateFixedBoundary(_fbb, _o->Dirichlet_boundary_condition.get(), _rehasher) : 0;
-  auto _Dirichlet_options = _o->Dirichlet_options.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::FixedBoundary>> (_o->Dirichlet_options.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateFixedBoundary(*__va->__fbb, __va->__o->Dirichlet_options[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _diffusion_coefficient = _o->diffusion_coefficient;
+  auto _decay_rate = _o->decay_rate;
+  auto _boundary = _o->boundary ? physicell_api::CreateFixedBoundary(_fbb, _o->boundary.get(), _rehasher) : 0;
+  auto _faces = _o->has_faces() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BoundaryFace>> (_o->faces.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateBoundaryFace(*__va->__fbb, __va->__o->faces[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateSubstrate(
       _fbb,
       _name,
+      _label,
       _units,
-      _ID,
       _initial_condition,
-      _physical_parameter_set,
-      _Dirichlet_boundary_condition,
-      _Dirichlet_options);
-}
-
-inline PhysicalT *Physical::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<PhysicalT>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void Physical::UnPackTo(PhysicalT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = diffusion_coefficient(); _o->diffusion_coefficient = _e; }
-  { auto _e = decay_rate(); _o->decay_rate = _e; }
-}
-
-inline ::flatbuffers::Offset<Physical> CreatePhysical(::flatbuffers::FlatBufferBuilder &_fbb, const PhysicalT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return Physical::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<Physical> Physical::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const PhysicalT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const PhysicalT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _diffusion_coefficient = _o->diffusion_coefficient;
-  auto _decay_rate = _o->decay_rate;
-  return physicell_api::CreatePhysical(
-      _fbb,
       _diffusion_coefficient,
-      _decay_rate);
+      _decay_rate,
+      _boundary,
+      _faces);
 }
 
 inline FixedBoundaryT *FixedBoundary::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -2693,7 +2938,6 @@ inline FixedBoundaryT *FixedBoundary::UnPack(const ::flatbuffers::resolver_funct
 inline void FixedBoundary::UnPackTo(FixedBoundaryT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = ID(); if (_e) _o->ID = _e->str(); }
   { auto _e = enabled(); _o->enabled = _e; }
   { auto _e = value(); _o->value = _e; }
 }
@@ -2706,29 +2950,55 @@ inline ::flatbuffers::Offset<FixedBoundary> FixedBoundary::Pack(::flatbuffers::F
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FixedBoundaryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _ID = _o->ID.empty() ? 0 : _fbb.CreateString(_o->ID);
   auto _enabled = _o->enabled;
   auto _value = _o->value;
   return physicell_api::CreateFixedBoundary(
       _fbb,
-      _ID,
+      _enabled,
+      _value);
+}
+
+inline BoundaryFaceT *BoundaryFace::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<BoundaryFaceT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void BoundaryFace::UnPackTo(BoundaryFaceT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = face(); if (_e) _o->face = _e->str(); }
+  { auto _e = enabled(); _o->enabled = _e; }
+  { auto _e = value(); _o->value = _e; }
+}
+
+inline ::flatbuffers::Offset<BoundaryFace> CreateBoundaryFace(::flatbuffers::FlatBufferBuilder &_fbb, const BoundaryFaceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return BoundaryFace::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<BoundaryFace> BoundaryFace::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const BoundaryFaceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const BoundaryFaceT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _face = _o->face.empty() ? 0 : _fbb.CreateString(_o->face);
+  auto _enabled = _o->enabled;
+  auto _value = _o->value;
+  return physicell_api::CreateBoundaryFace(
+      _fbb,
+      _face,
       _enabled,
       _value);
 }
 
 inline FieldOptionsT::FieldOptionsT(const FieldOptionsT &o)
-      : calculate_gradients(o.calculate_gradients),
-        track_internalized_substrates_in_each_agent(o.track_internalized_substrates_in_each_agent),
+      : track_internalized_substrates(o.track_internalized_substrates),
         initial_condition((o.initial_condition) ? new physicell_api::ExternalInputT(*o.initial_condition) : nullptr),
-        legacy_dirichlet_nodes((o.legacy_dirichlet_nodes) ? new physicell_api::YamlValueT(*o.legacy_dirichlet_nodes) : nullptr),
         dirichlet_nodes((o.dirichlet_nodes) ? new physicell_api::ExternalInputT(*o.dirichlet_nodes) : nullptr) {
 }
 
 inline FieldOptionsT &FieldOptionsT::operator=(FieldOptionsT o) FLATBUFFERS_NOEXCEPT {
-  std::swap(calculate_gradients, o.calculate_gradients);
-  std::swap(track_internalized_substrates_in_each_agent, o.track_internalized_substrates_in_each_agent);
+  std::swap(track_internalized_substrates, o.track_internalized_substrates);
   std::swap(initial_condition, o.initial_condition);
-  std::swap(legacy_dirichlet_nodes, o.legacy_dirichlet_nodes);
   std::swap(dirichlet_nodes, o.dirichlet_nodes);
   return *this;
 }
@@ -2742,10 +3012,8 @@ inline FieldOptionsT *FieldOptions::UnPack(const ::flatbuffers::resolver_functio
 inline void FieldOptions::UnPackTo(FieldOptionsT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = calculate_gradients(); _o->calculate_gradients = _e; }
-  { auto _e = track_internalized_substrates_in_each_agent(); _o->track_internalized_substrates_in_each_agent = _e; }
+  { auto _e = track_internalized_substrates(); _o->track_internalized_substrates = _e; }
   { auto _e = initial_condition(); if (_e) { if(_o->initial_condition) { _e->UnPackTo(_o->initial_condition.get(), _resolver); } else { _o->initial_condition = std::unique_ptr<physicell_api::ExternalInputT>(_e->UnPack(_resolver)); } } else if (_o->initial_condition) { _o->initial_condition.reset(); } }
-  { auto _e = legacy_dirichlet_nodes(); if (_e) { if(_o->legacy_dirichlet_nodes) { _e->UnPackTo(_o->legacy_dirichlet_nodes.get(), _resolver); } else { _o->legacy_dirichlet_nodes = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->legacy_dirichlet_nodes) { _o->legacy_dirichlet_nodes.reset(); } }
   { auto _e = dirichlet_nodes(); if (_e) { if(_o->dirichlet_nodes) { _e->UnPackTo(_o->dirichlet_nodes.get(), _resolver); } else { _o->dirichlet_nodes = std::unique_ptr<physicell_api::ExternalInputT>(_e->UnPack(_resolver)); } } else if (_o->dirichlet_nodes) { _o->dirichlet_nodes.reset(); } }
 }
 
@@ -2757,17 +3025,13 @@ inline ::flatbuffers::Offset<FieldOptions> FieldOptions::Pack(::flatbuffers::Fla
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FieldOptionsT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _calculate_gradients = _o->calculate_gradients;
-  auto _track_internalized_substrates_in_each_agent = _o->track_internalized_substrates_in_each_agent;
+  auto _track_internalized_substrates = _o->track_internalized_substrates;
   auto _initial_condition = _o->initial_condition ? physicell_api::CreateExternalInput(_fbb, _o->initial_condition.get(), _rehasher) : 0;
-  auto _legacy_dirichlet_nodes = _o->legacy_dirichlet_nodes ? physicell_api::CreateYamlValue(_fbb, _o->legacy_dirichlet_nodes.get(), _rehasher) : 0;
   auto _dirichlet_nodes = _o->dirichlet_nodes ? physicell_api::CreateExternalInput(_fbb, _o->dirichlet_nodes.get(), _rehasher) : 0;
   return physicell_api::CreateFieldOptions(
       _fbb,
-      _calculate_gradients,
-      _track_internalized_substrates_in_each_agent,
+      _track_internalized_substrates,
       _initial_condition,
-      _legacy_dirichlet_nodes,
       _dirichlet_nodes);
 }
 
@@ -2781,7 +3045,6 @@ inline void ExternalInput::UnPackTo(ExternalInputT *_o, const ::flatbuffers::res
   (void)_o;
   (void)_resolver;
   { auto _e = type(); if (_e) _o->type = _e->str(); }
-  { auto _e = folder(); if (_e) _o->folder = _e->str(); }
   { auto _e = filename(); if (_e) _o->filename = _e->str(); }
   { auto _e = enabled(); _o->enabled = _e; }
 }
@@ -2795,13 +3058,11 @@ inline ::flatbuffers::Offset<ExternalInput> ExternalInput::Pack(::flatbuffers::F
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ExternalInputT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _type = _o->type.empty() ? 0 : _fbb.CreateString(_o->type);
-  auto _folder = _o->folder.empty() ? 0 : _fbb.CreateString(_o->folder);
   auto _filename = _o->filename.empty() ? 0 : _fbb.CreateString(_o->filename);
   auto _enabled = _o->enabled;
   return physicell_api::CreateExternalInput(
       _fbb,
       _type,
-      _folder,
       _filename,
       _enabled);
 }
@@ -2881,6 +3142,38 @@ inline ::flatbuffers::Offset<BoundaryEvent> BoundaryEvent::Pack(::flatbuffers::F
       _face);
 }
 
+inline RulesetT::RulesetT(const RulesetT &o)
+      : enabled(o.enabled),
+        filename(o.filename),
+        csv_data(o.csv_data),
+        protocol(o.protocol),
+        version(o.version),
+        format(o.format) {
+  format_present = o.format_present;
+  protocol_present = o.protocol_present;
+  csv_data_present = o.csv_data_present;
+  filename_present = o.filename_present;
+  rows_present = o.rows_present;
+  rows.reserve(o.rows.size());
+  for (const auto &rows_ : o.rows) { rows.emplace_back((rows_) ? new physicell_api::RuleT(*rows_) : nullptr); }
+}
+
+inline RulesetT &RulesetT::operator=(RulesetT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(enabled, o.enabled);
+  std::swap(rows_present, o.rows_present);
+  std::swap(rows, o.rows);
+  std::swap(filename_present, o.filename_present);
+  std::swap(filename, o.filename);
+  std::swap(csv_data_present, o.csv_data_present);
+  std::swap(csv_data, o.csv_data);
+  std::swap(protocol_present, o.protocol_present);
+  std::swap(protocol, o.protocol);
+  std::swap(version, o.version);
+  std::swap(format_present, o.format_present);
+  std::swap(format, o.format);
+  return *this;
+}
+
 inline RulesetT *Ruleset::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<RulesetT>();
   UnPackTo(_o.get(), _resolver);
@@ -2890,17 +3183,18 @@ inline RulesetT *Ruleset::UnPack(const ::flatbuffers::resolver_function_t *_reso
 inline void Ruleset::UnPackTo(RulesetT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = version(); _o->version = _e; }
-  _o->protocol_present = protocol() != nullptr;
-  { auto _e = protocol(); if (_e) _o->protocol = _e->str(); }
-  _o->format_present = format() != nullptr;
-  { auto _e = format(); if (_e) _o->format = _e->str(); }
-  _o->folder_present = folder() != nullptr;
-  { auto _e = folder(); if (_e) _o->folder = _e->str(); }
+  { auto _e = enabled(); _o->enabled = _e; }
+  _o->rows_present = rows() != nullptr;
+  { auto _e = rows(); if (_e) { _o->rows.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->rows[_i]) { _e->Get(_i)->UnPackTo(_o->rows[_i].get(), _resolver); } else { _o->rows[_i] = std::unique_ptr<physicell_api::RuleT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->rows.resize(0); } }
+  _o->filename_present = filename() != nullptr;
   { auto _e = filename(); if (_e) _o->filename = _e->str(); }
   _o->csv_data_present = csv_data() != nullptr;
   { auto _e = csv_data(); if (_e) _o->csv_data = _e->str(); }
-  { auto _e = enabled(); _o->enabled = _e; }
+  _o->protocol_present = protocol() != nullptr;
+  { auto _e = protocol(); if (_e) _o->protocol = _e->str(); }
+  { auto _e = version(); _o->version = _e; }
+  _o->format_present = format() != nullptr;
+  { auto _e = format(); if (_e) _o->format = _e->str(); }
 }
 
 inline ::flatbuffers::Offset<Ruleset> CreateRuleset(::flatbuffers::FlatBufferBuilder &_fbb, const RulesetT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2911,91 +3205,241 @@ inline ::flatbuffers::Offset<Ruleset> Ruleset::Pack(::flatbuffers::FlatBufferBui
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RulesetT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _version = _o->version;
-  auto _protocol = !_o->has_protocol() ? 0 : _fbb.CreateString(_o->protocol);
-  auto _format = !_o->has_format() ? 0 : _fbb.CreateString(_o->format);
-  auto _folder = !_o->has_folder() ? 0 : _fbb.CreateString(_o->folder);
-  auto _filename = _o->filename.empty() ? 0 : _fbb.CreateString(_o->filename);
-  auto _csv_data = !_o->has_csv_data() ? 0 : _fbb.CreateString(_o->csv_data);
   auto _enabled = _o->enabled;
+  auto _rows = _o->has_rows() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Rule>> (_o->rows.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateRule(*__va->__fbb, __va->__o->rows[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _filename = !_o->has_filename() ? 0 : _fbb.CreateString(_o->filename);
+  auto _csv_data = !_o->has_csv_data() ? 0 : _fbb.CreateString(_o->csv_data);
+  auto _protocol = !_o->has_protocol() ? 0 : _fbb.CreateString(_o->protocol);
+  auto _version = _o->version;
+  auto _format = !_o->has_format() ? 0 : _fbb.CreateString(_o->format);
   return physicell_api::CreateRuleset(
       _fbb,
-      _version,
-      _protocol,
-      _format,
-      _folder,
+      _enabled,
+      _rows,
       _filename,
       _csv_data,
-      _enabled);
+      _protocol,
+      _version,
+      _format);
 }
 
-inline UserParameterT *UserParameter::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<UserParameterT>();
+inline RuleT::RuleT(const RuleT &o)
+      : cell(o.cell),
+        signal((o.signal) ? new physicell_api::SignalT(*o.signal) : nullptr),
+        response(o.response),
+        behavior((o.behavior) ? new physicell_api::BehaviorT(*o.behavior) : nullptr),
+        limit(o.limit),
+        half_max(o.half_max),
+        hill(o.hill),
+        apply_to_dead(o.apply_to_dead) {
+}
+
+inline RuleT &RuleT::operator=(RuleT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(cell, o.cell);
+  std::swap(signal, o.signal);
+  std::swap(response, o.response);
+  std::swap(behavior, o.behavior);
+  std::swap(limit, o.limit);
+  std::swap(half_max, o.half_max);
+  std::swap(hill, o.hill);
+  std::swap(apply_to_dead, o.apply_to_dead);
+  return *this;
+}
+
+inline RuleT *Rule::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<RuleT>();
   UnPackTo(_o.get(), _resolver);
   return _o.release();
 }
 
-inline void UserParameter::UnPackTo(UserParameterT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+inline void Rule::UnPackTo(RuleT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = type(); if (_e) _o->type = _e->str(); }
-  { auto _e = units(); if (_e) _o->units = _e->str(); }
-  { auto _e = value(); if (_e) _o->value = _e->str(); }
+  { auto _e = cell(); if (_e) _o->cell = _e->str(); }
+  { auto _e = signal(); if (_e) { if(_o->signal) { _e->UnPackTo(_o->signal.get(), _resolver); } else { _o->signal = std::unique_ptr<physicell_api::SignalT>(_e->UnPack(_resolver)); } } else if (_o->signal) { _o->signal.reset(); } }
+  { auto _e = response(); if (_e) _o->response = _e->str(); }
+  { auto _e = behavior(); if (_e) { if(_o->behavior) { _e->UnPackTo(_o->behavior.get(), _resolver); } else { _o->behavior = std::unique_ptr<physicell_api::BehaviorT>(_e->UnPack(_resolver)); } } else if (_o->behavior) { _o->behavior.reset(); } }
+  { auto _e = limit(); _o->limit = _e; }
+  { auto _e = half_max(); _o->half_max = _e; }
+  { auto _e = hill(); _o->hill = _e; }
+  { auto _e = apply_to_dead(); _o->apply_to_dead = _e; }
 }
 
-inline ::flatbuffers::Offset<UserParameter> CreateUserParameter(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return UserParameter::Pack(_fbb, _o, _rehasher);
+inline ::flatbuffers::Offset<Rule> CreateRule(::flatbuffers::FlatBufferBuilder &_fbb, const RuleT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return Rule::Pack(_fbb, _o, _rehasher);
 }
 
-inline ::flatbuffers::Offset<UserParameter> UserParameter::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+inline ::flatbuffers::Offset<Rule> Rule::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const RuleT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
   (void)_rehasher;
   (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const UserParameterT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _type = _o->type.empty() ? 0 : _fbb.CreateString(_o->type);
-  auto _units = _o->units.empty() ? 0 : _fbb.CreateString(_o->units);
-  auto _value = _o->value.empty() ? 0 : _fbb.CreateString(_o->value);
-  return physicell_api::CreateUserParameter(
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const RuleT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _cell = _o->cell.empty() ? 0 : _fbb.CreateString(_o->cell);
+  auto _signal = _o->signal ? physicell_api::CreateSignal(_fbb, _o->signal.get(), _rehasher) : 0;
+  auto _response = _o->response.empty() ? 0 : _fbb.CreateString(_o->response);
+  auto _behavior = _o->behavior ? physicell_api::CreateBehavior(_fbb, _o->behavior.get(), _rehasher) : 0;
+  auto _limit = _o->limit;
+  auto _half_max = _o->half_max;
+  auto _hill = _o->hill;
+  auto _apply_to_dead = _o->apply_to_dead;
+  return physicell_api::CreateRule(
       _fbb,
-      _type,
-      _units,
-      _value);
+      _cell,
+      _signal,
+      _response,
+      _behavior,
+      _limit,
+      _half_max,
+      _hill,
+      _apply_to_dead);
 }
 
-inline UserParameterEntryT::UserParameterEntryT(const UserParameterEntryT &o)
+inline SignalT *Signal::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<SignalT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Signal::UnPackTo(SignalT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = kind(); if (_e) _o->kind = _e->str(); }
+  { auto _e = substrate(); if (_e) _o->substrate = _e->str(); }
+  { auto _e = cell(); if (_e) _o->cell = _e->str(); }
+  { auto _e = custom(); if (_e) _o->custom = _e->str(); }
+}
+
+inline ::flatbuffers::Offset<Signal> CreateSignal(::flatbuffers::FlatBufferBuilder &_fbb, const SignalT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return Signal::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Signal> Signal::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SignalT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SignalT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _kind = _o->kind.empty() ? 0 : _fbb.CreateString(_o->kind);
+  auto _substrate = _o->substrate.empty() ? 0 : _fbb.CreateString(_o->substrate);
+  auto _cell = _o->cell.empty() ? 0 : _fbb.CreateString(_o->cell);
+  auto _custom = _o->custom.empty() ? 0 : _fbb.CreateString(_o->custom);
+  return physicell_api::CreateSignal(
+      _fbb,
+      _kind,
+      _substrate,
+      _cell,
+      _custom);
+}
+
+inline BehaviorT *Behavior::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<BehaviorT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Behavior::UnPackTo(BehaviorT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = kind(); if (_e) _o->kind = _e->str(); }
+  { auto _e = substrate(); if (_e) _o->substrate = _e->str(); }
+  { auto _e = cell(); if (_e) _o->cell = _e->str(); }
+  { auto _e = custom(); if (_e) _o->custom = _e->str(); }
+  { auto _e = phase(); _o->phase = _e; }
+}
+
+inline ::flatbuffers::Offset<Behavior> CreateBehavior(::flatbuffers::FlatBufferBuilder &_fbb, const BehaviorT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return Behavior::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Behavior> Behavior::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const BehaviorT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const BehaviorT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _kind = _o->kind.empty() ? 0 : _fbb.CreateString(_o->kind);
+  auto _substrate = _o->substrate.empty() ? 0 : _fbb.CreateString(_o->substrate);
+  auto _cell = _o->cell.empty() ? 0 : _fbb.CreateString(_o->cell);
+  auto _custom = _o->custom.empty() ? 0 : _fbb.CreateString(_o->custom);
+  auto _phase = _o->phase;
+  return physicell_api::CreateBehavior(
+      _fbb,
+      _kind,
+      _substrate,
+      _cell,
+      _custom,
+      _phase);
+}
+
+inline ParameterT *Parameter::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<ParameterT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Parameter::UnPackTo(ParameterT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = integer(); _o->integer = _e; }
+  { auto _e = number(); _o->number = _e; }
+  { auto _e = flag(); _o->flag = _e; }
+  _o->text_present = text() != nullptr;
+  { auto _e = text(); if (_e) _o->text = _e->str(); }
+  { auto _e = units(); if (_e) _o->units = _e->str(); }
+}
+
+inline ::flatbuffers::Offset<Parameter> CreateParameter(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return Parameter::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Parameter> Parameter::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ParameterT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _integer = _o->integer;
+  auto _number = _o->number;
+  auto _flag = _o->flag;
+  auto _text = !_o->has_text() ? 0 : _fbb.CreateString(_o->text);
+  auto _units = _o->units.empty() ? 0 : _fbb.CreateString(_o->units);
+  return physicell_api::CreateParameter(
+      _fbb,
+      _integer,
+      _number,
+      _flag,
+      _text,
+      _units);
+}
+
+inline ParameterEntryT::ParameterEntryT(const ParameterEntryT &o)
       : key(o.key),
-        value((o.value) ? new physicell_api::UserParameterT(*o.value) : nullptr) {
+        value((o.value) ? new physicell_api::ParameterT(*o.value) : nullptr) {
 }
 
-inline UserParameterEntryT &UserParameterEntryT::operator=(UserParameterEntryT o) FLATBUFFERS_NOEXCEPT {
+inline ParameterEntryT &ParameterEntryT::operator=(ParameterEntryT o) FLATBUFFERS_NOEXCEPT {
   std::swap(key, o.key);
   std::swap(value, o.value);
   return *this;
 }
 
-inline UserParameterEntryT *UserParameterEntry::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<UserParameterEntryT>();
+inline ParameterEntryT *ParameterEntry::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<ParameterEntryT>();
   UnPackTo(_o.get(), _resolver);
   return _o.release();
 }
 
-inline void UserParameterEntry::UnPackTo(UserParameterEntryT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+inline void ParameterEntry::UnPackTo(ParameterEntryT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
   { auto _e = key(); if (_e) _o->key = _e->str(); }
-  { auto _e = value(); if (_e) { if(_o->value) { _e->UnPackTo(_o->value.get(), _resolver); } else { _o->value = std::unique_ptr<physicell_api::UserParameterT>(_e->UnPack(_resolver)); } } else if (_o->value) { _o->value.reset(); } }
+  { auto _e = value(); if (_e) { if(_o->value) { _e->UnPackTo(_o->value.get(), _resolver); } else { _o->value = std::unique_ptr<physicell_api::ParameterT>(_e->UnPack(_resolver)); } } else if (_o->value) { _o->value.reset(); } }
 }
 
-inline ::flatbuffers::Offset<UserParameterEntry> CreateUserParameterEntry(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterEntryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return UserParameterEntry::Pack(_fbb, _o, _rehasher);
+inline ::flatbuffers::Offset<ParameterEntry> CreateParameterEntry(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterEntryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return ParameterEntry::Pack(_fbb, _o, _rehasher);
 }
 
-inline ::flatbuffers::Offset<UserParameterEntry> UserParameterEntry::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const UserParameterEntryT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+inline ::flatbuffers::Offset<ParameterEntry> ParameterEntry::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ParameterEntryT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
   (void)_rehasher;
   (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const UserParameterEntryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ParameterEntryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _key = _o->key.empty() ? 0 : _fbb.CreateString(_o->key);
-  auto _value = _o->value ? physicell_api::CreateUserParameter(_fbb, _o->value.get(), _rehasher) : 0;
-  return physicell_api::CreateUserParameterEntry(
+  auto _value = _o->value ? physicell_api::CreateParameter(_fbb, _o->value.get(), _rehasher) : 0;
+  return physicell_api::CreateParameterEntry(
       _fbb,
       _key,
       _value);

@@ -25,7 +25,7 @@ class FullData(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # FullData
-    def Enable(self):
+    def Enabled(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
@@ -84,11 +84,11 @@ def FullDataStart(builder):
 def Start(builder):
     FullDataStart(builder)
 
-def FullDataAddEnable(builder, enable):
-    builder.PrependBoolSlot(0, enable, None)
+def FullDataAddEnabled(builder, enabled):
+    builder.PrependBoolSlot(0, enabled, None)
 
-def AddEnable(builder, enable):
-    FullDataAddEnable(builder, enable)
+def AddEnabled(builder, enabled):
+    FullDataAddEnabled(builder, enabled)
 
 def FullDataAddInterval(builder, interval):
     builder.PrependFloat64Slot(1, interval, None)
@@ -148,12 +148,12 @@ class FullDataT(object):
     # FullDataT
     def __init__(
         self,
-        enable = None,
+        enabled = None,
         interval = None,
         fluxColumns = None,
         lineageColumns = None,
     ):
-        self.enable = enable  # type: Optional[bool]
+        self.enabled = enabled  # type: Optional[bool]
         self.interval = interval  # type: Optional[float]
         self.fluxColumns = fluxColumns  # type: Optional[List[Optional[str]]]
         self.lineageColumns = lineageColumns  # type: Optional[List[Optional[str]]]
@@ -179,7 +179,7 @@ class FullDataT(object):
     def _UnPack(self, fullData):
         if fullData is None:
             return
-        self.enable = fullData.Enable()
+        self.enabled = fullData.Enabled()
         self.interval = fullData.Interval()
         if not fullData.FluxColumnsIsNone():
             self.fluxColumns = []
@@ -209,7 +209,7 @@ class FullDataT(object):
                 builder.PrependUOffsetTRelative(lineageColumnslist[i])
             lineageColumns = builder.EndVector()
         FullDataStart(builder)
-        FullDataAddEnable(builder, self.enable)
+        FullDataAddEnabled(builder, self.enabled)
         FullDataAddInterval(builder, self.interval)
         if self.fluxColumns is not None:
             FullDataAddFluxColumns(builder, fluxColumns)

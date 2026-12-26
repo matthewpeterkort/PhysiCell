@@ -25,46 +25,33 @@ class FixedBoundary(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # FixedBoundary
-    def Id(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
-        if o != 0:
-            return self._tab.String(o + self._tab.Pos)
-        return None
-
-    # FixedBoundary
     def Enabled(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # FixedBoundary
     def Value(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
 def FixedBoundaryStart(builder):
-    builder.StartObject(3)
+    builder.StartObject(2)
 
 def Start(builder):
     FixedBoundaryStart(builder)
 
-def FixedBoundaryAddId(builder, id):
-    builder.PrependUOffsetTRelativeSlot(0, flatbuffers.number_types.UOffsetTFlags.py_type(id), 0)
-
-def AddId(builder, id):
-    FixedBoundaryAddId(builder, id)
-
 def FixedBoundaryAddEnabled(builder, enabled):
-    builder.PrependBoolSlot(1, enabled, None)
+    builder.PrependBoolSlot(0, enabled, None)
 
 def AddEnabled(builder, enabled):
     FixedBoundaryAddEnabled(builder, enabled)
 
 def FixedBoundaryAddValue(builder, value):
-    builder.PrependFloat64Slot(2, value, None)
+    builder.PrependFloat64Slot(1, value, None)
 
 def AddValue(builder, value):
     FixedBoundaryAddValue(builder, value)
@@ -85,11 +72,9 @@ class FixedBoundaryT(object):
     # FixedBoundaryT
     def __init__(
         self,
-        id = None,
         enabled = None,
         value = None,
     ):
-        self.id = id  # type: Optional[str]
         self.enabled = enabled  # type: Optional[bool]
         self.value = value  # type: Optional[float]
 
@@ -114,17 +99,12 @@ class FixedBoundaryT(object):
     def _UnPack(self, fixedBoundary):
         if fixedBoundary is None:
             return
-        self.id = fixedBoundary.Id()
         self.enabled = fixedBoundary.Enabled()
         self.value = fixedBoundary.Value()
 
     # FixedBoundaryT
     def Pack(self, builder):
-        if self.id is not None:
-            id = builder.CreateString(self.id)
         FixedBoundaryStart(builder)
-        if self.id is not None:
-            FixedBoundaryAddId(builder, id)
         FixedBoundaryAddEnabled(builder, self.enabled)
         FixedBoundaryAddValue(builder, self.value)
         fixedBoundary = FixedBoundaryEnd(builder)

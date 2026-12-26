@@ -3,14 +3,14 @@ from pathlib import Path
 import flatbuffers
 import physicell_api as api
 import pytest
-from physicell import Model
+from physicell import Model, messages
 from physicell_api.CountedProtein import AddInitialMolecules, CountedProtein, End, Start
 from physicell_api.TranslationActivity import TranslationActivity
 
 
 def pack(record):
     builder = flatbuffers.Builder(0)
-    builder.Finish(record.Pack(builder))
+    builder.Finish(record.Pack(builder), file_identifier=messages.FILE_IDENTIFIER if isinstance(record, api.Model) else None)
     return builder.Output()
 
 
@@ -28,7 +28,7 @@ def test_counted_protein(count):
 
 @pytest.mark.parametrize("rate", [None, 0.0, 0.125])
 def test_translation_activity(rate):
-    record = api.TranslationActivity(onRatePerMin=rate, offRatePerMin=2.5, initial="on", daughter="inherit")
+    record = api.TranslationActivity(on_rate_per_min=rate, off_rate_per_min=2.5, initial="on", daughter="inherit")
     table = TranslationActivity.GetRootAs(pack(record))
     assert table.OnRatePerMin() == rate
     assert table.OffRatePerMin() == 2.5
@@ -59,23 +59,23 @@ def test_model_buffers(path, tmp_path):
 def test_shared_input_tables(tmp_path):
     path = tmp_path / "shared.yaml"
     path.write_text("""
-initial_conditions: {cell_positions: {enabled: false}}
-cell_definitions:
-  - phenotype:
+initial: {enabled: false}
+cells:
+  cell:
       growth:
         crowding: {half_response: 2}
         biomass: {half_response: 3, power: 4}
       metabolism:
-        biosynthesis: {stoichiometry: [{substrate: x, coefficient: 5}]}
+        biosynthesis: {stoichiometry: {x: 5}}
         carbon_entry:
           reactions:
-            - inputs: [{substrate: x, coefficient: 6}]
-              outputs: [{substrate: y, coefficient: 7}]
-      mechanics: {cell_adhesion_affinities: [{name: target, value: 0}]}
-      cell_interactions: {attack_rates: [{name: target, value: 8}]}
+            - inputs: {x: 6}
+              outputs: {y: 7}
+      mechanics: {affinities: {target: 0}}
+      interactions: {attack: {target: 8}}
 """)
     model = api.Model.InitFromPackedBuf(Model.from_yaml(path).to_bytes())
-    cell = model.cellDefinitions[0].phenotype
+    cell = model.cells[0].traits
     curves = cell.growth.crowding, cell.growth.biomass
     assert all(isinstance(curve, api.ResponseCurve) for curve in curves)
     assert [(curve.halfResponse, curve.power) for curve in curves] == [(2, None), (3, 4)]
@@ -83,53 +83,52 @@ cell_definitions:
     terms = cell.metabolism.biosynthesis.stoichiometry + reaction.inputs + reaction.outputs
     assert all(isinstance(term, api.SubstrateCoefficient) for term in terms)
     assert [(term.substrate, term.coefficient) for term in terms] == [(b"x", 5), (b"x", 6), (b"y", 7)]
-    values = cell.mechanics.cellAdhesionAffinities + cell.cellInteractions.attackRates
+    values = cell.mechanics.affinities + cell.interactions.attack
     assert all(isinstance(item, api.NamedValue) for item in values)
     assert [(item.name, item.value) for item in values] == [(b"target", 0), (b"target", 8)]
     for parent in (api.Study, api.StudyRecord):
-        study = parent.InitFromPackedBuf(pack(parent(initialConditions=model.initialConditions)))
-        assert isinstance(study.initialConditions, api.InitialConditions)
-        assert study.initialConditions.cellPositions.enabled is False
+        study = parent.InitFromPackedBuf(pack(parent(initial=model.initial)))
+        assert isinstance(study.initial, api.InitialPopulation)
+        assert study.initial.enabled is False
 
 
 def test_native_object_preserves_explicit_clears_and_yaml_text(tmp_path):
     path = tmp_path / "partial.yaml"
     path.write_text("""
-domain: {use_2D: false, x_min: '0.000'}
+domain: {x: ['0.000', 2], y: [0, 2], spacing: '1.000', thickness: 1}
 custom_metadata: {identifier: '0001'}
-cell_definitions:
-  - {name: inherited, phenotype: {}}
-  - {name: cleared, phenotype: {metabolism: {uptake: []}}}
+cells:
+  inherited: {}
+  cleared: {metabolism: {uptake: []}}
 """)
     model = Model.from_yaml(path)
-    assert model.settings["domain"] == {"use_2D": "false", "x_min": "0.000"}
-    assert "0.000" in model.to_yaml()
+    assert list(model.settings["domain"]["x"]) == [0, 2]
+    assert "1.000" in model.to_yaml()
     obj = api.Model.InitFromPackedBuf(pack(model.to_object()))
-    assert obj.domain.use2D is False
-    assert obj.domain.xMin == 0
-    assert obj.domain.xMax is None
-    assert obj.cellDefinitions[0].phenotype.metabolism is None
-    assert obj.cellDefinitions[1].phenotype.metabolism.uptake == []
-    obj.domain.xMin = -2
+    assert obj.domain.z is None
+    assert list(obj.domain.x) == [0, 2]
+    assert obj.cells[0].traits is None
+    assert obj.cells[1].traits.metabolism.uptake == []
+    obj.domain.x[0] = -2
     restored = Model.from_object(obj)
-    assert restored.settings["domain"]["x_min"] == -2
+    assert restored.settings["domain"]["x"][0] == -2
     assert restored.settings["custom_metadata"] == {"identifier": "0001"}
 
 
 def test_nested_objects_and_named_entries():
     from physicell import messages
     data = {
-        "cell_definitions": [{"phenotype": {
-            "protein_synthesis": {"proteins": [{"counting": {"initial_molecules": 0},
-                "translation_activity": {"initial": "on", "daughter": "inherit"}}]},
+        "cells": {"cell": {
+            "protein_synthesis": {"proteins": {"protein": {"counting": {"initial_molecules": 0},
+                "translation_activity": {"initial": "on", "daughter": "inherit"}}}},
             "intracellular_chemistry": {
                 "replication": {"forks": {"firing_regulators": [{"source": "pressure"}]}},
                 "division_partition": [{"shares": [{"a": 0.25}]}],
             },
-        }}],
-        "initial_conditions": {"cell_positions": {"cells": [
+        }},
+        "initial": {"cells": [
             {"position_um": [0.0, 1.0, 2.0], "cell_type": "a", "pools_fmol": {"x": 4.0}}
-        ]}},
+        ]},
         "well_fluid": {"chemistry": {"inventories": {"x": {"a": 1.0}}}},
     }
     obj = api.Model.InitFromPackedBuf(pack(messages.to_object(data)))

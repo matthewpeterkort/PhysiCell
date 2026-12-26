@@ -1,14 +1,11 @@
 include "common.fbs";
+include "run.fbs";
 
 namespace physicell_api;
 
-table InitialConditions {
-  cell_positions:CellPositions;
-}
-
 table Insertion {
   time:double = null (mandatory);
-  positions:string (preserve_empty);
+  positions:string (preserve_empty, text_role: "path");
   cells:[PlateCell] (preserve_empty);
   defaults:PlateDefaults;
   lattice:CellLattice;
@@ -17,8 +14,8 @@ table Insertion {
 table StudyRecord {
   protocol:Protocol;
   common:StudyArm;
-  arms:[StudyArmEntry];
-  initial_conditions:InitialConditions;
+  arms:[StudyArmEntry] (map_key: "key", map_value: "value");
+  initial:InitialPopulation;
 }
 
 attribute "coordinates";
@@ -28,7 +25,7 @@ table PlateCell {
   // Cell center as x, y, and z coordinates in micrometers.
   position_um:[double] (mandatory, coordinates: 3);
   // Name of the cell definition.
-  cell_type:string (type_column, preserve_empty);
+  cell_type:string (reference: "cells", type_column, preserve_empty);
   // Index of the starting phase in the cell type's cycle.
   phase_index:double = null (column: "phase_index");
   // Time already spent in the starting phase, in minutes.
@@ -40,7 +37,7 @@ table PlateCell {
   // Initial cell contact area in square micrometers.
   plate_area_um2:double = null (column: "plate_area_um2");
   // Initial scalar basal contractile load of an attached cell, in pN.
-  plate_traction_pN:double = null (column: "plate_traction_pN");
+  plate_traction_pn:double = null (column: "plate_traction_pN");
   // Initial gap above the plate floor in micrometers.
   plate_gap_um:double = null (column: "plate_gap_um");
   // Initial plate attachment flag. Supply 0 or 1.
@@ -60,11 +57,16 @@ table PlateCell {
   // Initial DNA-bound analog amount in femtomoles.
   dna_analog_fmol:double = null (column: "dna_analog_fmol");
   // Initial intracellular amounts in femtomoles, keyed by species.
-  pools_fmol:[NumberEntry] (column: "pool_fmol.");
+  pools_fmol:[NumberEntry] (column: "pool_fmol.", map_key: "key", map_value: "value", reference: "species");
   // Initial lesion counts keyed by lesion class.
-  lesions_by_class:[NumberEntry] (column: "dna_lesions.");
-  // Per-cell behavior or custom scalar overrides keyed by their native names.
-  behaviors:[NumberEntry] (column: "");
+  lesions_by_class:[NumberEntry] (column: "dna_lesions.", map_key: "key", map_value: "value", reference: "lesion_classes");
+  // Ordered per-cell behavior or custom scalar overrides.
+  behaviors:[BehaviorOverride] (sequence_role: "ordered_program", preserve_empty);
+}
+
+table BehaviorOverride {
+  behavior:Behavior (mandatory);
+  value:double = null (mandatory);
 }
 
 table Plate {
@@ -73,19 +75,19 @@ table Plate {
 }
 
 table FounderField {
-  unit:string (mandatory);
-  evidence:string (mandatory);
+  unit:string (mandatory, text_role: "units");
+  evidence:string (mandatory, text_role: "metadata");
   mean:double = null;
   cv:double = null;
   zero_fraction:double = null;
-  compartment_volume_um3_column:string;
+  compartment_volume_um3_column:string (text_role: "observation_selector");
 }
 
 table Protocol {
-  reference:string;
+  reference:string (text_role: "metadata");
   positions:Positions;
   plated_cells:long = null;
-  replicate_inputs:[ReplicateInputEntry];
+  replicate_inputs:[ReplicateInputEntry] (map_key: "key", map_value: "value");
 }
 
 table StudyArm {
@@ -93,11 +95,11 @@ table StudyArm {
 }
 
 table PlateDefaults {
-  cell_type:string (preserve_empty);
+  cell_type:string (reference: "cells", preserve_empty);
 }
 
 table LatticeGroup {
-  cell_type:string (mandatory);
+  cell_type:string (reference: "cells", mandatory);
   count:long = null (mandatory);
 }
 
@@ -113,7 +115,7 @@ table Gaussian {
 }
 
 table LatticeDatum {
-  name:string (mandatory);
+  name:string (mandatory, reference: "custom_data");
   share_z:bool = null;
   uniform_integer:UniformInteger;
   gaussian:Gaussian;
@@ -125,22 +127,21 @@ table CellLattice {
   origin_um:[double] (mandatory);
   spacing_um:[double] (mandatory);
   // Supply one type for a full grid or ordered groups with exact counts.
-  cell_type:string;
-  groups:[LatticeGroup];
+  cell_type:string (reference: "cells");
+  groups:[LatticeGroup] (sequence_role: "ordered_groups");
   nearest_center:bool = null;
   shuffle:bool = null;
   seed:long = null;
-  custom_data:[LatticeDatum];
+  custom_data:[LatticeDatum] (map_key: "name", preserve_empty);
 }
 
-table CellPositions {
+table InitialPopulation {
+  random_per_type:ulong = null;
   enabled:bool = null;
   defaults:PlateDefaults;
   cells:[PlateCell] (preserve_empty);
-  type:string (preserve_empty);
-  folder:string (preserve_empty);
-  filename:string (preserve_empty);
-  csv_data:string (preserve_empty);
+  filename:string (preserve_empty, text_role: "path");
+  csv_data:string (preserve_empty, text_role: "csv");
   lattice:CellLattice;
 }
 
@@ -149,53 +150,53 @@ table ReplicateInput {
 }
 
 table Positions {
-  plate:string;
-  filename:string;
-  csv_data:string;
+  plate:string (reference: "plates");
+  filename:string (text_role: "path");
+  csv_data:string (text_role: "csv");
   cells:[PlateCell];
   defaults:PlateDefaults;
-  distribution:string;
-  cell_type:string;
+  distribution:string (text_role: "native_name");
+  cell_type:string (text_role: "native_name");
   seed:ulong = null;
   g1_min:double = null;
   s_min:double = null;
   reserve_min:double = null;
   edge_margin_um:double = null;
   mesh_multipliers:[long];
-  lognormal_pools:[FounderFieldEntry];
+  lognormal_pools:[FounderFieldEntry] (map_key: "key", map_value: "value", preserve_empty);
 }
 
 table StudyArmEntry {
-  key:string;
+  key:string (identifier: "study_arms");
   value:StudyArm;
 }
 
 table ReplicateInputEntry {
-  key:string;
+  key:string (identifier: "replicates");
   value:ReplicateInput;
 }
 
 table FounderFieldEntry {
-  key:string;
+  key:string (text_role: "native_name");
   value:FounderField;
 }
 
 table PlateEntry {
-  key:string;
+  key:string (identifier: "plates");
   value:Plate;
 }
 
 table StudyRecordEntry {
-  key:string;
+  key:string (identifier: "study_records");
   value:StudyRecord;
 }
 
 table Study {
   profiles:[YamlValue];
-  plates:[PlateEntry];
-  records:[StudyRecordEntry];
+  plates:[PlateEntry] (map_key: "key", map_value: "value");
+  records:[StudyRecordEntry] (map_key: "key", map_value: "value");
   protocol:Protocol;
   common:StudyArm;
-  arms:[StudyArmEntry];
-  initial_conditions:InitialConditions;
+  arms:[StudyArmEntry] (map_key: "key", map_value: "value");
+  initial:InitialPopulation;
 }

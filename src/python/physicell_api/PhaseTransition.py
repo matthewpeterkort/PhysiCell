@@ -25,21 +25,21 @@ class PhaseTransition(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # PhaseTransition
-    def Value(self):
+    def Rate(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # PhaseTransition
-    def StartIndex(self):
+    def Start(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Int64Flags, o + self._tab.Pos)
         return None
 
     # PhaseTransition
-    def EndIndex(self):
+    def End(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Int64Flags, o + self._tab.Pos)
@@ -58,23 +58,23 @@ def PhaseTransitionStart(builder):
 def Start(builder):
     PhaseTransitionStart(builder)
 
-def PhaseTransitionAddValue(builder, value):
-    builder.PrependFloat64Slot(0, value, None)
+def PhaseTransitionAddRate(builder, rate):
+    builder.PrependFloat64Slot(0, rate, None)
 
-def AddValue(builder, value):
-    PhaseTransitionAddValue(builder, value)
+def AddRate(builder, rate):
+    PhaseTransitionAddRate(builder, rate)
 
-def PhaseTransitionAddStartIndex(builder, startIndex):
-    builder.PrependInt64Slot(1, startIndex, None)
+def PhaseTransitionAddStart(builder, start):
+    builder.PrependInt64Slot(1, start, None)
 
-def AddStartIndex(builder, startIndex):
-    PhaseTransitionAddStartIndex(builder, startIndex)
+def AddStart(builder, start):
+    PhaseTransitionAddStart(builder, start)
 
-def PhaseTransitionAddEndIndex(builder, endIndex):
-    builder.PrependInt64Slot(2, endIndex, None)
+def PhaseTransitionAddEnd(builder, end):
+    builder.PrependInt64Slot(2, end, None)
 
-def AddEndIndex(builder, endIndex):
-    PhaseTransitionAddEndIndex(builder, endIndex)
+def AddEnd(builder, end):
+    PhaseTransitionAddEnd(builder, end)
 
 def PhaseTransitionAddFixedDuration(builder, fixedDuration):
     builder.PrependBoolSlot(3, fixedDuration, None)
@@ -98,14 +98,14 @@ class PhaseTransitionT(object):
     # PhaseTransitionT
     def __init__(
         self,
-        value = None,
-        startIndex = None,
-        endIndex = None,
+        rate = None,
+        start = None,
+        end = None,
         fixedDuration = None,
     ):
-        self.value = value  # type: Optional[float]
-        self.startIndex = startIndex  # type: Optional[int]
-        self.endIndex = endIndex  # type: Optional[int]
+        self.rate = rate  # type: Optional[float]
+        self.start = start  # type: Optional[int]
+        self.end = end  # type: Optional[int]
         self.fixedDuration = fixedDuration  # type: Optional[bool]
 
     @classmethod
@@ -129,17 +129,17 @@ class PhaseTransitionT(object):
     def _UnPack(self, phaseTransition):
         if phaseTransition is None:
             return
-        self.value = phaseTransition.Value()
-        self.startIndex = phaseTransition.StartIndex()
-        self.endIndex = phaseTransition.EndIndex()
+        self.rate = phaseTransition.Rate()
+        self.start = phaseTransition.Start()
+        self.end = phaseTransition.End()
         self.fixedDuration = phaseTransition.FixedDuration()
 
     # PhaseTransitionT
     def Pack(self, builder):
         PhaseTransitionStart(builder)
-        PhaseTransitionAddValue(builder, self.value)
-        PhaseTransitionAddStartIndex(builder, self.startIndex)
-        PhaseTransitionAddEndIndex(builder, self.endIndex)
+        PhaseTransitionAddRate(builder, self.rate)
+        PhaseTransitionAddStart(builder, self.start)
+        PhaseTransitionAddEnd(builder, self.end)
         PhaseTransitionAddFixedDuration(builder, self.fixedDuration)
         phaseTransition = PhaseTransitionEnd(builder)
         return phaseTransition

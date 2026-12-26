@@ -70,25 +70,33 @@
 #include "physicell_api/cell_generated.h"
 #include "simulation/field/host/microenvironment.h"
 
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
 namespace PhysiCell {
 
-void configure_secretion_and_interactions(Cell_Definition& cell, const physicell_api::PhenotypeT& phenotype,
+void configure_secretion_and_interactions(Cell_Definition& cell, const physicell_api::CellTraitsT& phenotype,
                                           BioFVM::Microenvironment& field, const Cell_Definitions& definitions)
 {
     auto& secretion = cell.phenotype.secretion;
+    if (phenotype.has_secretion() && phenotype.secretion.empty())
+    {
+        std::ranges::fill(secretion.secretion_rates, 0);
+        std::ranges::fill(secretion.uptake_rates, 0);
+        std::ranges::fill(secretion.net_export_rates, 0);
+        std::ranges::fill(secretion.saturation_densities, 0);
+    }
     for (const auto& input : phenotype.secretion)
     {
         const auto index = field.find_density_index(input->name);
         if (index < 0)
             throw std::invalid_argument("Error: attempted to set secretion/uptake/export for \"" + input->name +
                                         "\", which was not found in the microenvironment.");
-        if (input->secretion_rate) secretion.secretion_rates[index] = *input->secretion_rate;
-        if (input->secretion_target) secretion.saturation_densities[index] = *input->secretion_target;
-        if (input->uptake_rate) secretion.uptake_rates[index] = *input->uptake_rate;
-        if (input->net_export_rate) secretion.net_export_rates[index] = *input->net_export_rate;
+        if (input->rate) secretion.secretion_rates[index] = *input->rate;
+        if (input->target) secretion.saturation_densities[index] = *input->target;
+        if (input->uptake) secretion.uptake_rates[index] = *input->uptake;
+        if (input->export_rate) secretion.net_export_rates[index] = *input->export_rate;
     }
 
     const auto set_rates = [&](const Model_List<physicell_api::NamedValueT>& rates, std::vector<double>& destination,
@@ -98,8 +106,7 @@ void configure_secretion_and_interactions(Cell_Definition& cell, const physicell
             const auto index = definitions.declared_index(rate->name);
             const auto value = rate->value.value_or(0);
             if (index < 0)
-                std::cout << "Warning: Could not find cell type " << rate->name << " for " << process
-                          << " in " << cell.name << ". Ignoring this rate.\n";
+                throw std::invalid_argument("Unknown target cell " + rate->name + " for " + process + " in " + cell.name);
             else if (exclude_self && rate->name == cell.name && value > 1e-16)
                 std::cout << "Warning: Transformation from " << cell.name << " to " << rate->name
                           << " is not allowed. Ignoring this rate.\n";
@@ -108,23 +115,41 @@ void configure_secretion_and_interactions(Cell_Definition& cell, const physicell
         }
     };
 
-    if (const auto& input = phenotype.cell_interactions)
+    if (const auto& input = phenotype.interactions)
     {
         auto& interactions = cell.phenotype.cell_interactions;
-        const auto dead_rate = input->dead_phagocytosis_rate.value_or(0);
-        interactions.apoptotic_phagocytosis_rate = input->apoptotic_phagocytosis_rate.value_or(dead_rate);
-        interactions.necrotic_phagocytosis_rate = input->necrotic_phagocytosis_rate.value_or(dead_rate);
-        interactions.other_dead_phagocytosis_rate = input->other_dead_phagocytosis_rate.value_or(dead_rate);
-        set_rates(input->live_phagocytosis_rates, interactions.live_phagocytosis_rates, "phagocytosis");
-        set_rates(input->attack_rates, interactions.attack_rates, "cell attack");
-        interactions.attack_damage_rate = input->attack_damage_rate.value_or(0);
-        interactions.attack_duration = input->attack_duration.value_or(0);
-        set_rates(input->fusion_rates, interactions.fusion_rates, "cell fusion");
+        if (input->dead_phagocytosis_rate)
+        {
+            interactions.apoptotic_phagocytosis_rate = *input->dead_phagocytosis_rate;
+            interactions.necrotic_phagocytosis_rate = *input->dead_phagocytosis_rate;
+            interactions.other_dead_phagocytosis_rate = *input->dead_phagocytosis_rate;
+        }
+        if (input->apoptotic_phagocytosis_rate)
+            interactions.apoptotic_phagocytosis_rate = *input->apoptotic_phagocytosis_rate;
+        if (input->necrotic_phagocytosis_rate)
+            interactions.necrotic_phagocytosis_rate = *input->necrotic_phagocytosis_rate;
+        if (input->other_dead_phagocytosis_rate)
+            interactions.other_dead_phagocytosis_rate = *input->other_dead_phagocytosis_rate;
+        if (input->has_live_phagocytosis() && input->live_phagocytosis.empty())
+            std::ranges::fill(interactions.live_phagocytosis_rates, 0);
+        if (input->has_attack() && input->attack.empty())
+            std::ranges::fill(interactions.attack_rates, 0);
+        if (input->has_fusion() && input->fusion.empty())
+            std::ranges::fill(interactions.fusion_rates, 0);
+        set_rates(input->live_phagocytosis, interactions.live_phagocytosis_rates, "phagocytosis");
+        set_rates(input->attack, interactions.attack_rates, "cell attack");
+        if (input->attack_damage_rate) interactions.attack_damage_rate = *input->attack_damage_rate;
+        if (input->attack_duration) interactions.attack_duration = *input->attack_duration;
+        set_rates(input->fusion, interactions.fusion_rates, "cell fusion");
     }
-    if (const auto& input = phenotype.cell_transformations)
-        set_rates(input->transformation_rates, cell.phenotype.cell_transformations.transformation_rates,
-                  "cell transformation", true);
-    if (const auto& input = phenotype.cell_integrity)
+    if (phenotype.has_transformations())
+    {
+        auto& rates = cell.phenotype.cell_transformations.transformation_rates;
+        if (phenotype.transformations.empty())
+            std::ranges::fill(rates, 0);
+        set_rates(phenotype.transformations, rates, "cell transformation", true);
+    }
+    if (const auto& input = phenotype.integrity)
     {
         auto& integrity = cell.phenotype.cell_integrity;
         if (input->damage_rate) integrity.damage_rate = *input->damage_rate;

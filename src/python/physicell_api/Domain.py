@@ -25,140 +25,183 @@ class Domain(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # Domain
-    def XMin(self):
+    def X(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
-        return None
+            a = self._tab.Vector(o)
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, a + flatbuffers.number_types.UOffsetTFlags.py_type(j * 8))
+        return 0
 
     # Domain
-    def XMax(self):
+    def XAsNumpy(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
+        if o != 0:
+            return self._tab.GetVectorAsNumpy(flatbuffers.number_types.Float64Flags, o)
+        return 0
+
+    # Domain
+    def XLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # Domain
+    def XIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
+        return o == 0
+
+    # Domain
+    def Y(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
-        return None
+            a = self._tab.Vector(o)
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, a + flatbuffers.number_types.UOffsetTFlags.py_type(j * 8))
+        return 0
 
     # Domain
-    def YMin(self):
+    def YAsNumpy(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        if o != 0:
+            return self._tab.GetVectorAsNumpy(flatbuffers.number_types.Float64Flags, o)
+        return 0
+
+    # Domain
+    def YLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # Domain
+    def YIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        return o == 0
+
+    # Domain
+    def Z(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
-        return None
+            a = self._tab.Vector(o)
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, a + flatbuffers.number_types.UOffsetTFlags.py_type(j * 8))
+        return 0
 
     # Domain
-    def YMax(self):
+    def ZAsNumpy(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        if o != 0:
+            return self._tab.GetVectorAsNumpy(flatbuffers.number_types.Float64Flags, o)
+        return 0
+
+    # Domain
+    def ZLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # Domain
+    def ZIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        return o == 0
+
+    # Domain
+    def Spacing(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # Domain
-    def ZMin(self):
+    def Thickness(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
-    # Domain
-    def ZMax(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
-        if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
-        return None
-
-    # Domain
-    def Dx(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
-        if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
-        return None
-
-    # Domain
-    def Dy(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
-        if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
-        return None
-
-    # Domain
-    def Dz(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
-        if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
-        return None
-
-    # Domain
-    def Use2D(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
-        if o != 0:
-            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
-        return None
-
 def DomainStart(builder):
-    builder.StartObject(10)
+    builder.StartObject(5)
 
 def Start(builder):
     DomainStart(builder)
 
-def DomainAddXMin(builder, xMin):
-    builder.PrependFloat64Slot(0, xMin, None)
+def DomainAddX(builder, x):
+    builder.PrependUOffsetTRelativeSlot(0, flatbuffers.number_types.UOffsetTFlags.py_type(x), 0)
 
-def AddXMin(builder, xMin):
-    DomainAddXMin(builder, xMin)
+def AddX(builder, x):
+    DomainAddX(builder, x)
 
-def DomainAddXMax(builder, xMax):
-    builder.PrependFloat64Slot(1, xMax, None)
+def DomainStartXVector(builder, numElems):
+    return builder.StartVector(8, numElems, 8)
 
-def AddXMax(builder, xMax):
-    DomainAddXMax(builder, xMax)
+def StartXVector(builder, numElems):
+    return DomainStartXVector(builder, numElems)
 
-def DomainAddYMin(builder, yMin):
-    builder.PrependFloat64Slot(2, yMin, None)
+def DomainCreateXVector(builder, data):
+    data = list(data)
+    builder.StartVector(8, len(data), 8)
+    for item in reversed(data):
+        builder.PrependFloat64(item)
+    return builder.EndVector()
 
-def AddYMin(builder, yMin):
-    DomainAddYMin(builder, yMin)
+def CreateXVector(builder, data):
+    return DomainCreateXVector(builder, data)
 
-def DomainAddYMax(builder, yMax):
-    builder.PrependFloat64Slot(3, yMax, None)
+def DomainAddY(builder, y):
+    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(y), 0)
 
-def AddYMax(builder, yMax):
-    DomainAddYMax(builder, yMax)
+def AddY(builder, y):
+    DomainAddY(builder, y)
 
-def DomainAddZMin(builder, zMin):
-    builder.PrependFloat64Slot(4, zMin, None)
+def DomainStartYVector(builder, numElems):
+    return builder.StartVector(8, numElems, 8)
 
-def AddZMin(builder, zMin):
-    DomainAddZMin(builder, zMin)
+def StartYVector(builder, numElems):
+    return DomainStartYVector(builder, numElems)
 
-def DomainAddZMax(builder, zMax):
-    builder.PrependFloat64Slot(5, zMax, None)
+def DomainCreateYVector(builder, data):
+    data = list(data)
+    builder.StartVector(8, len(data), 8)
+    for item in reversed(data):
+        builder.PrependFloat64(item)
+    return builder.EndVector()
 
-def AddZMax(builder, zMax):
-    DomainAddZMax(builder, zMax)
+def CreateYVector(builder, data):
+    return DomainCreateYVector(builder, data)
 
-def DomainAddDx(builder, dx):
-    builder.PrependFloat64Slot(6, dx, None)
+def DomainAddZ(builder, z):
+    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(z), 0)
 
-def AddDx(builder, dx):
-    DomainAddDx(builder, dx)
+def AddZ(builder, z):
+    DomainAddZ(builder, z)
 
-def DomainAddDy(builder, dy):
-    builder.PrependFloat64Slot(7, dy, None)
+def DomainStartZVector(builder, numElems):
+    return builder.StartVector(8, numElems, 8)
 
-def AddDy(builder, dy):
-    DomainAddDy(builder, dy)
+def StartZVector(builder, numElems):
+    return DomainStartZVector(builder, numElems)
 
-def DomainAddDz(builder, dz):
-    builder.PrependFloat64Slot(8, dz, None)
+def DomainCreateZVector(builder, data):
+    data = list(data)
+    builder.StartVector(8, len(data), 8)
+    for item in reversed(data):
+        builder.PrependFloat64(item)
+    return builder.EndVector()
 
-def AddDz(builder, dz):
-    DomainAddDz(builder, dz)
+def CreateZVector(builder, data):
+    return DomainCreateZVector(builder, data)
 
-def DomainAddUse2D(builder, use2D):
-    builder.PrependBoolSlot(9, use2D, None)
+def DomainAddSpacing(builder, spacing):
+    builder.PrependFloat64Slot(3, spacing, None)
 
-def AddUse2D(builder, use2D):
-    DomainAddUse2D(builder, use2D)
+def AddSpacing(builder, spacing):
+    DomainAddSpacing(builder, spacing)
+
+def DomainAddThickness(builder, thickness):
+    builder.PrependFloat64Slot(4, thickness, None)
+
+def AddThickness(builder, thickness):
+    DomainAddThickness(builder, thickness)
 
 def DomainEnd(builder):
     return builder.EndObject()
@@ -167,7 +210,7 @@ def End(builder):
     return DomainEnd(builder)
 
 try:
-    from typing import Optional
+    from typing import List, Optional
 except:
     pass
 
@@ -176,27 +219,17 @@ class DomainT(object):
     # DomainT
     def __init__(
         self,
-        xMin = None,
-        xMax = None,
-        yMin = None,
-        yMax = None,
-        zMin = None,
-        zMax = None,
-        dx = None,
-        dy = None,
-        dz = None,
-        use2D = None,
+        x = None,
+        y = None,
+        z = None,
+        spacing = None,
+        thickness = None,
     ):
-        self.xMin = xMin  # type: Optional[float]
-        self.xMax = xMax  # type: Optional[float]
-        self.yMin = yMin  # type: Optional[float]
-        self.yMax = yMax  # type: Optional[float]
-        self.zMin = zMin  # type: Optional[float]
-        self.zMax = zMax  # type: Optional[float]
-        self.dx = dx  # type: Optional[float]
-        self.dy = dy  # type: Optional[float]
-        self.dz = dz  # type: Optional[float]
-        self.use2D = use2D  # type: Optional[bool]
+        self.x = x  # type: Optional[List[float]]
+        self.y = y  # type: Optional[List[float]]
+        self.z = z  # type: Optional[List[float]]
+        self.spacing = spacing  # type: Optional[float]
+        self.thickness = thickness  # type: Optional[float]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -219,29 +252,64 @@ class DomainT(object):
     def _UnPack(self, domain):
         if domain is None:
             return
-        self.xMin = domain.XMin()
-        self.xMax = domain.XMax()
-        self.yMin = domain.YMin()
-        self.yMax = domain.YMax()
-        self.zMin = domain.ZMin()
-        self.zMax = domain.ZMax()
-        self.dx = domain.Dx()
-        self.dy = domain.Dy()
-        self.dz = domain.Dz()
-        self.use2D = domain.Use2D()
+        if not domain.XIsNone():
+            if np is None:
+                self.x = []
+                for i in range(domain.XLength()):
+                    self.x.append(domain.X(i))
+            else:
+                self.x = domain.XAsNumpy()
+        if not domain.YIsNone():
+            if np is None:
+                self.y = []
+                for i in range(domain.YLength()):
+                    self.y.append(domain.Y(i))
+            else:
+                self.y = domain.YAsNumpy()
+        if not domain.ZIsNone():
+            if np is None:
+                self.z = []
+                for i in range(domain.ZLength()):
+                    self.z.append(domain.Z(i))
+            else:
+                self.z = domain.ZAsNumpy()
+        self.spacing = domain.Spacing()
+        self.thickness = domain.Thickness()
 
     # DomainT
     def Pack(self, builder):
+        if self.x is not None:
+            if np is not None and type(self.x) is np.ndarray:
+                x = builder.CreateNumpyVector(self.x)
+            else:
+                DomainStartXVector(builder, len(self.x))
+                for i in reversed(range(len(self.x))):
+                    builder.PrependFloat64(self.x[i])
+                x = builder.EndVector()
+        if self.y is not None:
+            if np is not None and type(self.y) is np.ndarray:
+                y = builder.CreateNumpyVector(self.y)
+            else:
+                DomainStartYVector(builder, len(self.y))
+                for i in reversed(range(len(self.y))):
+                    builder.PrependFloat64(self.y[i])
+                y = builder.EndVector()
+        if self.z is not None:
+            if np is not None and type(self.z) is np.ndarray:
+                z = builder.CreateNumpyVector(self.z)
+            else:
+                DomainStartZVector(builder, len(self.z))
+                for i in reversed(range(len(self.z))):
+                    builder.PrependFloat64(self.z[i])
+                z = builder.EndVector()
         DomainStart(builder)
-        DomainAddXMin(builder, self.xMin)
-        DomainAddXMax(builder, self.xMax)
-        DomainAddYMin(builder, self.yMin)
-        DomainAddYMax(builder, self.yMax)
-        DomainAddZMin(builder, self.zMin)
-        DomainAddZMax(builder, self.zMax)
-        DomainAddDx(builder, self.dx)
-        DomainAddDy(builder, self.dy)
-        DomainAddDz(builder, self.dz)
-        DomainAddUse2D(builder, self.use2D)
+        if self.x is not None:
+            DomainAddX(builder, x)
+        if self.y is not None:
+            DomainAddY(builder, y)
+        if self.z is not None:
+            DomainAddZ(builder, z)
+        DomainAddSpacing(builder, self.spacing)
+        DomainAddThickness(builder, self.thickness)
         domain = DomainEnd(builder)
         return domain

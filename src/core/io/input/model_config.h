@@ -17,6 +17,7 @@ class Model_Config
 public:
     explicit Model_Config(const std::string& path, std::string_view record = {});
     const physicell_api::ModelT& object() const { return model_; }
+    void resolve_input_paths(const std::string& source_path);
 
 private:
     physicell_api::ModelT model_;

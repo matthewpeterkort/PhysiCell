@@ -22,10 +22,10 @@ DESCRIPTORS = {
     "units": "UNITS", "length": "VECTOR_LENGTHS", "profile_block": "PROFILE_BLOCKS",
     "sequence_role": "SEQUENCE_ROLES", "choice_group": "CHOICE_GROUPS",
     "scalar_or_vector": "SCALAR_OR_VECTOR", "text_role": "TEXT_ROLES",
-    "authoring_default": "AUTHORING_DEFAULTS",
+    "authoring_default": "AUTHORING_DEFAULTS", "selector_targets": "SELECTOR_TARGETS",
 }
 FLAGS = {"inline_fields", "profile_block", "scalar_or_vector", "mandatory", "required",
-         "deprecated", "preserve_empty", "type_column"}
+         "preserve_empty", "type_column"}
 ROLES = {"ordered_program", "ordered_events", "repeated_updates", "ordered_groups", "measurements", "multi_target"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 
@@ -119,7 +119,6 @@ def read_contract(sources=None, *, locations=None, metadata=None):
     metadata.update({key: {} for key in DESCRIPTORS.values()})
     metadata["FILE_IDENTIFIER"] = None
     presence = {}
-    legacy = set()
     if sources is None:
         sources = {(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path): path.read_text() for path in SCHEMAS}
     for path, source in sources.items():
@@ -163,8 +162,6 @@ def read_contract(sources=None, *, locations=None, metadata=None):
             if attrs:
                 if "preserve_empty" in flags:
                     presence.setdefault(name, []).append(key)
-                if "deprecated" in flags:
-                    legacy.add((name, key))
                 if "coordinates" in flags:
                     plate["position"] = key
                     plate["count"] = flags["coordinates"]
@@ -177,7 +174,7 @@ def read_contract(sources=None, *, locations=None, metadata=None):
                 if "mandatory" in flags or "required" in flags:
                     required.append((name, key))
     validate_contract(tables, metadata, locations)
-    return tables, labels, choices, required, plate, presence, legacy
+    return tables, labels, choices, required, plate, presence
 
 
 def model_tables(tables):
@@ -300,6 +297,8 @@ def authoring_checks(tables, meta):
                 present = f"row.has_{key}()" if field in meta["PRESERVE_EMPTY"] else f"!{value}.empty()"
                 cpp.append(f"    if ({present}) check.length({path}, {value}.size(), {length});")
             family = meta["IDENTIFIERS"].get(field) or meta["REFERENCES"].get(field)
+            if meta["TEXT_ROLES"].get(field) == "label":
+                cpp.append(f"    if (row.has_{key}()) check.nonempty({path}, {value});")
             member = meta["MAP_KEYS"].get(field)
             if member:
                 unique = str(meta["SEQUENCE_ROLES"].get(field) != "repeated_updates").lower()
@@ -325,11 +324,65 @@ def authoring_checks(tables, meta):
                   '{ inspect(model, check, "model"); }']
 
 
-def write_adapters(dest, tables, labels, choices, required, plate, presence, legacy, metadata):
+def native_names(tables, metadata):
+    """Generate one native lowering walk for annotated public names."""
+    families = set(tables.get("NativeNames", ())) - {"by_cell"}
+    fields = {
+        (table, key): family for category in ("IDENTIFIERS", "REFERENCES")
+        for (table, key), family in metadata[category].items()
+        if family in families
+    }
+    names = {for_table for for_table, _ in fields}
+    if "ReactionRegulator" in tables:
+        names.add("ReactionRegulator")
+    while True:
+        parents = {table for table, row in tables.items() if any(t.strip("[]") in names for t in row.values())}
+        if parents <= names:
+            break
+        names |= parents
+    cpp = [f"template<class Translate> void lower_names({table}T&, Translate&, std::string_view = {{}});"
+           for table in sorted(names)]
+    for table in sorted(names):
+        cpp.extend(["", "template<class Translate>",
+                    f"void lower_names({table}T& row, Translate& translate, std::string_view scope)", "{"])
+        if table == "Cell":
+            cpp.append("    const auto cell_scope = row.name;")
+            cpp.append("    scope = cell_scope;")
+        if table == "PlateCell":
+            cpp.append("    const auto cell_scope = row.cell_type;")
+            cpp.append("    if (!cell_scope.empty()) scope = cell_scope;")
+        if table in {"InitialPopulation", "Insertion"}:
+            cpp.append("    const auto cell_scope = row.defaults ? row.defaults->cell_type : std::string{};")
+            cpp.append("    if (!cell_scope.empty()) scope = cell_scope;")
+        if table == "ReactionRegulator":
+            for source, family in (("species", "species"), ("substrate", "substrates"), ("lesion", "lesion_classes")):
+                cpp.append(f'    if (row.source == "{source}") translate("{family}", row.name, false, scope);')
+        for key, kind in tables[table].items():
+            if family := fields.get((table, key)):
+                declares = str((table, key) in metadata["IDENTIFIERS"]).lower()
+                if kind == "string":
+                    cpp.append(f'    translate("{family}", row.{key}, {declares}, scope);')
+                elif kind == "[string]":
+                    cpp.append(f'    for (auto& value : row.{key}) translate("{family}", value, {declares}, scope);')
+                elif map_key := metadata["MAP_KEYS"].get((table, key)):
+                    cpp.append(f'    for (auto& item : row.{key}) translate("{family}", item->{map_key}, {declares}, scope);')
+                    if table == "ForkRemodeling" and key == "products":
+                        cpp.append(f'    for (auto& item : row.{key}) translate("{family}", item->value, false, scope);')
+            base = kind.strip("[]")
+            if base in names:
+                if kind.startswith("["):
+                    cpp.append(f"    for (auto& item : row.{key}) lower_names(*item, translate, scope);")
+                else:
+                    cpp.append(f"    if (row.{key}) lower_names(*row.{key}, translate, scope);")
+        cpp.append("}")
+    return cpp
+
+
+def write_adapters(dest, tables, labels, choices, required, plate, presence, metadata):
     # flatc supplies the names through Table::Traits and the member types through
     # TableT. Pair the two in declaration order for the native YAML reader.
     cpp = ["// Generated by tools/codegen/generate_flatbuffers.py", "#pragma once",
-           '#include "model_generated.h"', "", "namespace physicell_api {"]
+           '#include "model_generated.h"', '#include <string_view>', "", "namespace physicell_api {"]
     visitors = set(model_tables(tables))
     visitors.update(tables[t][k][1:-1] for t, k in metadata["MAP_KEYS"] if t in visitors)
     for name, table in tables.items():
@@ -338,19 +391,24 @@ def write_adapters(dest, tables, labels, choices, required, plate, presence, leg
         cpp.extend(["", "template<class Reader>", f"void visit({name}T& object, Reader& read)", "{",
                     f"    constexpr auto& keys = {name}::Traits::field_names;"])
         for index, key in enumerate(table):
-            if (name, key) in legacy:
-                continue
             prefix = f"object.{key}_present = " if key in presence.get(name, ()) else ""
             cpp.append(f"    {prefix}{read_expression(name, key, table[key], index, metadata)};")
         cpp.append("}")
+    selectors = metadata["SELECTOR_TARGETS"]
+    for table in sorted({table for table, _ in selectors}):
+        cpp.extend(["", f'inline std::string_view selector_target(const {table}T& row)', "{"])
+        for (owner, field), tokens in selectors.items():
+            if owner == table:
+                match = " || ".join(f'row.kind == "{token}"' for token in tokens.split(","))
+                cpp.append(f'    if ({match}) return "{field}";')
+        cpp.extend(["    return {};", "}"])
     cpp.extend(authoring_checks(tables, metadata))
+    cpp.extend(native_names(tables, metadata))
     cpp.append("}")
     (dest / CPP / "yaml_generated.h").write_text("\n".join(cpp) + "\n")
     cell = tables["PlateCell"]
     scalars = {k: v for k, v in labels.items() if cell[k] == "double"}
     groups = {k: v for k, v in labels.items() if cell[k] == "[NumberEntry]"}
-    for table, key in legacy:
-        del tables[table][key]
     bindings = dict(FIELDS=tables, CHOICES=choices, REQUIRED=required, **metadata)
     (dest / PYTHON / "_contract.py").write_text(
         "# Generated by tools/codegen/generate_flatbuffers.py\n" +
@@ -383,9 +441,8 @@ def write_plate_labels(dest, cell, scalars, groups, plate):
 
 def constructors():
     return '''
-from collections.abc import Mapping as _Mapping
 from inspect import Parameter as _Parameter, Signature as _Signature
-from ._contract import FILE_IDENTIFIER as _tag, INLINE_FIELDS as _inline, MAP_KEYS as _maps, SCALAR_OR_VECTOR as _numbers
+from ._contract import INLINE_FIELDS as _inline
 
 
 def _public(table):
@@ -398,32 +455,17 @@ def _public(table):
 
 def _install(cls, table):
     original = cls.__init__
-    native = list(vars(cls()))
-    aliases = dict(zip(native, _FIELDS[table], strict=True))
     public = tuple(_public(table))
 
-    def initialize(self, *args, **kwargs):
-        if not args and not kwargs:
-            original(self)
-            return
-        if not (_tag or _inline or _maps or _numbers) and all(
-            key in aliases and not isinstance(value, _Mapping)
-            and not (isinstance(value, (list, tuple)) and any(isinstance(x, _Mapping) for x in value))
-            for key, value in kwargs.items()
-        ):
-            original(self, *args, **kwargs)
-            return
-        if args and (_tag or len(args) > len(native)):
-            raise TypeError(f"{table} expects keyword arguments")
-        from physicell.messages import bind_constructor
+    def initialize(self, **kwargs):
         original(self)
-        supplied = set()
-        for name, value in [*zip(native, args), *kwargs.items()]:
-            key = name if _tag or name in public else aliases.get(name, name)
-            if key not in public or key in supplied:
-                raise TypeError(f"{table}: unknown or duplicate keyword {name!r}")
-            supplied.add(key)
-            bind_constructor(self, table, key, value)
+        if not kwargs:
+            return
+        from physicell.messages import bind_constructor
+        for name, value in kwargs.items():
+            if name not in public:
+                raise TypeError(f"{table}: unknown keyword {name!r}")
+            bind_constructor(self, table, name, value)
 
     initialize.__signature__ = _Signature([
         _Parameter("self", _Parameter.POSITIONAL_ONLY),
@@ -439,38 +481,20 @@ for _name in _FIELDS:
 
 def generate(flatc: str, dest: Path) -> None:
     metadata = {}
-    tables, labels, choices, required, plate, presence, legacy = read_contract(metadata=metadata)
+    tables, labels, choices, required, plate, presence = read_contract(metadata=metadata)
+    tag = metadata["FILE_IDENTIFIER"]
+    if tag != b"PCM2":
+        raise ValueError("PC002: Configuration binding generation requires PCM2")
     version = (ROOT / "third_party/flatbuffers/VERSION").read_text().strip()
     actual = subprocess.check_output([flatc, "--version"], text=True).strip()
     if actual != f"flatc version {version}":
         raise SystemExit(f"Expected flatc {version}, got {actual}")
     cpp = ["--cpp", "--scoped-enums", "--cpp-std", "c++17", "--cpp-static-reflection"]
-    # The host loader still needs accessors for two retired wire slots.
-    # Keep these fields out of the Python and YAML configuration APIs.
-    native = dest / "native"
-    native.mkdir()
-    for path in SCHEMAS:
-        (native / path.name).write_text(path.read_text().replace(" (deprecated);", ";"))
-    for flags, directory, schemas in [(cpp, CPP, sorted(native.glob("*.fbs"))), (["--python"], PYTHON.parent, SCHEMAS)]:
+    for flags, directory in [(cpp, CPP), (["--python"], PYTHON.parent)]:
         subprocess.run([flatc, *flags, "--gen-object-api", "--no-warnings", "-o", dest / directory,
-                        *schemas], check=True)
+                        *SCHEMAS], check=True)
     preserve_presence(dest, presence)
-    # flatc omits deprecated accessors. Detect the original vtable entries
-    # before unpacking so an edit and repack cannot silently erase them.
-    for table, key in sorted(legacy):
-        path = dest / PYTHON / f"{table}.py"
-        source = path.read_text()
-        arg = table[0].lower() + table[1:]
-        marker = f"    def _UnPack(self, {arg}):\n        if {arg} is None:\n            return\n"
-        if source.count(marker) != 1:
-            raise ValueError(f"Cannot guard legacy slots in {table}")
-        offset = 4 + 2 * list(tables[table]).index(key)
-        field = key.removeprefix("legacy_")
-        guard = (f"        if {arg}._tab.Offset({offset}):\n"
-                 f'            raise ValueError("Legacy FlatBuffer {table}.{field}. '
-                 'Export YAML with the original Python version and reload with Model.from_yaml().")\n')
-        path.write_text(source.replace(marker, marker + guard))
-    write_adapters(dest, tables, labels, choices, required, plate, presence, legacy, metadata)
+    write_adapters(dest, tables, labels, choices, required, plate, presence, metadata)
     package = dest / PYTHON
     exports = ['"""Generated host configuration objects."""', ""]
     exports.extend(f"from .{name} import {name}T as {name}" for name in sorted(tables))
@@ -485,11 +509,22 @@ def generate(flatc: str, dest: Path) -> None:
         "    setattr(_cls, _cls.__name__, _cls)",
     ])
     exports.append(constructors().rstrip())
-    if tag := metadata["FILE_IDENTIFIER"]:
-        path = package / "Model.py"
-        marker = "    def InitFromPackedBuf(cls, buf, pos=0):\n"
-        path.write_text(path.read_text().replace(marker, marker +
-            f"        if buf[pos+4:pos+8] != {tag!r}:\n            raise ValueError('Unsupported model identifier')\n"))
+    path = package / "Model.py"
+    marker = "    def GetRootAs(cls, buf, offset=0):\n"
+    source = path.read_text()
+    if marker not in source:
+        raise RuntimeError("flatc Model root accessor signature changed")
+    diagnostic = f"Unsupported FlatBuffer configuration. This runtime requires {tag.decode()}."
+    check = (
+        f"        if offset < 0 or bytes(buf[offset + 4:offset + 8]) != {tag!r}:\n"
+        f"            raise ValueError({diagnostic!r})\n"
+    )
+    object_marker = "    def InitFromPackedBuf(cls, buf, pos=0):\n"
+    if object_marker not in source:
+        raise RuntimeError("flatc Model object accessor signature changed")
+    path.write_text(source.replace(marker, marker + check, 1).replace(
+        object_marker, object_marker + check.replace("offset", "pos"), 1,
+    ))
     (package / "__init__.py").write_text("\n".join(exports) + "\n")
     (package / "py.typed").touch()
 

@@ -25,28 +25,28 @@ class Secretion(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # Secretion
-    def SecretionRate(self):
+    def Rate(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # Secretion
-    def SecretionTarget(self):
+    def Target(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # Secretion
-    def UptakeRate(self):
+    def Uptake(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # Secretion
-    def NetExportRate(self):
+    def ExportRate(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -65,29 +65,29 @@ def SecretionStart(builder):
 def Start(builder):
     SecretionStart(builder)
 
-def SecretionAddSecretionRate(builder, secretionRate):
-    builder.PrependFloat64Slot(0, secretionRate, None)
+def SecretionAddRate(builder, rate):
+    builder.PrependFloat64Slot(0, rate, None)
 
-def AddSecretionRate(builder, secretionRate):
-    SecretionAddSecretionRate(builder, secretionRate)
+def AddRate(builder, rate):
+    SecretionAddRate(builder, rate)
 
-def SecretionAddSecretionTarget(builder, secretionTarget):
-    builder.PrependFloat64Slot(1, secretionTarget, None)
+def SecretionAddTarget(builder, target):
+    builder.PrependFloat64Slot(1, target, None)
 
-def AddSecretionTarget(builder, secretionTarget):
-    SecretionAddSecretionTarget(builder, secretionTarget)
+def AddTarget(builder, target):
+    SecretionAddTarget(builder, target)
 
-def SecretionAddUptakeRate(builder, uptakeRate):
-    builder.PrependFloat64Slot(2, uptakeRate, None)
+def SecretionAddUptake(builder, uptake):
+    builder.PrependFloat64Slot(2, uptake, None)
 
-def AddUptakeRate(builder, uptakeRate):
-    SecretionAddUptakeRate(builder, uptakeRate)
+def AddUptake(builder, uptake):
+    SecretionAddUptake(builder, uptake)
 
-def SecretionAddNetExportRate(builder, netExportRate):
-    builder.PrependFloat64Slot(3, netExportRate, None)
+def SecretionAddExportRate(builder, exportRate):
+    builder.PrependFloat64Slot(3, exportRate, None)
 
-def AddNetExportRate(builder, netExportRate):
-    SecretionAddNetExportRate(builder, netExportRate)
+def AddExportRate(builder, exportRate):
+    SecretionAddExportRate(builder, exportRate)
 
 def SecretionAddName(builder, name):
     builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(name), 0)
@@ -111,16 +111,16 @@ class SecretionT(object):
     # SecretionT
     def __init__(
         self,
-        secretionRate = None,
-        secretionTarget = None,
-        uptakeRate = None,
-        netExportRate = None,
+        rate = None,
+        target = None,
+        uptake = None,
+        exportRate = None,
         name = None,
     ):
-        self.secretionRate = secretionRate  # type: Optional[float]
-        self.secretionTarget = secretionTarget  # type: Optional[float]
-        self.uptakeRate = uptakeRate  # type: Optional[float]
-        self.netExportRate = netExportRate  # type: Optional[float]
+        self.rate = rate  # type: Optional[float]
+        self.target = target  # type: Optional[float]
+        self.uptake = uptake  # type: Optional[float]
+        self.exportRate = exportRate  # type: Optional[float]
         self.name = name  # type: Optional[str]
 
     @classmethod
@@ -144,10 +144,10 @@ class SecretionT(object):
     def _UnPack(self, secretion):
         if secretion is None:
             return
-        self.secretionRate = secretion.SecretionRate()
-        self.secretionTarget = secretion.SecretionTarget()
-        self.uptakeRate = secretion.UptakeRate()
-        self.netExportRate = secretion.NetExportRate()
+        self.rate = secretion.Rate()
+        self.target = secretion.Target()
+        self.uptake = secretion.Uptake()
+        self.exportRate = secretion.ExportRate()
         self.name = secretion.Name()
 
     # SecretionT
@@ -155,10 +155,10 @@ class SecretionT(object):
         if self.name is not None:
             name = builder.CreateString(self.name)
         SecretionStart(builder)
-        SecretionAddSecretionRate(builder, self.secretionRate)
-        SecretionAddSecretionTarget(builder, self.secretionTarget)
-        SecretionAddUptakeRate(builder, self.uptakeRate)
-        SecretionAddNetExportRate(builder, self.netExportRate)
+        SecretionAddRate(builder, self.rate)
+        SecretionAddTarget(builder, self.target)
+        SecretionAddUptake(builder, self.uptake)
+        SecretionAddExportRate(builder, self.exportRate)
         if self.name is not None:
             SecretionAddName(builder, name)
         secretion = SecretionEnd(builder)

@@ -1,6 +1,6 @@
 # Synthetic built-in attack demo using the PBT025-inspired tissue and dosing inputs.
 # Attack, apoptosis and oxygen-response coefficients are illustrative, not fitted.
-cell_rules:
+rules:
   - protocol: CBHG
     version: 3.0
     format: csv
@@ -9,16 +9,10 @@ cell_rules:
       cancer cell,oxygen,decreases,necrosis,0,5,4,0
       cancer cell,damage,increases,apoptosis,0.1,1,4,0
 domain:
-  x_min: -900
-  x_max: 900
-  y_min: -750
-  y_max: 750
-  z_min: -80
-  z_max: 80
-  dx: 20
-  dy: 20
-  dz: 20
-  use_2D: false
+  x: [-900, 900]
+  y: [-750, 750]
+  z: [-80, 80]
+  spacing: 20
 overall:
   max_time: 30240
   time_units: min
@@ -28,196 +22,443 @@ overall:
   dt_phenotype: 6
 save:
   folder: output/glioblastoma/run
-  full_data: {enable: true, interval: 1440}
+  full_data:
+    interval: '1440'
+    enabled: 'true'
 options:
-  legacy_random_points_on_sphere_in_divide: false
-  virtual_wall_at_domain_edge: true
-  random_seed: 17
-  disable_automated_spring_adhesions: true
-microenvironment_setup:
-  substrates:
-    - name: oxygen
-      units: mmHg
-      ID: 0
-      physical_parameter_set: {diffusion_coefficient: 100000, decay_rate: 0.1}
-      initial_condition: 78
-      Dirichlet_boundary_condition: {enabled: true, value: 78}
-    - name: "immunostimulatory factor"
-      units: dimensionless
-      ID: 1
-      physical_parameter_set: {diffusion_coefficient: 1000, decay_rate: 0.016}
-      initial_condition: 0
-      Dirichlet_boundary_condition: {enabled: false, value: 0}
-  options:
-    calculate_gradients: true
-    track_internalized_substrates_in_each_agent: false
-cell_definitions:
-  - name: "cancer cell"
-    ID: 0
-    phenotype:
-      cycle:
-        code: 5
-        name: live
-        phase_transition_rates:
-          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
-      death:
-        - &apoptosis
-          code: 100
-          name: apoptosis
-          death_rate: 0
-          phase_durations:
-            - {index: 0, fixed_duration: true, value: 240}
-          parameters:
-            unlysed_fluid_change_rate: 0.05
-            lysed_fluid_change_rate: 0
-            cytoplasmic_biomass_change_rate: 1.66667e-02
-            nuclear_biomass_change_rate: 5.83333e-03
-            calcification_rate: 0
-            relative_rupture_volume: 2.0
-        - code: 101
-          name: necrosis
-          death_rate: 0.002777777777777778
-          phase_durations: &necrosis_durations
-            - {index: 0, fixed_duration: true, value: 0}
-            - {index: 1, fixed_duration: true, value: 86400}
-          parameters: &necrosis_parameters
-            unlysed_fluid_change_rate: 0.05
-            lysed_fluid_change_rate: 0
-            cytoplasmic_biomass_change_rate: 1.66667e-02
-            nuclear_biomass_change_rate: 5.83333e-03
-            calcification_rate: 0
-            relative_rupture_volume: 2.0
-      volume:
-        total: 4239.8
-        fluid_fraction: 0.75
-        nuclear: 918.0
-        fluid_change_rate: 0.05
-        cytoplasmic_biomass_change_rate: 0.0045
-        nuclear_biomass_change_rate: 0.0055
-        calcified_fraction: 0
+  virtual_wall_at_domain_edge: 'true'
+  automated_spring_adhesions: false
+  seed: 17
+substrates:
+  oxygen:
+    units: mmHg
+    initial_condition: 78
+    diffusion_coefficient: 100000
+    decay_rate: 0.1
+    boundary:
+      enabled: true
+      value: 78
+  immunostimulatory_factor:
+    units: dimensionless
+    initial_condition: 0
+    diffusion_coefficient: 1000
+    decay_rate: 0.016
+    boundary:
+      enabled: false
+      value: 0
+field_options:
+  track_internalized_substrates: false
+cells:
+  cancer_cell:
+    custom_data:
+      oncoprotein:
+        units: dimensionless
+        value: 1.0
+      egfr_antigen_level:
+        units: dimensionless
+        value: 0.0
+      il13_antigen_level:
+        units: dimensionless
+        value: 0.0
+      her2_antigen_level:
+        units: dimensionless
+        value: 0.0
+    id: 0
+    cycle:
+      model: live
+      transitions:
+      - fixed_duration: false
+        start: 0
+        end: 0
+        rate: 0
+    death:
+    - model: apoptosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
         calcification_rate: 0
         relative_rupture_volume: 2.0
-      mechanics:
-        cell_cell_adhesion_strength: 2
-        cell_cell_repulsion_strength: 10
-        relative_maximum_adhesion_distance: 1.25
-        options:
-          set_relative_equilibrium_distance: {enabled: false, value: 1.8}
-          set_absolute_equilibrium_distance: {enabled: false, value: 15.12}
-        attachment_elastic_constant: 0.01
-      motility:
-        speed: 0.25
-        persistence_time: 5
-        migration_bias: 0.5
-        options:
-          enabled: false
-          use_2D: false
-          chemotaxis: {enabled: false, substrate: "immunostimulatory factor", direction: 1}
-      secretion:
-        - name: oxygen
-          secretion_rate: 0
-          secretion_target: 38
-          uptake_rate: 10
-          net_export_rate: 0
-        - name: "immunostimulatory factor"
-          secretion_rate: 10
-          secretion_target: 1
-          uptake_rate: 0
-          net_export_rate: 0
-    custom_data:
-      oncoprotein: {units: dimensionless, value: 1.0}
-      EGFR_antigen_level: {units: dimensionless, value: 0}
-      IL13_antigen_level: {units: dimensionless, value: 0}
-      HER2_antigen_level: {units: dimensionless, value: 0}
-  - name: "immune cell EGFR"
-    ID: 1
-    parent_type: "cancer cell"
-    phenotype: &car_phenotype
-      death:
-        - *apoptosis
-        - code: 101
-          name: necrosis
-          death_rate: 0
-          phase_durations: *necrosis_durations
-          parameters: *necrosis_parameters
-      cycle:
-        code: 5
-        name: live
-        phase_transition_rates:
-          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0.0}
-      motility:
-        speed: 1
-        persistence_time: 10
-        migration_bias: 0.5
-        options:
-          enabled: true
-          use_2D: false
-          chemotaxis: {enabled: true, substrate: "immunostimulatory factor", direction: 1}
-      volume:
-        total: 2494
-        fluid_fraction: 0.75
-        nuclear: 540
-        fluid_change_rate: 0.05
-        cytoplasmic_biomass_change_rate: 0.0045
-        nuclear_biomass_change_rate: 0.0055
-        calcified_fraction: 0
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 240
+      rate: 0
+    - model: necrosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
         calcification_rate: 0
         relative_rupture_volume: 2.0
-      mechanics:
-        cell_cell_adhesion_strength: 0
-        cell_cell_repulsion_strength: 50
-        relative_maximum_adhesion_distance: 1.25
-        options:
-          set_relative_equilibrium_distance: {enabled: false, value: 1.8}
-          set_absolute_equilibrium_distance: {enabled: false, value: 15.12}
-        attachment_elastic_constant: 0.01
-      secretion:
-        - name: oxygen
-          secretion_rate: 0
-          secretion_target: 38
-          uptake_rate: 1
-          net_export_rate: 0
-        - name: "immunostimulatory factor"
-          secretion_rate: 0
-          secretion_target: 1
-          uptake_rate: 0
-          net_export_rate: 0
-      cell_interactions:
-        attack_rates:
-          - {name: "cancer cell", value: 2}
-        attack_damage_rate: 1
-        attack_duration: 60
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 0
+      - fixed_duration: true
+        phase: 1
+        duration: 86400
+      rate: 0.002777777777777778
+    volume:
+      total: 4239.8
+      fluid_fraction: 0.75
+      nuclear: 918.0
+      fluid_change_rate: 0.05
+      cytoplasmic_biomass_change_rate: 0.0045
+      nuclear_biomass_change_rate: 0.0055
+      calcified_fraction: 0
+      calcification_rate: 0
+      relative_rupture_volume: 2.0
+    mechanics:
+      cell_cell_adhesion_strength: 2
+      cell_cell_repulsion_strength: 10
+      relative_maximum_adhesion_distance: 1.25
+      attachment_elastic_constant: 0.01
+      relative_equilibrium:
+        enabled: false
+        value: 1.8
+      absolute_equilibrium:
+        enabled: false
+        value: 15.12
+    motility:
+      speed: 0.25
+      persistence_time: 5
+      migration_bias: 0.5
+      enabled: false
+      chemotaxis:
+        enabled: false
+        substrate: immunostimulatory_factor
+        direction: 1
+      planar: false
+    secretion:
+      oxygen:
+        rate: 0
+        target: 38
+        uptake: 10
+        export_rate: 0
+      immunostimulatory_factor:
+        rate: 10
+        target: 1
+        uptake: 0
+        export_rate: 0
+  immune_cell_egfr:
     custom_data:
-      oncoprotein: {units: dimensionless, value: 0}
-  - name: "immune cell IL13"
-    ID: 2
-    parent_type: "cancer cell"
-    phenotype: *car_phenotype
+      oncoprotein:
+        units: dimensionless
+        value: 0.0
+    parent: cancer_cell
+    id: 1
+    death:
+    - model: apoptosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 240
+      rate: 0
+    - model: necrosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 0
+      - fixed_duration: true
+        phase: 1
+        duration: 86400
+      rate: 0
+    cycle:
+      model: live
+      transitions:
+      - fixed_duration: false
+        start: 0
+        end: 0
+        rate: 0.0
+    motility:
+      speed: 1
+      persistence_time: 10
+      migration_bias: 0.5
+      enabled: true
+      chemotaxis:
+        enabled: true
+        substrate: immunostimulatory_factor
+        direction: 1
+      planar: false
+    volume:
+      total: 2494
+      fluid_fraction: 0.75
+      nuclear: 540
+      fluid_change_rate: 0.05
+      cytoplasmic_biomass_change_rate: 0.0045
+      nuclear_biomass_change_rate: 0.0055
+      calcified_fraction: 0
+      calcification_rate: 0
+      relative_rupture_volume: 2.0
+    mechanics:
+      cell_cell_adhesion_strength: 0
+      cell_cell_repulsion_strength: 50
+      relative_maximum_adhesion_distance: 1.25
+      attachment_elastic_constant: 0.01
+      relative_equilibrium:
+        enabled: false
+        value: 1.8
+      absolute_equilibrium:
+        enabled: false
+        value: 15.12
+    secretion:
+      oxygen:
+        rate: 0
+        target: 38
+        uptake: 1
+        export_rate: 0
+      immunostimulatory_factor:
+        rate: 0
+        target: 1
+        uptake: 0
+        export_rate: 0
+    interactions:
+      attack_damage_rate: 1
+      attack_duration: 60
+      dead_phagocytosis_rate: 0
+      attack:
+        cancer_cell: 2
+  immune_cell_il13:
     custom_data:
-      oncoprotein: {units: dimensionless, value: 0}
-  - name: "immune cell HER2"
-    ID: 3
-    parent_type: "cancer cell"
-    phenotype: *car_phenotype
+      oncoprotein:
+        units: dimensionless
+        value: 0.0
+    parent: cancer_cell
+    id: 2
+    death:
+    - model: apoptosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 240
+      rate: 0
+    - model: necrosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 0
+      - fixed_duration: true
+        phase: 1
+        duration: 86400
+      rate: 0
+    cycle:
+      model: live
+      transitions:
+      - fixed_duration: false
+        start: 0
+        end: 0
+        rate: 0.0
+    motility:
+      speed: 1
+      persistence_time: 10
+      migration_bias: 0.5
+      enabled: true
+      chemotaxis:
+        enabled: true
+        substrate: immunostimulatory_factor
+        direction: 1
+      planar: false
+    volume:
+      total: 2494
+      fluid_fraction: 0.75
+      nuclear: 540
+      fluid_change_rate: 0.05
+      cytoplasmic_biomass_change_rate: 0.0045
+      nuclear_biomass_change_rate: 0.0055
+      calcified_fraction: 0
+      calcification_rate: 0
+      relative_rupture_volume: 2.0
+    mechanics:
+      cell_cell_adhesion_strength: 0
+      cell_cell_repulsion_strength: 50
+      relative_maximum_adhesion_distance: 1.25
+      attachment_elastic_constant: 0.01
+      relative_equilibrium:
+        enabled: false
+        value: 1.8
+      absolute_equilibrium:
+        enabled: false
+        value: 15.12
+    secretion:
+      oxygen:
+        rate: 0
+        target: 38
+        uptake: 1
+        export_rate: 0
+      immunostimulatory_factor:
+        rate: 0
+        target: 1
+        uptake: 0
+        export_rate: 0
+    interactions:
+      attack_damage_rate: 1
+      attack_duration: 60
+      dead_phagocytosis_rate: 0
+      attack:
+        cancer_cell: 2
+  immune_cell_her2:
     custom_data:
-      oncoprotein: {units: dimensionless, value: 0}
-user_parameters:
-  number_of_cells: {type: int, value: 0}
-initial_conditions:
-  cell_positions:
-    enabled: true
-    lattice:
-      cell_type: cancer cell
-      counts: [100, 80, 10]
-      origin_um: [-624.6437581856015, -498.453099966288, -56.78579619869104]
-      spacing_um: [12.619065821931343, 12.619065821931343, 12.619065821931343]
-      seed: 17
-      custom_data:
-        - {name: EGFR_antigen_level, share_z: true, uniform_integer: {min: 0, max: 100}}
-        - {name: IL13_antigen_level, share_z: true, uniform_integer: {min: 0, max: 100}}
-        - {name: HER2_antigen_level, share_z: true, uniform_integer: {min: 0, max: 100}}
-        - {name: oncoprotein, gaussian: {mean: 1, sigma: 0.25, floor: 0}}
-cell_insertions:
+      oncoprotein:
+        units: dimensionless
+        value: 0.0
+    parent: cancer_cell
+    id: 3
+    death:
+    - model: apoptosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 240
+      rate: 0
+    - model: necrosis
+      parameters:
+        unlysed_fluid_change_rate: 0.05
+        lysed_fluid_change_rate: 0
+        cytoplasmic_biomass_change_rate: 0.0166667
+        nuclear_biomass_change_rate: 0.00583333
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      durations:
+      - fixed_duration: true
+        phase: 0
+        duration: 0
+      - fixed_duration: true
+        phase: 1
+        duration: 86400
+      rate: 0
+    cycle:
+      model: live
+      transitions:
+      - fixed_duration: false
+        start: 0
+        end: 0
+        rate: 0.0
+    motility:
+      speed: 1
+      persistence_time: 10
+      migration_bias: 0.5
+      enabled: true
+      chemotaxis:
+        enabled: true
+        substrate: immunostimulatory_factor
+        direction: 1
+      planar: false
+    volume:
+      total: 2494
+      fluid_fraction: 0.75
+      nuclear: 540
+      fluid_change_rate: 0.05
+      cytoplasmic_biomass_change_rate: 0.0045
+      nuclear_biomass_change_rate: 0.0055
+      calcified_fraction: 0
+      calcification_rate: 0
+      relative_rupture_volume: 2.0
+    mechanics:
+      cell_cell_adhesion_strength: 0
+      cell_cell_repulsion_strength: 50
+      relative_maximum_adhesion_distance: 1.25
+      attachment_elastic_constant: 0.01
+      relative_equilibrium:
+        enabled: false
+        value: 1.8
+      absolute_equilibrium:
+        enabled: false
+        value: 15.12
+    secretion:
+      oxygen:
+        rate: 0
+        target: 38
+        uptake: 1
+        export_rate: 0
+      immunostimulatory_factor:
+        rate: 0
+        target: 1
+        uptake: 0
+        export_rate: 0
+    interactions:
+      attack_damage_rate: 1
+      attack_duration: 60
+      dead_phagocytosis_rate: 0
+      attack:
+        cancer_cell: 2
+initial:
+  enabled: 'true'
+  lattice:
+    cell_type: cancer_cell
+    counts:
+    - '100'
+    - '80'
+    - '10'
+    origin_um:
+    - '-624.6437581856015'
+    - '-498.453099966288'
+    - '-56.78579619869104'
+    spacing_um:
+    - '12.619065821931343'
+    - '12.619065821931343'
+    - '12.619065821931343'
+    seed: '17'
+    custom_data:
+      egfr_antigen_level:
+        share_z: 'true'
+        uniform_integer:
+          min: '0'
+          max: '100'
+      il13_antigen_level:
+        share_z: 'true'
+        uniform_integer:
+          min: '0'
+          max: '100'
+      her2_antigen_level:
+        share_z: 'true'
+        uniform_integer:
+          min: '0'
+          max: '100'
+      oncoprotein:
+        gaussian:
+          mean: '1'
+          sigma: '0.25'
+          floor: '0'
+  random_per_type: 0
+insertions:
   - time: 0
     lattice:
       counts: [11, 11, 11]
@@ -227,6 +468,19 @@ cell_insertions:
       shuffle: true
       seed: 17
       groups:
-        - {cell_type: immune cell IL13, count: 100}
-        - {cell_type: immune cell EGFR, count: 100}
-        - {cell_type: immune cell HER2, count: 100}
+        - {cell_type: immune_cell_il13, count: 100}
+        - {cell_type: immune_cell_egfr, count: 100}
+        - {cell_type: immune_cell_her2, count: 100}
+
+native_names:
+  custom_data:
+    egfr_antigen_level: EGFR_antigen_level
+    il13_antigen_level: IL13_antigen_level
+    her2_antigen_level: HER2_antigen_level
+  cells:
+    cancer_cell: cancer cell
+    immune_cell_egfr: immune cell EGFR
+    immune_cell_il13: immune cell IL13
+    immune_cell_her2: immune cell HER2
+  substrates:
+    immunostimulatory_factor: immunostimulatory factor

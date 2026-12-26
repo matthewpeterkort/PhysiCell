@@ -13,6 +13,10 @@ from storage_cases import regrowth_model
 
 pytestmark = pytest.mark.gpu
 MISSING_TARGET = 2**64 - 1
+CYCLE_MODELS = {
+    0: "ki67_advanced", 1: "ki67_basic", 2: "flow_cytometry_basic",
+    6: "flow_cytometry_separated", 7: "cycling_quiescent",
+}
 
 
 def execute(model, destination, *flags, success=True, memcheck=False):
@@ -31,9 +35,9 @@ def model_for(directory, case):
     model, _ = configure(directory, case)
     data = read_model(model)
     data["overall"].update(max_time="0.25", dt_diffusion="0.01", dt_mechanics="0.10", dt_phenotype="0.10")
-    data["save"]["full_data"].update(interval="0.05", enable="true")
+    data["save"]["full_data"].update(interval="0.05", enabled="true")
     if case == "division":
-        data["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = "100"
+        next(iter(data["cells"].values()))["cycle"]["transitions"][0]["rate"] = "100"
     write_model(data, model)
     return model
 
@@ -93,12 +97,12 @@ def test_standard_cycle_division_and_restart(tmp_path, code, phases, division_in
     end = str((steps - 1) * 0.125)
     model["overall"].update(max_time=end, dt_phenotype="0.125", dt_mechanics="0.125")
     model["save"]["full_data"]["interval"] = "0.125"
-    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
-    model["user_parameters"]["number_of_cells"]["value"] = "1"
-    model["cell_definitions"][0]["phenotype"]["cycle"] = {
-        "code": str(code),
-        "phase_durations": [
-            {"index": index, "fixed_duration": "true", "value": "0.25"} for index in range(len(phases))
+    model["initial"]["enabled"] = "false"
+    model["initial"]["random_per_type"] = "1"
+    next(iter(model["cells"].values()))["cycle"] = {
+        "model": CYCLE_MODELS[code],
+        "durations": [
+            {"phase": index, "fixed_duration": "true", "duration": "0.25"} for index in range(len(phases))
         ],
     }
     source = tmp_path / "cycle.yaml"
@@ -134,11 +138,11 @@ def test_seeded_phase_has_the_same_volume_targets_as_normal_entry(tmp_path, code
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time=0.125, dt_phenotype=0.125, dt_mechanics=0.125)
     model["save"]["full_data"]["interval"] = 0.125
-    model["cell_definitions"][0]["phenotype"]["cycle"] = {
-        "code": code, "initial_phase": 1,
-        "phase_durations": [{"index": i, "value": 0.125, "fixed_duration": True} for i in range(phase_count)],
+    next(iter(model["cells"].values()))["cycle"] = {
+        "model": CYCLE_MODELS[code], "initial_phase": 1,
+        "durations": [{"phase": i, "duration": 0.125, "fixed_duration": True} for i in range(phase_count)],
     }
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    model["initial"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     positions = ["x,y,z,type,phase_index", "-80,0,0,spheroid"]
     positions += [f"{40 * i - 40},0,0,spheroid,{i}" for i in range(phase_count)]
     (tmp_path / "cells.csv").write_text("\n".join(positions) + "\n")
@@ -164,16 +168,16 @@ def test_phase_age_controls_exit_and_lineage_without_chemistry(tmp_path):
     model["track_lineage"] = True
     model["overall"].update(max_time=0.25, dt_phenotype=0.125, dt_mechanics=0.125)
     model["save"]["full_data"]["interval"] = 0.125
-    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype = next(iter(model["cells"].values()))
     phenotype["cycle"] = {
-        "code": 2,
-        "phase_durations": [
-            {"index": 0, "value": 0.5, "erlang_stages": 128},
-            {"index": 1, "value": 0.125, "fixed_duration": True},
-            {"index": 2, "value": 0.125, "fixed_duration": True},
+        "model": "flow_cytometry_basic",
+        "durations": [
+            {"phase": 0, "duration": 0.5, "erlang_stages": 128},
+            {"phase": 1, "duration": 0.125, "fixed_duration": True},
+            {"phase": 2, "duration": 0.125, "fixed_duration": True},
         ],
     }
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    model["initial"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text("x,y,z,type,phase_elapsed\n-40,0,0,spheroid,0\n40,0,0,spheroid,5\n")
     path, output, state = tmp_path / "model.yaml", tmp_path / "out", tmp_path / "state.pc"
     write_model(model, path)
@@ -194,12 +198,12 @@ def test_phase_age_controls_exit_and_lineage_without_chemistry(tmp_path):
 
 
 @pytest.mark.parametrize("duration", [
-    {"value": 1, "erlang_stages": 0}, {"value": 1, "erlang_stages": 256},
-    {"value": 1, "erlang_stages": 2, "fixed_duration": True}, {"value": 0, "erlang_stages": 2},
+    {"duration": 1, "erlang_stages": 0}, {"duration": 1, "erlang_stages": 256},
+    {"duration": 1, "erlang_stages": 2, "fixed_duration": True}, {"duration": 0, "erlang_stages": 2},
 ])
 def test_reject_invalid_phase_clock(tmp_path, duration):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    model["cell_definitions"][0]["phenotype"]["cycle"] = {"code": 5, "phase_durations": [{"index": 0, **duration}]}
+    next(iter(model["cells"].values()))["cycle"] = {"model": "live", "durations": [{"phase": 0, **duration}]}
     path = tmp_path / "model.yaml"
     write_model(model, path)
     result = launch(ROOT / "project_gpu", "--validate", path, timeout=60)
@@ -211,16 +215,17 @@ def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
     source = model_for(tmp_path, "empty")
     model = read_model(source)
     for axis in "xyz":
-        model["domain"].update({f"{axis}_max": "60", f"d{axis}": "10"})
+        model["domain"][axis][1] = "60"
+    model["domain"]["spacing"] = "10"
     model["overall"].update(max_time="0.25", dt_diffusion="0.01")
-    substrate = model["microenvironment_setup"]["substrates"][0]
-    solute = substrate["name"]
+    solute = "anti_tumoral_factor"
+    substrate = model["substrates"][solute]
     substrate["initial_condition"] = "1"
-    substrate["physical_parameter_set"].update(diffusion_coefficient="0", decay_rate="0")
-    model["microenvironment_setup"]["options"]["track_internalized_substrates_in_each_agent"] = "true"
-    tumor = named(model["cell_definitions"], "tumor")["phenotype"]
-    named(tumor["secretion"], solute).update(
-        secretion_rate="1", secretion_target="1", uptake_rate="0", net_export_rate="0"
+    substrate.update(diffusion_coefficient="0", decay_rate="0")
+    model["field_options"]["track_internalized_substrates"] = "true"
+    tumor = named(model["cells"], "tumor")
+    tumor["secretion"][solute].update(
+        rate="1", target="1", uptake="0", export_rate="0"
     )
     positions = tmp_path / "overrides.csv"
     positions.write_text(
@@ -229,8 +234,8 @@ def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
         "2,2,2,tumor,2,0.5,1,0.25,2\n"
         "42,42,2,tumor,,,,,\n"
     )
-    model["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(tmp_path), filename=positions.name
+    model["initial"].update(
+        enabled="true", filename=str(positions)
     )
     write_model(model, source)
     original, resumed = tmp_path / "original", tmp_path / "resumed"
@@ -248,7 +253,7 @@ def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
     assert final.cell_column("maximum_number_of_attachments")[0] == 2
     assert final.substrate(solute).min() < 1
     initial = Snapshot(original / "initial.json")
-    voxel_volume = np.prod([float(model["domain"][f"d{axis}"]) for axis in "xyz"])
+    voxel_volume = float(model["domain"]["spacing"]) ** 3
     extracellular_loss = np.sum(initial.substrate(solute) - final.substrate(solute), dtype=np.float64)
     assert final.cell_column("internalized_total_substrates")[:, 0] == pytest.approx(
         [extracellular_loss * voxel_volume, 0], abs=1e-5
@@ -259,31 +264,31 @@ def attack_model(directory):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.125", dt_phenotype="0.125", dt_mechanics="0.125")
     model["save"]["full_data"]["interval"] = "0.125"
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
-    actor = deepcopy(model["cell_definitions"][0])
-    actor.update(name="actor", ID="1")
-    actor["phenotype"]["cell_interactions"] = {
+    model["initial"] = dict(enabled=True, filename=str(directory / "cells.csv"))
+    actor = next(iter(deepcopy(model["cells"].values())))
+    actor["id"] = "1"
+    actor["interactions"] = {
         "attack_rates": [{"name": "spheroid", "value": "100"}],
         "attack_damage_rate": "4",
         "attack_duration": "1000000",
     }
-    model["cell_definitions"].append(actor)
+    model["cells"]["actor"] = actor
     return model
 
 
 @pytest.mark.parametrize("ordinary_spring", [False, True])
 def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
     model = attack_model(tmp_path)
-    model["options"]["disable_automated_spring_adhesions"] = "false"
-    converted = deepcopy(model["cell_definitions"][0])
-    converted.update(name="converted", ID="2")
-    model["cell_definitions"].append(converted)
+    model["options"]["automated_spring_adhesions"] = True
+    converted = next(iter(deepcopy(model["cells"].values())))
+    converted["id"] = "2"
+    model["cells"]["converted"] = converted
     if ordinary_spring:
-        for definition in model["cell_definitions"]:
-            mechanics = definition["phenotype"]["mechanics"]
+        for name, definition in model["cells"].items():
+            mechanics = definition["mechanics"]
             mechanics.update(maximum_number_of_attachments="2", detachment_rate="0",
-                             attachment_rate="100" if definition["name"] == "actor" else "0")
-    model["cell_rules"] = [{"enabled": "true", "folder": str(tmp_path), "filename": "rules.csv"}]
+                             attachment_rate="100" if name == "actor" else "0")
+    model["rules"] = [{"enabled": "true", "filename": str(tmp_path / "rules.csv")}]
     (tmp_path / "rules.csv").write_text(
         "actor,nutrient,increases,transform to converted,100,0.1,1,0\n"
     )
@@ -308,13 +313,13 @@ def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
 
 def test_attack_retains_target_id_after_compaction(tmp_path):
     model = attack_model(tmp_path)
-    target = model["cell_definitions"][0]
+    target = next(iter(model["cells"].values()))
     transient = deepcopy(target)
-    transient.update(name="transient", ID="2")
-    apoptosis = named(transient["phenotype"]["death"], "apoptosis")
-    apoptosis["death_rate"] = "100"
-    apoptosis["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": "0.25"}]
-    model["cell_definitions"].append(transient)
+    transient["id"] = "2"
+    apoptosis = named(transient["death"], "apoptosis", field="model")
+    apoptosis["rate"] = "100"
+    apoptosis["durations"] = [{"phase": "0", "fixed_duration": "true", "duration": "0.25"}]
+    model["cells"]["transient"] = transient
     (tmp_path / "cells.csv").write_text(
         "x,y,z,type\n60,60,0,transient\n0,0,0,actor\n5,0,0,spheroid\n"
     )
@@ -334,12 +339,12 @@ def test_attack_retains_target_id_after_compaction(tmp_path):
 def test_batched_attack_damage_matches_ordered_commit(tmp_path):
     model = attack_model(tmp_path)
     model["overall"]["max_time"] = "0.625"
-    second_actor = deepcopy(model["cell_definitions"][1])
-    second_actor.update(name="second_actor", ID="2")
-    second_actor["phenotype"]["cell_interactions"]["attack_damage_rate"] = "11.4"
-    bystander = deepcopy(model["cell_definitions"][0])
-    bystander.update(name="bystander", ID="3")
-    model["cell_definitions"].extend([second_actor, bystander])
+    second_actor = tuple(deepcopy(model["cells"].values())[1])
+    second_actor["id"] = "2"
+    second_actor["interactions"]["attack_damage_rate"] = "11.4"
+    bystander = next(iter(deepcopy(model["cells"].values())))
+    bystander["id"] = "3"
+    model["cells"].update(second_actor=second_actor, bystander=bystander)
     (tmp_path / "cells.csv").write_text(
         "x,y,z,type\n0,0,0,spheroid\n5,0,0,actor\n-5,0,0,second_actor\n"
     )
@@ -348,7 +353,7 @@ def test_batched_attack_damage_matches_ordered_commit(tmp_path):
     batched = tmp_path / "batched"
     state = execute(config, batched)
 
-    bystander["phenotype"]["cell_interactions"] = {
+    bystander["interactions"] = {
         "live_phagocytosis_rates": [{"name": "spheroid", "value": "1"}]
     }
     write_model(model, config)
@@ -365,7 +370,7 @@ def test_mechanics_uses_actual_interval_after_restart(tmp_path):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.25", dt_mechanics="0.2")
     model["save"]["full_data"]["interval"] = "0.125"
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    model["initial"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     start_x = 113.0
     (tmp_path / "cells.csv").write_text(f"x,y,z,type\n{start_x},0,0,spheroid\n")
     filename = tmp_path / "model.yaml"
@@ -473,7 +478,7 @@ def test_scheduled_insertion(tmp_path):
     early.write_text("x,y,z,type\n2,2,2,t_cell\n")
     late.write_text("x,y,z,type\n3,2,2,tumor\n4,2,2,tumor\n")
     settings = read_model(model)
-    settings["cell_insertions"] = [
+    settings["insertions"] = [
         {"time": "0.18", "positions": str(late)},
         {"time": "0", "positions": str(early)},
         {"time": "0.051", "positions": str(early)},
@@ -508,10 +513,10 @@ def test_scheduled_volume_overrides_live_volume_and_targets(tmp_path):
     data = read_model(model)
     data["overall"].update(max_time="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
     data["save"]["full_data"]["interval"] = "0.01"
-    default_volume = float(named(data["cell_definitions"], "tumor")["phenotype"]["volume"]["total"])
+    default_volume = float(named(data["cells"], "tumor")["volume"]["total"])
     dose = tmp_path / "volume-dose.csv"
     dose.write_text("x,y,z,type,volume\n10,30,0,tumor,1200\n30,30,0,tumor,1600\n50,30,0,tumor\n")
-    data["cell_insertions"] = [{"time": "0", "positions": str(dose)}]
+    data["insertions"] = [{"time": "0", "positions": str(dose)}]
     write_model(data, model)
 
     output = tmp_path / "scheduled-volume"
@@ -540,10 +545,10 @@ def test_scheduled_named_plate_matches_initial_csv_override(tmp_path):
     data["overall"].update(max_time="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
     initial = tmp_path / "initial-volume.csv"
     initial.write_text("x,y,z,type,volume\n10,30,0,tumor,1400\n")
-    data["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(tmp_path), filename=initial.name
+    data["initial"].update(
+        enabled="true", filename=str(initial)
     )
-    data["cell_insertions"] = [{
+    data["insertions"] = [{
         "time": 0,
         "defaults": {"cell_type": "tumor"},
         "cells": [{"position_um": [50, 30, 0], "volume_um3": 1400}],
@@ -566,16 +571,16 @@ def test_scheduled_insertion_crosses_page(tmp_path, pytestconfig):
     model = model_for(tmp_path, "empty")
     data = read_model(model)
     data["overall"].update(max_time="0.04", dt_mechanics="0.1")
-    data["domain"].update(z_min="-40", z_max="40", dx="5", dy="5", dz="5")
+    data["domain"].update(z=[-40, 40], spacing=5)
     seed = tmp_path / "seed.csv"
     seed.write_text("x,y,z,type\n30,30,0,tumor\n")
-    data["initial_conditions"]["cell_positions"].update(enabled="true", folder=str(tmp_path), filename=seed.name)
-    tumor = named(data["cell_definitions"], "tumor")["phenotype"]
-    tumor["cycle"]["phase_transition_rates"][0].update(value="20", fixed_duration="true")
+    data["initial"].update(enabled="true", filename=str(tmp_path / (seed.name)))
+    tumor = named(data["cells"], "tumor")
+    tumor["cycle"]["transitions"][0].update(rate="20", fixed_duration="true")
     dose = tmp_path / "large-dose.csv"
     rows = 131_080
     dose.write_text("x,y,z,type\n" + "2,2,2,t_cell\n" * rows)
-    data["cell_insertions"] = [{"time": "0.02", "positions": str(dose)}]
+    data["insertions"] = [{"time": "0.02", "positions": str(dose)}]
     write_model(data, model)
     observed = execute(model, tmp_path / "cross-page", "--capacity", "196608", "--snapshots", "off",
         memcheck=pytestconfig.getoption("--memcheck"))
@@ -585,12 +590,12 @@ def test_scheduled_insertion_crosses_page(tmp_path, pytestconfig):
 def test_scheduled_insertion_at_horizon(tmp_path):
     model = model_for(tmp_path, "empty")
     data = read_model(model)
-    data["options"]["disable_automated_spring_adhesions"] = "false"
-    tumor = named(data["cell_definitions"], "tumor")["phenotype"]
+    data["options"]["automated_spring_adhesions"] = True
+    tumor = named(data["cells"], "tumor")
     tumor["mechanics"]["attachment_rate"] = "0.1"
     dose = tmp_path / "late.csv"
     dose.write_text("x,y,z,type\n20,20,2,tumor\n22,20,2,tumor\n")
-    data["cell_insertions"] = [{"time": "0.25", "positions": str(dose)}]
+    data["insertions"] = [{"time": "0.25", "positions": str(dose)}]
     write_model(data, model)
     result = execute(model, tmp_path / "last-dose")
     assert "live 2 dead 0 outside 0 " in result

@@ -70,7 +70,11 @@ class Distribution(object):
     def Behavior(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
-            return self._tab.String(o + self._tab.Pos)
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.Behavior import Behavior
+            obj = Behavior()
+            obj.Init(self._tab.Bytes, x)
+            return obj
         return None
 
     # Distribution
@@ -166,6 +170,7 @@ def DistributionEnd(builder):
 def End(builder):
     return DistributionEnd(builder)
 
+import physicell_api.Behavior
 try:
     from typing import Optional
 except:
@@ -193,7 +198,7 @@ class DistributionT(object):
         self.sigma = sigma  # type: Optional[float]
         self.lowerBound = lowerBound  # type: Optional[float]
         self.upperBound = upperBound  # type: Optional[float]
-        self.behavior = behavior  # type: Optional[str]
+        self.behavior = behavior  # type: Optional[physicell_api.Behavior.BehaviorT]
         self.type = type  # type: Optional[str]
         self.enabled = enabled  # type: Optional[bool]
         self.checkBase = checkBase  # type: Optional[bool]
@@ -225,7 +230,8 @@ class DistributionT(object):
         self.sigma = distribution.Sigma()
         self.lowerBound = distribution.LowerBound()
         self.upperBound = distribution.UpperBound()
-        self.behavior = distribution.Behavior()
+        if distribution.Behavior() is not None:
+            self.behavior = physicell_api.Behavior.BehaviorT.InitFromObj(distribution.Behavior())
         self.type = distribution.Type()
         self.enabled = distribution.Enabled()
         self.checkBase = distribution.CheckBase()
@@ -233,7 +239,7 @@ class DistributionT(object):
     # DistributionT
     def Pack(self, builder):
         if self.behavior is not None:
-            behavior = builder.CreateString(self.behavior)
+            behavior = self.behavior.Pack(builder)
         if self.type is not None:
             type = builder.CreateString(self.type)
         DistributionStart(builder)

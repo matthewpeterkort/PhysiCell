@@ -51,7 +51,7 @@ jobs:
           compiler=$(tools/codegen/install_flatc.sh)
           echo "FLATC=$compiler" >> "$GITHUB_ENV"
       - name: Build and run the standalone C++20 checker
-        run: make -j3 check-includes check-state BACKEND=sycl
+        run: make -j3 check-includes check-state check-config-schema check-config-examples BACKEND=sycl
       - name: Check native architecture rules and generated bindings
         run: |
           make check-boundaries lint BACKEND=cuda

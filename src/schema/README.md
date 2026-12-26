@@ -12,14 +12,14 @@ FlatBuffers attributes carry input constraints. Use `mandatory` for a field requ
 
 ## Shared input tables
 
-The parent field determines the meaning and units of each value. YAML keys and binary field order are unchanged. Code that constructs generated objects directly should use the following names.
+The owning field determines the meaning and units of each value. Public YAML and generated constructor inputs use lowercase snake_case. The `map_key` and `map_value` attributes project an ordered vector onto a mapping.
 
-| Previous types | Shared type | Fields that use it |
-| --- | --- | --- |
-| `PressureInhibition`, `MinimumBiomass` | `ResponseCurve` | `crowding`, `biomass` |
-| `BiomassStoichiometry`, `CarbonTerm` | `SubstrateCoefficient` | `stoichiometry`, reaction `inputs` and `outputs` |
-| `NamedRate`, `AdhesionAffinity` | `NamedValue` | Interaction and transformation rates, division probabilities and adhesion affinities |
-| `StudyInitialConditions`, `InitialConditions` | `InitialConditions` | `initial_conditions` in models, studies and study records |
+| Shared type | Fields that use it |
+| --- | --- |
+| `ResponseCurve` | `crowding`, `biomass` |
+| `SubstrateCoefficient` | `stoichiometry`, reaction `inputs` and `outputs` |
+| `NamedValue` | Interaction and transformation rates, division probabilities and adhesion affinities |
+| `InitialPopulation` | `initial` in models, studies and study records |
 
 ## Host boundary
 
@@ -27,7 +27,9 @@ The [YAML loader](../core/io/input/yaml_config.cpp) checks a selected record aga
 
 Mark strings and vectors with `preserve_empty` when omission and an explicit empty value have different meanings. The generator adds C++ presence flags and preserves them through copy, pack and unpack without changing the wire format. For example, omitting metabolism inherits the parent block, while `metabolism: {uptake: []}` clears it.
 
-The retired free-form mechanics options and interior Dirichlet settings retain their original wire slots. The C++ loader converts these fields to typed settings before model preparation and rejects unknown keys. Python rejects these buffers during unpacking. Export YAML with the original package and reload it with `Model.from_yaml()`. Use matching Python and native packages to write and read new buffers.
+Cells select reusable trait blocks with `profile`. A local block replaces the corresponding profile block. A concrete cell may inherit biological settings by naming an earlier cell as its `parent`. Initial distributions are local to the cell and can also come from a profile.
+
+Use `label` for display text and `native_names` for explicit names at scientific data interfaces, such as snapshot columns or input CSVs. Both readers require canonical identifiers throughout the model itself. Use `tools/models/convert_model_xml.py` to import upstream PhysiCell XML.
 
 The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. Use [generated classes](../python/physicell_api) directly for specialist settings. Python checks the structure and C++ validates engine semantics. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.
 
@@ -35,6 +37,10 @@ The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys
 
 Run `make check-schema` to compare the generated C++ reflection slots, YAML visitors and Python metadata, then exercise both native readers on synthetic inputs. The probe stops before model preparation. Study records use the Python adapter. The check also runs through `make check-boundaries` and `make lint`.
 
-PC002 protects the slots and presence attributes in [the original inventory](wire-baseline.txt). Each line lists a table followed by its fields in wire order. Keep this inventory fixed when appending fields. New fields on existing tables must be optional so older inputs remain readable. CI also checks the schemas at the PR merge base. For bases older than the inventory, it accounts for the shared table names above, the two retired slots and added `preserve_empty` annotations. Fetch the target branch and its history before running the check. Set `PHYSICELL_SCHEMA_BASE` to compare against another Git ref locally. An unresolved ref or missing merge base fails the check.
+PC002 protects wire slots and presence attributes. Each inventory line lists a table followed by its fields in wire order. The [original inventory](wire-baseline.txt) remains historical evidence. The [PCM2 inventory](wire-baseline-v2.txt) governs tagged buffers. Appended fields on existing tables must be optional.
+
+When the Git merge base is untagged, PC002 requires it to match the [frozen v1 inventory](../../tests/fixtures/schema_migration/wire-v1.txt) and checks the [migration coverage manifest](../../tests/fixtures/schema_migration/coverage.csv) against that inventory. A PCM2 merge base is subject to normal append-only checks. Set `PHYSICELL_SCHEMA_BASE` to compare against another Git ref locally. An unresolved ref or missing merge base fails the check.
+
+The runtime requires the `PCM2` file identifier for binary model inputs. The historical inventories record the format boundary for PC002 and the golden tests.
 
 PC701 requires each new schema to be included directly or indirectly from `model.fbs`. For each added Model field, supply a valid YAML model under `tests/fixtures/schema/` that uses it. The coverage check walks these files and the metabolism and glioblastoma examples. `make check-native-contracts` prepares the same inputs through both native paths. PC001 checks validation tests throughout `tests/python`. Mark them `@pytest.mark.native` and call `validate_input(model)` to exercise both paths. Add a behavioral test in [test_composition.py](../../tests/python/api/test_composition.py) for each new composition helper.

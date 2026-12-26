@@ -39,11 +39,31 @@ class CustomDatum(object):
         return None
 
     # CustomDatum
-    def Value(self):
+    def Value(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
-            return self._tab.String(o + self._tab.Pos)
-        return None
+            a = self._tab.Vector(o)
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, a + flatbuffers.number_types.UOffsetTFlags.py_type(j * 8))
+        return 0
+
+    # CustomDatum
+    def ValueAsNumpy(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        if o != 0:
+            return self._tab.GetVectorAsNumpy(flatbuffers.number_types.Float64Flags, o)
+        return 0
+
+    # CustomDatum
+    def ValueLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # CustomDatum
+    def ValueIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        return o == 0
 
 def CustomDatumStart(builder):
     builder.StartObject(3)
@@ -69,6 +89,22 @@ def CustomDatumAddValue(builder, value):
 def AddValue(builder, value):
     CustomDatumAddValue(builder, value)
 
+def CustomDatumStartValueVector(builder, numElems):
+    return builder.StartVector(8, numElems, 8)
+
+def StartValueVector(builder, numElems):
+    return CustomDatumStartValueVector(builder, numElems)
+
+def CustomDatumCreateValueVector(builder, data):
+    data = list(data)
+    builder.StartVector(8, len(data), 8)
+    for item in reversed(data):
+        builder.PrependFloat64(item)
+    return builder.EndVector()
+
+def CreateValueVector(builder, data):
+    return CustomDatumCreateValueVector(builder, data)
+
 def CustomDatumEnd(builder):
     return builder.EndObject()
 
@@ -76,7 +112,7 @@ def End(builder):
     return CustomDatumEnd(builder)
 
 try:
-    from typing import Optional
+    from typing import List, Optional
 except:
     pass
 
@@ -91,7 +127,7 @@ class CustomDatumT(object):
     ):
         self.units = units  # type: Optional[str]
         self.conserved = conserved  # type: Optional[bool]
-        self.value = value  # type: Optional[str]
+        self.value = value  # type: Optional[List[float]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -116,14 +152,26 @@ class CustomDatumT(object):
             return
         self.units = customDatum.Units()
         self.conserved = customDatum.Conserved()
-        self.value = customDatum.Value()
+        if not customDatum.ValueIsNone():
+            if np is None:
+                self.value = []
+                for i in range(customDatum.ValueLength()):
+                    self.value.append(customDatum.Value(i))
+            else:
+                self.value = customDatum.ValueAsNumpy()
 
     # CustomDatumT
     def Pack(self, builder):
         if self.units is not None:
             units = builder.CreateString(self.units)
         if self.value is not None:
-            value = builder.CreateString(self.value)
+            if np is not None and type(self.value) is np.ndarray:
+                value = builder.CreateNumpyVector(self.value)
+            else:
+                CustomDatumStartValueVector(builder, len(self.value))
+                for i in reversed(range(len(self.value))):
+                    builder.PrependFloat64(self.value[i])
+                value = builder.EndVector()
         CustomDatumStart(builder)
         if self.units is not None:
             CustomDatumAddUnits(builder, units)

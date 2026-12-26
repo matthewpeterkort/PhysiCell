@@ -20,6 +20,10 @@ class BasalFibers(object):
     def GetRootAsBasalFibers(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def BasalFibersBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x50\x43\x4D\x32", size_prefixed=size_prefixed)
+
     # BasalFibers
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)

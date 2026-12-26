@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "io/input/config_resolution.h"
 #include "io/input/model_fields.h"
 #include "physicell_api/model_generated.h"
 #include "initial_tissue.h"
@@ -113,22 +114,12 @@ std::vector<Initial_Cell_Record> read_named_cells(const Model_List<physicell_api
                     const auto& name = entry->key;
                     if (!valid_cell_name(name))
                         throw std::invalid_argument("Invalid name in " + std::string(group.name));
-                    if (group.native_label.empty())
-                    {
-                        const bool scalar_reserved = std::any_of(
-                            plate::scalars.begin(), plate::scalars.end(), [&](const auto& field) {
-                                return field.name == name || field.native_label == name;
-                            });
-                        const bool prefix_reserved = std::any_of(
-                            plate::groups.begin(), plate::groups.end(), [&](const auto& field) {
-                                return !field.native_label.empty() && name.starts_with(field.native_label);
-                            });
-                        if (scalar_reserved || prefix_reserved)
-                            throw std::invalid_argument("Use the dedicated cell field for " + name);
-                    }
                     cell.overrides.emplace_back(std::string(group.native_label) + name, required(entry->value, "value"));
                 }
             }
+            for (const auto& entry : row->behaviors)
+                cell.overrides.emplace_back(native_selector(required(entry->behavior, "behavior")),
+                                            required(entry->value, "value"));
             cell.cell_type = row->has_cell_type() ? row->cell_type : default_type;
             if (!valid_cell_name(cell.cell_type))
                 throw std::invalid_argument("Named cell requires cell_type");
@@ -151,64 +142,49 @@ Initial_Tissue configure_initial_tissue(const physicell_api::ModelT& root, std::
 {
 	Initial_Tissue tissue;
 	tissue.cells_per_type = cells_per_type;
-	const auto& positions = or_empty(or_empty(root.initial_conditions).cell_positions);
-	if (positions.enabled.value_or(false))
+    const auto& positions = or_empty(root.initial);
+    const auto sources = bool(positions.lattice) + positions.has_cells() +
+                         positions.has_filename() + positions.has_csv_data();
+    if (sources > 1)
+        throw std::invalid_argument("initial requires at most one of cells, lattice, filename, or csv_data");
+    if (positions.defaults && !positions.has_cells())
+        throw std::invalid_argument("initial.defaults requires named cells");
+    if (positions.enabled.value_or(sources != 0))
+    {
+        if (positions.lattice)
+            tissue.named_cells = expand_lattice(*positions.lattice, !or_empty(root.domain).has_z());
+        else if (positions.has_cells())
+            tissue.named_cells = read_named_cells(positions.cells, positions.defaults.get(), "initial");
+        else if (positions.has_csv_data())
+        {
+            if (positions.csv_data.find_first_not_of(" \r\n\t") == std::string::npos)
+                throw std::invalid_argument("initial.csv_data requires nonempty positions CSV");
+            tissue.positions_csv = positions.csv_data;
+        }
+        else if (!positions.filename.empty())
+            tissue.positions = positions.filename;
+        else
+            throw std::invalid_argument("Enabled initial positions require a nonempty source");
+    }
+	for (const auto& type : root.cells)
 	{
-		if (positions.lattice)
-		{
-			if (positions.has_cells() || positions.defaults || positions.has_type() || positions.has_folder() ||
-			    positions.has_filename() || positions.has_csv_data())
-				throw std::invalid_argument("A lattice cannot be combined with named cells or CSV settings");
-			tissue.named_cells = expand_lattice(*positions.lattice, or_empty(root.domain).use_2D.value_or(false));
-		}
-		else if (positions.has_cells())
-		{
-			if (positions.has_type() || positions.has_folder() || positions.has_filename() || positions.has_csv_data())
-				throw std::invalid_argument("Unexpected file setting in named cell_positions");
-			tissue.named_cells = read_named_cells(positions.cells, positions.defaults.get(), "initial_conditions.cell_positions");
-		}
-		else
-		{
-			if (positions.defaults)
-				throw std::invalid_argument("Native cell positions require cells alongside plate defaults");
-			const auto type = positions.has_type() ? std::string_view(positions.type) : "csv";
-			if (type != "csv" && type != "CSV")
-				throw std::invalid_argument("Cell positions require CSV");
-			const std::filesystem::path filename = positions.filename;
-			if (const auto& csv = positions.csv_data; positions.has_csv_data())
-			{
-				const std::string data = csv;
-				if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || positions.has_folder())
-					throw std::invalid_argument("Provide nonempty cell_positions.csv_data without a filename or folder");
-				tissue.positions_csv = data;
-			}
-			else
-			{
-				if (filename.empty())
-					throw std::invalid_argument("Enabled cell_positions requires a filename or csv_data");
-				const std::filesystem::path folder = positions.folder;
-				tissue.positions = (folder / filename).string();
-			}
-		}
-	}
-	for (const auto& type : root.cell_definitions)
-	{
-		const auto& group = type->initial_parameter_distributions;
-		if (!group || !group->enabled.value_or(true))
-			continue;
-		for (const auto& distribution : group->distributions)
+		const auto& traits = or_empty(type->traits);
+        const auto* profile = cell_profile(root, *type);
+        const auto& distributions = traits.has_distributions() || !profile
+            ? traits.distributions : profile->distributions;
+        for (const auto& distribution : distributions)
 		{
 			if (!distribution->enabled.value_or(true))
 				continue;
 			auto& value = tissue.distributions.emplace_back();
 			value.cell_type = type->name;
-			value.behavior = distribution->behavior;
+			value.behavior = native_selector(required(distribution->behavior, "distribution.behavior"));
 			const std::string_view kind = distribution->type;
-			if (kind == "Uniform") value.kind = Distribution_Kind::uniform;
-			else if (kind == "LogUniform") value.kind = Distribution_Kind::log_uniform;
-			else if (kind == "Normal") value.kind = Distribution_Kind::normal;
-			else if (kind == "LogNormal") value.kind = Distribution_Kind::log_normal;
-			else if (kind == "Log10Normal") value.kind = Distribution_Kind::log10_normal;
+			if (kind == "uniform") value.kind = Distribution_Kind::uniform;
+			else if (kind == "log_uniform") value.kind = Distribution_Kind::log_uniform;
+			else if (kind == "normal") value.kind = Distribution_Kind::normal;
+			else if (kind == "log_normal") value.kind = Distribution_Kind::log_normal;
+			else if (kind == "log10_normal") value.kind = Distribution_Kind::log10_normal;
 			else throw std::invalid_argument("Unknown initial parameter distribution " + std::string(kind));
 			if (value.behavior.empty())
 				throw std::invalid_argument("An initial parameter distribution requires a behavior");

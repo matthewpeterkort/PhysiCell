@@ -25,10 +25,10 @@ class Cycle(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # Cycle
-    def Code(self):
+    def Model(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Int64Flags, o + self._tab.Pos)
+            return self._tab.String(o + self._tab.Pos)
         return None
 
     # Cycle
@@ -39,15 +39,8 @@ class Cycle(object):
         return None
 
     # Cycle
-    def Name(self):
+    def Transitions(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
-        if o != 0:
-            return self._tab.String(o + self._tab.Pos)
-        return None
-
-    # Cycle
-    def PhaseTransitionRates(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -59,20 +52,20 @@ class Cycle(object):
         return None
 
     # Cycle
-    def PhaseTransitionRatesLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+    def TransitionsLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Cycle
-    def PhaseTransitionRatesIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+    def TransitionsIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         return o == 0
 
     # Cycle
-    def PhaseDurations(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+    def Durations(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -84,20 +77,20 @@ class Cycle(object):
         return None
 
     # Cycle
-    def PhaseDurationsLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+    def DurationsLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Cycle
-    def PhaseDurationsIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+    def DurationsIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         return o == 0
 
     # Cycle
-    def StandardAsymmetricDivision(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
+    def AsymmetricDivision(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.DivisionProbabilities import DivisionProbabilities
@@ -108,22 +101,22 @@ class Cycle(object):
 
     # Cycle
     def InitialElapsed(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
 def CycleStart(builder):
-    builder.StartObject(7)
+    builder.StartObject(6)
 
 def Start(builder):
     CycleStart(builder)
 
-def CycleAddCode(builder, code):
-    builder.PrependInt64Slot(0, code, None)
+def CycleAddModel(builder, model):
+    builder.PrependUOffsetTRelativeSlot(0, flatbuffers.number_types.UOffsetTFlags.py_type(model), 0)
 
-def AddCode(builder, code):
-    CycleAddCode(builder, code)
+def AddModel(builder, model):
+    CycleAddModel(builder, model)
 
 def CycleAddInitialPhase(builder, initialPhase):
     builder.PrependInt64Slot(1, initialPhase, None)
@@ -131,56 +124,50 @@ def CycleAddInitialPhase(builder, initialPhase):
 def AddInitialPhase(builder, initialPhase):
     CycleAddInitialPhase(builder, initialPhase)
 
-def CycleAddName(builder, name):
-    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(name), 0)
+def CycleAddTransitions(builder, transitions):
+    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(transitions), 0)
 
-def AddName(builder, name):
-    CycleAddName(builder, name)
+def AddTransitions(builder, transitions):
+    CycleAddTransitions(builder, transitions)
 
-def CycleAddPhaseTransitionRates(builder, phaseTransitionRates):
-    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(phaseTransitionRates), 0)
-
-def AddPhaseTransitionRates(builder, phaseTransitionRates):
-    CycleAddPhaseTransitionRates(builder, phaseTransitionRates)
-
-def CycleStartPhaseTransitionRatesVector(builder, numElems):
+def CycleStartTransitionsVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartPhaseTransitionRatesVector(builder, numElems):
-    return CycleStartPhaseTransitionRatesVector(builder, numElems)
+def StartTransitionsVector(builder, numElems):
+    return CycleStartTransitionsVector(builder, numElems)
 
-def CycleCreatePhaseTransitionRatesVector(builder, data):
+def CycleCreateTransitionsVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreatePhaseTransitionRatesVector(builder, data):
-    return CycleCreatePhaseTransitionRatesVector(builder, data)
+def CreateTransitionsVector(builder, data):
+    return CycleCreateTransitionsVector(builder, data)
 
-def CycleAddPhaseDurations(builder, phaseDurations):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(phaseDurations), 0)
+def CycleAddDurations(builder, durations):
+    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(durations), 0)
 
-def AddPhaseDurations(builder, phaseDurations):
-    CycleAddPhaseDurations(builder, phaseDurations)
+def AddDurations(builder, durations):
+    CycleAddDurations(builder, durations)
 
-def CycleStartPhaseDurationsVector(builder, numElems):
+def CycleStartDurationsVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartPhaseDurationsVector(builder, numElems):
-    return CycleStartPhaseDurationsVector(builder, numElems)
+def StartDurationsVector(builder, numElems):
+    return CycleStartDurationsVector(builder, numElems)
 
-def CycleCreatePhaseDurationsVector(builder, data):
+def CycleCreateDurationsVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreatePhaseDurationsVector(builder, data):
-    return CycleCreatePhaseDurationsVector(builder, data)
+def CreateDurationsVector(builder, data):
+    return CycleCreateDurationsVector(builder, data)
 
-def CycleAddStandardAsymmetricDivision(builder, standardAsymmetricDivision):
-    builder.PrependUOffsetTRelativeSlot(5, flatbuffers.number_types.UOffsetTFlags.py_type(standardAsymmetricDivision), 0)
+def CycleAddAsymmetricDivision(builder, asymmetricDivision):
+    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(asymmetricDivision), 0)
 
-def AddStandardAsymmetricDivision(builder, standardAsymmetricDivision):
-    CycleAddStandardAsymmetricDivision(builder, standardAsymmetricDivision)
+def AddAsymmetricDivision(builder, asymmetricDivision):
+    CycleAddAsymmetricDivision(builder, asymmetricDivision)
 
 def CycleAddInitialElapsed(builder, initialElapsed):
-    builder.PrependFloat64Slot(6, initialElapsed, None)
+    builder.PrependFloat64Slot(5, initialElapsed, None)
 
 def AddInitialElapsed(builder, initialElapsed):
     CycleAddInitialElapsed(builder, initialElapsed)
@@ -204,20 +191,18 @@ class CycleT(object):
     # CycleT
     def __init__(
         self,
-        code = None,
+        model = None,
         initialPhase = None,
-        name = None,
-        phaseTransitionRates = None,
-        phaseDurations = None,
-        standardAsymmetricDivision = None,
+        transitions = None,
+        durations = None,
+        asymmetricDivision = None,
         initialElapsed = None,
     ):
-        self.code = code  # type: Optional[int]
+        self.model = model  # type: Optional[str]
         self.initialPhase = initialPhase  # type: Optional[int]
-        self.name = name  # type: Optional[str]
-        self.phaseTransitionRates = phaseTransitionRates  # type: Optional[List[physicell_api.PhaseTransition.PhaseTransitionT]]
-        self.phaseDurations = phaseDurations  # type: Optional[List[physicell_api.PhaseDuration.PhaseDurationT]]
-        self.standardAsymmetricDivision = standardAsymmetricDivision  # type: Optional[physicell_api.DivisionProbabilities.DivisionProbabilitiesT]
+        self.transitions = transitions  # type: Optional[List[physicell_api.PhaseTransition.PhaseTransitionT]]
+        self.durations = durations  # type: Optional[List[physicell_api.PhaseDuration.PhaseDurationT]]
+        self.asymmetricDivision = asymmetricDivision  # type: Optional[physicell_api.DivisionProbabilities.DivisionProbabilitiesT]
         self.initialElapsed = initialElapsed  # type: Optional[float]
 
     @classmethod
@@ -241,62 +226,60 @@ class CycleT(object):
     def _UnPack(self, cycle):
         if cycle is None:
             return
-        self.code = cycle.Code()
+        self.model = cycle.Model()
         self.initialPhase = cycle.InitialPhase()
-        self.name = cycle.Name()
-        if not cycle.PhaseTransitionRatesIsNone():
-            self.phaseTransitionRates = []
-            for i in range(cycle.PhaseTransitionRatesLength()):
-                if cycle.PhaseTransitionRates(i) is None:
-                    self.phaseTransitionRates.append(None)
+        if not cycle.TransitionsIsNone():
+            self.transitions = []
+            for i in range(cycle.TransitionsLength()):
+                if cycle.Transitions(i) is None:
+                    self.transitions.append(None)
                 else:
-                    phaseTransition_ = physicell_api.PhaseTransition.PhaseTransitionT.InitFromObj(cycle.PhaseTransitionRates(i))
-                    self.phaseTransitionRates.append(phaseTransition_)
-        if not cycle.PhaseDurationsIsNone():
-            self.phaseDurations = []
-            for i in range(cycle.PhaseDurationsLength()):
-                if cycle.PhaseDurations(i) is None:
-                    self.phaseDurations.append(None)
+                    phaseTransition_ = physicell_api.PhaseTransition.PhaseTransitionT.InitFromObj(cycle.Transitions(i))
+                    self.transitions.append(phaseTransition_)
+        if not cycle.DurationsIsNone():
+            self.durations = []
+            for i in range(cycle.DurationsLength()):
+                if cycle.Durations(i) is None:
+                    self.durations.append(None)
                 else:
-                    phaseDuration_ = physicell_api.PhaseDuration.PhaseDurationT.InitFromObj(cycle.PhaseDurations(i))
-                    self.phaseDurations.append(phaseDuration_)
-        if cycle.StandardAsymmetricDivision() is not None:
-            self.standardAsymmetricDivision = physicell_api.DivisionProbabilities.DivisionProbabilitiesT.InitFromObj(cycle.StandardAsymmetricDivision())
+                    phaseDuration_ = physicell_api.PhaseDuration.PhaseDurationT.InitFromObj(cycle.Durations(i))
+                    self.durations.append(phaseDuration_)
+        if cycle.AsymmetricDivision() is not None:
+            self.asymmetricDivision = physicell_api.DivisionProbabilities.DivisionProbabilitiesT.InitFromObj(cycle.AsymmetricDivision())
         self.initialElapsed = cycle.InitialElapsed()
 
     # CycleT
     def Pack(self, builder):
-        if self.name is not None:
-            name = builder.CreateString(self.name)
-        if self.phaseTransitionRates is not None:
-            phaseTransitionRateslist = []
-            for i in range(len(self.phaseTransitionRates)):
-                phaseTransitionRateslist.append(self.phaseTransitionRates[i].Pack(builder))
-            CycleStartPhaseTransitionRatesVector(builder, len(self.phaseTransitionRates))
-            for i in reversed(range(len(self.phaseTransitionRates))):
-                builder.PrependUOffsetTRelative(phaseTransitionRateslist[i])
-            phaseTransitionRates = builder.EndVector()
-        if self.phaseDurations is not None:
-            phaseDurationslist = []
-            for i in range(len(self.phaseDurations)):
-                phaseDurationslist.append(self.phaseDurations[i].Pack(builder))
-            CycleStartPhaseDurationsVector(builder, len(self.phaseDurations))
-            for i in reversed(range(len(self.phaseDurations))):
-                builder.PrependUOffsetTRelative(phaseDurationslist[i])
-            phaseDurations = builder.EndVector()
-        if self.standardAsymmetricDivision is not None:
-            standardAsymmetricDivision = self.standardAsymmetricDivision.Pack(builder)
+        if self.model is not None:
+            model = builder.CreateString(self.model)
+        if self.transitions is not None:
+            transitionslist = []
+            for i in range(len(self.transitions)):
+                transitionslist.append(self.transitions[i].Pack(builder))
+            CycleStartTransitionsVector(builder, len(self.transitions))
+            for i in reversed(range(len(self.transitions))):
+                builder.PrependUOffsetTRelative(transitionslist[i])
+            transitions = builder.EndVector()
+        if self.durations is not None:
+            durationslist = []
+            for i in range(len(self.durations)):
+                durationslist.append(self.durations[i].Pack(builder))
+            CycleStartDurationsVector(builder, len(self.durations))
+            for i in reversed(range(len(self.durations))):
+                builder.PrependUOffsetTRelative(durationslist[i])
+            durations = builder.EndVector()
+        if self.asymmetricDivision is not None:
+            asymmetricDivision = self.asymmetricDivision.Pack(builder)
         CycleStart(builder)
-        CycleAddCode(builder, self.code)
+        if self.model is not None:
+            CycleAddModel(builder, model)
         CycleAddInitialPhase(builder, self.initialPhase)
-        if self.name is not None:
-            CycleAddName(builder, name)
-        if self.phaseTransitionRates is not None:
-            CycleAddPhaseTransitionRates(builder, phaseTransitionRates)
-        if self.phaseDurations is not None:
-            CycleAddPhaseDurations(builder, phaseDurations)
-        if self.standardAsymmetricDivision is not None:
-            CycleAddStandardAsymmetricDivision(builder, standardAsymmetricDivision)
+        if self.transitions is not None:
+            CycleAddTransitions(builder, transitions)
+        if self.durations is not None:
+            CycleAddDurations(builder, durations)
+        if self.asymmetricDivision is not None:
+            CycleAddAsymmetricDivision(builder, asymmetricDivision)
         CycleAddInitialElapsed(builder, self.initialElapsed)
         cycle = CycleEnd(builder)
         return cycle

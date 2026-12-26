@@ -3,8 +3,8 @@ include "common.fbs";
 namespace physicell_api;
 
 table Metabolism {
-  uptake:[MichaelisMenten] (preserve_empty);
-  membrane:[MembraneExchange];
+  uptake:[MichaelisMenten] (preserve_empty, map_key: "substrate");
+  membrane:[MembraneExchange] (map_key: "substrate", preserve_empty);
   glycolysis:Glycolysis;
   conversions:[Conversion];
   atp:ATPAccounting;
@@ -16,14 +16,14 @@ table Metabolism {
 }
 
 table MichaelisMenten {
-  substrate:string;
+  substrate:string (reference: "substrates");
   max_rate:double = null;
   half_saturation:double = null;
   hypoxic_uptake_factor:double = null;
 }
 
 table MembraneExchange {
-  substrate:string;
+  substrate:string (reference: "substrates");
   kin:double = null;
   kout:double = null;
   initial_concentration:double = null;
@@ -31,35 +31,35 @@ table MembraneExchange {
   ingestion_transfer_fraction:double = null;
   transport_only:bool = null;
   carrier:ReversibleCarrier;
-  carriers:[ReversibleCarrierEntry] (preserve_empty);
+  carriers:[ReversibleCarrierEntry] (preserve_empty, map_key: "key", map_value: "value");
 }
 
 table ReversibleCarrier {
   capacity_fmol_per_min:double = null;
-  half_mM:double = null;
-  competitor:string (preserve_empty);
-  competitor_half_mM:double = null;
+  half_mm:double = null;
+  competitor:string (preserve_empty, text_role: "native_name", reference: "substrates");
+  competitor_half_mm:double = null;
 }
 
 table Glycolysis {
-  glucose:string;
-  lactate:string;
+  glucose:string (reference: "substrates");
+  lactate:string (reference: "substrates");
   lactate_per_glucose:double = null;
   hypoxic_lactate_per_glucose:double = null;
-  acid:string (preserve_empty);
+  acid:string (preserve_empty, text_role: "native_name", reference: "substrates");
   acid_per_lactate:double = null;
 }
 
 table Conversion {
-  substrate:string;
-  product:string;
+  substrate:string (reference: "substrates");
+  product:string (reference: "substrates");
   yield_per_uptake:double = null;
   hypoxic_yield_per_uptake:double = null;
 }
 
 table ATPAccounting {
-  oxygen:string;
-  lactate:string;
+  oxygen:string (reference: "substrates");
+  lactate:string (reference: "substrates");
   p_to_o2:double = null;
   leak_weight:double = null;
   atp_linked_fraction:double = null;
@@ -69,8 +69,8 @@ table ATPAccounting {
 }
 
 table ATPCoupling {
-  energy_pool:string;
-  spent_energy_pool:string;
+  energy_pool:string (reference: "species");
+  spent_energy_pool:string (reference: "species");
   maintenance_fmol_per_min:double = null;
   reference_volume_um3:double = null;
   max_recharges_per_carrier_per_min:double = null;
@@ -79,44 +79,44 @@ table ATPCoupling {
 }
 
 table Biosynthesis {
-  stoichiometry:[SubstrateCoefficient];
-  maintenance:[MaintenanceDemand] (preserve_empty);
+  stoichiometry:[SubstrateCoefficient] (map_key: "substrate", map_value: "coefficient", preserve_empty);
+  maintenance:[MaintenanceDemand] (preserve_empty, map_key: "substrate", map_value: "rate");
   requested_biomass_rate:double = null;
   volume_per_biomass_fmol:double = null;
 }
 
 table SubstrateCoefficient {
-  substrate:string;
+  substrate:string (reference: "substrates");
   coefficient:double = null;
 }
 
 table MaintenanceDemand {
-  substrate:string;
+  substrate:string (reference: "substrates");
   rate:double = null;
 }
 
 table Oxidation {
-  substrate:string;
-  oxygen:string;
-  product:string;
+  substrate:string (reference: "substrates");
+  oxygen:string (reference: "substrates");
+  product:string (reference: "substrates");
   oxygen_per_substrate:double = null;
   product_per_substrate:double = null;
 }
 
 table CarbonEntry {
-  species:[CarbonSpecies];
-  reactions:[CarbonReaction];
+  species:[CarbonSpecies] (map_key: "substrate", map_value: "carbon_atoms", preserve_empty);
+  reactions:[CarbonReaction] (sequence_role: "ordered_program");
 }
 
 table CarbonSpecies {
-  substrate:string;
+  substrate:string (reference: "substrates");
   carbon_atoms:long = null;
 }
 
 table CarbonReaction {
-  name:string;
-  inputs:[SubstrateCoefficient];
-  outputs:[SubstrateCoefficient];
+  name:string (identifier: "carbon_reactions");
+  inputs:[SubstrateCoefficient] (map_key: "substrate", map_value: "coefficient", preserve_empty);
+  outputs:[SubstrateCoefficient] (map_key: "substrate", map_value: "coefficient", preserve_empty);
   requested_rate:double = null;
 }
 
@@ -127,7 +127,7 @@ table GrowthControl {
 }
 
 table MinimumSupply {
-  substrate:string;
+  substrate:string (reference: "substrates");
   half_response:double = null;
   source:string (allowed: "concentration,uptake", preserve_empty);
   power:double = null;
@@ -139,7 +139,7 @@ table ResponseCurve {
 }
 
 table HypoxiaResponse {
-  oxygen:string (preserve_empty);
+  oxygen:string (preserve_empty, text_role: "native_name", reference: "substrates");
   threshold:double = null;
   induction_time:double = null;
   recovery_time:double = null;
@@ -147,6 +147,6 @@ table HypoxiaResponse {
 }
 
 table ReversibleCarrierEntry {
-  key:string;
+  key:string (identifier: "carriers");
   value:ReversibleCarrier;
 }

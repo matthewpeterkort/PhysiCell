@@ -53,16 +53,25 @@ def test_invalid_contract(before, after):
         gen.read_contract({"model.fbs": TABLES.replace(before, after)})
 
 
-def test_v1_constructor_and_dict():
+@pytest.mark.parametrize("declaration", ["", 'file_identifier "PCM1";'])
+def test_generate_requires_pcm2(tmp_path, monkeypatch, declaration):
+    schema = tmp_path / "model.fbs"
+    schema.write_text(TABLES.replace('file_identifier "PCM2";', declaration))
+    monkeypatch.setattr(gen, "SCHEMAS", [schema])
+    with pytest.raises(ValueError, match="generation requires PCM2"):
+        gen.generate("unused-flatc", tmp_path)
+
+
+def test_tagged_constructor_and_dict():
     import physicell_api as api
     from physicell import Model
 
-    cell = api.CellDefinition(parent_type="CD8 T cell", phenotype={"motility": {"speed": 2}})
-    assert cell.parentType == api.CellDefinition(parentType="CD8 T cell").parentType
-    assert cell.phenotype.motility.speed == 2
-    assert Model(settings={"cell_definitions": [cell]}).to_object().cellDefinitions[0] is cell
+    cell = api.Cell(parent="cd8_t_cell", motility={"speed": 2})
+    assert cell.parent == api.Cell(parent="cd8_t_cell").parent
+    assert cell.traits.motility.speed == 2
+    assert Model(settings={"cells": {"cell": cell}}).to_object().cells[0].traits.motility.speed == 2
     with pytest.raises(TypeError):
-        api.CellDefinition(parent_type="a", parentType="b")
+        api.Cell(parent_type="b")
 
 
 def test_generated_projections(tmp_path, monkeypatch):

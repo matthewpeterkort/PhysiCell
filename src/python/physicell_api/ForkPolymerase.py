@@ -32,14 +32,14 @@ class ForkPolymerase(object):
         return None
 
     # ForkPolymerase
-    def NucleotideKmMM(self):
+    def NucleotideKmMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # ForkPolymerase
-    def AnalogKmMM(self):
+    def AnalogKmMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -71,17 +71,17 @@ def ForkPolymeraseAddEnzyme(builder, enzyme):
 def AddEnzyme(builder, enzyme):
     ForkPolymeraseAddEnzyme(builder, enzyme)
 
-def ForkPolymeraseAddNucleotideKmMM(builder, nucleotideKmMM):
-    builder.PrependFloat64Slot(1, nucleotideKmMM, None)
+def ForkPolymeraseAddNucleotideKmMm(builder, nucleotideKmMm):
+    builder.PrependFloat64Slot(1, nucleotideKmMm, None)
 
-def AddNucleotideKmMM(builder, nucleotideKmMM):
-    ForkPolymeraseAddNucleotideKmMM(builder, nucleotideKmMM)
+def AddNucleotideKmMm(builder, nucleotideKmMm):
+    ForkPolymeraseAddNucleotideKmMm(builder, nucleotideKmMm)
 
-def ForkPolymeraseAddAnalogKmMM(builder, analogKmMM):
-    builder.PrependFloat64Slot(2, analogKmMM, None)
+def ForkPolymeraseAddAnalogKmMm(builder, analogKmMm):
+    builder.PrependFloat64Slot(2, analogKmMm, None)
 
-def AddAnalogKmMM(builder, analogKmMM):
-    ForkPolymeraseAddAnalogKmMM(builder, analogKmMM)
+def AddAnalogKmMm(builder, analogKmMm):
+    ForkPolymeraseAddAnalogKmMm(builder, analogKmMm)
 
 def ForkPolymeraseAddNucleotideKcatPerMin(builder, nucleotideKcatPerMin):
     builder.PrependFloat64Slot(3, nucleotideKcatPerMin, None)
@@ -112,14 +112,14 @@ class ForkPolymeraseT(object):
     def __init__(
         self,
         enzyme = None,
-        nucleotideKmMM = None,
-        analogKmMM = None,
+        nucleotideKmMm = None,
+        analogKmMm = None,
         nucleotideKcatPerMin = None,
         analogKcatPerMin = None,
     ):
         self.enzyme = enzyme  # type: Optional[str]
-        self.nucleotideKmMM = nucleotideKmMM  # type: Optional[float]
-        self.analogKmMM = analogKmMM  # type: Optional[float]
+        self.nucleotideKmMm = nucleotideKmMm  # type: Optional[float]
+        self.analogKmMm = analogKmMm  # type: Optional[float]
         self.nucleotideKcatPerMin = nucleotideKcatPerMin  # type: Optional[float]
         self.analogKcatPerMin = analogKcatPerMin  # type: Optional[float]
 
@@ -145,8 +145,8 @@ class ForkPolymeraseT(object):
         if forkPolymerase is None:
             return
         self.enzyme = forkPolymerase.Enzyme()
-        self.nucleotideKmMM = forkPolymerase.NucleotideKmMM()
-        self.analogKmMM = forkPolymerase.AnalogKmMM()
+        self.nucleotideKmMm = forkPolymerase.NucleotideKmMm()
+        self.analogKmMm = forkPolymerase.AnalogKmMm()
         self.nucleotideKcatPerMin = forkPolymerase.NucleotideKcatPerMin()
         self.analogKcatPerMin = forkPolymerase.AnalogKcatPerMin()
 
@@ -157,8 +157,8 @@ class ForkPolymeraseT(object):
         ForkPolymeraseStart(builder)
         if self.enzyme is not None:
             ForkPolymeraseAddEnzyme(builder, enzyme)
-        ForkPolymeraseAddNucleotideKmMM(builder, self.nucleotideKmMM)
-        ForkPolymeraseAddAnalogKmMM(builder, self.analogKmMM)
+        ForkPolymeraseAddNucleotideKmMm(builder, self.nucleotideKmMm)
+        ForkPolymeraseAddAnalogKmMm(builder, self.analogKmMm)
         ForkPolymeraseAddNucleotideKcatPerMin(builder, self.nucleotideKcatPerMin)
         ForkPolymeraseAddAnalogKcatPerMin(builder, self.analogKcatPerMin)
         forkPolymerase = ForkPolymeraseEnd(builder)

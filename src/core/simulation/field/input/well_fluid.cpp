@@ -108,7 +108,7 @@ void configure_well_fluid(const physicell_api::WellFluidT* node, BioFVM::Microen
             [field_id](const auto& item) { return item.substrate == static_cast<unsigned int>(field_id); }))
             throw std::invalid_argument("Unknown or duplicate well_fluid gas field");
         const auto speed = required(entry->velocity_um_per_min, "velocity_um_per_min");
-        const auto target = required(entry->equilibrium_mM, "equilibrium_mM") * program.field_units_per_mM[field_id];
+        const auto target = required(entry->equilibrium_mm, "equilibrium_mm") * program.field_units_per_mM[field_id];
         if (speed < 0 || !std::isfinite(speed) || !std::isfinite(target) || target < 0 || target > BioFVM::largest_real ||
             (target && !std::isnormal(BioFVM::real(target))))
             throw std::invalid_argument("Invalid well_fluid gas velocity or equilibrium");
@@ -146,8 +146,8 @@ void configure_well_fluid(const physicell_api::WellFluidT* node, BioFVM::Microen
                 delivery_shares(row->evaporation_mask, event.evaporate_ml, program, mesh.voxel_count())});
             event.ports = program.ports.size();
         }
-        if (!row->has_fresh_mM()) throw std::invalid_argument("missing required field fresh_mM");
-        const auto& mixture = row->fresh_mM;
+        if (!row->has_fresh_mm()) throw std::invalid_argument("missing required field fresh_mM");
+        const auto& mixture = row->fresh_mm;
         event.incoming.resize(field.number_of_densities());
         if (mixture.size() != (event.add_ml > 0 ? event.incoming.size() : 0))
             throw std::invalid_argument("well_fluid fresh_mM must specify all and only added substrates");

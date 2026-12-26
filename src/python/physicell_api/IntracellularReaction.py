@@ -103,7 +103,7 @@ class IntracellularReaction(object):
         return None
 
     # IntracellularReaction
-    def HalfMM(self):
+    def HalfMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -124,7 +124,7 @@ class IntracellularReaction(object):
         return None
 
     # IntracellularReaction
-    def InhibitionHalfMM(self):
+    def InhibitionHalfMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -256,11 +256,11 @@ def IntracellularReactionAddDriver(builder, driver):
 def AddDriver(builder, driver):
     IntracellularReactionAddDriver(builder, driver)
 
-def IntracellularReactionAddHalfMM(builder, halfMM):
-    builder.PrependFloat64Slot(6, halfMM, None)
+def IntracellularReactionAddHalfMm(builder, halfMm):
+    builder.PrependFloat64Slot(6, halfMm, None)
 
-def AddHalfMM(builder, halfMM):
-    IntracellularReactionAddHalfMM(builder, halfMM)
+def AddHalfMm(builder, halfMm):
+    IntracellularReactionAddHalfMm(builder, halfMm)
 
 def IntracellularReactionAddInhibitor(builder, inhibitor):
     builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(inhibitor), 0)
@@ -274,11 +274,11 @@ def IntracellularReactionAddCatalyst(builder, catalyst):
 def AddCatalyst(builder, catalyst):
     IntracellularReactionAddCatalyst(builder, catalyst)
 
-def IntracellularReactionAddInhibitionHalfMM(builder, inhibitionHalfMM):
-    builder.PrependFloat64Slot(9, inhibitionHalfMM, None)
+def IntracellularReactionAddInhibitionHalfMm(builder, inhibitionHalfMm):
+    builder.PrependFloat64Slot(9, inhibitionHalfMm, None)
 
-def AddInhibitionHalfMM(builder, inhibitionHalfMM):
-    IntracellularReactionAddInhibitionHalfMM(builder, inhibitionHalfMM)
+def AddInhibitionHalfMm(builder, inhibitionHalfMm):
+    IntracellularReactionAddInhibitionHalfMm(builder, inhibitionHalfMm)
 
 def IntracellularReactionAddAreaUm2(builder, areaUm2):
     builder.PrependFloat64Slot(10, areaUm2, None)
@@ -352,10 +352,10 @@ class IntracellularReactionT(object):
         law = None,
         rate = None,
         driver = None,
-        halfMM = None,
+        halfMm = None,
         inhibitor = None,
         catalyst = None,
-        inhibitionHalfMM = None,
+        inhibitionHalfMm = None,
         areaUm2 = None,
         external = None,
         phase = None,
@@ -369,10 +369,10 @@ class IntracellularReactionT(object):
         self.law = law  # type: Optional[str]
         self.rate = rate  # type: Optional[float]
         self.driver = driver  # type: Optional[str]
-        self.halfMM = halfMM  # type: Optional[float]
+        self.halfMm = halfMm  # type: Optional[float]
         self.inhibitor = inhibitor  # type: Optional[str]
         self.catalyst = catalyst  # type: Optional[str]
-        self.inhibitionHalfMM = inhibitionHalfMM  # type: Optional[float]
+        self.inhibitionHalfMm = inhibitionHalfMm  # type: Optional[float]
         self.areaUm2 = areaUm2  # type: Optional[float]
         self.external = external  # type: Optional[bool]
         self.phase = phase  # type: Optional[int]
@@ -421,10 +421,10 @@ class IntracellularReactionT(object):
         self.law = intracellularReaction.Law()
         self.rate = intracellularReaction.Rate()
         self.driver = intracellularReaction.Driver()
-        self.halfMM = intracellularReaction.HalfMM()
+        self.halfMm = intracellularReaction.HalfMm()
         self.inhibitor = intracellularReaction.Inhibitor()
         self.catalyst = intracellularReaction.Catalyst()
-        self.inhibitionHalfMM = intracellularReaction.InhibitionHalfMM()
+        self.inhibitionHalfMm = intracellularReaction.InhibitionHalfMm()
         self.areaUm2 = intracellularReaction.AreaUm2()
         self.external = intracellularReaction.External()
         self.phase = intracellularReaction.Phase()
@@ -489,12 +489,12 @@ class IntracellularReactionT(object):
         IntracellularReactionAddRate(builder, self.rate)
         if self.driver is not None:
             IntracellularReactionAddDriver(builder, driver)
-        IntracellularReactionAddHalfMM(builder, self.halfMM)
+        IntracellularReactionAddHalfMm(builder, self.halfMm)
         if self.inhibitor is not None:
             IntracellularReactionAddInhibitor(builder, inhibitor)
         if self.catalyst is not None:
             IntracellularReactionAddCatalyst(builder, catalyst)
-        IntracellularReactionAddInhibitionHalfMM(builder, self.inhibitionHalfMM)
+        IntracellularReactionAddInhibitionHalfMm(builder, self.inhibitionHalfMm)
         IntracellularReactionAddAreaUm2(builder, self.areaUm2)
         IntracellularReactionAddExternal(builder, self.external)
         IntracellularReactionAddPhase(builder, self.phase)

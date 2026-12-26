@@ -3,36 +3,44 @@ include "common.fbs";
 include "expression.fbs";
 include "metabolism.fbs";
 include "well.fbs";
+include "run.fbs";
 
 namespace physicell_api;
 
-table CellDefinition {
-  name:string;
-  parent_type:string (preserve_empty);
-  ID:long = null;
-  phenotype:Phenotype;
-  custom_data:[CustomDatumEntry];
-  initial_parameter_distributions:ParameterDistributions;
+table Cell {
+  name:string (identifier: "cells");
+  label:string (preserve_empty, text_role: "label");
+  id:long = null;
+  parent:string (reference: "cells", preserve_empty);
+  profile:string (reference: "cell_profiles", preserve_empty);
+  traits:CellTraits (inline_fields);
 }
 
-table Phenotype {
-  intracellular_chemistry:IntracellularChemistry;
-  metabolism:Metabolism;
-  protein_synthesis:ProteinSynthesis;
-  volume:CellVolume;
-  cycle:Cycle;
-  death:[Death];
-  secretion:[Secretion];
-  motility:Motility;
-  mechanics:Mechanics;
-  cell_interactions:CellInteractions;
-  cell_transformations:CellTransformations;
-  cell_integrity:CellIntegrity;
-  plate_attachment:PlateAttachment;
-  spreading:CellSpreading;
-  growth:GrowthControl;
-  adaptation:HypoxiaResponse;
-  matrix_response:ContactGuidance;
+table CellProfile {
+  name:string (identifier: "cell_profiles");
+  traits:CellTraits (inline_fields);
+}
+
+table CellTraits {
+  intracellular_chemistry:IntracellularChemistry (profile_block);
+  metabolism:Metabolism (profile_block);
+  protein_synthesis:ProteinSynthesis (profile_block);
+  volume:CellVolume (profile_block);
+  cycle:Cycle (profile_block);
+  death:[Death] (sequence_role: "repeated_updates", preserve_empty, profile_block);
+  secretion:[Secretion] (map_key: "name", preserve_empty, profile_block);
+  motility:Motility (profile_block);
+  mechanics:Mechanics (profile_block);
+  interactions:CellInteractions (profile_block);
+  transformations:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, profile_block);
+  integrity:CellIntegrity (profile_block);
+  plate_attachment:PlateAttachment (profile_block);
+  spreading:CellSpreading (profile_block);
+  growth:GrowthControl (profile_block);
+  adaptation:HypoxiaResponse (profile_block);
+  matrix_response:ContactGuidance (profile_block);
+  custom_data:[CustomDatumEntry] (map_key: "key", map_value: "value", preserve_empty, profile_block);
+  distributions:[Distribution] (sequence_role: "ordered_program", preserve_empty, profile_block);
 }
 
 table CellVolume {
@@ -48,33 +56,27 @@ table CellVolume {
 }
 
 table Cycle {
-  code:long = null;
+  model:string (allowed: "ki67_advanced,ki67_basic,flow_cytometry_basic,live_apoptotic,total_cells,live,flow_cytometry_separated,cycling_quiescent");
   initial_phase:long = null;
-  name:string;
-  phase_transition_rates:[PhaseTransition];
-  phase_durations:[PhaseDuration];
-  standard_asymmetric_division:DivisionProbabilities;
-  initial_elapsed:double = null;
+  transitions:[PhaseTransition] (preserve_empty);
+  durations:[PhaseDuration] (preserve_empty);
+  asymmetric_division:DivisionProbabilities;
+  initial_elapsed:double = null (units: "time");
 }
 
 table Mechanics {
   attachment_elastic_constant:double = null;
   attachment_rate:double = null;
-  cell_BM_adhesion_strength:double = null;
-  cell_BM_repulsion_strength:double = null;
+  cell_bm_adhesion_strength:double = null;
+  cell_bm_repulsion_strength:double = null;
   cell_cell_adhesion_strength:double = null;
   cell_cell_repulsion_strength:double = null;
   detachment_rate:double = null;
   relative_maximum_adhesion_distance:double = null;
   maximum_number_of_attachments:long = null;
-  cell_adhesion_affinities:[NamedValue];
-  legacy_options:YamlValue (deprecated);
-  options:MechanicsOptions;
-}
-
-table MechanicsOptions {
-  set_relative_equilibrium_distance:EquilibriumDistance;
-  set_absolute_equilibrium_distance:EquilibriumDistance;
+  affinities:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
+  relative_equilibrium:EquilibriumDistance;
+  absolute_equilibrium:EquilibriumDistance;
 }
 
 table EquilibriumDistance {
@@ -84,41 +86,37 @@ table EquilibriumDistance {
 
 table Chemotaxis {
   direction:long = null;
-  substrate:string;
+  substrate:string (reference: "substrates");
   enabled:bool = null;
 }
 
 table AdvancedChemotaxis {
   enabled:bool = null;
   normalize_each_gradient:bool = null;
-  chemotactic_sensitivities:[Sensitivity];
-}
-
-table MotilityOptions {
-  enabled:bool = null;
-  use_2D:bool = null;
-  chemotaxis:Chemotaxis;
-  advanced_chemotaxis:AdvancedChemotaxis;
+  sensitivities:[Sensitivity] (map_key: "substrate", map_value: "value", preserve_empty);
 }
 
 table Motility {
   speed:double = null;
   persistence_time:double = null;
   migration_bias:double = null;
-  options:MotilityOptions;
+  enabled:bool = null;
+  planar:bool = null;
+  chemotaxis:Chemotaxis;
+  advanced_chemotaxis:AdvancedChemotaxis;
 }
 
 table NamedValue {
   value:double = null;
-  name:string;
+  name:string (reference: "cells");
 }
 
 table Secretion {
-  secretion_rate:double = null;
-  secretion_target:double = null;
-  uptake_rate:double = null;
-  net_export_rate:double = null;
-  name:string;
+  rate:double = null;
+  target:double = null;
+  uptake:double = null;
+  export_rate:double = null;
+  name:string (reference: "substrates");
 }
 
 table CellInteractions {
@@ -128,28 +126,28 @@ table CellInteractions {
   other_dead_phagocytosis_rate:double = null;
   attack_damage_rate:double = null;
   attack_duration:double = null;
-  live_phagocytosis_rates:[NamedValue];
-  attack_rates:[NamedValue];
-  fusion_rates:[NamedValue];
+  live_phagocytosis:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
+  attack:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
+  fusion:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
 }
 
 table PhaseTransition {
-  value:double = null;
-  start_index:long = null;
-  end_index:long = null;
+  rate:double = null (units: "1/time");
+  start:long = null;
+  end:long = null;
   fixed_duration:bool = null;
 }
 
 table PhaseDuration {
-  value:double = null;
-  index:long = null;
+  duration:double = null (units: "time");
+  phase:long = null;
   erlang_stages:long = null;
   fixed_duration:bool = null;
 }
 
 table DivisionProbabilities {
   enabled:bool = null;
-  probabilities:[NamedValue];
+  probabilities:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
 }
 
 table DeathParameters {
@@ -162,13 +160,11 @@ table DeathParameters {
 }
 
 table Death {
-  death_rate:double = null;
-  code:long = null;
-  name:string;
+  model:string (mandatory, allowed: "apoptosis,necrosis,autophagy");
+  rate:double = null (units: "1/time");
   parameters:DeathParameters;
-  phase_transition_rates:[PhaseTransition];
-  transition_rates:[PhaseTransition] (preserve_empty);
-  phase_durations:[PhaseDuration];
+  transitions:[PhaseTransition] (preserve_empty);
+  durations:[PhaseDuration] (preserve_empty);
 }
 
 table Distribution {
@@ -178,31 +174,24 @@ table Distribution {
   sigma:double = null;
   lower_bound:double = null;
   upper_bound:double = null;
-  behavior:string;
-  type:string;
+  behavior:Behavior (mandatory);
+  type:string (mandatory, allowed: "uniform,log_uniform,normal,log_normal,log10_normal");
   enabled:bool = null;
   check_base:bool = null;
 }
 
 table CustomDatum {
-  units:string;
+  units:string (text_role: "units");
   conserved:bool = null;
-  value:string;
+  value:[double] (scalar_or_vector, preserve_empty);
 }
 
 table CustomDatumEntry {
-  key:string;
+  key:string (identifier: "custom_data");
   value:CustomDatum;
 }
 
-table ParameterDistributions {
-  enabled:bool = null;
-  distributions:[Distribution];
-}
 
-table CellTransformations {
-  transformation_rates:[NamedValue];
-}
 
 table CellIntegrity {
   damage_rate:double = null;
@@ -211,5 +200,5 @@ table CellIntegrity {
 
 table Sensitivity {
   value:double = null;
-  substrate:string;
+  substrate:string (reference: "substrates");
 }

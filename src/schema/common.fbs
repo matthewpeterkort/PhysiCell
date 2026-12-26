@@ -5,6 +5,7 @@ attribute "column";
 attribute "mandatory";
 attribute "preserve_empty";
 attribute "map_key";
+attribute "selector_targets";
 attribute "map_value";
 attribute "inline_fields";
 attribute "identifier";
@@ -19,26 +20,26 @@ attribute "text_role";
 attribute "authoring_default";
 
 table NumberEntry {
-  key:string;
+  key:string (text_role: "native_name");
   value:double = null;
 }
 
 table StringEntry {
-  key:string;
-  value:string;
+  key:string (text_role: "native_name");
+  value:string (text_role: "native_name");
 }
 
 table NumberMap {
-  entries:[NumberEntry];
+  entries:[NumberEntry] (map_key: "key", map_value: "value", reference: "species");
 }
 
 table YamlValue {
-  scalar:string (preserve_empty);
+  scalar:string (preserve_empty, text_role: "native_name");
   sequence:[YamlValue] (preserve_empty);
   mapping:[YamlEntry] (preserve_empty);
 }
 
 table YamlEntry {
-  key:string;
+  key:string (text_role: "native_name");
   value:YamlValue;
 }

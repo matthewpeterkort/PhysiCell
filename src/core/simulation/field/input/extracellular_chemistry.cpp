@@ -122,7 +122,7 @@ void configure_extracellular_chemistry(const physicell_api::ExtracellularChemist
         auto components = composition[a];
         add(components, composition[b]);
         conserve(components, composition[c]);
-        out.binding.push_back({a, b, c, nonnegative(row->association_per_mM_min, "association_per_mM_min"), nonnegative(row->dissociation_per_min, "dissociation_per_min")});
+        out.binding.push_back({a, b, c, nonnegative(row->association_per_mm_min, "association_per_mm_min"), nonnegative(row->dissociation_per_min, "dissociation_per_min")});
         out.channels.push_back(label(row));
     }
     for (const auto& row : node->conversions)
@@ -149,7 +149,7 @@ void configure_extracellular_chemistry(const physicell_api::ExtracellularChemist
     for (const auto& row : node->adsorption)
     {
         append_capacity(*row, fluid, plane, out);
-        out.adsorption.push_back({find(required(row->solute, "solute")), nonnegative(row->association_per_mM_min, "association_per_mM_min"),
+        out.adsorption.push_back({find(required(row->solute, "solute")), nonnegative(row->association_per_mm_min, "association_per_mm_min"),
                                   nonnegative(row->dissociation_per_min, "dissociation_per_min"), nonnegative(row->loss_per_min, "loss_per_min")});
         out.sites.push_back(label(row));
     }

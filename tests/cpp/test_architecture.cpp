@@ -1,5 +1,7 @@
 #include "tools/architecture/schema.h"
 #include "tools/architecture/boundaries.h"
+#include "tools/architecture/config_examples.h"
+#include "tools/architecture/config_python.h"
 #include "tools/architecture/links.h"
 #include "tools/architecture/records.h"
 #include "tools/architecture/simulation.h"
@@ -1035,6 +1037,198 @@ TEST(Schema, FileIdentifiersDoNotBypassSlotChecks)
     EXPECT_TRUE(found(changed, "PC002"));
 }
 
+TEST(Schema, MigrationInventoryRequiresOneWitnessPerOriginalField)
+{
+    const Wire original{{"Model", {"enabled:bool", "values:[double]:preserve_empty"}}};
+    const string coverage = "old_schema_field,wire_type,new_schema_field_or_conversion,migration_policy,"
+                            "prepared_input_witness,behavioral_witness\n"
+                            "Model.enabled,bool,Model.enabled,retain,example,example\n"
+                            "Model.values,[double],Model.values,retain,empty,empty\n";
+    Report complete;
+    check_migration_coverage(complete, original, coverage);
+    EXPECT_TRUE(complete.errors.empty());
+
+    Report invalid;
+    check_migration_coverage(invalid, original, replace(coverage, "Model.values,[double]", "Model.enabled,bool"));
+    EXPECT_TRUE(found(invalid, "coverage.csv:3: PC002"));
+    EXPECT_TRUE(found(invalid, "missing migration coverage for Model.values"));
+    EXPECT_TRUE(found(invalid, "List each original wire field and type"));
+}
+
+TEST(ConfigurationSchema, FieldNamesAndFlattenedKeys)
+{
+    const string path = "src/schema/model.fbs";
+    const string valid = "table Traction {\n"
+                         "  initial_pn:double = null (units: \"pN\", column: \"plate_traction_pN\");\n"
+                         "}\n"
+                         "table Model {\n"
+                         "  traction:Traction (inline_fields);\n"
+                         "  ordinary2:bool = null;\n"
+                         "}\n";
+    Report good;
+    check_config_field_names(good, Schema(good, {{path, valid}}));
+    EXPECT_TRUE(good.errors.empty());
+
+    Report wrong_case;
+    auto uppercase = replace(valid, "initial_pn:", "initial_pN:");
+    check_config_field_names(wrong_case, Schema(wrong_case, {{path, uppercase}}));
+    EXPECT_TRUE(found(wrong_case, "model.fbs:2: PC705 Traction.initial_pN"));
+    EXPECT_TRUE(found(wrong_case, "Use lowercase snake_case"));
+
+    Report collision;
+    auto duplicate = replace(valid, "ordinary2:", "initial_pn:");
+    check_config_field_names(collision, Schema(collision, {{path, duplicate}}));
+    EXPECT_TRUE(found(collision, "model.fbs:6: PC705 Model.initial_pn"));
+    EXPECT_TRUE(found(collision, "every flattened key is unique"));
+}
+
+TEST(ConfigurationSchema, StringsHaveTextualRoles)
+{
+    const string path = "src/schema/model.fbs";
+    const string valid = "table YamlValue {\n"
+                         "  scalar:string (text_role: \"metadata\");\n"
+                         "}\n"
+                         "table Parameter {\n"
+                         "  text:string (text_role: \"user_text\");\n"
+                         "  filename:string (text_role: \"path\");\n"
+                         "  time_units:string (text_role: \"units\");\n"
+                         "  value:[double] (scalar_or_vector, preserve_empty);\n"
+                         "  seed:uint = null;\n"
+                         "}\n";
+    Report good;
+    check_config_numeric_types(good, Schema(good, {{path, valid}}));
+    EXPECT_TRUE(good.errors.empty());
+
+    Report wrong;
+    auto string_seed = replace(valid, "seed:uint = null", "seed:string (text_role: \"metadata\")");
+    check_config_numeric_types(wrong, Schema(wrong, {{path, string_seed}}));
+    EXPECT_TRUE(found(wrong, "model.fbs:9: PC706 Parameter.seed"));
+    EXPECT_TRUE(found(wrong, "Use an optional numeric scalar or numeric vector"));
+}
+
+TEST(ConfigurationSchema, RejectsAdministrativeWrappers)
+{
+    const string path = "src/schema/model.fbs";
+    const string valid = "table ContactGuidance {\n strength:double = null;\n}\n"
+                         "table CellTraits {\n contact_guidance:ContactGuidance;\n}\n"
+                         "table Model {\n traits:CellTraits (inline_fields);\n}\n";
+    Report good;
+    check_config_wrappers(good, Schema(good, {{path, valid}}));
+    EXPECT_TRUE(good.errors.empty());
+
+    Report wrong;
+    const string invalid = "table MotilityOptions {\n enabled:bool = null;\n}\n"
+                           "table Motility {\n options:MotilityOptions;\n}\n"
+                           "table Rows {\n values:[double];\n}\n"
+                           "table Model {\n rows:Rows;\n}\n";
+    check_config_wrappers(wrong, Schema(wrong, {{path, invalid}}));
+    EXPECT_TRUE(found(wrong, "model.fbs:5: PC707 Motility.options"));
+    EXPECT_TRUE(found(wrong, "Place the controls directly on Motility"));
+    EXPECT_TRUE(found(wrong, "model.fbs:7: PC707 Rows"));
+}
+
+TEST(ConfigurationSchema, NamedCollectionsRequireAKeyOrSequenceRole)
+{
+    const string path = "src/schema/model.fbs";
+    const string valid = "table NamedValue {\n name:string;\n value:double = null;\n}\n"
+                         "table Model {\n attack:[NamedValue] (map_key: \"name\", map_value: \"value\");\n"
+                         " regulators:[NamedValue] (sequence_role: \"ordered_program\");\n}\n";
+    Report good;
+    check_named_collections(good, Schema(good, {{path, valid}}));
+    EXPECT_TRUE(good.errors.empty());
+
+    Report missing;
+    auto vector = replace(valid, " (map_key: \"name\", map_value: \"value\")", "");
+    check_named_collections(missing, Schema(missing, {{path, vector}}));
+    EXPECT_TRUE(found(missing, "model.fbs:6: PC708 Model.attack"));
+    EXPECT_TRUE(found(missing, "Declare map_key or a sequence_role"));
+
+    Report invalid;
+    auto bad_key = replace(valid, "map_key: \"name\"", "map_key: \"missing\"");
+    check_named_collections(invalid, Schema(invalid, {{path, bad_key}}));
+    EXPECT_TRUE(found(invalid, "missing or non-string map key"));
+}
+
+TEST(ConfigurationExamples, IdentifiersAndReferencesUseSchemaRoles)
+{
+    const string path = "examples/test/model.yaml";
+    const string descriptor = "table Cell {\n"
+                              " name:string (identifier: \"cells\");\n"
+                              " label:string (text_role: \"label\");\n"
+                              " parent:string (reference: \"cells\");\n"
+                              "}\n"
+                              "table Model {\n cells:[Cell] (map_key: \"name\");\n}\n";
+    Report good;
+    const Schema schema(good, {{"model.fbs", descriptor}});
+    ExampleConfig(good, path, schema, "cells:\n  cd8_t_cell: {label: CD8 T cell}\n  child: {parent: cd8_t_cell}\n").check();
+    EXPECT_TRUE(good.errors.empty());
+
+    Report wrong;
+    ExampleConfig(wrong, path, schema, "cells:\n  CD8 T cell: {}\n  child: {parent: missing}\n  child: {}\n").check();
+    EXPECT_TRUE(found(wrong, "model.yaml:2: PC709 Invalid model identifier"));
+    EXPECT_TRUE(found(wrong, "Use lowercase snake_case"));
+    EXPECT_TRUE(found(wrong, "model.yaml:3: PC709 Unknown cells identifier"));
+    EXPECT_TRUE(found(wrong, "model.yaml:4: PC709 Duplicate mapping key"));
+}
+
+TEST(ConfigurationExamples, FlagsVocabularyInConfigRecords)
+{
+    const string path = "examples/test/model.yaml";
+    const string descriptor = "table InitialPopulation {\n random_per_type:long = null;\n}\n"
+                              "table YamlValue {\n scalar:string;\n}\n"
+                              "table Model {\n initial:InitialPopulation;\n custom_metadata:YamlValue;\n}\n";
+    Report good;
+    const Schema schema(good, {{"model.fbs", descriptor}});
+    ExampleConfig(good, path, schema, "initial: {random_per_type: 1}\ncustom_metadata: {parent_type: phenotype}\n").check();
+    EXPECT_TRUE(good.errors.empty());
+
+    Report wrong;
+    ExampleConfig(wrong, path, schema, "initial_conditions: {cell_positions: {enabled: true}}\n").check();
+    EXPECT_TRUE(found(wrong, "model.yaml:1: PC710 Legacy configuration property initial_conditions"));
+    EXPECT_TRUE(found(wrong, "Move the value to the corresponding current model field"));
+}
+
+TEST(ConfigurationExamples, PythonAliasesAndLiteralIdentifiers)
+{
+    const string path = "examples/test/model.py";
+    const string descriptor = "table CellLattice {\n cell_type:string (reference: \"cells\");\n}\n"
+                              "table Cell {\n name:string (identifier: \"cells\");\n}\n"
+                              "table Model {\n cells:[Cell] (map_key: \"name\");\n lattice:CellLattice;\n}\n";
+    Report report;
+    const Schema schema(report, {{"model.fbs", descriptor}});
+    const string syntax = R"(
+node: Module
+body:
+  - node: Import
+    names: [{name: physicell_api, asname: api}]
+  - node: Assign
+    targets: [{node: Name, id: cell}]
+    value: {node: Constant, literal_kind: str, value: 'CD8 T cell', line: 2}
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: api}, attr: CellLattice}
+    keywords:
+      - {arg: cell_type, value: {node: Name, id: cell}, line: 3}
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: api}, attr: Model}
+    keywords:
+      - {arg: user_parameters, value: {node: Dict, keys: [], values: []}, line: 4}
+      - arg: cells
+        value:
+          node: Dict
+          keys: [{node: Constant, literal_kind: str, value: founder, line: 5}]
+          values: [{node: Dict, keys: [], values: []}]
+      - arg: lattice
+        value:
+          node: Dict
+          keys: [{node: Constant, literal_kind: str, value: cell_type, line: 6}]
+          values: [{node: Constant, literal_kind: str, value: missing, line: 6}]
+)";
+    PythonConfig(report, path, schema, syntax).check();
+    EXPECT_TRUE(found(report, "model.py:2: PC709 Invalid model identifier"));
+    EXPECT_TRUE(found(report, "model.py:4: PC710 Legacy configuration property user_parameters"));
+    EXPECT_TRUE(found(report, "model.py:6: PC709 Unknown cells identifier"));
+}
+
 TEST(Schema, WireSlots)
 {
     Report r;
@@ -1101,19 +1295,6 @@ TEST(Schema, ProjectedAdapters)
     EXPECT_TRUE(check(visitor).errors.empty());
     EXPECT_TRUE(found(check(replace(visitor, "&RateT::amount", "&RateT::target")), "PC002"));
 }
-TEST(Schema, PreInventoryLayouts)
-{
-    Report r;
-    Schema current(r, {{"model.fbs", "table Model { rates:[NamedValue] (preserve_empty); } "
-                                      "table NamedValue { value:double = null; }"}});
-    Wire old{{"Model", {"rates:[NamedRate]"}}, {"NamedRate", {"value:double"}}, {"AdhesionAffinity", {"value:double"}}};
-    current.compare_before_inventory(r, old);
-    EXPECT_TRUE(r.errors.empty());
-    old["AdhesionAffinity"] = {"value:long"};
-    current.compare_before_inventory(r, old);
-    EXPECT_TRUE(found(r, "PC002"));
-}
-
 TEST(Schema, HistoryRequiresResolvedBase)
 {
     Report r;

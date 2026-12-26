@@ -5,21 +5,26 @@ from .ATPCoupling import ATPCouplingT as ATPCoupling
 from .AdvancedChemotaxis import AdvancedChemotaxisT as AdvancedChemotaxis
 from .BasalFibers import BasalFibersT as BasalFibers
 from .BasalTraction import BasalTractionT as BasalTraction
+from .Behavior import BehaviorT as Behavior
+from .BehaviorOverride import BehaviorOverrideT as BehaviorOverride
 from .Biosynthesis import BiosynthesisT as Biosynthesis
 from .BoundaryEvent import BoundaryEventT as BoundaryEvent
+from .BoundaryFace import BoundaryFaceT as BoundaryFace
 from .BufferComponent import BufferComponentT as BufferComponent
 from .BufferModel import BufferModelT as BufferModel
 from .CarbonEntry import CarbonEntryT as CarbonEntry
 from .CarbonReaction import CarbonReactionT as CarbonReaction
 from .CarbonSpecies import CarbonSpeciesT as CarbonSpecies
 from .Caspase9Timer import Caspase9TimerT as Caspase9Timer
-from .CellDefinition import CellDefinitionT as CellDefinition
+from .Cell import CellT as Cell
 from .CellIntegrity import CellIntegrityT as CellIntegrity
 from .CellInteractions import CellInteractionsT as CellInteractions
 from .CellLattice import CellLatticeT as CellLattice
-from .CellPositions import CellPositionsT as CellPositions
+from .CellNames import CellNamesT as CellNames
+from .CellNamesEntry import CellNamesEntryT as CellNamesEntry
+from .CellProfile import CellProfileT as CellProfile
 from .CellSpreading import CellSpreadingT as CellSpreading
-from .CellTransformations import CellTransformationsT as CellTransformations
+from .CellTraits import CellTraitsT as CellTraits
 from .CellVolume import CellVolumeT as CellVolume
 from .Chemotaxis import ChemotaxisT as Chemotaxis
 from .ChromatinLocus import ChromatinLocusT as ChromatinLocus
@@ -62,7 +67,7 @@ from .GeneExpression import GeneExpressionT as GeneExpression
 from .Glycolysis import GlycolysisT as Glycolysis
 from .GrowthControl import GrowthControlT as GrowthControl
 from .HypoxiaResponse import HypoxiaResponseT as HypoxiaResponse
-from .InitialConditions import InitialConditionsT as InitialConditions
+from .InitialPopulation import InitialPopulationT as InitialPopulation
 from .Insertion import InsertionT as Insertion
 from .IntracellularChemistry import IntracellularChemistryT as IntracellularChemistry
 from .IntracellularReaction import IntracellularReactionT as IntracellularReaction
@@ -78,12 +83,10 @@ from .LiquidFlow import LiquidFlowT as LiquidFlow
 from .LiveExtrusion import LiveExtrusionT as LiveExtrusion
 from .MaintenanceDemand import MaintenanceDemandT as MaintenanceDemand
 from .Mechanics import MechanicsT as Mechanics
-from .MechanicsOptions import MechanicsOptionsT as MechanicsOptions
 from .MediumEvent import MediumEventT as MediumEvent
 from .MembraneExchange import MembraneExchangeT as MembraneExchange
 from .Metabolism import MetabolismT as Metabolism
 from .MichaelisMenten import MichaelisMentenT as MichaelisMenten
-from .Microenvironment import MicroenvironmentT as Microenvironment
 from .MinimumSupply import MinimumSupplyT as MinimumSupply
 from .Mitosis import MitosisT as Mitosis
 from .MitoticSlippage import MitoticSlippageT as MitoticSlippage
@@ -91,20 +94,19 @@ from .MobileBinding import MobileBindingT as MobileBinding
 from .Model import ModelT as Model
 from .MolecularCheckpoint import MolecularCheckpointT as MolecularCheckpoint
 from .Motility import MotilityT as Motility
-from .MotilityOptions import MotilityOptionsT as MotilityOptions
 from .NamedValue import NamedValueT as NamedValue
+from .NativeNames import NativeNamesT as NativeNames
 from .NumberEntry import NumberEntryT as NumberEntry
 from .NumberMap import NumberMapT as NumberMap
 from .Options import OptionsT as Options
 from .OriginLicensing import OriginLicensingT as OriginLicensing
 from .Overall import OverallT as Overall
 from .Oxidation import OxidationT as Oxidation
-from .ParameterDistributions import ParameterDistributionsT as ParameterDistributions
+from .Parameter import ParameterT as Parameter
+from .ParameterEntry import ParameterEntryT as ParameterEntry
 from .PerfusedVessels import PerfusedVesselsT as PerfusedVessels
 from .PhaseDuration import PhaseDurationT as PhaseDuration
 from .PhaseTransition import PhaseTransitionT as PhaseTransition
-from .Phenotype import PhenotypeT as Phenotype
-from .Physical import PhysicalT as Physical
 from .Plate import PlateT as Plate
 from .PlateAttachment import PlateAttachmentT as PlateAttachment
 from .PlateCell import PlateCellT as PlateCell
@@ -124,11 +126,13 @@ from .ReplicationForks import ReplicationForksT as ReplicationForks
 from .ResponseCurve import ResponseCurveT as ResponseCurve
 from .ReversibleCarrier import ReversibleCarrierT as ReversibleCarrier
 from .ReversibleCarrierEntry import ReversibleCarrierEntryT as ReversibleCarrierEntry
+from .Rule import RuleT as Rule
 from .Ruleset import RulesetT as Ruleset
 from .Save import SaveT as Save
 from .Secretion import SecretionT as Secretion
 from .Sensitivity import SensitivityT as Sensitivity
 from .SheetAnchorage import SheetAnchorageT as SheetAnchorage
+from .Signal import SignalT as Signal
 from .SolidGrowth import SolidGrowthT as SolidGrowth
 from .StringEntry import StringEntryT as StringEntry
 from .Study import StudyT as Study
@@ -142,8 +146,6 @@ from .SurfaceBinding import SurfaceBindingT as SurfaceBinding
 from .SurfaceGas import SurfaceGasT as SurfaceGas
 from .TranslationActivity import TranslationActivityT as TranslationActivity
 from .UniformInteger import UniformIntegerT as UniformInteger
-from .UserParameter import UserParameterT as UserParameter
-from .UserParameterEntry import UserParameterEntryT as UserParameterEntry
 from .VesselExchange import VesselExchangeT as VesselExchange
 from .WellFluid import WellFluidT as WellFluid
 from .WellGeometry import WellGeometryT as WellGeometry
@@ -158,9 +160,8 @@ for _name in _FIELDS:
     _cls = globals()[_name]
     setattr(_cls, _cls.__name__, _cls)
 
-from collections.abc import Mapping as _Mapping
 from inspect import Parameter as _Parameter, Signature as _Signature
-from ._contract import FILE_IDENTIFIER as _tag, INLINE_FIELDS as _inline, MAP_KEYS as _maps, SCALAR_OR_VECTOR as _numbers
+from ._contract import INLINE_FIELDS as _inline
 
 
 def _public(table):
@@ -173,32 +174,17 @@ def _public(table):
 
 def _install(cls, table):
     original = cls.__init__
-    native = list(vars(cls()))
-    aliases = dict(zip(native, _FIELDS[table], strict=True))
     public = tuple(_public(table))
 
-    def initialize(self, *args, **kwargs):
-        if not args and not kwargs:
-            original(self)
-            return
-        if not (_tag or _inline or _maps or _numbers) and all(
-            key in aliases and not isinstance(value, _Mapping)
-            and not (isinstance(value, (list, tuple)) and any(isinstance(x, _Mapping) for x in value))
-            for key, value in kwargs.items()
-        ):
-            original(self, *args, **kwargs)
-            return
-        if args and (_tag or len(args) > len(native)):
-            raise TypeError(f"{table} expects keyword arguments")
-        from physicell.messages import bind_constructor
+    def initialize(self, **kwargs):
         original(self)
-        supplied = set()
-        for name, value in [*zip(native, args), *kwargs.items()]:
-            key = name if _tag or name in public else aliases.get(name, name)
-            if key not in public or key in supplied:
-                raise TypeError(f"{table}: unknown or duplicate keyword {name!r}")
-            supplied.add(key)
-            bind_constructor(self, table, key, value)
+        if not kwargs:
+            return
+        from physicell.messages import bind_constructor
+        for name, value in kwargs.items():
+            if name not in public:
+                raise TypeError(f"{table}: unknown keyword {name!r}")
+            bind_constructor(self, table, name, value)
 
     initialize.__signature__ = _Signature([
         _Parameter("self", _Parameter.POSITIONAL_ONLY),

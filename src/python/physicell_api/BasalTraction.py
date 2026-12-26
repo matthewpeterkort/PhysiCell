@@ -25,7 +25,7 @@ class BasalTraction(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # BasalTraction
-    def CellModulusKPa(self):
+    def CellModulusKpa(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -53,23 +53,30 @@ class BasalTraction(object):
         return None
 
     # BasalTraction
-    def InitialPN(self):
+    def InitialPn(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
-            return self._tab.String(o + self._tab.Pos)
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # BasalTraction
+    def InitialEquilibrium(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
+        if o != 0:
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
 def BasalTractionStart(builder):
-    builder.StartObject(5)
+    builder.StartObject(6)
 
 def Start(builder):
     BasalTractionStart(builder)
 
-def BasalTractionAddCellModulusKPa(builder, cellModulusKPa):
-    builder.PrependFloat64Slot(0, cellModulusKPa, None)
+def BasalTractionAddCellModulusKpa(builder, cellModulusKpa):
+    builder.PrependFloat64Slot(0, cellModulusKpa, None)
 
-def AddCellModulusKPa(builder, cellModulusKPa):
-    BasalTractionAddCellModulusKPa(builder, cellModulusKPa)
+def AddCellModulusKpa(builder, cellModulusKpa):
+    BasalTractionAddCellModulusKpa(builder, cellModulusKpa)
 
 def BasalTractionAddContractileStrain(builder, contractileStrain):
     builder.PrependFloat64Slot(1, contractileStrain, None)
@@ -89,11 +96,17 @@ def BasalTractionAddRelaxationMin(builder, relaxationMin):
 def AddRelaxationMin(builder, relaxationMin):
     BasalTractionAddRelaxationMin(builder, relaxationMin)
 
-def BasalTractionAddInitialPN(builder, initialPN):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(initialPN), 0)
+def BasalTractionAddInitialPn(builder, initialPn):
+    builder.PrependFloat64Slot(4, initialPn, None)
 
-def AddInitialPN(builder, initialPN):
-    BasalTractionAddInitialPN(builder, initialPN)
+def AddInitialPn(builder, initialPn):
+    BasalTractionAddInitialPn(builder, initialPn)
+
+def BasalTractionAddInitialEquilibrium(builder, initialEquilibrium):
+    builder.PrependBoolSlot(5, initialEquilibrium, None)
+
+def AddInitialEquilibrium(builder, initialEquilibrium):
+    BasalTractionAddInitialEquilibrium(builder, initialEquilibrium)
 
 def BasalTractionEnd(builder):
     return builder.EndObject()
@@ -111,17 +124,19 @@ class BasalTractionT(object):
     # BasalTractionT
     def __init__(
         self,
-        cellModulusKPa = None,
+        cellModulusKpa = None,
         contractileStrain = None,
         ligandHalfPerUm2 = None,
         relaxationMin = None,
-        initialPN = None,
+        initialPn = None,
+        initialEquilibrium = None,
     ):
-        self.cellModulusKPa = cellModulusKPa  # type: Optional[float]
+        self.cellModulusKpa = cellModulusKpa  # type: Optional[float]
         self.contractileStrain = contractileStrain  # type: Optional[float]
         self.ligandHalfPerUm2 = ligandHalfPerUm2  # type: Optional[float]
         self.relaxationMin = relaxationMin  # type: Optional[float]
-        self.initialPN = initialPN  # type: Optional[str]
+        self.initialPn = initialPn  # type: Optional[float]
+        self.initialEquilibrium = initialEquilibrium  # type: Optional[bool]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -144,22 +159,21 @@ class BasalTractionT(object):
     def _UnPack(self, basalTraction):
         if basalTraction is None:
             return
-        self.cellModulusKPa = basalTraction.CellModulusKPa()
+        self.cellModulusKpa = basalTraction.CellModulusKpa()
         self.contractileStrain = basalTraction.ContractileStrain()
         self.ligandHalfPerUm2 = basalTraction.LigandHalfPerUm2()
         self.relaxationMin = basalTraction.RelaxationMin()
-        self.initialPN = basalTraction.InitialPN()
+        self.initialPn = basalTraction.InitialPn()
+        self.initialEquilibrium = basalTraction.InitialEquilibrium()
 
     # BasalTractionT
     def Pack(self, builder):
-        if self.initialPN is not None:
-            initialPN = builder.CreateString(self.initialPN)
         BasalTractionStart(builder)
-        BasalTractionAddCellModulusKPa(builder, self.cellModulusKPa)
+        BasalTractionAddCellModulusKpa(builder, self.cellModulusKpa)
         BasalTractionAddContractileStrain(builder, self.contractileStrain)
         BasalTractionAddLigandHalfPerUm2(builder, self.ligandHalfPerUm2)
         BasalTractionAddRelaxationMin(builder, self.relaxationMin)
-        if self.initialPN is not None:
-            BasalTractionAddInitialPN(builder, initialPN)
+        BasalTractionAddInitialPn(builder, self.initialPn)
+        BasalTractionAddInitialEquilibrium(builder, self.initialEquilibrium)
         basalTraction = BasalTractionEnd(builder)
         return basalTraction

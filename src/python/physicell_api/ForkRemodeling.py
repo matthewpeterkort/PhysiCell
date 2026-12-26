@@ -74,21 +74,21 @@ class ForkRemodeling(object):
         return None
 
     # ForkRemodeling
-    def ReversalPerMMMin(self):
+    def ReversalPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # ForkRemodeling
-    def RestorePerMMMin(self):
+    def RestorePerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # ForkRemodeling
-    def BindingPerMMMin(self):
+    def BindingPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -248,23 +248,23 @@ def ForkRemodelingAddSpentEnergyPool(builder, spentEnergyPool):
 def AddSpentEnergyPool(builder, spentEnergyPool):
     ForkRemodelingAddSpentEnergyPool(builder, spentEnergyPool)
 
-def ForkRemodelingAddReversalPerMMMin(builder, reversalPerMMMin):
-    builder.PrependFloat64Slot(7, reversalPerMMMin, None)
+def ForkRemodelingAddReversalPerMmMin(builder, reversalPerMmMin):
+    builder.PrependFloat64Slot(7, reversalPerMmMin, None)
 
-def AddReversalPerMMMin(builder, reversalPerMMMin):
-    ForkRemodelingAddReversalPerMMMin(builder, reversalPerMMMin)
+def AddReversalPerMmMin(builder, reversalPerMmMin):
+    ForkRemodelingAddReversalPerMmMin(builder, reversalPerMmMin)
 
-def ForkRemodelingAddRestorePerMMMin(builder, restorePerMMMin):
-    builder.PrependFloat64Slot(8, restorePerMMMin, None)
+def ForkRemodelingAddRestorePerMmMin(builder, restorePerMmMin):
+    builder.PrependFloat64Slot(8, restorePerMmMin, None)
 
-def AddRestorePerMMMin(builder, restorePerMMMin):
-    ForkRemodelingAddRestorePerMMMin(builder, restorePerMMMin)
+def AddRestorePerMmMin(builder, restorePerMmMin):
+    ForkRemodelingAddRestorePerMmMin(builder, restorePerMmMin)
 
-def ForkRemodelingAddBindingPerMMMin(builder, bindingPerMMMin):
-    builder.PrependFloat64Slot(9, bindingPerMMMin, None)
+def ForkRemodelingAddBindingPerMmMin(builder, bindingPerMmMin):
+    builder.PrependFloat64Slot(9, bindingPerMmMin, None)
 
-def AddBindingPerMMMin(builder, bindingPerMMMin):
-    ForkRemodelingAddBindingPerMMMin(builder, bindingPerMMMin)
+def AddBindingPerMmMin(builder, bindingPerMmMin):
+    ForkRemodelingAddBindingPerMmMin(builder, bindingPerMmMin)
 
 def ForkRemodelingAddReleasePerMin(builder, releasePerMin):
     builder.PrependFloat64Slot(10, releasePerMin, None)
@@ -375,9 +375,9 @@ class ForkRemodelingT(object):
         nuclease = None,
         energyPool = None,
         spentEnergyPool = None,
-        reversalPerMMMin = None,
-        restorePerMMMin = None,
-        bindingPerMMMin = None,
+        reversalPerMmMin = None,
+        restorePerMmMin = None,
+        bindingPerMmMin = None,
         releasePerMin = None,
         collapsePerMin = None,
         degradationBpPerMin = None,
@@ -396,9 +396,9 @@ class ForkRemodelingT(object):
         self.nuclease = nuclease  # type: Optional[str]
         self.energyPool = energyPool  # type: Optional[str]
         self.spentEnergyPool = spentEnergyPool  # type: Optional[str]
-        self.reversalPerMMMin = reversalPerMMMin  # type: Optional[float]
-        self.restorePerMMMin = restorePerMMMin  # type: Optional[float]
-        self.bindingPerMMMin = bindingPerMMMin  # type: Optional[float]
+        self.reversalPerMmMin = reversalPerMmMin  # type: Optional[float]
+        self.restorePerMmMin = restorePerMmMin  # type: Optional[float]
+        self.bindingPerMmMin = bindingPerMmMin  # type: Optional[float]
         self.releasePerMin = releasePerMin  # type: Optional[float]
         self.collapsePerMin = collapsePerMin  # type: Optional[float]
         self.degradationBpPerMin = degradationBpPerMin  # type: Optional[float]
@@ -438,9 +438,9 @@ class ForkRemodelingT(object):
         self.nuclease = forkRemodeling.Nuclease()
         self.energyPool = forkRemodeling.EnergyPool()
         self.spentEnergyPool = forkRemodeling.SpentEnergyPool()
-        self.reversalPerMMMin = forkRemodeling.ReversalPerMMMin()
-        self.restorePerMMMin = forkRemodeling.RestorePerMMMin()
-        self.bindingPerMMMin = forkRemodeling.BindingPerMMMin()
+        self.reversalPerMmMin = forkRemodeling.ReversalPerMmMin()
+        self.restorePerMmMin = forkRemodeling.RestorePerMmMin()
+        self.bindingPerMmMin = forkRemodeling.BindingPerMmMin()
         self.releasePerMin = forkRemodeling.ReleasePerMin()
         self.collapsePerMin = forkRemodeling.CollapsePerMin()
         self.degradationBpPerMin = forkRemodeling.DegradationBpPerMin()
@@ -515,9 +515,9 @@ class ForkRemodelingT(object):
             ForkRemodelingAddEnergyPool(builder, energyPool)
         if self.spentEnergyPool is not None:
             ForkRemodelingAddSpentEnergyPool(builder, spentEnergyPool)
-        ForkRemodelingAddReversalPerMMMin(builder, self.reversalPerMMMin)
-        ForkRemodelingAddRestorePerMMMin(builder, self.restorePerMMMin)
-        ForkRemodelingAddBindingPerMMMin(builder, self.bindingPerMMMin)
+        ForkRemodelingAddReversalPerMmMin(builder, self.reversalPerMmMin)
+        ForkRemodelingAddRestorePerMmMin(builder, self.restorePerMmMin)
+        ForkRemodelingAddBindingPerMmMin(builder, self.bindingPerMmMin)
         ForkRemodelingAddReleasePerMin(builder, self.releasePerMin)
         ForkRemodelingAddCollapsePerMin(builder, self.collapsePerMin)
         ForkRemodelingAddDegradationBpPerMin(builder, self.degradationBpPerMin)

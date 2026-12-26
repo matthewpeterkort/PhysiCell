@@ -39,7 +39,7 @@ class ForkTolerance(object):
         return None
 
     # ForkTolerance
-    def RecruitmentPerMMMin(self):
+    def RecruitmentPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -117,7 +117,7 @@ class ForkTolerance(object):
         return o == 0
 
     # ForkTolerance
-    def HandoffPerMMMin(self):
+    def HandoffPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -141,11 +141,11 @@ def ForkToleranceAddBoundPolymerase(builder, boundPolymerase):
 def AddBoundPolymerase(builder, boundPolymerase):
     ForkToleranceAddBoundPolymerase(builder, boundPolymerase)
 
-def ForkToleranceAddRecruitmentPerMMMin(builder, recruitmentPerMMMin):
-    builder.PrependFloat64Slot(2, recruitmentPerMMMin, None)
+def ForkToleranceAddRecruitmentPerMmMin(builder, recruitmentPerMmMin):
+    builder.PrependFloat64Slot(2, recruitmentPerMmMin, None)
 
-def AddRecruitmentPerMMMin(builder, recruitmentPerMMMin):
-    ForkToleranceAddRecruitmentPerMMMin(builder, recruitmentPerMMMin)
+def AddRecruitmentPerMmMin(builder, recruitmentPerMmMin):
+    ForkToleranceAddRecruitmentPerMmMin(builder, recruitmentPerMmMin)
 
 def ForkToleranceAddReleasePerMin(builder, releasePerMin):
     builder.PrependFloat64Slot(3, releasePerMin, None)
@@ -201,11 +201,11 @@ def ForkToleranceCreateExtensionRegulatorsVector(builder, data):
 def CreateExtensionRegulatorsVector(builder, data):
     return ForkToleranceCreateExtensionRegulatorsVector(builder, data)
 
-def ForkToleranceAddHandoffPerMMMin(builder, handoffPerMMMin):
-    builder.PrependFloat64Slot(8, handoffPerMMMin, None)
+def ForkToleranceAddHandoffPerMmMin(builder, handoffPerMmMin):
+    builder.PrependFloat64Slot(8, handoffPerMmMin, None)
 
-def AddHandoffPerMMMin(builder, handoffPerMMMin):
-    ForkToleranceAddHandoffPerMMMin(builder, handoffPerMMMin)
+def AddHandoffPerMmMin(builder, handoffPerMmMin):
+    ForkToleranceAddHandoffPerMmMin(builder, handoffPerMmMin)
 
 def ForkToleranceEnd(builder):
     return builder.EndObject()
@@ -226,23 +226,23 @@ class ForkToleranceT(object):
         self,
         polymerase = None,
         boundPolymerase = None,
-        recruitmentPerMMMin = None,
+        recruitmentPerMmMin = None,
         releasePerMin = None,
         tractBp = None,
         speedBpPerMin = None,
         regulators = None,
         extensionRegulators = None,
-        handoffPerMMMin = None,
+        handoffPerMmMin = None,
     ):
         self.polymerase = polymerase  # type: Optional[str]
         self.boundPolymerase = boundPolymerase  # type: Optional[str]
-        self.recruitmentPerMMMin = recruitmentPerMMMin  # type: Optional[float]
+        self.recruitmentPerMmMin = recruitmentPerMmMin  # type: Optional[float]
         self.releasePerMin = releasePerMin  # type: Optional[float]
         self.tractBp = tractBp  # type: Optional[float]
         self.speedBpPerMin = speedBpPerMin  # type: Optional[float]
         self.regulators = regulators  # type: Optional[List[physicell_api.ReactionRegulator.ReactionRegulatorT]]
         self.extensionRegulators = extensionRegulators  # type: Optional[List[physicell_api.ReactionRegulator.ReactionRegulatorT]]
-        self.handoffPerMMMin = handoffPerMMMin  # type: Optional[float]
+        self.handoffPerMmMin = handoffPerMmMin  # type: Optional[float]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -267,7 +267,7 @@ class ForkToleranceT(object):
             return
         self.polymerase = forkTolerance.Polymerase()
         self.boundPolymerase = forkTolerance.BoundPolymerase()
-        self.recruitmentPerMMMin = forkTolerance.RecruitmentPerMMMin()
+        self.recruitmentPerMmMin = forkTolerance.RecruitmentPerMmMin()
         self.releasePerMin = forkTolerance.ReleasePerMin()
         self.tractBp = forkTolerance.TractBp()
         self.speedBpPerMin = forkTolerance.SpeedBpPerMin()
@@ -287,7 +287,7 @@ class ForkToleranceT(object):
                 else:
                     reactionRegulator_ = physicell_api.ReactionRegulator.ReactionRegulatorT.InitFromObj(forkTolerance.ExtensionRegulators(i))
                     self.extensionRegulators.append(reactionRegulator_)
-        self.handoffPerMMMin = forkTolerance.HandoffPerMMMin()
+        self.handoffPerMmMin = forkTolerance.HandoffPerMmMin()
 
     # ForkToleranceT
     def Pack(self, builder):
@@ -316,7 +316,7 @@ class ForkToleranceT(object):
             ForkToleranceAddPolymerase(builder, polymerase)
         if self.boundPolymerase is not None:
             ForkToleranceAddBoundPolymerase(builder, boundPolymerase)
-        ForkToleranceAddRecruitmentPerMMMin(builder, self.recruitmentPerMMMin)
+        ForkToleranceAddRecruitmentPerMmMin(builder, self.recruitmentPerMmMin)
         ForkToleranceAddReleasePerMin(builder, self.releasePerMin)
         ForkToleranceAddTractBp(builder, self.tractBp)
         ForkToleranceAddSpeedBpPerMin(builder, self.speedBpPerMin)
@@ -324,6 +324,6 @@ class ForkToleranceT(object):
             ForkToleranceAddRegulators(builder, regulators)
         if self.extensionRegulators is not None:
             ForkToleranceAddExtensionRegulators(builder, extensionRegulators)
-        ForkToleranceAddHandoffPerMMMin(builder, self.handoffPerMMMin)
+        ForkToleranceAddHandoffPerMmMin(builder, self.handoffPerMmMin)
         forkTolerance = ForkToleranceEnd(builder)
         return forkTolerance

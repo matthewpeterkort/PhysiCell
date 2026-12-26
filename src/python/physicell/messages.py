@@ -21,7 +21,9 @@ from physicell_api._contract import (
     REFERENCES,
     REQUIRED,
     SCALAR_OR_VECTOR,
+    SELECTOR_TARGETS,
     SEQUENCE_ROLES,
+    TEXT_ROLES,
     VECTOR_LENGTHS,
 )
 from physicell_api._contract import FILE_IDENTIFIER as FILE_IDENTIFIER
@@ -35,13 +37,36 @@ class SettingsLoader(getattr(yaml, "CBaseLoader", yaml.BaseLoader)):
         mapping = super().construct_mapping(node, deep=deep)
         if len(mapping) != len(node.value):
             raise ValueError(f"{node.start_mark}: duplicate model setting")
+        if "" in mapping:
+            raise ValueError(f"{node.start_mark}: expected a nonempty mapping key")
         return mapping
+
+    def get_single_data(self):
+        root = self.get_single_node()
+        if root is None:
+            return None
+        active, validated = set(), set()
+
+        def visit(node, depth):
+            if depth > 64 or node in active:
+                raise ValueError("Cyclic or excessively nested configuration")
+            if node in validated or isinstance(node, yaml.ScalarNode):
+                return
+            children = (value for _, value in node.value) if isinstance(node, yaml.MappingNode) else node.value
+            active.add(node)
+            for child in children:
+                visit(child, depth + 1)
+            active.remove(node)
+            validated.add(node)
+
+        visit(root, 0)
+        return self.construct_document(root)
 
 
 @cache
 def members(table):
     # flatc initializes native attributes in field order, including absent
-    # optionals. Keep its casing for names such as ID, use_2D and mM.
+    # optionals. Pair schema keys with the generated object attributes.
     obj = getattr(api, table)()
     return {key: (attr, kind) for (key, kind), attr in zip(FIELDS[table].items(), vars(obj), strict=True)}
 
@@ -50,22 +75,33 @@ def _text(value):
     return value.decode() if isinstance(value, bytes) else value
 
 
-def _scalar(value, kind, path):
+_NUMERIC_FIELDS = {"double", "long", "uint", "ulong", "bool"}
+_YAML_DOUBLE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_YAML_INTEGER = re.compile(r"[+-]?[0-9]+")
+
+
+def _scalar(value, kind, path, *, typed=False):
     if isinstance(value, Mapping) and {"parameter", "units"} <= value.keys():
         raise ValueError(f"{path}: Unresolved parameter reference {value['parameter']!r} in native settings")
     if isinstance(value, (Mapping, list, tuple, Vector)):
         raise ValueError(f"{path}: expected {kind}")
+    if typed and kind in _NUMERIC_FIELDS and isinstance(value, str):
+        raise ValueError(f"{path}: expected a Python {kind} value")
     try:
         if kind == "string":
             return str(_text(value))
         if kind == "bool":
             if isinstance(value, bool):
                 return value
-            if isinstance(value, str) and value.strip().lower() in ("true", "false"):
-                return value.strip().lower() == "true"
+            if isinstance(value, str) and value.lower() in ("true", "false"):
+                return value.lower() == "true"
             raise ValueError
         if isinstance(value, bool):
             raise ValueError
+        if isinstance(value, str):
+            literal = _YAML_DOUBLE if kind == "double" else _YAML_INTEGER
+            if not literal.fullmatch(value):
+                raise ValueError
         if kind == "double":
             number = float(value)
             if isfinite(number):
@@ -80,12 +116,38 @@ def _scalar(value, kind, path):
     raise ValueError(f"{path}: expected {kind}, got {value!r}")
 
 
-def to_object(value, kind="Model", path="native model"):
+_SELECTORS = {
+    table: {token: target for (owner, target), values in SELECTOR_TARGETS.items()
+            if owner == table for token in values.split(",")}
+    for table, _ in SELECTOR_TARGETS
+}
+
+
+def _selector(value, kind, path, *, typed=False):
+    obj = getattr(api, kind)()
+    if isinstance(value, str):
+        token, target = value, None
+    elif isinstance(value, Mapping) and len(value) == 1:
+        (token, target), = value.items()
+    else:
+        raise ValueError(f"{path}: expected a rule selector")
+    field = _SELECTORS[kind].get(token)
+    if token not in CHOICES[kind, "kind"] or (field is None) != (target is None):
+        raise ValueError(f"{path}: invalid {kind} selector {token!r}")
+    obj.kind = token
+    if field is not None:
+        _assign(obj, kind, field, target, path, typed=typed)
+    return obj
+
+
+def to_object(value, kind="Model", path="native model", *, typed=False):
     """Bind concrete settings, reporting invalid fields at their YAML paths."""
     if value is None:
         return None
     if kind in FIELDS and isinstance(value, getattr(api, kind)):
         return value
+    if kind in _SELECTORS:
+        return _selector(value, kind, path, typed=typed)
     if kind == "YamlValue":
         if isinstance(value, Mapping):
             return api.YamlValue(mapping=to_object(value, "[YamlEntry]", path))
@@ -93,27 +155,31 @@ def to_object(value, kind="Model", path="native model"):
             return api.YamlValue(sequence=to_object(value, "[YamlValue]", path))
         return api.YamlValue(scalar=str(value))
     if kind == "NumberMap":
-        return api.NumberMap(entries=to_object(value, "[NumberEntry]", path))
+        obj = api.NumberMap()
+        _assign(obj, kind, "entries", value, path, typed=typed)
+        return obj
     if kind in _MAPPING_TYPES:
         if not isinstance(value, Mapping):
             raise ValueError(f"{path}: expected a mapping")
-        return [to_object({"key": key, "value": item}, kind[1:-1], f"{path}.{key}")
+        return [to_object({"key": key, "value": item}, kind[1:-1], f"{path}.{key}", typed=typed)
                 for key, item in value.items()]
     if kind.startswith("["):
         if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
             raise ValueError(f"{path}: expected a list")
-        return [to_object(item, kind[1:-1], f"{path}[{i}]") for i, item in enumerate(value)]
+        return [to_object(item, kind[1:-1], f"{path}[{i}]", typed=typed) for i, item in enumerate(value)]
     if kind not in FIELDS:
-        return _scalar(value, kind, path)
+        return _scalar(value, kind, path, typed=typed)
     if kind == "Protocol" and isinstance(value, str):
         return api.Protocol(reference=value)
     if kind == "Positions" and isinstance(value, str):
         return api.Positions(filename=value)
+    if kind == "CustomDatum" and isinstance(value, (str, int, float)):
+        return api.CustomDatum(value=_scalar(value, "double", path, typed=typed))
     if not isinstance(value, Mapping):
         raise ValueError(f"{path}: expected a {kind} mapping")
     obj = getattr(api, kind)()
     for key, item in value.items():
-        _assign(obj, kind, key, item, path)
+        _assign(obj, kind, key, item, path, typed=typed)
     return obj
 
 
@@ -147,15 +213,15 @@ def _identifier(value, path):
         raise ValueError(f"{path}: invalid identifier {value!r}, use lowercase snake_case")
 
 
-def _entry(field, kind, name, value, path):
+def _entry(field, kind, name, value, path, *, typed=False):
     key = MAP_KEYS[field]
     if not isinstance(name, str) or not name:
         raise ValueError(f"{path}: expected a nonempty string key")
     if field in REFERENCES or field in IDENTIFIERS:
         _identifier(name, path)
     if projected := MAP_VALUES.get(field):
-        return to_object({key: name, projected: value}, kind, path)
-    row = to_object(value, kind, path)
+        return to_object({key: name, projected: value}, kind, path, typed=typed)
+    row = to_object(value, kind, path, typed=typed)
     attr = members(kind)[key][0]
     if row is None or getattr(row, attr) is not None:
         raise ValueError(f"{path}: map owns {key}")
@@ -169,33 +235,35 @@ def bind_constructor(obj, kind, key, value):
     """Keep already typed Object API arguments, including NumPy vectors."""
     owner, table = _owner(obj, kind, key, True)
     attr, child = members(table)[key]
-    if (table, key) in MAP_KEYS or (table, key) in SCALAR_OR_VECTOR or isinstance(value, Mapping) or (
+    if child in _NUMERIC_FIELDS and isinstance(value, str):
+        raise ValueError(f"{kind}.{key}: expected a Python {child} value")
+    if child.startswith("[") and child[1:-1] in _NUMERIC_FIELDS and isinstance(value, (list, tuple)) and (
+        any(isinstance(item, str) for item in value)
+    ):
+        raise ValueError(f"{kind}.{key}: expected Python {child[1:-1]} values")
+    if child in _SELECTORS or (table, key) in MAP_KEYS or (table, key) in SCALAR_OR_VECTOR or isinstance(value, Mapping) or (
         isinstance(value, (list, tuple)) and any(isinstance(x, Mapping) for x in value)
     ):
-        _assign(owner, table, key, value, kind)
+        _assign(owner, table, key, value, kind, typed=True)
     else:
         setattr(owner, attr, value)
 
 
-def _assign(obj, kind, key, item, path):
+def _assign(obj, kind, key, item, path, *, typed=False):
     if key not in public_fields(kind):
-        if key == "extensions" and kind == "Model":
-            raise ValueError("Compiled model extensions have been removed. Remove extensions and use built-in model settings.")
         raise ValueError(f"{path}: unexpected field {key!r}")
     obj, kind = _owner(obj, kind, key, item is not None)
     attr, child = members(kind)[key]
-    # Some native text fields also accept numeric tokens (seeds, quantities).
-    if (child == "string" and item is not None and not isinstance(item, (str, PurePath, Mapping))
-            and key not in ("random_seed", "value", "initial_pN")):
+    if child == "string" and item is not None and not isinstance(item, (str, PurePath, Mapping)):
         raise ValueError(f"{path}.{key}: expected string")
     field = kind, key
     if item is not None and field in MAP_KEYS:
         if isinstance(item, Mapping):
-            value = [_entry(field, child[1:-1], k, v, f"{path}.{key}.{k}") for k, v in item.items()]
+            value = [_entry(field, child[1:-1], k, v, f"{path}.{key}.{k}", typed=typed) for k, v in item.items()]
         elif field in PRESERVE_EMPTY and isinstance(item, list) and not item:
             value = []
         elif SEQUENCE_ROLES.get(field) == "repeated_updates":
-            value = [to_object(row, child[1:-1], f"{path}.{key}[{i}]") for i, row in enumerate(item)]
+            value = [to_object(row, child[1:-1], f"{path}.{key}[{i}]", typed=typed) for i, row in enumerate(item)]
         else:
             raise ValueError(f"{path}.{key}: expected a mapping")
     else:
@@ -203,7 +271,7 @@ def _assign(obj, kind, key, item, path):
             item = [item]
         if field in SCALAR_OR_VECTOR and isinstance(item, str):
             item = [item]
-        value = item if isinstance(item, np.ndarray) else to_object(item, child, f"{path}.{key}")
+        value = item if isinstance(item, np.ndarray) else to_object(item, child, f"{path}.{key}", typed=typed)
     setattr(obj, attr, value)
     # Only retain lexical differences, never a second settings tree.
     if (child not in FIELDS and not child.startswith("[") and not isinstance(item, PurePath)
@@ -362,6 +430,10 @@ class Vector(_View, MutableSequence):
 def _view(obj, kind):
     if obj is None:
         return None
+    if kind in _SELECTORS:
+        token = _text(obj.kind)
+        field = _SELECTORS[kind].get(token)
+        return {token: _text(getattr(obj, field))} if field else token
     if kind == "YamlValue":
         if obj.mapping is not None:
             return Entries(obj.mapping, "YamlEntry")
@@ -413,6 +485,8 @@ def validate(obj, path="native model"):
                 raise ValueError(f"{field} is required")
             continue
         descriptor = kind, key
+        if TEXT_ROLES.get(descriptor) == "label" and not value:
+            raise ValueError(f"{field}: expected a nonempty label")
         if descriptor in VECTOR_LENGTHS and len(value) != VECTOR_LENGTHS[descriptor]:
             raise ValueError(f"{field}: expected length {VECTOR_LENGTHS[descriptor]}")
         if descriptor in MAP_KEYS:

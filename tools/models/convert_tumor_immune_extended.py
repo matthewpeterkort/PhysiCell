@@ -8,17 +8,17 @@ import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from tools.models.convert_model_xml import convert, yaml_lines
+from tools.models.convert_model_xml import write_model
+from tools.models.xml_config import decode_xml, read_xml
 
 
-def prepare(settings: Path, rules: Path, output: Path) -> None:
-    model = convert(ET.parse(settings).getroot())
-    model.pop("parallel", None)  # Upstream OpenMP settings are outside the model schema.
+def seed_positions(root: ET.Element, positions: Path) -> None:
+    """Place the upstream example's radial cell populations in CSV order."""
+    model = decode_xml(root)
     parameters = model["user_parameters"]
     domain = model["domain"]
     if domain["use_2D"].lower() != "true":
         raise ValueError("Expected the planar tumor_immune_extended model")
-    ruleset, = model["cell_rules"]
     x_center = (float(domain["x_min"]) + float(domain["x_max"])) / 2
     y_center = (float(domain["y_min"]) + float(domain["y_max"])) / 2
     rng = random.Random(int(model["options"]["random_seed"]))
@@ -26,8 +26,7 @@ def prepare(settings: Path, rules: Path, output: Path) -> None:
     def parameter(name, default=None):
         return parameters.get(name, {}).get("value", default)
 
-    output.mkdir(parents=True, exist_ok=True)
-    positions = output / "cells.csv"
+    positions.parent.mkdir(parents=True, exist_ok=True)
     with positions.open("w", encoding="utf-8", newline="") as cells:
         writer = csv.writer(cells)
         writer.writerow(("x", "y", "z", "type"))
@@ -42,16 +41,20 @@ def prepare(settings: Path, rules: Path, output: Path) -> None:
                 angle = rng.uniform(0, math.tau)
                 writer.writerow((x_center + radius * math.cos(angle), y_center + radius * math.sin(angle), 0, name))
 
+def prepare(settings: Path, rules: Path, output: Path) -> None:
+    root = ET.parse(settings).getroot()
+    model = read_xml(root)
+    positions = output / "cells.csv"
+    seed_positions(root, positions)
+
     destination_rules = output / "cell_rules.csv"
     if rules.resolve() != destination_rules.resolve():
         shutil.copyfile(rules, destination_rules)
-    ruleset.update(folder=str(output), filename=destination_rules.name)
-    parameters["number_of_cells"]["value"] = "0"
-    model["initial_conditions"]["cell_positions"] = {
-        "enabled": "true", "type": "csv", "folder": str(output), "filename": positions.name
-    }
+    ruleset, = model["rules"]
+    ruleset.update(filename=str(destination_rules.resolve()))
+    model["initial"] = {"enabled": True, "filename": str(positions.resolve())}
     model["save"]["folder"] = str(output / "run")
-    (output / "model.yaml").write_text("\n".join(yaml_lines(model)) + "\n", encoding="utf-8")
+    write_model(model, output / "model.yaml", input_root=settings.parent)
 
 
 if __name__ == "__main__":

@@ -25,52 +25,70 @@ class Ruleset(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # Ruleset
-    def Version(self):
+    def Enabled(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # Ruleset
-    def Protocol(self):
+    def Rows(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
-            return self._tab.String(o + self._tab.Pos)
+            x = self._tab.Vector(o)
+            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
+            x = self._tab.Indirect(x)
+            from physicell_api.Rule import Rule
+            obj = Rule()
+            obj.Init(self._tab.Bytes, x)
+            return obj
         return None
 
     # Ruleset
-    def Format(self):
+    def RowsLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # Ruleset
+    def RowsIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        return o == 0
+
+    # Ruleset
+    def Filename(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
     # Ruleset
-    def Folder(self):
+    def CsvData(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
     # Ruleset
-    def Filename(self):
+    def Protocol(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
     # Ruleset
-    def CsvData(self):
+    def Version(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
         if o != 0:
-            return self._tab.String(o + self._tab.Pos)
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # Ruleset
-    def Enabled(self):
+    def Format(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
-            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
+            return self._tab.String(o + self._tab.Pos)
         return None
 
 def RulesetStart(builder):
@@ -79,47 +97,59 @@ def RulesetStart(builder):
 def Start(builder):
     RulesetStart(builder)
 
-def RulesetAddVersion(builder, version):
-    builder.PrependFloat64Slot(0, version, None)
+def RulesetAddEnabled(builder, enabled):
+    builder.PrependBoolSlot(0, enabled, None)
 
-def AddVersion(builder, version):
-    RulesetAddVersion(builder, version)
+def AddEnabled(builder, enabled):
+    RulesetAddEnabled(builder, enabled)
 
-def RulesetAddProtocol(builder, protocol):
-    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(protocol), 0)
+def RulesetAddRows(builder, rows):
+    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(rows), 0)
 
-def AddProtocol(builder, protocol):
-    RulesetAddProtocol(builder, protocol)
+def AddRows(builder, rows):
+    RulesetAddRows(builder, rows)
 
-def RulesetAddFormat(builder, format):
-    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(format), 0)
+def RulesetStartRowsVector(builder, numElems):
+    return builder.StartVector(4, numElems, 4)
 
-def AddFormat(builder, format):
-    RulesetAddFormat(builder, format)
+def StartRowsVector(builder, numElems):
+    return RulesetStartRowsVector(builder, numElems)
 
-def RulesetAddFolder(builder, folder):
-    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(folder), 0)
+def RulesetCreateRowsVector(builder, data):
+    return builder.CreateVectorOfTables(data)
 
-def AddFolder(builder, folder):
-    RulesetAddFolder(builder, folder)
+def CreateRowsVector(builder, data):
+    return RulesetCreateRowsVector(builder, data)
 
 def RulesetAddFilename(builder, filename):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(filename), 0)
+    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(filename), 0)
 
 def AddFilename(builder, filename):
     RulesetAddFilename(builder, filename)
 
 def RulesetAddCsvData(builder, csvData):
-    builder.PrependUOffsetTRelativeSlot(5, flatbuffers.number_types.UOffsetTFlags.py_type(csvData), 0)
+    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(csvData), 0)
 
 def AddCsvData(builder, csvData):
     RulesetAddCsvData(builder, csvData)
 
-def RulesetAddEnabled(builder, enabled):
-    builder.PrependBoolSlot(6, enabled, None)
+def RulesetAddProtocol(builder, protocol):
+    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(protocol), 0)
 
-def AddEnabled(builder, enabled):
-    RulesetAddEnabled(builder, enabled)
+def AddProtocol(builder, protocol):
+    RulesetAddProtocol(builder, protocol)
+
+def RulesetAddVersion(builder, version):
+    builder.PrependFloat64Slot(5, version, None)
+
+def AddVersion(builder, version):
+    RulesetAddVersion(builder, version)
+
+def RulesetAddFormat(builder, format):
+    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(format), 0)
+
+def AddFormat(builder, format):
+    RulesetAddFormat(builder, format)
 
 def RulesetEnd(builder):
     return builder.EndObject()
@@ -127,8 +157,9 @@ def RulesetEnd(builder):
 def End(builder):
     return RulesetEnd(builder)
 
+import physicell_api.Rule
 try:
-    from typing import Optional
+    from typing import List, Optional
 except:
     pass
 
@@ -137,21 +168,21 @@ class RulesetT(object):
     # RulesetT
     def __init__(
         self,
-        version = None,
-        protocol = None,
-        format = None,
-        folder = None,
+        enabled = None,
+        rows = None,
         filename = None,
         csvData = None,
-        enabled = None,
+        protocol = None,
+        version = None,
+        format = None,
     ):
-        self.version = version  # type: Optional[float]
-        self.protocol = protocol  # type: Optional[str]
-        self.format = format  # type: Optional[str]
-        self.folder = folder  # type: Optional[str]
+        self.enabled = enabled  # type: Optional[bool]
+        self.rows = rows  # type: Optional[List[physicell_api.Rule.RuleT]]
         self.filename = filename  # type: Optional[str]
         self.csvData = csvData  # type: Optional[str]
-        self.enabled = enabled  # type: Optional[bool]
+        self.protocol = protocol  # type: Optional[str]
+        self.version = version  # type: Optional[float]
+        self.format = format  # type: Optional[str]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -174,38 +205,51 @@ class RulesetT(object):
     def _UnPack(self, ruleset):
         if ruleset is None:
             return
-        self.version = ruleset.Version()
-        self.protocol = ruleset.Protocol()
-        self.format = ruleset.Format()
-        self.folder = ruleset.Folder()
+        self.enabled = ruleset.Enabled()
+        if not ruleset.RowsIsNone():
+            self.rows = []
+            for i in range(ruleset.RowsLength()):
+                if ruleset.Rows(i) is None:
+                    self.rows.append(None)
+                else:
+                    rule_ = physicell_api.Rule.RuleT.InitFromObj(ruleset.Rows(i))
+                    self.rows.append(rule_)
         self.filename = ruleset.Filename()
         self.csvData = ruleset.CsvData()
-        self.enabled = ruleset.Enabled()
+        self.protocol = ruleset.Protocol()
+        self.version = ruleset.Version()
+        self.format = ruleset.Format()
 
     # RulesetT
     def Pack(self, builder):
-        if self.protocol is not None:
-            protocol = builder.CreateString(self.protocol)
-        if self.format is not None:
-            format = builder.CreateString(self.format)
-        if self.folder is not None:
-            folder = builder.CreateString(self.folder)
+        if self.rows is not None:
+            rowslist = []
+            for i in range(len(self.rows)):
+                rowslist.append(self.rows[i].Pack(builder))
+            RulesetStartRowsVector(builder, len(self.rows))
+            for i in reversed(range(len(self.rows))):
+                builder.PrependUOffsetTRelative(rowslist[i])
+            rows = builder.EndVector()
         if self.filename is not None:
             filename = builder.CreateString(self.filename)
         if self.csvData is not None:
             csvData = builder.CreateString(self.csvData)
-        RulesetStart(builder)
-        RulesetAddVersion(builder, self.version)
         if self.protocol is not None:
-            RulesetAddProtocol(builder, protocol)
+            protocol = builder.CreateString(self.protocol)
         if self.format is not None:
-            RulesetAddFormat(builder, format)
-        if self.folder is not None:
-            RulesetAddFolder(builder, folder)
+            format = builder.CreateString(self.format)
+        RulesetStart(builder)
+        RulesetAddEnabled(builder, self.enabled)
+        if self.rows is not None:
+            RulesetAddRows(builder, rows)
         if self.filename is not None:
             RulesetAddFilename(builder, filename)
         if self.csvData is not None:
             RulesetAddCsvData(builder, csvData)
-        RulesetAddEnabled(builder, self.enabled)
+        if self.protocol is not None:
+            RulesetAddProtocol(builder, protocol)
+        RulesetAddVersion(builder, self.version)
+        if self.format is not None:
+            RulesetAddFormat(builder, format)
         ruleset = RulesetEnd(builder)
         return ruleset

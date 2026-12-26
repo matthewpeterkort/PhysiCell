@@ -15,11 +15,12 @@ def by_id(frame, key):
 @pytest.mark.gpu
 def test_pair_area_contact_length_and_motion(tmp_path):
     data = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    data["domain"].update(use_2D=True, z_min=-5, z_max=5, dz=10)
+    data["domain"].pop("z", None)
+    data["domain"]["thickness"] = 10
     data["overall"].update(max_time=0.5, dt_diffusion=0.05, dt_mechanics=0.05, dt_phenotype=0.1)
-    data["plate_surface"] = dict(stiffness_kPa=6, ligand_sites_per_um2=100)
-    data["initial_conditions"]["cell_positions"]["cells"] = [{"position_um": [x, 0, 0]} for x in (-6, 6)]
-    cell = data["cell_definitions"][0]["phenotype"]
+    data["plate_surface"] = dict(stiffness_kpa=6, ligand_sites_per_um2=100)
+    data["initial"]["cells"] = [{"position_um": [x, 0, 0]} for x in (-6, 6)]
+    cell = next(iter(data["cells"].values()))
     cell["volume"].update(total=1000, nuclear=200, fluid_change_rate=0,
                           nuclear_biomass_change_rate=0, cytoplasmic_biomass_change_rate=0)
     cell["mechanics"].update(cell_cell_repulsion_strength=0, cell_cell_adhesion_strength=0,
@@ -28,7 +29,7 @@ def test_pair_area_contact_length_and_motion(tmp_path):
                                     attachment_per_min=0, detachment_per_min=0, division="inherit", death="release")
     cell["spreading"] = dict(initial_area_um2=200, target_area_um2=200, relaxation_min=1,
                              minimum_height_um=5, maximum_height_um=5, division="split", detachment="round",
-                             traction=dict(initial_pN=1000, cell_modulus_kPa=5, contractile_strain=0.05,
+                             traction=dict(initial_pn=1000, cell_modulus_kpa=5, contractile_strain=0.05,
                                            ligand_half_per_um2=100, relaxation_min=2))
 
     def run(name):
@@ -41,8 +42,8 @@ def test_pair_area_contact_length_and_motion(tmp_path):
     start, disabled = run("disabled")
     np.testing.assert_array_equal(by_id(disabled, "position"), by_id(start, "position"))
     law = data["finite_voronoi"] = dict(
-        radius_um=10, preferred_height_um=5, area_modulus_pN_per_um3=1, perimeter_modulus_pN_per_um=0,
-        preferred_shape_index=3.8, drag_pN_min_per_um=200, alignment_per_min=0, edge_propulsion_fraction=0,
+        radius_um=10, preferred_height_um=5, area_modulus_pn_per_um3=1, perimeter_modulus_pn_per_um=0,
+        preferred_shape_index=3.8, drag_pn_min_per_um=200, alignment_per_min=0, edge_propulsion_fraction=0,
     )
     initial, final = run("pair")
     r, d = float(law["radius_um"]), np.diff(by_id(initial, "position")[:, 0]).item()
@@ -50,7 +51,7 @@ def test_pair_area_contact_length_and_motion(tmp_path):
     arc = 2 * r * (math.pi - math.acos(d / (2*r)))
     area = (r * arc + d * half) / 2
     preferred = by_id(initial, "total_volume") / float(law["preferred_height_um"])
-    force = (area - preferred[0]) * float(law["area_modulus_pN_per_um3"]) * 2 * half
+    force = (area - preferred[0]) * float(law["area_modulus_pn_per_um3"]) * 2 * half
     np.testing.assert_allclose(by_id(initial, "sheet_area_um2"), area, rtol=1e-5)
     np.testing.assert_allclose(by_id(initial, "sheet_perimeter_um"), arc + 2*half, rtol=1e-5)
     np.testing.assert_allclose(by_id(initial, "sheet_free_edge_um"), arc, rtol=1e-5)
@@ -66,19 +67,20 @@ def test_pair_area_contact_length_and_motion(tmp_path):
 @pytest.mark.gpu
 def test_generated_plate_uses_final_position_for_equilibrium_traction(tmp_path):
     data = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    data["domain"].update(use_2D=True, z_min=-5, z_max=5, dz=10)
+    data["domain"].pop("z", None)
+    data["domain"]["thickness"] = 10
     data["overall"].update(max_time=0.125)
-    data.pop("initial_conditions")
-    data["user_parameters"]["number_of_cells"]["value"] = "64"
-    data["plate_surface"] = dict(stiffness_kPa=5, ligand_sites_per_um2=100,
+    data.pop("initial")
+    data["initial"]["random_per_type"] = "64"
+    data["plate_surface"] = dict(stiffness_kpa=5, ligand_sites_per_um2=100,
                                  coating_disk=dict(center_x_um=0, center_y_um=0, radius_um=80, exterior_fraction=0.25))
-    cell = data["cell_definitions"][0]["phenotype"]
+    cell = next(iter(data["cells"].values()))
     cell["volume"].update(total=1000, nuclear=200)
     cell["plate_attachment"] = dict(initial_gap_um=0, initially_attached=True, settling_um_per_min=0,
                                     attachment_per_min=0, detachment_per_min=0, division="inherit", death="release")
     cell["spreading"] = dict(initial_area_um2=200, target_area_um2=200, relaxation_min=1,
                              minimum_height_um=5, maximum_height_um=5, division="split", detachment="round",
-                             traction=dict(initial_pN="equilibrium", cell_modulus_kPa=5, contractile_strain=0.04,
+                             traction=dict(initial_equilibrium=True, cell_modulus_kpa=5, contractile_strain=0.04,
                                            ligand_half_per_um2=100, relaxation_min=2))
     path, output = tmp_path / "generated.yaml", tmp_path / "generated"
     write_model(data, path)

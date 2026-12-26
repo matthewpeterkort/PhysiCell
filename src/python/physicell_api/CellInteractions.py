@@ -67,7 +67,7 @@ class CellInteractions(object):
         return None
 
     # CellInteractions
-    def LivePhagocytosisRates(self, j):
+    def LivePhagocytosis(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
             x = self._tab.Vector(o)
@@ -80,19 +80,19 @@ class CellInteractions(object):
         return None
 
     # CellInteractions
-    def LivePhagocytosisRatesLength(self):
+    def LivePhagocytosisLength(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # CellInteractions
-    def LivePhagocytosisRatesIsNone(self):
+    def LivePhagocytosisIsNone(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         return o == 0
 
     # CellInteractions
-    def AttackRates(self, j):
+    def Attack(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             x = self._tab.Vector(o)
@@ -105,19 +105,19 @@ class CellInteractions(object):
         return None
 
     # CellInteractions
-    def AttackRatesLength(self):
+    def AttackLength(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # CellInteractions
-    def AttackRatesIsNone(self):
+    def AttackIsNone(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         return o == 0
 
     # CellInteractions
-    def FusionRates(self, j):
+    def Fusion(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
         if o != 0:
             x = self._tab.Vector(o)
@@ -130,14 +130,14 @@ class CellInteractions(object):
         return None
 
     # CellInteractions
-    def FusionRatesLength(self):
+    def FusionLength(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # CellInteractions
-    def FusionRatesIsNone(self):
+    def FusionIsNone(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
         return o == 0
 
@@ -183,59 +183,59 @@ def CellInteractionsAddAttackDuration(builder, attackDuration):
 def AddAttackDuration(builder, attackDuration):
     CellInteractionsAddAttackDuration(builder, attackDuration)
 
-def CellInteractionsAddLivePhagocytosisRates(builder, livePhagocytosisRates):
-    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(livePhagocytosisRates), 0)
+def CellInteractionsAddLivePhagocytosis(builder, livePhagocytosis):
+    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(livePhagocytosis), 0)
 
-def AddLivePhagocytosisRates(builder, livePhagocytosisRates):
-    CellInteractionsAddLivePhagocytosisRates(builder, livePhagocytosisRates)
+def AddLivePhagocytosis(builder, livePhagocytosis):
+    CellInteractionsAddLivePhagocytosis(builder, livePhagocytosis)
 
-def CellInteractionsStartLivePhagocytosisRatesVector(builder, numElems):
+def CellInteractionsStartLivePhagocytosisVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartLivePhagocytosisRatesVector(builder, numElems):
-    return CellInteractionsStartLivePhagocytosisRatesVector(builder, numElems)
+def StartLivePhagocytosisVector(builder, numElems):
+    return CellInteractionsStartLivePhagocytosisVector(builder, numElems)
 
-def CellInteractionsCreateLivePhagocytosisRatesVector(builder, data):
+def CellInteractionsCreateLivePhagocytosisVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateLivePhagocytosisRatesVector(builder, data):
-    return CellInteractionsCreateLivePhagocytosisRatesVector(builder, data)
+def CreateLivePhagocytosisVector(builder, data):
+    return CellInteractionsCreateLivePhagocytosisVector(builder, data)
 
-def CellInteractionsAddAttackRates(builder, attackRates):
-    builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(attackRates), 0)
+def CellInteractionsAddAttack(builder, attack):
+    builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(attack), 0)
 
-def AddAttackRates(builder, attackRates):
-    CellInteractionsAddAttackRates(builder, attackRates)
+def AddAttack(builder, attack):
+    CellInteractionsAddAttack(builder, attack)
 
-def CellInteractionsStartAttackRatesVector(builder, numElems):
+def CellInteractionsStartAttackVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartAttackRatesVector(builder, numElems):
-    return CellInteractionsStartAttackRatesVector(builder, numElems)
+def StartAttackVector(builder, numElems):
+    return CellInteractionsStartAttackVector(builder, numElems)
 
-def CellInteractionsCreateAttackRatesVector(builder, data):
+def CellInteractionsCreateAttackVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateAttackRatesVector(builder, data):
-    return CellInteractionsCreateAttackRatesVector(builder, data)
+def CreateAttackVector(builder, data):
+    return CellInteractionsCreateAttackVector(builder, data)
 
-def CellInteractionsAddFusionRates(builder, fusionRates):
-    builder.PrependUOffsetTRelativeSlot(8, flatbuffers.number_types.UOffsetTFlags.py_type(fusionRates), 0)
+def CellInteractionsAddFusion(builder, fusion):
+    builder.PrependUOffsetTRelativeSlot(8, flatbuffers.number_types.UOffsetTFlags.py_type(fusion), 0)
 
-def AddFusionRates(builder, fusionRates):
-    CellInteractionsAddFusionRates(builder, fusionRates)
+def AddFusion(builder, fusion):
+    CellInteractionsAddFusion(builder, fusion)
 
-def CellInteractionsStartFusionRatesVector(builder, numElems):
+def CellInteractionsStartFusionVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartFusionRatesVector(builder, numElems):
-    return CellInteractionsStartFusionRatesVector(builder, numElems)
+def StartFusionVector(builder, numElems):
+    return CellInteractionsStartFusionVector(builder, numElems)
 
-def CellInteractionsCreateFusionRatesVector(builder, data):
+def CellInteractionsCreateFusionVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateFusionRatesVector(builder, data):
-    return CellInteractionsCreateFusionRatesVector(builder, data)
+def CreateFusionVector(builder, data):
+    return CellInteractionsCreateFusionVector(builder, data)
 
 def CellInteractionsEnd(builder):
     return builder.EndObject()
@@ -260,9 +260,9 @@ class CellInteractionsT(object):
         otherDeadPhagocytosisRate = None,
         attackDamageRate = None,
         attackDuration = None,
-        livePhagocytosisRates = None,
-        attackRates = None,
-        fusionRates = None,
+        livePhagocytosis = None,
+        attack = None,
+        fusion = None,
     ):
         self.deadPhagocytosisRate = deadPhagocytosisRate  # type: Optional[float]
         self.apoptoticPhagocytosisRate = apoptoticPhagocytosisRate  # type: Optional[float]
@@ -270,9 +270,9 @@ class CellInteractionsT(object):
         self.otherDeadPhagocytosisRate = otherDeadPhagocytosisRate  # type: Optional[float]
         self.attackDamageRate = attackDamageRate  # type: Optional[float]
         self.attackDuration = attackDuration  # type: Optional[float]
-        self.livePhagocytosisRates = livePhagocytosisRates  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
-        self.attackRates = attackRates  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
-        self.fusionRates = fusionRates  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
+        self.livePhagocytosis = livePhagocytosis  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
+        self.attack = attack  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
+        self.fusion = fusion  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -301,57 +301,57 @@ class CellInteractionsT(object):
         self.otherDeadPhagocytosisRate = cellInteractions.OtherDeadPhagocytosisRate()
         self.attackDamageRate = cellInteractions.AttackDamageRate()
         self.attackDuration = cellInteractions.AttackDuration()
-        if not cellInteractions.LivePhagocytosisRatesIsNone():
-            self.livePhagocytosisRates = []
-            for i in range(cellInteractions.LivePhagocytosisRatesLength()):
-                if cellInteractions.LivePhagocytosisRates(i) is None:
-                    self.livePhagocytosisRates.append(None)
+        if not cellInteractions.LivePhagocytosisIsNone():
+            self.livePhagocytosis = []
+            for i in range(cellInteractions.LivePhagocytosisLength()):
+                if cellInteractions.LivePhagocytosis(i) is None:
+                    self.livePhagocytosis.append(None)
                 else:
-                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.LivePhagocytosisRates(i))
-                    self.livePhagocytosisRates.append(namedValue_)
-        if not cellInteractions.AttackRatesIsNone():
-            self.attackRates = []
-            for i in range(cellInteractions.AttackRatesLength()):
-                if cellInteractions.AttackRates(i) is None:
-                    self.attackRates.append(None)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.LivePhagocytosis(i))
+                    self.livePhagocytosis.append(namedValue_)
+        if not cellInteractions.AttackIsNone():
+            self.attack = []
+            for i in range(cellInteractions.AttackLength()):
+                if cellInteractions.Attack(i) is None:
+                    self.attack.append(None)
                 else:
-                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.AttackRates(i))
-                    self.attackRates.append(namedValue_)
-        if not cellInteractions.FusionRatesIsNone():
-            self.fusionRates = []
-            for i in range(cellInteractions.FusionRatesLength()):
-                if cellInteractions.FusionRates(i) is None:
-                    self.fusionRates.append(None)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.Attack(i))
+                    self.attack.append(namedValue_)
+        if not cellInteractions.FusionIsNone():
+            self.fusion = []
+            for i in range(cellInteractions.FusionLength()):
+                if cellInteractions.Fusion(i) is None:
+                    self.fusion.append(None)
                 else:
-                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.FusionRates(i))
-                    self.fusionRates.append(namedValue_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.Fusion(i))
+                    self.fusion.append(namedValue_)
 
     # CellInteractionsT
     def Pack(self, builder):
-        if self.livePhagocytosisRates is not None:
-            livePhagocytosisRateslist = []
-            for i in range(len(self.livePhagocytosisRates)):
-                livePhagocytosisRateslist.append(self.livePhagocytosisRates[i].Pack(builder))
-            CellInteractionsStartLivePhagocytosisRatesVector(builder, len(self.livePhagocytosisRates))
-            for i in reversed(range(len(self.livePhagocytosisRates))):
-                builder.PrependUOffsetTRelative(livePhagocytosisRateslist[i])
-            livePhagocytosisRates = builder.EndVector()
-        if self.attackRates is not None:
-            attackRateslist = []
-            for i in range(len(self.attackRates)):
-                attackRateslist.append(self.attackRates[i].Pack(builder))
-            CellInteractionsStartAttackRatesVector(builder, len(self.attackRates))
-            for i in reversed(range(len(self.attackRates))):
-                builder.PrependUOffsetTRelative(attackRateslist[i])
-            attackRates = builder.EndVector()
-        if self.fusionRates is not None:
-            fusionRateslist = []
-            for i in range(len(self.fusionRates)):
-                fusionRateslist.append(self.fusionRates[i].Pack(builder))
-            CellInteractionsStartFusionRatesVector(builder, len(self.fusionRates))
-            for i in reversed(range(len(self.fusionRates))):
-                builder.PrependUOffsetTRelative(fusionRateslist[i])
-            fusionRates = builder.EndVector()
+        if self.livePhagocytosis is not None:
+            livePhagocytosislist = []
+            for i in range(len(self.livePhagocytosis)):
+                livePhagocytosislist.append(self.livePhagocytosis[i].Pack(builder))
+            CellInteractionsStartLivePhagocytosisVector(builder, len(self.livePhagocytosis))
+            for i in reversed(range(len(self.livePhagocytosis))):
+                builder.PrependUOffsetTRelative(livePhagocytosislist[i])
+            livePhagocytosis = builder.EndVector()
+        if self.attack is not None:
+            attacklist = []
+            for i in range(len(self.attack)):
+                attacklist.append(self.attack[i].Pack(builder))
+            CellInteractionsStartAttackVector(builder, len(self.attack))
+            for i in reversed(range(len(self.attack))):
+                builder.PrependUOffsetTRelative(attacklist[i])
+            attack = builder.EndVector()
+        if self.fusion is not None:
+            fusionlist = []
+            for i in range(len(self.fusion)):
+                fusionlist.append(self.fusion[i].Pack(builder))
+            CellInteractionsStartFusionVector(builder, len(self.fusion))
+            for i in reversed(range(len(self.fusion))):
+                builder.PrependUOffsetTRelative(fusionlist[i])
+            fusion = builder.EndVector()
         CellInteractionsStart(builder)
         CellInteractionsAddDeadPhagocytosisRate(builder, self.deadPhagocytosisRate)
         CellInteractionsAddApoptoticPhagocytosisRate(builder, self.apoptoticPhagocytosisRate)
@@ -359,11 +359,11 @@ class CellInteractionsT(object):
         CellInteractionsAddOtherDeadPhagocytosisRate(builder, self.otherDeadPhagocytosisRate)
         CellInteractionsAddAttackDamageRate(builder, self.attackDamageRate)
         CellInteractionsAddAttackDuration(builder, self.attackDuration)
-        if self.livePhagocytosisRates is not None:
-            CellInteractionsAddLivePhagocytosisRates(builder, livePhagocytosisRates)
-        if self.attackRates is not None:
-            CellInteractionsAddAttackRates(builder, attackRates)
-        if self.fusionRates is not None:
-            CellInteractionsAddFusionRates(builder, fusionRates)
+        if self.livePhagocytosis is not None:
+            CellInteractionsAddLivePhagocytosis(builder, livePhagocytosis)
+        if self.attack is not None:
+            CellInteractionsAddAttack(builder, attack)
+        if self.fusion is not None:
+            CellInteractionsAddFusion(builder, fusion)
         cellInteractions = CellInteractionsEnd(builder)
         return cellInteractions

@@ -46,21 +46,21 @@ class MolecularCheckpoint(object):
         return None
 
     # MolecularCheckpoint
-    def PauseMM(self):
+    def PauseMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # MolecularCheckpoint
-    def ResumeMM(self):
+    def ResumeMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # MolecularCheckpoint
-    def CommitMM(self):
+    def CommitMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -97,23 +97,23 @@ def MolecularCheckpointAddActivity(builder, activity):
 def AddActivity(builder, activity):
     MolecularCheckpointAddActivity(builder, activity)
 
-def MolecularCheckpointAddPauseMM(builder, pauseMM):
-    builder.PrependFloat64Slot(3, pauseMM, None)
+def MolecularCheckpointAddPauseMm(builder, pauseMm):
+    builder.PrependFloat64Slot(3, pauseMm, None)
 
-def AddPauseMM(builder, pauseMM):
-    MolecularCheckpointAddPauseMM(builder, pauseMM)
+def AddPauseMm(builder, pauseMm):
+    MolecularCheckpointAddPauseMm(builder, pauseMm)
 
-def MolecularCheckpointAddResumeMM(builder, resumeMM):
-    builder.PrependFloat64Slot(4, resumeMM, None)
+def MolecularCheckpointAddResumeMm(builder, resumeMm):
+    builder.PrependFloat64Slot(4, resumeMm, None)
 
-def AddResumeMM(builder, resumeMM):
-    MolecularCheckpointAddResumeMM(builder, resumeMM)
+def AddResumeMm(builder, resumeMm):
+    MolecularCheckpointAddResumeMm(builder, resumeMm)
 
-def MolecularCheckpointAddCommitMM(builder, commitMM):
-    builder.PrependFloat64Slot(5, commitMM, None)
+def MolecularCheckpointAddCommitMm(builder, commitMm):
+    builder.PrependFloat64Slot(5, commitMm, None)
 
-def AddCommitMM(builder, commitMM):
-    MolecularCheckpointAddCommitMM(builder, commitMM)
+def AddCommitMm(builder, commitMm):
+    MolecularCheckpointAddCommitMm(builder, commitMm)
 
 def MolecularCheckpointAddMode(builder, mode):
     builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(mode), 0)
@@ -140,17 +140,17 @@ class MolecularCheckpointT(object):
         phase = None,
         nextPhase = None,
         activity = None,
-        pauseMM = None,
-        resumeMM = None,
-        commitMM = None,
+        pauseMm = None,
+        resumeMm = None,
+        commitMm = None,
         mode = None,
     ):
         self.phase = phase  # type: Optional[int]
         self.nextPhase = nextPhase  # type: Optional[int]
         self.activity = activity  # type: Optional[str]
-        self.pauseMM = pauseMM  # type: Optional[float]
-        self.resumeMM = resumeMM  # type: Optional[float]
-        self.commitMM = commitMM  # type: Optional[float]
+        self.pauseMm = pauseMm  # type: Optional[float]
+        self.resumeMm = resumeMm  # type: Optional[float]
+        self.commitMm = commitMm  # type: Optional[float]
         self.mode = mode  # type: Optional[str]
 
     @classmethod
@@ -177,9 +177,9 @@ class MolecularCheckpointT(object):
         self.phase = molecularCheckpoint.Phase()
         self.nextPhase = molecularCheckpoint.NextPhase()
         self.activity = molecularCheckpoint.Activity()
-        self.pauseMM = molecularCheckpoint.PauseMM()
-        self.resumeMM = molecularCheckpoint.ResumeMM()
-        self.commitMM = molecularCheckpoint.CommitMM()
+        self.pauseMm = molecularCheckpoint.PauseMm()
+        self.resumeMm = molecularCheckpoint.ResumeMm()
+        self.commitMm = molecularCheckpoint.CommitMm()
         self.mode = molecularCheckpoint.Mode()
 
     # MolecularCheckpointT
@@ -193,9 +193,9 @@ class MolecularCheckpointT(object):
         MolecularCheckpointAddNextPhase(builder, self.nextPhase)
         if self.activity is not None:
             MolecularCheckpointAddActivity(builder, activity)
-        MolecularCheckpointAddPauseMM(builder, self.pauseMM)
-        MolecularCheckpointAddResumeMM(builder, self.resumeMM)
-        MolecularCheckpointAddCommitMM(builder, self.commitMM)
+        MolecularCheckpointAddPauseMm(builder, self.pauseMm)
+        MolecularCheckpointAddResumeMm(builder, self.resumeMm)
+        MolecularCheckpointAddCommitMm(builder, self.commitMm)
         if self.mode is not None:
             MolecularCheckpointAddMode(builder, mode)
         molecularCheckpoint = MolecularCheckpointEnd(builder)

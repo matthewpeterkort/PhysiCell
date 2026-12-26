@@ -183,10 +183,6 @@ public:
         if (fields_.empty()) return;
         const auto& [key, value] = *fields_.begin();
         const auto where = location(value->start_mark) + ": ";
-        if (section_ == "model" && key == "extensions")
-            throw std::invalid_argument(where + "Compiled model extensions have been removed. Remove extensions and use built-in model settings.");
-        if (section_ == "glycolysis" && key == "hypoxic_uptake_factor")
-            throw std::invalid_argument(where + "Glycolysis hypoxic_uptake_factor moved to uptake[].hypoxic_uptake_factor");
         auto section = section_;
         if (section == "atp") section = "ATP";
         if (section == "conversions") section = "conversion";
@@ -219,13 +215,19 @@ private:
         errno = 0;
         number = std::strtod(text.data(), &end);
         if (end == text.data() || *end || errno == ERANGE || !std::isfinite(number) ||
-            (section_ == "cells" && text.find_first_not_of("0123456789+-.eE") != text.npos))
+            text.find_first_not_of("0123456789+-.eE") != text.npos)
             throw std::invalid_argument(location(node.start_mark) + ": expected a finite number for " + std::string(key));
     }
 
     void read(const yaml_node_t& node, std::integral auto& number, std::string_view key)
     {
-        const auto text = scalar(node);
+        auto text = scalar(node);
+        if (text.starts_with('+'))
+        {
+            text.remove_prefix(1);
+            if (text.empty() || text.front() < '0' || text.front() > '9')
+                throw std::invalid_argument(location(node.start_mark) + ": expected an integer for " + std::string(key));
+        }
         const auto end = text.data() + text.size();
         const auto result = std::from_chars(text.data(), end, number);
         if (result.ec != std::errc{} || result.ptr != end)
@@ -251,6 +253,33 @@ private:
         field = std::make_unique<T>();
         if constexpr (std::is_same_v<T, physicell_api::NumberMapT>)
             read(node, field->entries, key);
+        else if constexpr (requires(T row) { selector_target(row); })
+        {
+            if (node.type == YAML_SCALAR_NODE)
+                field->kind = scalar(node);
+            else
+            {
+                unsigned count = 0;
+                mapping(node, [&](auto kind, const auto& value) {
+                    if (++count != 1)
+                        throw std::invalid_argument(location(node.start_mark) + ": expected a single rule selector");
+                    field->kind = kind;
+                    const auto target = selector_target(*field);
+                    if (target == "substrate") read(value, field->substrate, kind);
+                    else if (target == "cell") read(value, field->cell, kind);
+                    else if (target == "custom") read(value, field->custom, kind);
+                    else if constexpr (requires { field->phase; })
+                    {
+                        if (target != "phase")
+                            throw std::invalid_argument(location(node.start_mark) + ": unexpected selector target");
+                        read(value, field->phase, kind);
+                    }
+                    else throw std::invalid_argument(location(node.start_mark) + ": unexpected selector target");
+                });
+                if (count != 1)
+                    throw std::invalid_argument(location(node.start_mark) + ": expected a rule selector");
+            }
+        }
         else if constexpr (std::is_same_v<T, physicell_api::YamlValueT>)
         {
             field->mapping_present = node.type == YAML_MAPPING_NODE;
@@ -262,6 +291,13 @@ private:
         }
         else
         {
+            if constexpr (std::is_same_v<T, physicell_api::CustomDatumT>)
+                if (node.type == YAML_SCALAR_NODE)
+                {
+                    read(node, field->value.emplace_back(), key);
+                    field->value_present = true;
+                    return;
+                }
             Model_Reader reader(doc_, node, key);
             visit(*field, reader);
             reader.check_keys();
@@ -324,6 +360,30 @@ Model_Config::Model_Config(const std::string& path, std::string_view record)
     visit(model_, reader);
     validate_authoring(model_, Authoring_Check{});
     reader.check_keys();
+}
+
+void Model_Config::resolve_input_paths(const std::string& source_path)
+{
+    const auto root = std::filesystem::absolute(source_path).parent_path();
+    const auto resolve = [&](std::string& filename) {
+        if (!filename.empty())
+            filename = (root / filename).string();
+    };
+    if (model_.initial)
+        resolve(model_.initial->filename);
+    if (const auto& field = model_.field_options)
+    {
+        if (const auto& initial = field->initial_condition)
+            resolve(initial->filename);
+    }
+    for (const auto& rules : model_.rules)
+        resolve(rules->filename);
+    for (const auto& row : model_.insertions)
+        resolve(row->positions);
+    if (model_.matrix)
+        resolve(model_.matrix->geometry);
+    if (model_.vascular_supply)
+        resolve(model_.vascular_supply->geometry);
 }
 
 std::pair<std::string, std::string> model_location(const std::string& path)

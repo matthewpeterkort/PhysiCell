@@ -324,7 +324,7 @@ void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& d
 	else if (tissue.positions_csv)
 	{
 		std::istringstream csv(*tissue.positions_csv);
-		load_initial_cells_csv(csv, "initial_conditions.cell_positions.csv_data", signals, definitions, loader);
+		load_initial_cells_csv(csv, "initial.csv_data", signals, definitions, loader);
 	}
 	else if (tissue.positions)
 		load_initial_cells_csv(*tissue.positions, signals, definitions, loader);

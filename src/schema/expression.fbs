@@ -5,31 +5,31 @@ namespace physicell_api;
 table ProteinSynthesis {
   reference_volume_um3:double = null;
   capacity_fmol_residues_per_min:double = null;
-  amino_acid_pool:string;
-  energy_pool:string;
-  spent_energy_pool:string;
-  proteins:[ProteinProduction] (preserve_empty);
+  amino_acid_pool:string (reference: "species");
+  energy_pool:string (reference: "species");
+  spent_energy_pool:string (reference: "species");
+  proteins:[ProteinProduction] (preserve_empty, map_key: "name");
   size_basis:string (allowed: "total,solid", preserve_empty);
-  capacity_regulators:[ReactionRegulator];
+  capacity_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
   solid_growth:SolidGrowth;
-  expression_capacities:[ExpressionCapacity];
+  expression_capacities:[ExpressionCapacity] (map_key: "name", preserve_empty);
 }
 
 table ProteinProduction {
-  name:string;
+  name:string (identifier: "proteins");
   synthesis_fmol_per_min:double = null;
   residues_per_protein:long = null;
   energy_per_protein:double = null;
   half_life_min:double = null;
   recycling_fraction:double = null;
   priority:long = null;
-  regulators:[ReactionRegulator];
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
   phase:long = null;
   generation:long = null;
-  turnover_regulators:[ReactionRegulator];
-  immature_pool:string (preserve_empty);
+  turnover_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  immature_pool:string (preserve_empty, text_role: "native_name", reference: "species");
   maturation_per_min:double = null;
-  degradation_reactions:[string];
+  degradation_reactions:[string] (reference: "reactions");
   translation_activity:TranslationActivity;
   counting:CountedProtein;
 }
@@ -46,14 +46,14 @@ table CountedProtein {
 }
 
 table SolidGrowth {
-  proteins:[string];
+  proteins:[string] (reference: "proteins");
   solid_um3_per_fmol_residue:double = null;
   nuclear_fraction:double = null;
 }
 
 table ExpressionCapacity {
-  name:string;
-  targets:[string];
+  name:string (identifier: "expression_capacities");
+  targets:[string] (reference: "proteins");
   log_sigma:double = null;
   rho:double = null;
 }

@@ -34,7 +34,7 @@ packed = model.to_bytes()
 updated = Model.from_object(api.Model.InitFromPackedBuf(packed))
 ```
 
-Python rejects binary models with legacy `Mechanics.options` or `FieldOptions.dirichlet_nodes` metadata. Export the model to YAML using the version that wrote it, then load it with `Model.from_yaml()`. Resuming a Python checkpoint requires byte-identical packed input. Use the original package versions and paths for a restart. Start a new run after migration.
+Python and the native engine require PCM2 binary models. Use an unsigned integer for a seed override and `options.clock_seed: true` in model settings to seed from the system clock. Resuming a Python checkpoint requires byte-identical packed input, matching package versions, and the original paths.
 
 Use the generated `physicell_api` classes for specialist inputs. For example, `MichaelisMenten` uses `maxRate` for the YAML key `max_rate`. The base package supports `model.validate()` for structural checks on partial models. With a matching backend installed, `model.validate_native()` checks a complete model using C++ preparation without starting a simulation.
 
@@ -49,24 +49,24 @@ import physicell_api as api
 from physicell import Model, composition as compose
 
 model = Model.from_yaml("examples/metabolism/model.yaml")
-cell = compose.require_cell(model, "HCT116")
-cell.phenotype.intracellularChemistry = api.IntracellularChemistry()
+cell = compose.require_cell(model, "hct116")
+cell.traits.intracellularChemistry = api.IntracellularChemistry()
 compose.extend_chemistry(model, cell, species=[
-    api.IntracellularSpecies(name="A", initialFmol=2),
+    api.IntracellularSpecies(name="a", initial_fmol=2),
 ])
-compose.require_species(cell, "A", compartment="cell")
+compose.require_species(cell, "a", compartment="cell")
 compose.extend_chemistry(model, cell,
-    species=[api.IntracellularSpecies(name="B", initialFmol=0)],
+    species=[api.IntracellularSpecies(name="b", initial_fmol=0)],
     reactions=[api.IntracellularReaction(
         name="transfer", law="constant", rate=1,  # fmol/min
-        reactants=[api.NumberEntry(key="A", value=1)],
-        products=[api.NumberEntry(key="B", value=1)],
+        reactants={"a": 1},
+        products={"b": 1},
     )],
 )
 compose.require_reaction(cell, "transfer").rate = 0.5
 model.validate_native()
 ```
 
-Lookups return live records and reject missing or ambiguous names. Declare shared species once and use `require_species` with `compartment` and an optional `inventory` mapping to check compatibility. For a model with glucose uptake and a lactate field, use `compose.add_conversion(model, cell, api.Conversion(substrate="glucose", product="lactate", yieldPerUptake=1.5))`. The helper checks both substrates, local uptake and release collisions. Native validation checks the complete model.
+Lookups return live records and reject missing or ambiguous names. Declare shared species once and use `require_species` with `compartment` and an optional `inventory` mapping to check compatibility. For a model with glucose uptake and a lactate field, use `compose.add_conversion(model, cell, api.Conversion(substrate="glucose", product="lactate", yield_per_uptake=1.5))`. The helper checks both substrates, local uptake and release collisions. Native validation checks the complete model.
 
 `add_named(records, record)` appends to an initialized list. `replace_named(records, record)` requires an existing match and keeps its position. These operations and the fragment helpers deep-copy incoming records. Use `copy.deepcopy(model)` for independent variants. Helpers only inspect locally authored blocks. To extend inherited chemistry, explicitly assign a deep copy of the parent's block first. Assigning a fresh block replaces inherited settings. Use `api.Metabolism(uptake=[])` to clear inherited metabolism.

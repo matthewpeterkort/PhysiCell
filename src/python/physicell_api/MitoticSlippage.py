@@ -32,7 +32,7 @@ class MitoticSlippage(object):
         return None
 
     # MitoticSlippage
-    def BelowMM(self):
+    def BelowMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -50,11 +50,11 @@ def MitoticSlippageAddCyclin(builder, cyclin):
 def AddCyclin(builder, cyclin):
     MitoticSlippageAddCyclin(builder, cyclin)
 
-def MitoticSlippageAddBelowMM(builder, belowMM):
-    builder.PrependFloat64Slot(1, belowMM, None)
+def MitoticSlippageAddBelowMm(builder, belowMm):
+    builder.PrependFloat64Slot(1, belowMm, None)
 
-def AddBelowMM(builder, belowMM):
-    MitoticSlippageAddBelowMM(builder, belowMM)
+def AddBelowMm(builder, belowMm):
+    MitoticSlippageAddBelowMm(builder, belowMm)
 
 def MitoticSlippageEnd(builder):
     return builder.EndObject()
@@ -73,10 +73,10 @@ class MitoticSlippageT(object):
     def __init__(
         self,
         cyclin = None,
-        belowMM = None,
+        belowMm = None,
     ):
         self.cyclin = cyclin  # type: Optional[str]
-        self.belowMM = belowMM  # type: Optional[float]
+        self.belowMm = belowMm  # type: Optional[float]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -100,7 +100,7 @@ class MitoticSlippageT(object):
         if mitoticSlippage is None:
             return
         self.cyclin = mitoticSlippage.Cyclin()
-        self.belowMM = mitoticSlippage.BelowMM()
+        self.belowMm = mitoticSlippage.BelowMm()
 
     # MitoticSlippageT
     def Pack(self, builder):
@@ -109,6 +109,6 @@ class MitoticSlippageT(object):
         MitoticSlippageStart(builder)
         if self.cyclin is not None:
             MitoticSlippageAddCyclin(builder, cyclin)
-        MitoticSlippageAddBelowMM(builder, self.belowMM)
+        MitoticSlippageAddBelowMm(builder, self.belowMm)
         mitoticSlippage = MitoticSlippageEnd(builder)
         return mitoticSlippage
