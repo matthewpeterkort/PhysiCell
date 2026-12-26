@@ -90,10 +90,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         snapshot.chemical_fluxes.resize(snapshot.size() * chemistry.flux_names().size());
         snapshot.lesion_columns = chemistry.lesion_columns;
         snapshot.lesion_counts.resize(snapshot.size() * chemistry.lesion_columns.size());
-        snapshot.locus_names = chemistry.locus_names;
-        snapshot.chromatin.resize(snapshot.size() * chemistry.locus_names.size());
-        const resident_chromatin chromatin{chemistry.loci.data(), snapshot.chromatin.data(),
-                                            static_cast<unsigned int>(chemistry.locus_names.size())};
+        snapshot.locus_names = chemistry.chromatin.names;
+        const resident_chromatin chromatin{chemistry.chromatin, snapshot.chromatin, snapshot.size()};
         snapshot.production_variation_targets = chemistry.variation_targets;
         snapshot.production_variation.resize(snapshot.size() * chemistry.variation_targets.size());
         const auto width = chemistry.pool_names.size();

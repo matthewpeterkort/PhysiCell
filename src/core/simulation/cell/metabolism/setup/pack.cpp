@@ -1,6 +1,7 @@
 #include "simulation/cell/metabolism/setup/producers.h"
 #include "simulation/cell/metabolism/setup/pack.h"
 #include "simulation/population/setup_data.h"
+#include "simulation/contracts/binding.h"
 #include "simulation/cell/model/cell_definitions.h"
 #include "simulation/run/run_settings.h"
 #include "simulation/field/host/microenvironment.h"
@@ -309,36 +310,30 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
     }
     if (has_oxidation)
         program.oxidation = std::move(oxidation);
-    std::vector<BioFVM::resident_carbon_entry_type> carbon_entry_types(types);
-    bool has_carbon_entry = false;
+    auto& entry = program.carbon_entry;
     for (unsigned int type = 0; type < types; ++type)
     {
-        const auto& cell = *definitions.ordered[type];
-        if (!cell.phenotype.metabolism.carbon_entry)
+        const auto& network = definitions.ordered[type]->phenotype.metabolism.carbon_entry;
+        if (!network)
             continue;
-        const auto& network = *cell.phenotype.metabolism.carbon_entry;
-        auto& packed = carbon_entry_types[type];
-        packed.active = true;
-        packed.first = static_cast<unsigned int>(program.carbon_entry_reactions.size());
-        packed.count = static_cast<unsigned int>(network.reactions.size());
-        for (const auto& reaction : network.reactions)
+        if (entry.types.empty())
+            entry.types.resize(types);
+        const auto range = BioFVM::checked_range(entry.reactions.size(), network->reactions.size());
+        entry.types[type] = {true, range.first, range.count};
+        for (const auto& reaction : network->reactions)
         {
-            BioFVM::resident_carbon_entry_reaction packed_reaction;
-            packed_reaction.requested_rate = real(reaction.requested_rate);
-            packed_reaction.input_first = static_cast<unsigned int>(program.carbon_entry_terms.size());
-            packed_reaction.input_count = static_cast<unsigned int>(reaction.inputs.size());
-            for (const auto& term : reaction.inputs)
-                program.carbon_entry_terms.push_back({term.substrate, real(term.coefficient)});
-            packed_reaction.output_first = static_cast<unsigned int>(program.carbon_entry_terms.size());
-            packed_reaction.output_count = static_cast<unsigned int>(reaction.outputs.size());
-            for (const auto& term : reaction.outputs)
-                program.carbon_entry_terms.push_back({term.substrate, real(term.coefficient)});
-            program.carbon_entry_reactions.push_back(packed_reaction);
+            const auto append = [&](const auto& terms) {
+                const auto indices = BioFVM::checked_range(entry.terms.size(), terms.size());
+                for (const auto& term : terms)
+                    entry.terms.push_back({term.substrate, real(term.coefficient)});
+                return indices;
+            };
+            const auto inputs = append(reaction.inputs);
+            const auto outputs = append(reaction.outputs);
+            entry.reactions.push_back({inputs.first, inputs.count, outputs.first, outputs.count,
+                                       real(reaction.requested_rate)});
         }
-        has_carbon_entry = true;
     }
-    if (has_carbon_entry)
-        program.carbon_entry_types = std::move(carbon_entry_types);
     return program;
 }
 }

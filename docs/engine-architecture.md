@@ -323,12 +323,21 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 
 For example, an immune system can prepare inputs in `simulation/immune/input/` and `setup/`, run local equations in `device/` and schedule kernels in `population/`. These directory names apply across systems. Keep Python composition functions on generated records. [Model](../src/python/physicell/model.py) handles YAML and binary output, [messages.py](../src/python/physicell/messages.py) translates field names and [runner.py](../src/python/physicell/runner.py) selects the backend.
 
+Follow [carbon entry](../src/core/simulation/population/storage/carbon_entry.h) for parameters or [chromatin](../src/core/simulation/intracellular/storage/chromatin.h) for persistent rows. Use the same member name across the four parts.
+
+1. Pack resolved records and column names in `foo_program`. Keep host pointers and owning containers out of uploaded records.
+2. Put `foo_storage<> foo;` in `gpu_resident_cells`. It owns device buffers and any names needed after setup.
+3. Check [`ParameterBinding` or `PersistentBinding`](../src/core/simulation/contracts/binding.h) with `static_assert` in `storage/column_setup.h`. Assign `view.foo = foo_binding<>::bind(...)`. Reject partial programs before upload, return an empty view when disabled and allocate mutable rows through the population columns.
+4. Pass `resident_foo` by value. It borrows the buffers and owns any row transitions. Parameter-only views need no row callbacks.
+
+Within the simulation, each role can include itself. Across roles, `input/` and `setup/` can use `model/`, and `storage/` can use `state/` and `device/`. These limits apply transitively. Only the subtree containing a `detail/` directory can include its headers directly.
+
 For independent per-cell history, define a type such as `resident_immune` in a separate header under `simulation/immune/state/`. Add `resident_immune immune;` by value to `resident_view` in [state.h](../src/core/simulation/population/state.h). The checker finds new owners from these declarations. Keep the following calls in the shared files under `simulation/population/`.
 
 | Call on the owner | Shared file |
 | --- | --- |
-| `allocate` | `storage/column_setup.h` |
-| `seed` | Both `lifecycle/seeding/initialize.cpp` and `storage/columns.h` for later insertions |
+| `foo_binding<>::bind` or `allocate` | `storage/column_setup.h` |
+| `seed` | Once in `resident_seed_columns` in `storage/columns.h` for both initial cells and later insertions |
 | `divide` or `inherit` | `lifecycle/division/daughter.h` |
 | `relocate` | `lifecycle/removal/relocate.h` |
 | `change_type` | `phenotype/cycle/type_change.h` |

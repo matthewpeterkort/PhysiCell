@@ -27,6 +27,44 @@ CELL_MECHANISMS = ("simulation/cell/", "simulation/intracellular/device/", "simu
 FIELD_MECHANISMS = ("simulation/field/device/", "simulation/field/device.h")
 
 
+# Internal simulation roles. Unclassified headers still participate in traversal.
+ROLE_DEPENDENCIES = {
+    "input": {"input", "model"},
+    "model": {"model"},
+    "setup": {"setup", "model"},
+    "storage": {"storage", "state", "device"},
+    "device": {"device"},
+    "state": {"state"},
+}
+
+# Portable records still located under device/. Keep traversing their includes.
+LEGACY_VALUES = {
+    "simulation/field/device/mesh/fiber.h",
+    "simulation/field/device/mesh/spacing.h",
+    "simulation/field/device/mesh/wet_column.h",
+    "simulation/field/device/chemistry/buffer_parameters.h",
+    "simulation/intracellular/device/index.h",
+    "simulation/intracellular/device/profile.h",
+    "simulation/intracellular/device/reaction.h",
+    "simulation/intracellular/device/reaction_inputs.h",
+    "simulation/intracellular/device/regulation.h",
+    "simulation/intracellular/device/species_binding.h",
+}
+LEGACY_ROLE_EDGES = {
+    ("simulation/population/input/initial_tissue.cpp", "simulation/population/setup/initial_tissue.h"),
+    ("simulation/run/input/settings.cpp", "simulation/population/setup/host_random.h"),
+    ("simulation/cell/input/metabolism/read.cpp", "simulation/cell/metabolism/setup/producers.h"),
+    ("simulation/cell/input/rules/load.cpp", "simulation/cell/metabolism/setup/producers.h"),
+    ("simulation/population/setup/initial_snapshot.cpp", "simulation/intracellular/state/chromatin.h"),
+}
+
+
+def role(path):
+    if path.startswith("simulation/"):
+        return next((part for part in reversed(path.split("/")[1:-1]) if part in ROLE_DEPENDENCIES), None)
+    return None
+
+
 def layer(path, *names):
     return path.startswith("simulation/") and bool(set(path.split("/")[1:-1]).intersection(names))
 
@@ -115,6 +153,10 @@ def forbidden(owner, target):
         return "model declarations cannot import parsing, setup, population or device code"
     if layer(owner, "storage", "state") and host_only(target):
         return "resident storage cannot import parsing or host setup"
+    origin, dependency = role(owner), role(target)
+    if origin and dependency and dependency not in ROLE_DEPENDENCIES[origin]:
+        if target not in LEGACY_VALUES and (owner, target) not in LEGACY_ROLE_EDGES:
+            return f"{origin}/ cannot depend on {dependency}/"
     return None
 
 
@@ -122,8 +164,9 @@ def violations(graph, exceptions=EXCEPTIONS):
     unused = set(exceptions)
     for owner in sorted(graph):
         limit = HEADER_LIMITS.get(owner, 20)
+        # Population composition includes one header per resident or storage owner.
         dependencies = [line for header, line in graph[owner].items()
-                        if owner != "simulation/population/state.h" or not layer(header, "state")]
+                        if owner != "simulation/population/state.h" or not layer(header, "state", "storage")]
         if owner.endswith((".h", ".hpp", ".cuh", ".hh", ".hxx", ".inl", ".ipp")) and len(dependencies) > limit:
             line = sorted(dependencies)[limit]
             yield (f"src/core/{owner}:{line}: PC501 {len(dependencies)} direct project includes (limit {limit})\n"
@@ -146,8 +189,11 @@ def violations(graph, exceptions=EXCEPTIONS):
                 if target == owner:
                     reason = "project include cycle"
                 if source == owner and "/detail/" in target:
-                    if not owner.startswith(target.rsplit("/detail/", 1)[0] + "/"):
-                        reason = "private header outside its owner"
+                    parent = target.rsplit("/detail/", 1)[0]
+                    if not owner.startswith(parent + "/"):
+                        yield (f"src/core/{source}:{line}: PC501 private header outside its owner ({trace}{target})\n"
+                               f"Fix: Include a public header from {parent}/ and keep detail/ private to that subtree.")
+                        continue
                 if reason:
                     if target == "yaml.h" or target.startswith(("physicell_api/", "flatbuffers/")):
                         yield f"src/core/{source}:{line}: PC501 {reason} ({trace}{target})\n{CONFIG_FIX}"

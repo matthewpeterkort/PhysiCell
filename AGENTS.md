@@ -17,6 +17,10 @@ Use [Where to change the code](docs/engine-architecture.md#where-to-change-the-c
 
 Follow the [package rules and lifecycle call sites](docs/engine-architecture.md#extending-the-contracts) for every new system. Add independent `resident_*` owners by value to `resident_view`. Register snapshot names, units and accessors together in `io/snapshot/observations.h`. Remove migrated exceptions from `scripts/architecture_legacy.json` without adding new ones.
 
+Follow [chromatin](src/core/simulation/intracellular/storage/chromatin.h) for `foo_program` → `foo_storage` → `foo_binding` → `resident_foo`. Pack resolved inputs, own buffers and retained names in population storage, bind an empty or enabled borrowed view, and keep row transitions on that view. Assert `ParameterBinding` or `PersistentBinding` at setup. Seed persistent rows once on the shared initialization and insertion path.
+
+Each simulation role can depend on itself. Across roles, `input/` and `setup/` may depend on `model/`, and `storage/` on `state/` and `device/`. Keep direct includes of `detail/` private to its parent subtree.
+
 ## Fast iteration
 
 - Use a small independent Python calculation to check changes to equations.

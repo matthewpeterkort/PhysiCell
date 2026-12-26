@@ -1,3 +1,4 @@
+#include "simulation/intracellular/storage/chromatin.h"
 #include "simulation/intracellular/state/owners.h"
 #include "io/checkpoint/archive.h"
 #include "io/checkpoint/input_fingerprint.h"
@@ -162,6 +163,17 @@ struct HostStream
     }
 };
 
+template<class T>
+struct HostBuffer
+{
+    std::vector<T> rows;
+    const T* upload(std::span<const T> values)
+    {
+        rows.assign(values.begin(), values.end());
+        return rows.data();
+    }
+};
+
 template<class Owner> struct Lifecycle;
 
 template<> struct Lifecycle<resident_chromatin>
@@ -169,7 +181,10 @@ template<> struct Lifecycle<resident_chromatin>
     using Value = chromatin_state;
     static constexpr unsigned width = 3;
     static constexpr std::uint32_t format = 0x43485201;
-    const chromatin_parameters loci[4]{{0, .25, .5}, {1, .5, .25}, {2, .125, .25}, {0, .125, .125}};
+    using Binding = chromatin_binding<HostBuffer>;
+    Binding::storage_type storage;
+    chromatin_program program{{{0, .25, .5}, {1, .5, .25}, {2, .125, .25}, {0, .125, .125}},
+                              {"shared", "old", "new"}};
     const chemical_profile profiles[3]{{.locus_first = 0, .locus_end = 2}, {.locus_first = 2, .locus_end = 4}, {}};
     std::vector<Value> rows;
 
@@ -177,6 +192,13 @@ template<> struct Lifecycle<resident_chromatin>
     {
         rows.resize(slots * columns);
         return rows.data();
+    }
+
+    resident_chromatin bind_incompatible()
+    {
+        program.names.push_back("extra");
+        program.loci.push_back({width});
+        return Binding::bind(program, storage, *this, 3);
     }
 
     void mutate(resident_chromatin& state)
@@ -208,15 +230,56 @@ template<> struct Lifecycle<resident_chromatin>
     const std::array<Value, width> changed{{{.375, .25}, {}, {.125, .25}}};
 };
 
+TEST(StateOwners, InitialAndBoundChromatinUseTheSameNamedColumns)
+{
+    Lifecycle<resident_chromatin> fixture;
+    std::vector<chromatin_state> captured;
+    const resident_chromatin initial{fixture.program, captured, 2};
+    ASSERT_EQ(captured.size(), 2 * fixture.width);
+    auto live = decltype(fixture)::Binding::bind(fixture.program, fixture.storage, fixture, 2);
+    EXPECT_EQ(fixture.storage.names, fixture.program.names);
+    EXPECT_EQ(live.parameters(), fixture.storage.loci.rows.data());
+    for (cell_slot i = 0; i < 2; ++i)
+    {
+        initial.seed(i, fixture.profiles[i]);
+        live.seed(i, fixture.profiles[i]);
+    }
+    fixture.expect(initial, 0, fixture.seeded);
+    fixture.expect(initial, 1, {{{.125, .125}, {}, {.125, .25}}});
+    ASSERT_EQ(captured.size(), fixture.rows.size());
+    EXPECT_EQ(std::memcmp(captured.data(), fixture.rows.data(), captured.size() * sizeof(captured[0])), 0);
+}
+
+TEST(StateOwners, DisabledAndPartialChromatinSkipAllocation)
+{
+    Lifecycle<resident_chromatin> fixture;
+    using Binding = decltype(fixture)::Binding;
+    static_assert(!ParameterBinding<Binding>);
+    const auto disabled = Binding::bind({}, fixture.storage, fixture, 3);
+    EXPECT_FALSE(disabled.enabled());
+    EXPECT_EQ(disabled.row(0), nullptr);
+    EXPECT_EQ(disabled.parameters(), nullptr);
+    disabled.seed(0, {});
+    disabled.change_type(0, nullptr, 0, 1);
+    disabled.divide(0, 1);
+    disabled.relocate(1, 0);
+
+    fixture.program.names.clear();
+    EXPECT_THROW((void)Binding::bind(fixture.program, fixture.storage, fixture, 3), std::logic_error);
+    EXPECT_TRUE(fixture.storage.loci.rows.empty());
+    EXPECT_TRUE(fixture.rows.empty());
+}
+
 TEST(StateOwners, IntensiveInheritanceCompactionCaptureAndRestart)
 {
     chemistry_owners::each([]<class Owner> {
         Lifecycle<Owner> fixture;
-        Owner state{};
-        state.allocate(fixture, 3, nullptr, 0);
-        state.change_type(0, nullptr, 0, 1);
-        EXPECT_TRUE(fixture.rows.empty());
-        state.allocate(fixture, 3, fixture.loci, fixture.width);
+        using Binding = typename Lifecycle<Owner>::Binding;
+        static_assert(PersistentBinding<Binding, Lifecycle<Owner>, cell_slot>);
+        static_assert(std::same_as<typename Binding::view_type, Owner>);
+        auto state = Binding::bind(fixture.program, fixture.storage, fixture, 3);
+        ASSERT_TRUE(state.enabled());
+        ASSERT_EQ(fixture.rows.size(), 3 * fixture.width);
         state.seed(2, fixture.profiles[0]);
         fixture.expect(state, 2, fixture.seeded);
         fixture.mutate(state);
@@ -265,8 +328,7 @@ TEST(StateOwners, IntensiveInheritanceCompactionCaptureAndRestart)
         Archive wrong_format{invalid, Archive::Mode::read};
         EXPECT_THROW(state.check_format(wrong_format), std::runtime_error);
         Archive reader{path, Archive::Mode::read};
-        Owner incompatible{};
-        incompatible.allocate(fixture, 3, fixture.loci, fixture.width + 1);
+        auto incompatible = fixture.bind_incompatible();
         EXPECT_THROW(incompatible.check_format(reader), std::runtime_error);
     });
 }

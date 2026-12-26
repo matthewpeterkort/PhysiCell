@@ -10,15 +10,15 @@ using namespace BioFVM;
 
 void Reaction_Builder::pack_chromatin(chemical_profile& profile)
 {
-    profile.locus_first = checked_index(program.loci.size(), "Locus offset");
+    auto& [loci, names] = program.chromatin;
+    profile.locus_first = checked_index(loci.size(), "Locus offset");
     for (const auto& c : inputs.chemistry.chromatin)
     {
-        auto& names = program.locus_names;
         const auto found = std::find(names.begin(), names.end(), c.name);
         const auto column = checked_index(found - names.begin(), "Chromatin column");
         if (found == names.end()) names.push_back(c.name);
-        const auto index = checked_index(program.loci.size(), "Locus index");
-        program.loci.push_back({column, real(c.initial_reversible), real(c.initial_persistent),
+        const auto index = checked_index(loci.size(), "Locus index");
+        loci.push_back({column, real(c.initial_reversible), real(c.initial_persistent),
             real(c.write_per_min), real(c.lock_per_min), real(c.reopen_per_min), real(c.erase_per_min),
             real(c.accessible_output), real(c.reversible_output), real(c.persistent_output), real(c.maintenance),
             inputs.pack(program, c.writer), inputs.pack(program, c.eraser)});
@@ -41,6 +41,6 @@ void Reaction_Builder::pack_chromatin(chemical_profile& profile)
             reaction.locus = index;
         }
     }
-    profile.locus_end = checked_index(program.loci.size(), "Locus count");
+    profile.locus_end = checked_index(loci.size(), "Locus count");
 }
 }

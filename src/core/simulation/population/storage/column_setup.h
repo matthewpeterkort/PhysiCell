@@ -264,13 +264,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             view.chemistry.lesion_width = static_cast<unsigned int>(p.lesion_columns.size());
             view.chemistry.lesions = columns.allocate<lesion_value>(slots, false, view.chemistry.lesion_width);
         }
-        p.locus_names = chemistry.locus_names;
-        if (!p.locus_names.empty())
-        {
-            p.loci.upload(chemistry.loci);
-            view.chemistry.persistent.chromatin.allocate(columns, slots, p.loci.data(),
-                                                        static_cast<unsigned int>(p.locus_names.size()));
-        }
+        static_assert(PersistentBinding<chromatin_binding<>, column_storage, cell_slot>);
+        view.chemistry.persistent.chromatin =
+            chromatin_binding<>::bind(chemistry.chromatin, p.chromatin, columns, slots);
         view.chemistry.partition_shares = p.chemical_partition_shares.data();
         if (chemistry.tracks_labels)
             view.chemistry.labels = columns.allocate<fork_label>(slots);
@@ -361,15 +357,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.oxidation_parameters.upload(initial.metabolism.oxidation);
         view.oxidation.parameters = p.oxidation_parameters.data();
     }
-    if (!initial.metabolism.carbon_entry_types.empty())
-    {
-        p.carbon_entry_types.upload(initial.metabolism.carbon_entry_types);
-        p.carbon_entry_reactions.upload(initial.metabolism.carbon_entry_reactions);
-        p.carbon_entry_terms.upload(initial.metabolism.carbon_entry_terms);
-        view.carbon_entry.types = p.carbon_entry_types.data();
-        view.carbon_entry.reactions = p.carbon_entry_reactions.data();
-        view.carbon_entry.terms = p.carbon_entry_terms.data();
-    }
+    static_assert(ParameterBinding<carbon_entry_binding<>>);
+    view.carbon_entry = carbon_entry_binding<>::bind(initial.metabolism.carbon_entry, p.carbon_entry);
     if (p.field.buffer.active && p.field.buffer.component_count > 0)
     {
         p.buffer_components.upload(p.field.buffer.components);

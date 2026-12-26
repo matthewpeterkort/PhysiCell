@@ -11,7 +11,8 @@
 #include "simulation/population/phenotype/metabolism/atp.h"
 #include "simulation/population/phenotype/metabolism/biosynthesis.h"
 #include "simulation/population/phenotype/metabolism/buffer.h"
-#include "simulation/population/phenotype/metabolism/carbon_entry.h"
+#include "simulation/population/storage/carbon_entry.h"
+#include "simulation/intracellular/storage/chromatin.h"
 #include "transport/diagnostics.h"
 #include "simulation/population/phenotype/metabolism/hypoxia.h"
 #include "simulation/population/phenotype/metabolism/fluxes.h"
@@ -299,8 +300,8 @@ struct gpu_resident_cells
     device_buffer<lesion_parameters> lesion_classes;
     device_buffer<repair_parameters> repairs;
     std::vector<std::string> lesion_columns;
-    device_buffer<chromatin_parameters> loci;
-    std::vector<std::string> locus_names;
+    chromatin_storage<> chromatin;
+    carbon_entry_storage<> carbon_entry;
     device_buffer<real> chemical_partition_shares;
     device_buffer<double> removed_chemistry;
     device_buffer<real> chemical_scratch;
@@ -311,9 +312,6 @@ struct gpu_resident_cells
     device_buffer<resident_biosynthesis_type> biosynthesis_types;
     device_buffer<resident_biosynthesis_term> biosynthesis_terms;
     device_buffer<resident_oxidation_type> oxidation_parameters;
-    device_buffer<resident_carbon_entry_type> carbon_entry_types;
-    device_buffer<resident_carbon_entry_reaction> carbon_entry_reactions;
-    device_buffer<resident_carbon_entry_term> carbon_entry_terms;
     device_buffer<resident_buffer_component> buffer_components;
     device_buffer<cell_slot> hybrid_group_rows;
     device_buffer<real> hybrid_group_x, hybrid_group_slope;

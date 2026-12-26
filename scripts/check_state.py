@@ -33,7 +33,7 @@ PHASES = {
 PUBLICATIONS = {phase for phases in PHASES.values() for phase in phases}
 FIX = {
     "PC203": "Call each listed phase once in the indicated order in the named scheduler.",
-    "PC401": "Define a resident_* type in its own simulation header and add it by value to resident_view in population/state.h. Register chemistry members in chemistry_owners.",
+    "PC401": "Group buffers in a *_storage owner. Define a resident_* type in its own simulation header and add it by value to resident_view in population/state.h. Register chemistry members in chemistry_owners.",
     "PC402": "Call the resident owner method once in the indicated lifecycle file. Move column operations into that method.",
     "PC403": "Register the column name, units and value together in src/core/io/snapshot/observations.h and test them in test_snapshot_ids.cpp.",
     "PC601": "Remove stale or added exceptions from scripts/architecture_legacy.json. Migrate the code to its owner.",
@@ -288,7 +288,13 @@ def check_wiring(root, owners=()):
     }
     for member in re.findall(r"&\s*chemistry_state\s*::\s*(\w+)", code(inventory)):
         yield from delegations(root, member, calls, persistent=True)
+    setup = root / path / "population/storage/column_setup.h"
+    source = code(setup.read_text()) if setup.exists() else ""
     for member in owners:
+        # Parameter-only bindings have no mutable rows to seed or transfer.
+        if re.search(rf"static_assert\s*\(\s*ParameterBinding\s*<\s*{member}_binding\b", source):
+            yield from delegations(root, member, {"population/storage/column_setup.h": ("bind",)})
+            continue
         yield from delegations(root, member, {
             "population/storage/column_setup.h": ("allocate",),
             "population/storage/columns.h": ("seed",),
@@ -306,12 +312,21 @@ def delegations(root, member, calls, persistent=False):
     for name, operations in calls.items():
         path = Path("src/core/simulation") / name
         source = code((root / path).read_text()) if (root / path).exists() else ""
+        # Initial and inserted rows already share resident_seed_columns.
+        expected = 0 if name.endswith("/seeding/initialize.cpp") else 1
         for operation in operations:
-            pattern = rf"{prefix}{member}\s*\.\s*(?:{operation})\s*\("
+            target = rf"{prefix}{member}\s*"
+            pattern = rf"{target}\.\s*(?:{operation})\s*\("
+            if operation in {"allocate", "bind"}:
+                binding = rf"{target}=\s*{member}_binding\s*(?:<[^;]*?>)?\s*::\s*bind\s*\("
+                pattern = binding if operation == "bind" else rf"{pattern}|{binding}"
             matches = list(re.finditer(pattern, source))
-            if len(matches) != 1:
+            if len(matches) != expected:
                 line = source.count("\n", 0, matches[-1].start()) + 1 if matches else 1
-                yield diagnostic(path, line, "PC402", f"expected one call to {member}.{operation.replace('|', ' or ' + member + '.')}, found {len(matches)}")
+                label = " or ".join(f"{member}.{op}" for op in operation.split("|"))
+                if operation == "allocate":
+                    label += f" or {member}_binding::bind"
+                yield diagnostic(path, line, "PC402", f"expected {expected} calls to {label}, found {len(matches)}")
 
 
 def violations(path, source, remaining=None, owners=None, groups=None):
@@ -325,6 +340,11 @@ def violations(path, source, remaining=None, owners=None, groups=None):
                 and re.fullmatch(r"resident_\w+ \w+", key)):
             owners.append((line, *key.split()))
             continue
+        if owners is not None and scope.endswith(" BioFVM::gpu_resident_cells"):
+            storage = re.fullmatch(r"(\w+_storage)(?: < >)? (\w+)", key)
+            if storage:
+                owners.append((line, *storage.groups()))
+                continue
         # A captured owner may supply one typed output record under the same name.
         if (owners is not None and scope.endswith(" BioFVM::resident_snapshot")
                 and any(key == f"{kind}_snapshot {member}" for _, kind, member in owners)):
@@ -347,15 +367,19 @@ def owner_headers(root, owners):
         if path == view or path.suffix not in SUFFIXES - {".cpp", ".cc", ".cu", ".cxx"}:
             continue
         source = code(path.read_text())
-        for match in re.finditer(r"\b(?:struct|class)\s+(resident_\w+)\s*(?:final\s*)?[:{]", source):
+        for match in re.finditer(r"\b(?:struct|class)\s+(resident_\w+|\w+_storage)\s*(?:final\s*)?[:{]", source):
             kind = match[1]
             definitions.add(kind)
-            if "state" not in path.relative_to(simulation).parts or kind.endswith("_snapshot"):
+            if not kind.startswith("resident_") or "state" not in path.relative_to(simulation).parts or kind.endswith("_snapshot"):
                 continue
             if not re.search(rf"\b{kind}\s+\w+\s*[{{;=]", declared):
                 line = source.count("\n", 0, match.start()) + 1
                 yield diagnostic(path.relative_to(root), line, "PC401", f"{kind} has no resident member")
+    members = {member for _, kind, member in owners if kind.startswith("resident_")}
+    members.update(re.findall(r"&\s*chemistry_state\s*::\s*(\w+)", declared))
     for line, kind, member in owners:
+        if kind.endswith("_storage") and member not in members:
+            yield diagnostic(view.relative_to(root), line, "PC401", f"{kind} needs a matching resident member {member}")
         if kind not in definitions:
             yield diagnostic(view.relative_to(root), line, "PC401", f"{member} needs a separate header defining {kind}")
 
@@ -383,7 +407,7 @@ def main():
         if path.suffix in SUFFIXES:
             issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups))
     issues.extend(owner_headers(ROOT, owners))
-    issues.extend(check_wiring(ROOT, [member for _, _, member in owners]))
+    issues.extend(check_wiring(ROOT, [member for _, kind, member in owners if kind.startswith("resident_")]))
     issues.extend(baseline_errors(data, remaining, previous_ledger(data), source))
     if issues:
         sys.exit("\n".join(issues))
