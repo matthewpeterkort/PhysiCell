@@ -1,3 +1,4 @@
+#include "gpu/multi_gpu/cleanup.h"
 #include "gpu/multi_gpu/stripes.h"
 #include "simulation/population/storage/schedule.h"
 #include "simulation/population/snapshot.h"
@@ -15,6 +16,19 @@
 #include <cstdint>
 #include <limits>
 #include <vector>
+
+TEST(Population, CleanupReachesPrimaryAfterPeerFailure)
+{
+    struct Device { int ordinal; };
+    std::array<Device, 3> devices{{{4}, {2}, {7}}};
+    std::vector<int> visited;
+    BioFVM::cleanup_devices(devices, [&](const Device& device) {
+        visited.push_back(device.ordinal);
+        if (device.ordinal == 7)
+            throw std::runtime_error("simulated peer fence failure");
+    });
+    EXPECT_EQ(visited, (std::vector<int>{7, 2, 4}));
+}
 
 TEST(Population, EachByteBelongsToTheExpectedMemoryStripe)
 {

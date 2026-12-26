@@ -12,13 +12,13 @@ make -j4 check-precision
 make check-analysis
 python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
 make tidy-unused
-ruff check src/python scripts tests examples
+ruff check src/python tools tests examples
 make check-boundaries lint
 ```
 
 Make builds the [architecture checker](../tools/architecture) with the host C++20 compiler. Run `make check-state` for resident ownership, phase order, snapshot writers and device portability. Use `make check-includes BACKEND=sycl` or `BACKEND=cuda` for include paths, schema reachability and source registration. Run `make check-links` for tracked Markdown links and benchmark citations. The checker needs no Clang development libraries. The combined targets also run Python API checks, schema round trips and pytest collection.
 
-After editing the [configuration schemas](../src/schema/README.md), run `make flatbuffers`. [The installer](../scripts/install_flatc.sh) finds or installs the [pinned `flatc`](../third_party/flatbuffers/VERSION) for [the generator](../scripts/generate_flatbuffers.py). When `flatc` is available, `make lint` checks for stale generated files.
+After editing the [configuration schemas](../src/schema/README.md), run `make flatbuffers`. [The installer](../tools/codegen/install_flatc.sh) finds or installs the [pinned `flatc`](../third_party/flatbuffers/VERSION) for [the generator](../tools/codegen/generate_flatbuffers.py). When `flatc` is available, `make lint` checks for stale generated files.
 
 `make tidy-unused` uses clang-tidy on host sources, the Python binding, and host test sources. CI rejects unused declarations, dead stores, and reads after a move. The check works per translation unit, so it cannot identify an externally visible function with no callers across the program.
 
@@ -51,14 +51,14 @@ To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, 
 
 ```sh
 make build/googletest-src/googletest/include/gtest/gtest.h
-sbatch scripts/arc/check_gpu.sbatch
+sbatch tools/arc/check_gpu.sbatch
 ```
 
-The default job requests two A100s. It runs the model, GPU, memory, peer and precision checks. To exercise wide slots, use `sbatch --export=ALL,SLOT_BITS=64 scripts/arc/check_gpu.sbatch`. For a single-device check on an A40, use the A40 target and omit the peer suite.
+The default job requests two A100s. It runs the model, GPU, memory, peer and precision checks. To exercise wide slots, use `sbatch --export=ALL,SLOT_BITS=64 tools/arc/check_gpu.sbatch`. For a single-device check on an A40, use the A40 target and omit the peer suite.
 
 ```sh
 export NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"
-sbatch --partition=gpu --gpus=a40:1 scripts/arc/check_gpu.sbatch single
+sbatch --partition=gpu --gpus=a40:1 tools/arc/check_gpu.sbatch single
 ```
 
 For a CUDA change, paste the final `GPU_CHECK` line, suite mode and slot width into the PR. Only exit code zero passes. Pair the result with the exact tested source. On Linux reproduce the source hash with the same command as the script.

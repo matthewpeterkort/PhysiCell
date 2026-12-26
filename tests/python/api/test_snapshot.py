@@ -9,7 +9,7 @@ from mechanism_cases import assert_column, assert_same_observations, frames
 from physicell import Snapshot
 
 from examples.metabolism.glucose_report import glucose_rows
-from scripts.render_svg import render
+from tools.visualization.render_svg import render
 
 
 def write_mat(path, data):

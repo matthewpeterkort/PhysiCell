@@ -1,5 +1,6 @@
 #include "gpu/execution.h"
 #include "device_group.h"
+#include "cleanup.h"
 
 #include <iostream>
 #include <limits>
@@ -64,17 +65,12 @@ void device_group::initialize(unsigned int count)
 
 void device_group::drain() noexcept
 {
-    try
-    {
-        for (auto it = devices.rbegin(); it != devices.rend(); ++it)
-        {
-            if (!it->space)
-                continue;
-            activate(*it);
-            it->space->fence();
-        }
-    }
-    catch (...) {}
+    cleanup_devices(devices, [](participant& device) {
+        if (!device.space)
+            return;
+        activate(device);
+        device.space->fence();
+    });
     restore_primary();
 }
 

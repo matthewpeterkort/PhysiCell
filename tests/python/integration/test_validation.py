@@ -11,7 +11,7 @@ import yaml
 from physicell import Model
 
 from examples.glioblastoma.prepare import INPUTS, prepare
-from scripts.check_gpu_wheel import wheel_model
+from tools.packaging.check_gpu_wheel import wheel_model
 
 ROOT = Path(__file__).resolve().parents[3]
 EXECUTABLE = ROOT / "project_gpu"

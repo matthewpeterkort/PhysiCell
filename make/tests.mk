@@ -108,7 +108,7 @@ check-schema: $(AUDIT)
 	$(MAKE) $(BUILD)/schema_reader
 	PHYSICELL_SCHEMA_READER="$(abspath $(BUILD)/schema_reader)" $(PYTEST) tests/python/api/test_schema_contract.py tests/python/api/test_composition.py
 	@if [ -n "$(FLATC)" ] || [ -x "$(LOCAL_FLATC)" ] || command -v flatc >/dev/null; then \
-	    $(PYTHON) scripts/generate_flatbuffers.py --check; \
+	    $(PYTHON) tools/codegen/generate_flatbuffers.py --check; \
 	else echo "Skipping FlatBuffers check (flatc unavailable)"; fi
 
 .PHONY: check-links check-state
@@ -119,7 +119,7 @@ check-state: $(AUDIT)
 	$(AUDIT) state
 
 lint: check-architecture check-links
-	$(PYTHON) -m ruff check src/python scripts tests examples
+	$(PYTHON) -m ruff check src/python tools tests examples
 
 check-includes: $(AUDIT)
 	@$(AUDIT) includes $(BACKEND) \
@@ -127,7 +127,7 @@ check-includes: $(AUDIT)
 		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
 
 check-architecture: check-includes check-state check-schema
-	$(PYTHON) -m scripts.check_python_api
+	$(PYTHON) -m tools.validation.check_python_api
 	$(PYTEST) -q --collect-only --native-contracts -m 'native and not gpu' $(CONTRACT_SUITES)
 
 CONTRACT_SUITES := tests/python
@@ -161,7 +161,7 @@ check-gpu check-native-contracts:
 		SYCL_FLAGS="$(SYCL_FLAGS) -fPIC" \
 		PYTHON_CFLAGS="$(PYTHON_LIMITED_FLAGS)"
 
-check-native-with-bindings: project_gpu python-extension
+check-native-with-bindings: project_gpu python-extension check-resident
 	SLOT_BITS=$(SLOT_BITS) PHYSICELL_TEST_EXTENSION="$(abspath $(BUILD)/_native.so)" \
 		$(PYTEST) --require-native --native-contracts -m 'native and not gpu' $(CONTRACT_SUITES)
 	SLOT_BITS=$(SLOT_BITS) $(PYTEST) --require-native -m 'native_yaml and not native' tests/python/integration

@@ -8,7 +8,7 @@ LOCAL_FLATC := build/flatbuffers/bin/flatc
 
 .PHONY: install-flatc flatbuffers regen-flatbuffers generate-flatbuffers
 install-flatc:
-	scripts/install_flatc.sh
+	tools/codegen/install_flatc.sh
 
 flatbuffers regen-flatbuffers generate-flatbuffers:
-	@compiler=$$(scripts/install_flatc.sh) && FLATC="$$compiler" $(PYTHON) scripts/generate_flatbuffers.py
+	@compiler=$$(tools/codegen/install_flatc.sh) && FLATC="$$compiler" $(PYTHON) tools/codegen/generate_flatbuffers.py

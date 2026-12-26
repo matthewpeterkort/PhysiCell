@@ -9,8 +9,8 @@
 #SBATCH --time=00:15:00
 
 set -euo pipefail
-: "${SLURM_JOB_ID:?Submit from the repository root with sbatch scripts/arc/run.sbatch}"
-source scripts/arc/environment.sh
+: "${SLURM_JOB_ID:?Submit from the repository root with sbatch tools/arc/run.sbatch}"
+source tools/arc/environment.sh
 
 gpus=${SLURM_GPUS_ON_NODE:?Missing GPU allocation}
 capability=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | sort -u)

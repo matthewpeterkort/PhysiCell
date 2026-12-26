@@ -34,6 +34,13 @@ class Inputs
         files.push_back({path, modified, std::string(record)});
     }
 
+    void transfer(Archive& archive)
+    {
+        archive.expect(fingerprint(), "model inputs. Restore the original inputs and paths. "
+                                      "Python checkpoints require identical FlatBuffer bytes. "
+                                      "Resume with the original package versions or start a new run.");
+    }
+
     std::uint64_t fingerprint()
     {
         if (!signature)

@@ -1,5 +1,6 @@
 #include "gpu/context.h"
 #include "gpu/multi_gpu/device_group.h"
+#include "gpu/multi_gpu/cleanup.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -80,10 +81,11 @@ void device_group::release() noexcept
     if (!multiple())
         return;
     drain();
-    for (auto& device : devices)
+    cleanup_devices(devices, [this](const participant& device) {
         if (device.enabled_peer)
             device_queue(device.ordinal).get_device().ext_oneapi_disable_peer_access(
                 devices.front().space->sycl_queue().get_device());
+    });
 }
 
 std::size_t device_group::free_bytes(unsigned int rank) const

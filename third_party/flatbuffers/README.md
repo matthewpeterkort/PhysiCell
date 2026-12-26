@@ -10,8 +10,8 @@ The generated C++ tables use the header-only runtime during host model preparati
 From the repository root, use `flatc` v26.12.11 on the search path or set `FLATC` to its executable path.
 
 ```sh
-python scripts/generate_flatbuffers.py
-python scripts/generate_flatbuffers.py --check
+python tools/codegen/generate_flatbuffers.py
+python tools/codegen/generate_flatbuffers.py --check
 ```
 
 For a version update, replace the header tree and license together, update [VERSION](VERSION), the archive details and Python dependency, then regenerate with the matching compiler. Review the [schema](../../src/schema/README.md) and generated files together.

@@ -322,7 +322,7 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC501 | Respect include boundaries. Keep backend operations in GPU code and configuration on the host. |
 | PC502 | Keep file and console I/O out of device code. |
 | PC503 | Use portable device math and `cell_slot` for cell indices. |
-| PC601 | Keep the retired `scripts/architecture_legacy.json` file absent, even when empty. |
+| PC601 | Keep the retired `scripts/architecture_legacy.json` and any `architecture_legacy.json` under `tools/` absent, even when empty. |
 | PC701 | Put each schema directly in `src/schema/` and include it from `model.fbs` or a schema it includes. |
 | PC702 | List each core C++ source once in the right host or device list in [engine.mk](../make/engine.mk). |
 | PC703 | Read source models as YAML and run artifacts as binary `model.bin` files. |

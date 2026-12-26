@@ -253,10 +253,12 @@ def _view(obj, kind):
         return Vector(obj, kind[1:-1])
     if kind not in FIELDS:
         return _text(obj.item() if hasattr(obj, "item") else obj)
-    if kind == "Protocol" and obj.reference is not None:
-        return _text(obj.reference)
-    if kind == "Positions" and obj.filename is not None:
-        return _text(obj.filename)
+    if kind in ("Protocol", "Positions"):
+        # Scalar shorthand cannot represent overrides on the same record.
+        attr = "reference" if kind == "Protocol" else "filename"
+        value = getattr(obj, attr)
+        if value is not None and len(Settings(obj)) == 1:
+            return _text(value)
     return Settings(obj)
 
 

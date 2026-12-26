@@ -13,7 +13,7 @@ from mechanism_cases import schema_witnesses
 from physicell import Model, messages
 from physicell_api._contract import CHOICES, FIELDS, REQUIRED
 
-from scripts.generate_flatbuffers import PYTHON, ROOT, SCALARS, read_contract
+from tools.codegen.generate_flatbuffers import PYTHON, ROOT, SCALARS, read_contract
 
 LOCATIONS = {}
 CONTRACT = read_contract(locations=LOCATIONS)
@@ -293,3 +293,26 @@ def test_schema_coverage():
                 )
     covered = {field for path in schema_witnesses() for field in witnessed(Model.from_yaml(path).to_object())}
     check_witnesses(tables, baseline, locations, covered)
+
+
+@pytest.mark.parametrize(("slot", "field", "settings"), [
+    (10, "Mechanics.options", {"set_relative_equilibrium_distance": {"enabled": True, "value": 1.7}}),
+    (3, "FieldOptions.dirichlet_nodes", {"enabled": False, "type": "matlab"}),
+])
+def test_reject_legacy_binary_options(slot, field, settings):
+    class LegacyTable:
+        def Pack(self, builder):
+            value = messages.to_object(settings, "YamlValue").Pack(builder)
+            builder.StartObject(slot + 1)
+            builder.PrependUOffsetTRelativeSlot(slot, value, 0)
+            return builder.EndObject()
+
+    if slot == 10:
+        cell = api.CellDefinition(phenotype=api.Phenotype(mechanics=LegacyTable()))
+        model = api.Model(cellDefinitions=[cell])
+    else:
+        model = api.Model(microenvironmentSetup=api.Microenvironment(options=LegacyTable()))
+    builder = flatbuffers.Builder(1024)
+    builder.Finish(model.Pack(builder))
+    with pytest.raises(ValueError, match=rf"Legacy FlatBuffer {field}.*Model.from_yaml"):
+        Model.from_object(api.Model.InitFromPackedBuf(builder.Output()))

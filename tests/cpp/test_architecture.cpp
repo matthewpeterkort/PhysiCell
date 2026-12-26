@@ -425,9 +425,16 @@ TEST(Boundaries, Registration)
         EXPECT_TRUE(check(cpu, gpu).errors.empty());
         EXPECT_TRUE(found(check({}, gpu), "PC702"));
         EXPECT_TRUE(found(check(gpu, cpu), "wrong host/device"));
-        files["simulation/new.cpp"] = "";
-        EXPECT_TRUE(found(check(cpu, gpu), "simulation/new.cpp:1: PC702"));
-        files.erase("simulation/new.cpp");
+        for (string ext : {".cpp", ".cu", ".cc", ".cxx"})
+        {
+            string path = "simulation/new" + ext;
+            files[path] = "";
+            EXPECT_TRUE(found(check(cpu, gpu), path + ":1: PC702"));
+            cpu.push_back("src/core/" + path);
+            EXPECT_TRUE(check(cpu, gpu).errors.empty());
+            cpu.pop_back();
+            files.erase(path);
+        }
         cpu.push_back(other);
         EXPECT_TRUE(found(check(cpu, gpu), other));
         cpu.back() = cpu.front();
@@ -467,6 +474,13 @@ TEST_F(Repository, RetiredLedger)
     fs::remove(path);
     fs::create_symlink("missing", path);
     EXPECT_TRUE(found(check(), "PC601"));
+    fs::remove(path);
+    for (string name : {"tools/architecture_legacy.json", "tools/architecture/nested/architecture_legacy.json"})
+    {
+        fs::create_directories((root / name).parent_path());
+        std::ofstream(root / name) << "";
+        EXPECT_TRUE(found(check(), name + ":1: PC601"));
+    }
 }
 TEST_F(Repository, LinksAndCitations)
 {
@@ -1000,23 +1014,40 @@ object.values_present = read(keys[1],object.values);
                            replace(visitor, "object.values_present = ", ""), replace(visitor, "keys[1]", "keys[0]")})
         EXPECT_TRUE(found(check(header, bad), "PC002"));
 }
-TEST(Schema, HistoryFallback)
+TEST(Schema, PreInventoryLayouts)
+{
+    Report r;
+    Schema current(r, {{"model.fbs", "table Model { rates:[NamedValue] (preserve_empty); } "
+                                      "table NamedValue { value:double = null; }"}});
+    Wire old{{"Model", {"rates:[NamedRate]"}}, {"NamedRate", {"value:double"}}, {"AdhesionAffinity", {"value:double"}}};
+    current.compare_before_inventory(r, old);
+    EXPECT_TRUE(r.errors.empty());
+    old["AdhesionAffinity"] = {"value:long"};
+    current.compare_before_inventory(r, old);
+    EXPECT_TRUE(found(r, "PC002"));
+}
+
+TEST(Schema, HistoryRequiresResolvedBase)
 {
     Report r;
     auto floor = inventory(r, "Model enabled:bool", "");
-    EXPECT_TRUE(previous_schemas("missing", [](const Words&) { return string{}; }).empty());
+    EXPECT_THROW(previous_schemas("missing", [](const Words&) { return string{}; }), std::runtime_error);
+    EXPECT_THROW(previous_schemas("unrelated", [](const Words& args) {
+        return args.front() == "rev-parse" ? "abc"s : ""s;
+    }), std::runtime_error);
     EXPECT_EQ(floor.at("Model"), Words{"enabled:bool"});
     EXPECT_TRUE(r.errors.empty());
     auto files = previous_schemas("origin/topic",
                                   [](const Words& args)
                                   {
                                       return Files{{"rev-parse", "abc"},
-                                                   {"merge-base", ""},
+                                                   {"merge-base", "abc"},
                                                    {"ls-tree", "src/schema/model.fbs"},
                                                    {"show", schema_source}}
                                           .at(args[0]);
                                   });
-    EXPECT_EQ(files.at("src/schema/model.fbs"), schema_source);
+    EXPECT_EQ(files.files.at("src/schema/model.fbs"), schema_source);
+    EXPECT_FALSE(files.inventory);
     inventory(r, "Model extra:string", "Model");
     EXPECT_TRUE(found(r, "wire-baseline.txt:1: PC002"));
 }

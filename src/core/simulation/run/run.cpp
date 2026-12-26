@@ -215,7 +215,7 @@ struct Simulation::State : Run_Model
     {
         archive.expect<std::uint32_t>(sizeof(BioFVM::real), "precision");
         archive.expect<std::uint32_t>(sizeof(BioFVM::cell_slot), "slot width");
-        archive.expect(inputs.fingerprint(), "model inputs");
+        inputs.transfer(archive);
         auto seed = random.seed();
         archive.value(seed);
         if (archive.loading())

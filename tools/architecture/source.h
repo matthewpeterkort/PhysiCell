@@ -31,6 +31,10 @@ inline bool prefix(const string& word, std::initializer_list<std::string_view> o
 {
     return std::ranges::any_of(options, [&](auto s) { return word.starts_with(s); });
 }
+inline bool translation_unit(const string& ext)
+{
+    return one(ext, {".cpp", ".cu", ".cc", ".cxx"});
+}
 inline bool header(const string& ext)
 {
     return one(ext, {".h", ".hh", ".hpp", ".hxx", ".cuh", ".inl", ".ipp"});
@@ -49,7 +53,7 @@ inline Files sources(const fs::path& dir, const string& base = "", bool schema =
     {
         auto ext = entry.path().extension().string();
         if (entry.is_regular_file() &&
-            (schema ? ext == ".fbs" : header(ext) || one(ext, {".cpp", ".cu", ".cc", ".cxx"})))
+            (schema ? ext == ".fbs" : header(ext) || translation_unit(ext)))
             files[base + entry.path().lexically_relative(dir).generic_string()] = read(entry.path());
     }
     return files;
@@ -200,8 +204,15 @@ inline bool has(const string& text, const string& part)
 }
 inline void retirement(Report& r, const fs::path& root)
 {
+    auto reject = [&](const string& path) {
+        r.add(path, 1, "PC601", "retired architecture exception file", "Delete " + path + ".");
+    };
     const string ledger = "scripts/architecture_legacy.json";
     if (fs::symlink_status(root / ledger).type() != fs::file_type::not_found)
-        r.add(ledger, 1, "PC601", "retired architecture exception file", "Delete " + ledger + ".");
+        reject(ledger);
+    if (fs::is_directory(root / "tools"))
+        for (const auto& entry : fs::recursive_directory_iterator(root / "tools"))
+            if (entry.path().filename() == "architecture_legacy.json")
+                reject(entry.path().lexically_relative(root).generic_string());
 }
 } // namespace audit

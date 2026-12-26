@@ -11,8 +11,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/python"))
 from physicell import Model, Snapshot
 
 SCHEMA = 1
@@ -322,7 +320,7 @@ def compare_summaries(path_a, path_b, path_32):
 
 def prepare_model(seed: int) -> str:
     """Scale the one-type fixture without changing any rate or timestep."""
-    source = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "growing" / "model.yaml"
+    source = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "growing" / "model.yaml"
     model = Model.from_yaml(source, seed=seed)
     if len(model.settings["cell_definitions"]) != 1:
         raise ValueError("The precision fixture must define exactly one cell type")

@@ -6,4 +6,5 @@ recursive-include src/core *.cpp *.h
 recursive-include src/schema *.fbs *.md wire-baseline.txt
 recursive-include src/generated/cpp/physicell_api *.h
 graft third_party/flatbuffers
-include scripts/generate_flatbuffers.py
+include tools/codegen/generate_flatbuffers.py
+include tools/codegen/install_flatc.sh

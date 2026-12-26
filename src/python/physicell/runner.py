@@ -78,6 +78,8 @@ def _simulate(
     model_buffer: bytes, *, output_dir, snapshots, snapshot_format, cell_capacity, gpus,
     host_volume_slots, host_columns, checkpoint_interval, resume_from,
 ) -> RunResult:
+    if snapshots is not None and not isinstance(snapshots, bool):
+        raise TypeError("snapshots must be a bool or None")
     if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
         raise ValueError("snapshot_format must be 'legacy' or 'compact'")
     if checkpoint_interval is not None:
@@ -109,7 +111,7 @@ def _simulate(
         fsencode(directory),
         fsencode(source) if source is not None else None,
         checkpoint_interval or 0.0,
-        -1 if snapshots is None else int(bool(snapshots)),
+        -1 if snapshots is None else int(snapshots),
         snapshot_format == "legacy",
         devices,
         host_volume_slots,

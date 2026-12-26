@@ -8,8 +8,8 @@
 #SBATCH --time=00:15:00
 
 set -euo pipefail
-: "${SLURM_JOB_ID:?Submit from the repository root with sbatch scripts/arc/build_cuda.sbatch}"
-source scripts/arc/environment.sh
+: "${SLURM_JOB_ID:?Submit from the repository root with sbatch tools/arc/build_cuda.sbatch}"
+source tools/arc/environment.sh
 
 arch=${ARC_CUDA_ARCH:-sm_86}
 case "$arch" in

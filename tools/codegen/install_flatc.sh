@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Print the selected compiler path on stdout. Keep build logs on stderr.
 set -euo pipefail
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 version=$(cat "$root/third_party/flatbuffers/VERSION")
 target="$root/build/flatbuffers/bin/flatc"
 
