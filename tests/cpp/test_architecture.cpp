@@ -455,6 +455,42 @@ class Repository : public testing::Test
         fs::remove_all(root);
     }
 };
+TEST_F(Repository, PythonExamples)
+{
+    fs::create_directories(root / "examples/nested");
+    Names allowed{"examples/old.py", "examples/nested/old.ipynb"};
+    auto check = [&]()
+    {
+        Report r;
+        examples(r, root, allowed);
+        return r;
+    };
+    for (const auto& path : allowed)
+        std::ofstream(root / path) << "";
+    std::ofstream(root / "examples/nested/model.yaml") << "";
+    EXPECT_TRUE(check().errors.empty());
+    fs::remove(root / "examples/old.py");
+    EXPECT_TRUE(found(check(), "examples/old.py:1: PC703 stale"));
+    allowed.erase("examples/old.py");
+    EXPECT_TRUE(check().errors.empty());
+    std::ofstream(root / "examples/nested/old.py") << "";
+    std::ofstream(root / "examples/new.ipynb") << "";
+    auto r = check();
+    EXPECT_TRUE(found(r, "examples/nested/old.py:1: PC703"));
+    EXPECT_TRUE(found(r, "examples/new.ipynb:1: PC703"));
+}
+TEST_F(Repository, TestRegistration)
+{
+    auto dir = root / "tests/cpp";
+    fs::create_directories(dir / "components");
+    for (auto path : {"components/components.cpp", "schema_reader.cpp", "helper.h", "components/test_one.cpp"})
+        std::ofstream(dir / path) << "";
+    Report r;
+    test_registration(r, root, {"components/test_one.cpp"});
+    EXPECT_TRUE(r.errors.empty());
+    test_registration(r, root, {"test_one.cpp", "components/test_one_extra.cpp"});
+    EXPECT_TRUE(found(r, "tests/cpp/components/test_one.cpp:1: PC704"));
+}
 TEST_F(Repository, RetiredLedger)
 {
     auto path = root / "scripts/architecture_legacy.json";

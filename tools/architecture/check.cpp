@@ -15,6 +15,11 @@ try
     string mode = argc > 1 ? argv[1] : "";
     if (mode == "schema")
         check_schema(report);
+    else if (mode == "repository")
+    {
+        examples(report, ".");
+        test_registration(report, ".", Names(argv + 2, argv + argc));
+    }
     else if (mode == "links")
     {
         Names tracked;
@@ -55,7 +60,8 @@ try
         }
     }
     else
-        throw std::runtime_error("Expected schema, state, links or includes <cuda|sycl> --host ... --device ...");
+        throw std::runtime_error("Expected schema, state, links, repository [tests...] or "
+                                 "includes <cuda|sycl> --host ... --device ...");
     for (auto& message : report.errors)
         std::cerr << message << '\n';
     return report.errors.empty() ? 0 : 1;

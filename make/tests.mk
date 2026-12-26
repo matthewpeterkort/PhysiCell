@@ -9,6 +9,9 @@ PEERS ?= 2
 
 HOST := $(BUILD)/tests/cpp/components/components_host.o
 REGULATION_TEST := primitives/regulation/test_regulation
+# Record tests outside CHECKS where their build or run target uses them.
+SPECIAL_TESTS :=
+register_test = $(eval SPECIAL_TESTS += $(1))$(1)
 CHECKS := test_architecture test_flatbuffers test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 GTEST_SRC ?= build/googletest-src
@@ -85,7 +88,7 @@ $(AUDIT): tools/architecture/check.cpp $(AUDIT_HEADERS) $(HOST_STAMP) $(TEST_RUL
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_WARNINGS) $< $(LDFLAGS) -o $@
 
-$(BUILD)/test_architecture: $(BUILD)/tests/cpp/test_architecture.o $(BUILD)/tests/cpp/test_contracts.o $(HOST_LINK_STAMP)
+$(BUILD)/test_architecture: $(BUILD)/tests/cpp/test_architecture.o $(BUILD)/tests/cpp/$(call register_test,test_contracts).o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
 $(BUILD)/tests/cpp/test_architecture.o: CPPFLAGS += -I.
@@ -122,6 +125,7 @@ lint: check-architecture check-links
 	$(PYTHON) -m ruff check src/python tools tests examples
 
 check-includes: $(AUDIT)
+	@$(AUDIT) repository $(addsuffix .cpp,$(CHECKS) $(SPECIAL_TESTS))
 	@$(AUDIT) includes $(BACKEND) \
 		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) $(CORE)/python_module.cpp \
 		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
@@ -167,7 +171,7 @@ check-native-with-bindings: project_gpu python-extension check-resident
 	SLOT_BITS=$(SLOT_BITS) $(PYTEST) --require-native -m 'native_yaml and not native' tests/python/integration
 
 .PHONY: check-gpu-with-bindings
-check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-extension
+check-gpu-with-bindings: check-kokkos $(BUILD)/$(call register_test,test_repeated_runs)_gpu python-extension
 	./project_gpu
 	PHYSICELL_TEST_EXTENSION="$(abspath $(BUILD)/_native.so)" \
 		$(PYTEST) --require-native --require-gpu --build-dir $(BUILD) tests/python/integration tests/python/api/test_python_bindings.py \
@@ -184,7 +188,7 @@ check-gpu-parity:
 	$(MAKE) project_gpu
 	$(PYTEST) --require-gpu --check-linked tests/python/integration/test_replay.py::test_linked_parity
 
-check-precision: TEST_PROGRAM := test_precision
+check-precision: TEST_PROGRAM := $(call register_test,test_precision)
 check-precision-gpu: TEST_PROGRAM := test_precision_gpu
 check-precision check-precision-gpu:
 	$(MAKE) PRECISION=fp64 $(BUILD_ROOT)/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM)
@@ -213,7 +217,7 @@ $(TEST_OBJECTS) $(KOKKOS_COMPONENTS): $(TEST_RULES)
 
 # Host calls into shared lifecycle code need the backend compiler and headers.
 .PHONY: check-resident
-check-resident: $(BUILD)/test_resident_protein
+check-resident: $(BUILD)/$(call register_test,test_resident_protein)
 	$< --gtest_fail_if_no_test_linked
 
 check-kokkos: check-resident
