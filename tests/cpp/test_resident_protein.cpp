@@ -140,6 +140,65 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     EXPECT_FALSE(resident_absorb(view, 1, 0, false));
 }
 
+TEST(ResidentChemistry, ForkResidualsFollowUnloadedPoolsAcrossBirthAndReuse)
+{
+    chemistry_program program;
+    auto& profile = program.profiles.emplace_back();
+    profile.partitions = true;
+    profile.species_count = 3;
+    profile.replication.target = 8;
+    auto& f = profile.forks;
+    f.entry = 1;
+    f.loading = {0, 1};
+    f.recovery.free_column = 0;
+    f.recovery.product_column = 2;
+    f.auxiliary[0] = 2;
+    program.species = {{0, false, 2, {1, .25}}, {1, false, 6}, {2, false, 8, {2, .125}}};
+    program.tracks_forks = program.tracks_labels = program.tracks_dormant_origins = true;
+    program.tracks_response = program.tracks_handoff = program.tracks_fork_recovery = true;
+    reaction_tables_storage<HostBuffer> tables;
+    pools_storage pools;
+    replication_forks_storage storage;
+    PopulationRows columns;
+    resident_chemistry chemistry{};
+    auto& state = chemistry.persistent;
+    state.reaction_tables = reaction_tables_binding<HostBuffer>::bind(program, tables);
+    state.pools = pools_binding::bind({{"free", "loaded", "product"}}, pools, columns, 3);
+    state.replication = replication_binding::bind({true, false}, columns, 3);
+    state.replication_forks = replication_forks_binding::bind(program, storage, columns, 3);
+    state.fork_labels = fork_labels_binding::bind(true, columns, 3);
+    state.fork_response = fork_response_binding::bind(true, columns, 3);
+    state.fork_handoff = fork_handoff_binding::bind(true, columns, 3);
+    state.dormant_origins = dormant_origins_binding::bind(true, columns, 3);
+    state.fork_recovery = fork_recovery_binding::bind(true, columns, 3);
+    chemistry.seed(0, 0, 0, 1000, 17, 41, 250);
+    state.fork_response.at(0).gaps = 12;
+    state.fork_response.at(0).residual[0] = 4;
+    state.fork_recovery.at(0).residual = {2, 1, 6, 10};
+    state.fork_labels.at(0).pulse(3);
+    state.fork_handoff.at(0).waiting = 4;
+    state.dormant_origins.at(0) = 5;
+    chemistry.divide(0, 1, 0, 17, 42);
+    EXPECT_EQ(chemistry.internal(0, 0) + chemistry.internal(1, 0), 8);
+    for (cell_slot slot : {0, 1})
+    {
+        EXPECT_EQ(chemistry.internal(slot, 1), 0);
+        EXPECT_EQ(state.fork_recovery.at(slot).residual.nucleotide, chemistry.internal(slot, 0) / 4);
+        EXPECT_EQ(state.fork_recovery.at(slot).residual.product, chemistry.internal(slot, 2) / 8);
+        EXPECT_EQ(state.fork_response.at(slot).residual[0], chemistry.internal(slot, 2) / 2);
+        EXPECT_EQ(state.fork_response.at(slot).inherited, 6);
+        EXPECT_EQ(state.fork_labels.at(slot).labeled, 0);
+        EXPECT_EQ(state.fork_handoff.at(slot).waiting, 0);
+        EXPECT_EQ(state.dormant_origins.at(slot), 0);
+    }
+    chemistry.relocate(1, 2);
+    chemistry.seed(1, 0, 0, 1000, 17, 43, 250);
+    EXPECT_EQ(state.fork_response.at(1).inherited, 0);
+    EXPECT_EQ(state.fork_response.at(2).inherited, 6);
+    EXPECT_EQ(state.fork_recovery.at(2).residual.analog, 5);
+    EXPECT_EQ(state.fork_recovery.at(1).residual.analog, 0);
+}
+
 TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
 {
     chemistry_program program;
@@ -161,9 +220,10 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     removal_ledger_storage<HostBuffer> ledger;
     PopulationRows columns;
     resident_chemistry chemistry{};
-    replication_forks forks[3]{};
-    chemistry.forks = forks;
     auto& state = chemistry.persistent;
+    program.tracks_forks = true;
+    replication_forks_storage storage;
+    state.replication_forks = replication_forks_binding::bind(program, storage, columns, 3);
     state.reaction_tables = reaction_tables_binding<HostBuffer>::bind(program, tables);
     state.pools = pools_binding::bind({{"X"}}, pools, columns, 3);
     state.fluxes = fluxes_binding::bind({{"R"}}, fluxes, columns, 3);
@@ -194,14 +254,14 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     EXPECT_EQ(state.replication.at(0).incorporated, 12);
     EXPECT_EQ(state.apoptosis.at(0).commitment_time, 13);
 
-    forks[0].inherited_bp = 16;
+    state.replication_forks.at(0).inherited_bp = 16;
     state.mitosis.at(0).failure = 0;
     state.mitosis.at(0).merotelic = 2;
     decision.divide = true;
     ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, nuclei, 0, 0, 41, 17, 3, decision));
     ASSERT_TRUE(decision.divide);
     chemistry.divide(0, 1, 0, 17, 42);
-    EXPECT_EQ(state.dna_damage.at(1).lesions, forks[1].inherited_bp);
+    EXPECT_EQ(state.dna_damage.at(1).lesions, state.replication_forks.at(1).inherited_bp);
     EXPECT_EQ(state.dna_damage.at(1).lesions, cell_random(17, 0, 42, 43, 0) < .5 ? 12 : 4);
     EXPECT_EQ(state.mitosis.at(1).units, 2u);
     EXPECT_EQ(state.replication.at(1).incorporated, 3);

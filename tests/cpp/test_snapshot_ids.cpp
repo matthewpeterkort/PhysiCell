@@ -124,9 +124,9 @@ template<> struct Sentinels<genome_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.fork_profiles.resize(1);
-        s.fork_profiles[0].mitosis.reference_units = 4;
-        s.fork_profiles[0].replication.target = 8;
+        s.replication_forks.profiles.resize(1);
+        s.replication_forks.profiles[0].mitosis.reference_units = 4;
+        s.replication_forks.profiles[0].replication.target = 8;
         s.replication = {true, {{1, 2, 3, 4}, {5, 6, 7, 8, 0, true}}};
         s.mitosis = {true, {{5, 1, 2, 3, 0, mitotic_outcome::equal}, {6, 4, 5, 6, 0, mitotic_outcome::slippage}}};
         s.dna_damage = {true, {{9}, {12}}};
@@ -138,6 +138,173 @@ template<> struct Sentinels<genome_observations>
                 {"missegregated_units", "groups", 3, 6}, {"chromosome_imbalance", "groups", 1, 2},
                 {"mitotic_outcome", "none", 1, 4}, {"replication_target", "fmol", 10, 12},
                 {"dna_lesions", "lesions", 9, 12}, {"quiescent", "none", 1, 0}};
+    }
+};
+
+template<> struct Sentinels<fork_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        auto& sites = s.replication_forks;
+        auto& repair = s.fork_recovery;
+        sites.resize(true, 2);
+        sites.profiles.resize(2);
+        s.cells[1].type = 1;
+        s.replication.enabled = true;
+        s.replication.values.resize(2);
+        s.mitosis.enabled = true;
+        s.mitosis.values.resize(2);
+        s.pools.names = {"A", "B", "C"};
+        s.fork_labels.resize(true, 2);
+        s.fork_response.resize(true, 2);
+        s.fork_handoff.resize(true, 2);
+        s.dormant_origins.resize(true, 2);
+        repair.resize(true, 2);
+        for (unsigned slot = 0; slot < 2; ++slot)
+        {
+            auto& profile = sites.profiles[slot];
+            profile.mitosis.reference_units = 2;
+            profile.replication.target = 40;
+            s.mitosis.values[slot].units = 3;
+            s.replication.values[slot].progress = 2 + slot;
+            auto& f = profile.forks;
+            f.entry = 1;
+            f.fmol_per_bp = 0.5;
+            f.bp_per_collapse = 2;
+            const real base = slot * 100;
+            sites.values[slot].phosphorylated = base + 1;
+            sites.values[slot].fired = base + 2;
+            sites.values[slot].active = base + 3;
+            sites.values[slot].stalled = base + 4;
+            sites.values[slot].restarted = base + 5;
+            sites.values[slot].collapsed = base + 6;
+            sites.values[slot].completed = base + 7;
+            sites.values[slot].unresolved_bp = base + 9;
+            sites.values[slot].inherited_bp = base + 10;
+            sites.values[slot].repaired_bp = base + 11;
+            sites.values[slot].firing_time = base + 13;
+            sites.values[slot].synthesis_time = base + 14;
+            s.fork_labels.values[slot].labeled = base + 15;
+            s.fork_labels.values[slot].first_stops = base + 16;
+            s.fork_labels.values[slot].first_resumed = base + 17;
+            s.fork_labels.values[slot].repeat_stops = base + 18;
+            s.fork_labels.values[slot].lost = base + 19;
+            s.fork_labels.values[slot].closed = base + 20;
+            s.fork_labels.values[slot].new_origins = base + 21;
+            s.fork_response.values[slot].engaged = base + 22;
+            s.fork_response.values[slot].recruited = base + 23;
+            s.fork_response.values[slot].bypasses = base + 24;
+            s.fork_response.values[slot].aborts = base + 25;
+            s.fork_response.values[slot].bypass_bp = base + 26;
+            s.fork_response.values[slot].reprimed = base + 27;
+            s.fork_response.values[slot].gaps = base + 28;
+            s.fork_response.values[slot].inherited = base + 29;
+            s.fork_response.values[slot].filled = base + 30;
+            s.fork_response.values[slot].resynthesized = base + 31;
+            s.fork_response.values[slot].resected = base + 32;
+            s.fork_response.values[slot].reversed = base + 33;
+            s.fork_response.values[slot].protected_count = base + 34;
+            s.fork_response.values[slot].restored = base + 35;
+            s.fork_response.values[slot].degraded = base + 36;
+            s.fork_response.values[slot].accessible = base + 37;
+            s.fork_response.values[slot].nascent = base + 38;
+            s.fork_response.values[slot].nascent_analog = base + 39;
+            s.fork_response.values[slot].released_analog = base + 40;
+            s.fork_response.values[slot].ordinary_bp = base + 41;
+            s.fork_response.values[slot].cleared = base + 42;
+            s.fork_response.values[slot].cleaved = base + 43;
+            s.fork_response.values[slot].pending = base + 44;
+            s.fork_response.values[slot].masked = base + 45;
+            s.fork_response.values[slot].terminal_repairs = base + 46;
+            s.fork_response.values[slot].progress_low = base + 47;
+            s.fork_handoff.values[slot].waiting = base + 48;
+            s.fork_handoff.values[slot].returned = base + 49;
+            s.dormant_origins.values[slot] = base + 50;
+            repair.values[slot].shortage = base + 51;
+            repair.values[slot].analog_blocked = base + 52;
+            repair.values[slot].residual.nucleotide = base + 53;
+            repair.values[slot].residual.product = base + 54;
+            repair.values[slot].residual.incorporated = base + 55;
+            repair.values[slot].residual.analog = base + 56;
+            for (unsigned i = 0; i < fork_parameters::auxiliary_count; ++i)
+            {
+                if (slot) f.auxiliary[i] = 10 + i;
+                s.fork_response.values[slot].residual[i] = base + 70 + i;
+            }
+        }
+        sites.profiles[0].forks.recovery.product_column = 1;
+        sites.profiles[1].forks.recovery.free_column = 2;
+        sites.profiles[1].forks.recovery.membrane_free = true;
+        return {
+            {"mcm_phosphorylated_fraction", "none", 1, 101},
+            {"fired_origins", "origins", 2, 102},
+            {"active_forks", "forks", 3, 103},
+            {"stalled_forks", "forks", 4, 104},
+            {"restarted_forks", "forks", 5, 105},
+            {"collapsed_forks", "forks", 6, 106},
+            {"completed_forks", "forks", 7, 107},
+            {"remaining_template_bp", "bp", 116, 114},
+            {"unresolved_bp", "bp", 9, 109},
+            {"inherited_bp", "bp", 10, 110},
+            {"gap_filled_bp", "bp", 11, 111},
+            {"inherited_loci", "loci", 5, 55},
+            {"origin_firing_time", "min", 13, 113},
+            {"synthesis_onset_time", "min", 14, 114},
+            {"pulse_labeled", "forks", 15, 115},
+            {"pulse_first_stops", "forks", 16, 116},
+            {"pulse_first_resumed", "forks", 17, 117},
+            {"pulse_repeat_stops", "forks", 18, 118},
+            {"pulse_lost", "forks", 19, 119},
+            {"pulse_closed", "forks", 20, 120},
+            {"pulse_new_origins", "origins", 21, 121},
+            {"fork_engaged", "forks", 22, 122},
+            {"fork_recruited", "forks", 23, 123},
+            {"fork_bypasses", "forks", 24, 124},
+            {"fork_aborts", "forks", 25, 125},
+            {"fork_bypass_bp", "bp", 26, 126},
+            {"fork_reprimed", "forks", 27, 127},
+            {"fork_gaps", "bp", 28, 128},
+            {"fork_inherited", "bp", 29, 129},
+            {"fork_filled", "bp", 30, 130},
+            {"fork_resynthesized", "bp", 31, 131},
+            {"fork_resected", "bp", 32, 132},
+            {"fork_reversed", "forks", 33, 133},
+            {"fork_protected_count", "forks", 34, 134},
+            {"fork_restored", "forks", 35, 135},
+            {"fork_degraded", "bp", 36, 136},
+            {"fork_accessible", "bp", 37, 137},
+            {"fork_nascent", "fmol", 38, 138},
+            {"fork_nascent_analog", "fmol", 39, 139},
+            {"fork_released_analog", "fmol", 40, 140},
+            {"fork_ordinary_bp", "bp", 41, 141},
+            {"fork_cleared", "forks", 42, 142},
+            {"fork_cleaved", "forks", 43, 143},
+            {"fork_pending_extension", "forks", 44, 144},
+            {"fork_masked_total", "forks", 45, 145},
+            {"fork_terminal_repairs", "forks", 46, 146},
+            {"fork_progress_remainder", "fmol", 47, 147},
+            {"fork_aux_index_0", "none", -1, 10},
+            {"fork_aux_remainder_0", "fmol", 70, 170},
+            {"fork_aux_index_1", "none", -1, 11},
+            {"fork_aux_remainder_1", "fmol", 71, 171},
+            {"fork_aux_index_2", "none", -1, 12},
+            {"fork_aux_remainder_2", "fmol", 72, 172},
+            {"fork_aux_index_3", "none", -1, 13},
+            {"fork_aux_remainder_3", "fmol", 73, 173},
+            {"fork_aux_index_4", "none", -1, 14},
+            {"fork_aux_remainder_4", "fmol", 74, 174},
+            {"fork_handoff_waiting", "forks", 48, 148},
+            {"fork_handoff_returned", "forks", 49, 149},
+            {"fired_dormant_origins", "origins", 50, 150},
+            {"nucleotide_starved_forks", "forks", 51, 151},
+            {"analog_blocked_forks", "forks", 52, 152},
+            {"repair_free_remainder", "fmol", 53, 153},
+            {"repair_product_remainder", "fmol", 54, 154},
+            {"repair_natural_remainder", "fmol", 55, 155},
+            {"repair_analog_remainder", "fmol", 56, 156},
+            {"repair_free_index", "none", -1, 5},
+            {"repair_product_index", "none", 1, -1}
+        };
     }
 };
 
@@ -287,6 +454,7 @@ template<observation_group Group> void check_columns()
     snapshot.imports.types = {1, 0};
     snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
     snapshot.seed_types.resize(2);
+    if constexpr (Group == observation_group::forks) snapshot.seed_types[0].type = 1;
     check();
     if constexpr (Group == observation_group::metabolism)
     {

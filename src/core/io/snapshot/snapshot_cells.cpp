@@ -275,99 +275,10 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 					slot * static_cast<std::size_t>(substrates) + column.substrate];
 				value(total > 0 ? amount / (total * 1e-3) : 0);
 			}
-	const auto pool_width = snapshot.pools.names.size();
 	observations.visit<observation_group::chemicals>(emit);
 	observations.visit<observation_group::expression>(emit);
 	observations.visit<observation_group::genome>(emit);
-	if (snapshot.tracks_forks)
-	{
-		const auto& sites = snapshot.forks[slot];
-		const auto& profile = snapshot.fork_profiles[snapshot.cell(slot).type];
-		const auto& p = profile.forks;
-		value(sites.phosphorylated);
-		value(sites.fired);
-		value(sites.active);
-		value(sites.stalled);
-		value(sites.restarted);
-		value(sites.collapsed);
-		value(sites.completed);
-		const auto target = snapshot.mitosis.enabled ?
-			snapshot.mitosis.values[slot].target(profile.mitosis, profile.replication.target) : profile.replication.target;
-		value(p.enabled() ? (target - snapshot.replication[slot].progress) / p.fmol_per_bp : 0);
-		value(sites.unresolved_bp);
-		value(sites.inherited_bp);
-		value(sites.repaired_bp);
-		value(sites.inherited_loci(p));
-		value(sites.firing_time);
-		value(sites.synthesis_time);
-	}
-	if (snapshot.tracks_labels)
-	{
-		const auto& detail = snapshot.labels[slot];
-		value(detail.labeled);
-		value(detail.first_stops);
-		value(detail.first_resumed);
-		value(detail.repeat_stops);
-		value(detail.lost);
-		value(detail.closed);
-		value(detail.new_origins);
-	}
-	if (snapshot.tracks_response)
-	{
-		const auto& detail = snapshot.response[slot];
-		value(detail.engaged);
-		value(detail.recruited);
-		value(detail.bypasses);
-		value(detail.aborts);
-		value(detail.bypass_bp);
-		value(detail.reprimed);
-		value(detail.gaps);
-		value(detail.inherited);
-		value(detail.filled);
-		value(detail.resynthesized);
-		value(detail.resected);
-		value(detail.reversed);
-		value(detail.protected_count);
-		value(detail.restored);
-		value(detail.degraded);
-		value(detail.accessible);
-		value(detail.nascent);
-		value(detail.nascent_analog);
-		value(detail.released_analog);
-		value(detail.ordinary_bp);
-		value(detail.cleared);
-		value(detail.cleaved);
-		value(detail.pending);
-		value(detail.masked);
-		value(detail.terminal_repairs);
-		value(detail.progress_low);
-		const auto& p = snapshot.fork_profiles[row.type].forks;
-		for (unsigned i = 0; i < p.auxiliary_count; ++i)
-		{
-			value(p.auxiliary[i] == no_chemical_index ? -1.0 : double(p.auxiliary[i]));
-			value(detail.residual[i]);
-		}
-	}
-	if (snapshot.tracks_handoff)
-	{
-		value(snapshot.handoff[slot].waiting);
-		value(snapshot.handoff[slot].returned);
-	}
-	if (snapshot.tracks_dormant_origins)
-		value(snapshot.dormant_origins[slot]);
-	if (snapshot.tracks_fork_recovery)
-	{
-		const auto& recovery = snapshot.fork_recovery[slot];
-		value(recovery.shortage);
-		value(recovery.analog_blocked);
-		const auto& p = snapshot.fork_profiles[row.type].forks.recovery;
-		value(recovery.residual.nucleotide);
-		value(recovery.residual.product);
-		value(recovery.residual.incorporated);
-		value(recovery.residual.analog);
-		value(p.free_column == no_chemical_index ? -1.0 : p.free_column + (p.membrane_free ? pool_width : 0));
-		value(p.product_column == no_chemical_index ? -1.0 : double(p.product_column));
-	}
+	observations.visit<observation_group::forks>(emit);
 	observations.visit<observation_group::lifetime>(emit);
 	observations.visit<observation_group::protein>(emit);
 	if (snapshot.tracks_atp)

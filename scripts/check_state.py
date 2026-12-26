@@ -64,6 +64,9 @@ CHEMISTRY_OPERATIONS = {
     ("checkpoints", "reset"): "reset_checkpoint",
     ("replication", "stop"): "stop_cycle",
     ("checkpoints", "stop"): "stop_cycle",
+    ("replication_forks", "renew"): "divide",
+    ("replication_forks", "unload"): "divide",
+    ("replication_forks", "reverse_partition"): "divide",
     ("replication", "checkpoint_error"): "checkpoint",
     ("removal_ledger", "inventory"): "record_removal",
 }
