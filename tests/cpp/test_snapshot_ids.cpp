@@ -1,3 +1,5 @@
+#include "simulation/population/setup/initial_snapshot.h"
+#include "simulation/population/setup_data.h"
 #include "io/snapshot/observations.h"
 #include "io/snapshot/observations/sinks.h"
 #include "io/snapshot/snapshot_cells.h"
@@ -12,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -117,6 +120,65 @@ template<> struct Sentinels<PhysiCell::hypoxia_observations>
     }
 };
 
+template<> struct Sentinels<position_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.locations.resize(2);
+        s.frame.origin[0] = 10;
+        for (int i = 0; i < 6; ++i) s.locations[i / 3].position[i % 3] = coordinate(i + 1);
+        return {{"position", "microns", {11, 2, 3}, {14, 5, 6}, Sharing::dense}};
+    }
+};
+
+template<> struct Sentinels<plate_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.plate.tracked = s.plate.vertical = s.extrusion.tracked = s.footprints.tracked = true;
+        s.plate.rows = {{0, true}, {2, false}};
+        s.extrusion.rows = {{3}, {4}};
+        s.footprints.rows = {{8, 5}, {16, 6}};
+        s.cells[0].phenotype.total = 64;
+        s.cells[1].phenotype.total = 192;
+        s.locations.resize(2);
+        s.locations[1].position[0] = coordinate(20);
+        s.footprints.coating = {0, 0, 10, .25};
+        return {{"plate_gap_um", "micron", 0, 2}, {"plate_attached", "none", 1, 0},
+                {"plate_floor_contact", "none", 1, 0}, {"plate_half_height_um", "micron", 6, 9},
+                {"extrusion_remaining_um", "micron", 3, 4}, {"plate_area_um2", "micron^2", 8, 16},
+                {"plate_height_um", "micron", 8, 12},
+                {"mechanical_radius_um", "micron", std::sqrt(8 / cell_footprint::pi), std::sqrt(16 / cell_footprint::pi)},
+                {"plate_traction_pN", "pN", 5, 6}, {"plate_coated_fraction", "none", 1, .25}};
+    }
+};
+
+template<> struct Sentinels<sheet_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.sheet.tracked = s.sheet.basal_fibers = s.sheet.anchorage = true;
+        s.sheet.rows = {
+            {{1, 2, 3, 4}, {5, 6}, {7, 8}, {11, 12, {13, 14}, 15, 16}, 19, 20, {17, 18}},
+            {{21, 22, 23, 24}, {25, 26}, {27, 28}, {31, 32, {33, 34}, 35, 36}, 39, 40, {37, 38}}};
+        for (int i = 0; i < 2; ++i)
+        {
+            s.cells[i].previous_velocity[0] = 9 + 20 * i;
+            s.cells[i].previous_velocity[1] = 10 + 20 * i;
+        }
+        return {{"sheet_area_um2", "micron^2", 1, 21}, {"sheet_perimeter_um", "micron", 2, 22},
+                {"sheet_free_edge_um", "micron", 3, 23}, {"sheet_neighbors", "cells", 4, 24},
+                {"sheet_elastic_force_pN", "pN", {5, 6}, {25, 26}, Sharing::projected},
+                {"sheet_edge_drive_pN", "pN", {7, 8}, {27, 28}, Sharing::projected},
+                {"sheet_step_velocity_um_min", "micron/min", {9, 10}, {29, 30}, Sharing::projected},
+                {"sheet_fiber_recruitment", "none", 11, 31}, {"sheet_edge_load_pN", "pN", 12, 32},
+                {"sheet_crawl_force_pN", "pN", {13, 14}, {33, 34}, Sharing::projected},
+                {"sheet_aligned_load_pN", "pN", 15, 35}, {"sheet_isotropic_load_pN", "pN", 16, 36},
+                {"sheet_substrate_reaction_pN", "pN", {17, 18}, {37, 38}, Sharing::projected},
+                {"sheet_local_area_um2", "micron^2", 19, 39}, {"sheet_drag_pN_min_per_um", "pN min/micron", 20, 40}};
+    }
+};
+
 template<> struct Sentinels<orientation_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
@@ -155,7 +217,7 @@ template<observation_group Group> void check_columns()
     const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux};
     unsigned mandatory = 0;
     Snapshot_Observations{empty}.visit<Group>([&](auto...) { ++mandatory; });
-    EXPECT_EQ(mandatory, Group == observation_group::orientation ? 1u : 0u);
+    EXPECT_EQ(mandatory, Group == observation_group::position || Group == observation_group::orientation ? 1u : 0u);
     snapshot.cells.resize(2);
     std::vector<ExpectedColumn> expected;
     Snapshot_Observations::each<Group>([&]<class Family> {
@@ -197,7 +259,7 @@ template<observation_group Group> void check_columns()
     snapshot.profile_indices.clear();
     snapshot.imports.types = {1, 0};
     snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
-    snapshot.seed_types.resize(2);
+    snapshot.seed_types = {snapshot.cells[1], snapshot.cells[0]};
     check();
     if constexpr (Group == observation_group::metabolism)
     {
@@ -286,6 +348,8 @@ TEST(SnapshotObservations, ProjectedDenseBytesUsePhysicalSlots)
     snapshot.cells.resize(1);
     snapshot.projected.resize(2);
     snapshot.profile_indices = {0, 0};
+    snapshot.projected[0].position[2] = 11;
+    snapshot.projected[1].position[2] = 13;
     snapshot.projected[0].orientation[1] = 3;
     snapshot.projected[1].orientation[2] = 7;
     const Custom_Cell_Data custom;
@@ -309,8 +373,91 @@ TEST(SnapshotObservations, ProjectedDenseBytesUsePhysicalSlots)
         ASSERT_EQ(std::filesystem::file_size(path), data.size() * sizeof(real));
         std::ifstream input(path, std::ios::binary);
         input.read(reinterpret_cast<char*>(data.data()), data.size() * sizeof(real));
+        EXPECT_EQ(data[3], 11);
+        EXPECT_EQ(data[width + 3], 13);
         EXPECT_EQ(data[start + 1], 3);
         EXPECT_EQ(data[width + start + 2], 7);
     }
     std::filesystem::remove(path);
+}
+
+TEST(SnapshotObservations, AxialPositionAndCoatingEligibility)
+{
+    using namespace BioFVM;
+    using namespace PhysiCell;
+    resident_snapshot s{};
+    s.cells.resize(2);
+    Custom_Cell_Data custom;
+    Sentinels<plate_observations>::setup(s, custom);
+    const Flux_Projection flux({}, {});
+    const Snapshot_Schema frame{s, custom, {}, Snapshot_Format::legacy, flux};
+    const Snapshot_Observations plan{frame};
+    s.frame.origin[2] = 100;
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        std::vector<real> position;
+        plan.visit<observation_group::position>(Row_Sink{Snapshot_Row{frame, i, custom},
+            [&](real component) { position.push_back(component); }});
+        ASSERT_EQ(position.size(), 3u);
+        EXPECT_EQ(position[2], i ? 11 : 6);
+    }
+    const auto coated = [&] {
+        bool found = false;
+        plan.visit<observation_group::plate>([&](auto name, auto, auto, auto, auto) {
+            found |= std::string_view(name(frame.fields)) == "plate_coated_fraction";
+        });
+        return found;
+    };
+    EXPECT_TRUE(coated());
+    s.footprints.coating.radius_um = 0;
+    EXPECT_FALSE(coated());
+    s.footprints.coating.radius_um = 10;
+    s.footprints.tracked = false;
+    EXPECT_FALSE(coated());
+    s.cells[1].radius = 4;
+    const Snapshot_Row sphere{frame, 1, custom};
+    EXPECT_EQ(sphere.axial.center, 6);
+    EXPECT_EQ(sphere.axial.half_height, 4);
+}
+
+TEST(SnapshotObservations, ImportedMeasurementsPrecedeCoatingAndSheetReconstruction)
+{
+    using namespace BioFVM;
+    Population_Setup initial{};
+    initial.imports.types = {0, 0, 0};
+    initial.seed_types.resize(1);
+    initial.seed_types[0].phenotype.total = 256;
+    initial.seed_types[0].radius = 4;
+    initial.locations.resize(3);
+    initial.locations[1].position[0] = coordinate(30);
+    initial.locations[2].position[0] = coordinate(60);
+    initial.plate.resize(1);
+    auto& p = initial.plate.front();
+    p.initial_gap_um = 1;
+    p.spreading = {.initial_area = 32, .target_area = 64, .relaxation_min = 1, .minimum_height = 1,
+                   .maximum_height = 16, .traction_min = 1, .initial_traction = initial_traction_mode::equilibrium,
+                   .traction_pN_per_um2 = 2};
+    initial.coating = {0, 0, 10, .25};
+    initial.measurements = {{0, measured_quantity::plate_traction, 0, 17},
+                            {0, measured_quantity::plate_area, 0, 48},
+                            {0, measured_quantity::plate_gap, 0, 0},
+                            {0, measured_quantity::plate_attached, 0, 1},
+                            {1, measured_quantity::plate_attached, 0, 1},
+                            {1, measured_quantity::plate_gap, 0, 0},
+                            {1, measured_quantity::plate_area, 0, 40}};
+    initial.sheet.radius_um = 10;
+    initial.sheet.preferred_height_um = 4;
+    initial.sheet.drag_pN_min_per_um = 1;
+    const auto s = PhysiCell::take_imported_initial_snapshot(initial);
+    EXPECT_FALSE(s.imports_share_type_defaults());
+    EXPECT_FALSE(s.extrusion.tracked);
+    EXPECT_EQ(s.footprints.rows[0].area, 48);
+    EXPECT_EQ(s.footprints.rows[0].traction, 17);
+    EXPECT_EQ(s.footprints.rows[1].traction, 20);
+    EXPECT_EQ(s.footprints.rows[2].traction, 0);
+    EXPECT_EQ(s.plate.rows[2].gap_um, 1);
+    ASSERT_EQ(s.sheet.rows.size(), 3u);
+    EXPECT_NEAR(s.sheet.rows[0].boundary.area, 100 * std::numbers::pi, 1e-4);
+    EXPECT_NEAR(s.sheet.rows[1].boundary.area, 100 * std::numbers::pi, 1e-4);
+    EXPECT_EQ(s.sheet.rows[2].boundary.area, 0);
 }

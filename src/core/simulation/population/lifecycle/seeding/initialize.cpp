@@ -5,7 +5,7 @@
 #include "simulation/mechanics/motion/directions.h"
 #include "simulation/population/lifecycle/seeding/chemical_seed.h"
 #include "simulation/spatial/bin_membership.h"
-#include "simulation/mechanics/plate/coating.h"
+#include "simulation/population/lifecycle/seeding/plate_seed.h"
 
 #include <algorithm>
 #include <chrono>
@@ -18,15 +18,6 @@
 
 namespace BioFVM
 {
-static KOKKOS_FUNCTION void seed_footprint(const resident_view& view, cell_slot slot, real measured_area = real(0))
-{
-    if (!view.footprints)
-        return;
-    const auto& cell = view.cells[slot];
-    view.footprints[slot] = seed_cell_footprint(view.plate_types[cell.type].spreading, cell.total_volume,
-        cell.radius, view.plate[slot].attached, measured_area, view.coating, view.frame, view.locations[slot].position);
-}
-
 static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_view& view, cell_slot slot,
     const resident_seed& seed, gpu_cell_id id)
 {
@@ -35,8 +26,8 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     cell.id = id;
     view.volumes[slot] = seed.volume;
     view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
-    if (view.plate) view.plate[slot] = plate_attachment::seed(view.plate_types[cell.type]);
-    if (view.extrusion) view.extrusion[slot] = {};
+    view.plate.seed(slot, view.environment.types, cell.type);
+    view.extrusion.seed(slot);
     view.lineage.seed(slot, id);
     resident_seed_columns(view, slot, seed);
     if (view.attacks)
@@ -78,7 +69,7 @@ static void resident_load_cells(std::size_t work_items, resident_view view, cons
             auto& location = view.locations[slot];
             location.mechanics_voxel = motion_voxel(mechanics_grid, location.position);
         }
-        seed_footprint(view, slot);
+        view.footprints.place(slot, cell, view.plate, view.environment, view.frame, view.locations[slot].position);
     });
 }
 
@@ -112,22 +103,22 @@ static void resident_generate_cells(const ExecutionSpace& space, std::size_t wor
                 cell_random(view.seed, 0, slot, 15, axis);
 #endif
         }
-        if (view.well.grid)
+        if (view.environment.well.grid)
         {
-            const auto& grid = *view.well.grid;
+            const auto& grid = *view.environment.well.grid;
             const auto bin = static_cast<unsigned int>(cell_random_bits(view.seed, 0, slot, 15, 5) >> 32);
-            const auto site = view.well.sites[(static_cast<std::uint64_t>(bin) * grid.wet_columns) >> 32];
+            const auto site = view.environment.well.sites[(static_cast<std::uint64_t>(bin) * grid.wet_columns) >> 32];
             const auto x = grid.xmin + (site % grid.nx) * grid.dx;
             const auto y = grid.ymin + (site / grid.nx) * grid.dy;
             location.position[0] = coordinate(x + grid.dx * cell_random(view.seed, 0, slot, 15, 0) - view.frame.origin[0]);
             location.position[1] = coordinate(y + grid.dy * cell_random(view.seed, 0, slot, 15, 1) - view.frame.origin[1]);
-            if (view.well.wet_column(view.frame.world(location.position[0], 0), view.frame.world(location.position[1], 1)) < 0)
+            if (view.environment.well.wet_column(view.frame.world(location.position[0], 0), view.frame.world(location.position[1], 1)) < 0)
             {
                 location.position[0] = coordinate(x + 0.5 * grid.dx - view.frame.origin[0]);
                 location.position[1] = coordinate(y + 0.5 * grid.dy - view.frame.origin[1]);
             }
         }
-        seed_footprint(view, slot);
+        view.footprints.place(slot, cell, view.plate, view.environment, view.frame, view.locations[slot].position);
         if (view.orientation)
             random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
                                   cell_random(view.seed, 0, slot, 15, 4), is_planar(bounds.dimension), view.orientation[slot].axes);
@@ -245,24 +236,18 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                     view.cytoplasmic_target[slot] *= entry.value;
                 chemistry.seed(slot, cell.type, cell.phase, cell.total_volume, view.seed, cell.id, view.volumes[slot].nuclear);
             }
-            real area = 0;
-            real traction = -1;
+            plate_seed measured;
             for (auto j = i; j < end; ++j)
             {
                 const auto& value = values[j];
                 if (value.quantity == measured_quantity::secretion)
                     view.rates.set_secretion(slot, value.index, value.value);
-                if (value.quantity == measured_quantity::plate_area) area = value.value;
-                if (value.quantity == measured_quantity::plate_traction) traction = value.value;
                 if (value.quantity == measured_quantity::elapsed) cell.elapsed = value.value;
-                if (value.quantity == measured_quantity::plate_gap) view.plate[slot].gap_um = value.value;
-                if (value.quantity == measured_quantity::plate_attached) view.plate[slot].attached = value.value != 0;
+                measured.assign(value);
             }
-            if (view.footprints)
-            {
-                seed_footprint(view, slot, area);
-                if (traction >= 0) view.footprints[slot].traction = traction;
-            }
+            view.plate.measure(slot, measured.gap, measured.attached);
+            view.footprints.measure(slot, cell, view.plate, view.environment, view.frame,
+                                    view.locations[slot].position, measured.area, measured.traction);
             if (!chemistry.profiles)
                 return;
             chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,
@@ -381,7 +366,7 @@ static void seed_insertions(const ExecutionSpace& space, std::size_t work_items,
         auto& location = view.locations[slot];
         for (int axis = 0; axis < 3; ++axis)
             location.position[axis] = inserted.position[axis];
-        seed_footprint(view, slot);
+        view.footprints.place(slot, cell, view.plate, view.environment, view.frame, view.locations[slot].position);
         resident_rebin(view, location, cell, grids);
         if (view.orientation)
             random_unit_direction(cell_random(view.seed, 0, cell.id, 15, 3),
@@ -436,7 +421,7 @@ std::uint64_t insert_resident_cells(gpu_resident_cells& p, std::span<const sched
         offset += rows;
     }
     apply_measurements(p.view, first, measurements);
-    if (p.view.plate && p.field.column.layered() && std::any_of(measurements.begin(), measurements.end(),
+    if (p.view.plate.enabled() && p.field.column.layered() && std::any_of(measurements.begin(), measurements.end(),
         [](const auto& m) { return m.quantity == measured_quantity::plate_gap && m.value > 0; }))
         p.sample_clearance = true;
     if (p.view.members)

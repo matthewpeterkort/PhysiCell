@@ -18,8 +18,8 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     }
     view.chemistry.persistent.chromatin.change_type(slot, view.chemistry.profiles, cell.type, index);
     cell.type = index;
-    if (view.extrusion) view.extrusion[slot].change_type(view.plate_types[index].extrusion);
-    view.adjust_footprint(slot);
+    view.extrusion.change_type(slot, view.environment.types, index);
+    view.footprints.adjust(slot, cell, view.environment.types, view.plate.attached(slot));
     view.metabolism.clear(slot);
     view.atp_rates.change_type(slot);
     view.biosynthesis.change_type(slot);

@@ -137,24 +137,10 @@ class Checkpoint_Columns
         column(state, rows);
     }
 
-    void plate(plate_attachment* state, cell_slot rows)
+    template<class T>
+    void tagged_column(std::uint32_t tag, const char* description, T* state, cell_slot rows)
     {
-        if (!state) return;
-        archive.expect<std::uint32_t>(0x504c5401, "plate attachment format");
-        column(state, rows);
-    }
-
-    void extrusion(live_extrusion* state, cell_slot rows)
-    {
-        if (!state) return;
-        archive.expect<std::uint32_t>(0x45585401, "live extrusion format");
-        column(state, rows);
-    }
-
-    void spreading(cell_footprint* state, cell_slot rows)
-    {
-        if (!state) return;
-        archive.expect<std::uint32_t>(0x41524501, "cell footprint format");
+        archive.expect(tag, description);
         column(state, rows);
     }
 
@@ -370,9 +356,9 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
         stream.column(v.internalized_substrates, static_cast<std::size_t>(count) * v.substrates_count);
     v.intracellular.checkpoint(stream, count);
     stream.chemistry(v.chemistry, count);
-    stream.plate(v.plate, count);
-    stream.extrusion(v.extrusion, count);
-    stream.spreading(v.footprints, count);
+    v.plate.checkpoint(stream, count);
+    v.extrusion.checkpoint(stream, count);
+    v.footprints.checkpoint(stream, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     if (v.metabolism.width)
@@ -520,7 +506,7 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
         if (archive.loading()) p.field.liquid.restore(cursor, amount);
         p.field.column.checkpoint(stream, archive);
         p.field.chemistry.checkpoint(stream, archive);
-        if (p.field.column.layered() && p.view.plate)
+        if (p.field.column.layered() && p.view.plate.enabled())
         {
             auto sample = static_cast<std::uint8_t>(p.sample_clearance);
             archive.value(sample);

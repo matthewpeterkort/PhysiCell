@@ -76,7 +76,7 @@ struct local_environment
     volume_column volumes;
     atp_fluxes atp;
     metabolic_fluxes fluxes;
-    const cell_footprint* footprints;
+    resident_footprints footprints;
 
     KOKKOS_FUNCTION reaction_inputs sample(cell_slot slot, unsigned int phase, real volume) const
     {
@@ -134,7 +134,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         }
         if (lineage.ancestry)
             inputs.generation = lineage.ancestry[slot].generation;
-        inputs.traction = environment.footprints ? environment.footprints[slot].traction : 0;
+        inputs.traction = environment.footprints.traction(slot);
         inputs.membrane_contacts = chemistry.membrane_contacts ? chemistry.membrane_contacts[slot] : 0;
         inputs.quiescent = chemistry.checkpoints && chemistry.checkpoints[slot].quiescent;
         auto* residual = chemistry.roundoff && !profile.forks.enabled() &&
