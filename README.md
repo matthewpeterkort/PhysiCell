@@ -1,79 +1,75 @@
 # PhysiCell GPU
 
+Simulate how cells move, divide and interact with their environment.
+
+**[Quick start](#quick-start) · [Python models](docs/user-guide.md#build-a-model-in-python) · [Python & YAML](docs/python-and-yaml-example.md) · [User guide](docs/user-guide.md) · [YAML reference](docs/settings-reference.md) · [Documentation](#documentation) · [Contributing](docs/CONTRIBUTING.md)**
+
 [![CI](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 
-PhysiCell GPU simulates how individual cells move, divide and interact with each other and their environment. Describe an experiment in YAML, run it from Python and read the results as NumPy arrays. The prebuilt backend wheels include the GPU-accelerated C++ engine, so you can run experiments without a compiler.
+Define an experiment in Python or YAML, run it on a GPU and explore the results as NumPy arrays.
 
-## Install the Python wheels
+- Model cell behavior, chemical gradients and timed changes to the population.
+- Run on NVIDIA or experimental Intel GPUs with prebuilt wheels.
+- Validate inputs and analyze saved snapshots on a machine without a GPU.
 
-For simulations, use CPython 3.10 or newer on Linux x86-64 with glibc 2.39 or newer. Sign in to GitHub, open a successful [Python wheels run on main](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/wheels.yml?query=branch%3Amain) and download **physicell** plus one backend from the same run.
+## Quick start
 
-| GPU | Backend artifact | System requirements |
-| --- | --- | --- |
-| NVIDIA | `physicell-cuda-linux-x86_64` | Driver compatible with CUDA 13.0.2 |
-| Intel (experimental) | `physicell-xpu-linux-x86_64` | Intel GPU driver and Level Zero |
+[Install the wheels](docs/user-guide.md#install) for your GPU, then choose either example.
 
-The [workflow](.github/workflows/wheels.yml) uploads GitHub Actions artifacts and does not publish to PyPI. Extract the `.whl` files into an empty `wheels/` directory in your working folder. For model editing and analysis without a GPU, use just the base wheel.
+<!-- markdownlint-configure-file { "MD033": { "allowed_elements": ["details", "summary"] } } -->
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install wheels/*.whl
-```
+<details>
+<summary>Build and run a five-cell model entirely in Python</summary>
 
-## Run a two-cell experiment
-
-The [examples directory](examples) includes standalone, single-file experiments. Save the raw [cell collision YAML](examples/cell_collision/model.yaml) as `collision.yaml` in your working folder. It contains both starting positions, the movement rules and the save interval. From a repository checkout, you can copy it with `cp examples/cell_collision/model.yaml collision.yaml`.
-
-Save this as `run.py` next to the YAML file.
+Paste this into a notebook or script. The [Python walkthrough](docs/user-guide.md#build-a-model-in-python) shows how to change the starting population.
 
 ```python
-import sys
+import physicell_api as api
+from physicell import Model
+
+nutrient = api.Substrate(
+    name="nutrient", units="dimensionless", initialCondition=1,
+    physicalParameterSet=api.Physical(diffusionCoefficient=0, decayRate=0),
+)
+config = api.Model(
+    domain=api.Domain(xMin=-100, xMax=100, yMin=-100, yMax=100,
+                      zMin=-100, zMax=100, dx=20, dy=20, dz=20, use2D=True),
+    overall=api.Overall(maxTime=0.1, dtDiffusion=0.01, dtMechanics=0.1,
+                        dtPhenotype=6, timeUnits="min", spaceUnits="micron"),
+    microenvironmentSetup=api.Microenvironment(substrates=[nutrient]),
+    cellDefinitions=[api.CellDefinition(name="default", id=0, phenotype=api.Phenotype())],
+    userParameters=[api.UserParameterEntry(
+        key="number_of_cells", value=api.UserParameter(type="int", value="5")
+    )],
+    options=api.Options(randomSeed="42"),
+)
+model = Model.from_object(config)
+result = model.simulate(output_dir="output/five-cells", snapshots=True)
+print(result.final_snapshot.cell_column("position"))
+```
+
+</details>
+
+**Run a standalone YAML model.** Save the raw [two-cell model](examples/cell_collision/model.yaml) as `collision.yaml` and start Python in the same directory.
+
+```python
 from physicell import Model
 
 model = Model.from_yaml("collision.yaml")
-model.validate()
-result = model.simulate(output_dir=sys.argv[1], snapshots=True)
-print(result.simulation_time, result.time_units, result.cell_count, "cells")
+result = model.simulate(output_dir="output/baseline", snapshots=True)
+print(result.final_snapshot.cell_column("position"))  # One (x, y, z) row per cell in µm
 ```
 
-```sh
-.venv/bin/python run.py output/baseline
-```
+Follow the [two-cell walkthrough](docs/user-guide.md#run-a-two-cell-experiment) to compare positions after 60 and 120 minutes.
 
-The two cells start 16 µm apart. The model saves their positions every four simulated minutes. With just the base wheel, you can check the structure of the file before moving it to a GPU machine.
+## Documentation
 
-```sh
-.venv/bin/python -c 'from physicell import Model; Model.from_yaml("collision.yaml").validate()'
-```
-
-## Change the duration and compare positions
-
-In `collision.yaml`, change `max_time: 120` under `overall` to `max_time: 60`. Keep the seed and save interval unchanged. Give each run a fresh output directory.
-
-```sh
-.venv/bin/python run.py output/short
-```
-
-Read the final XYZ coordinates in micrometers from both runs. You can do this later on a computer without a GPU. Copy the whole run directory so the JSON manifest stays with its binary data.
-
-```sh
-.venv/bin/python - <<'PY'
-from physicell import Snapshot
-
-for run in ("baseline", "short"):
-    frame = Snapshot(f"output/{run}/final.json")
-    print(run, frame.simulation_time, frame.time_units)
-    print(frame.cell_column("position"))
-PY
-```
-
-Check the recorded time because the engine can start a step at the requested time limit. Each position row represents one cell. For models where cells divide or disappear, use `frame.cell_column("ID")` to follow cells across frames. See [reading cells and fields](docs/user-guide.md#read-saved-cells-and-fields) for time series, substrate concentrations and large snapshots.
-
-## Further reading
-
-- [User guide](docs/user-guide.md) · [YAML settings](docs/settings-reference.md) · [Run on OHSU ARC](docs/arc.md)
-- [Supported subset of PhysiCell 1.14.2](docs/user-guide.md#model-support) · [Validation](docs/validation.md) · [Historical performance measurements](docs/performance-comparison.md)
-- [Source builds](docs/user-guide.md#build-and-choose-a-precision) · [Engine architecture](docs/engine-architecture.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md)
-
-For research use, see the [software citation and original PhysiCell paper](CITATION.cff) and the [Kokkos citation guide](https://kokkos.org/citing-kokkos/).
+| Topic | Resources |
+| --- | --- |
+| **For analysts** | [Python interface](docs/user-guide.md#python-interface) · [Model support](docs/user-guide.md#model-support) · [Cells and fields](docs/user-guide.md#read-saved-cells-and-fields) · [OHSU ARC](docs/arc.md) |
+| **Full model** | [Tumor–immune model in Python and YAML](docs/python-and-yaml-example.md) · [Python source](docs/tumor-immune/model.py) · [Standalone YAML](docs/tumor-immune/model.yaml) |
+| **Examples** | [All examples](examples) · [Cell collision](examples/cell_collision/model.yaml) · [Immune heterogeneity](examples/immune_heterogeneity/README.md) · [Glioblastoma](examples/glioblastoma/README.md) |
+| **Benchmarks and tests** | [Validation](docs/validation.md) · [Historical benchmarks](docs/performance-comparison.md) |
+| **Development** | [Source builds](docs/user-guide.md#build-and-choose-a-precision) · [Engine architecture](docs/engine-architecture.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md) |
+| **Citations** | [Software and original paper](CITATION.cff) · [Kokkos citation guide](https://kokkos.org/citing-kokkos/) |

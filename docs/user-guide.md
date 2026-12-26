@@ -1,18 +1,28 @@
 # User guide
 
-Start with the [two-cell experiment](../README.md#run-a-two-cell-experiment) to run a standalone YAML file. Use the same Python interface for NVIDIA CUDA and experimental Intel XPU. The [source build instructions](#build-and-choose-a-precision) cover the standalone CLI and custom precision.
+After [installation](#install), [build a model in Python](#build-a-model-in-python) or [run a standalone YAML file](#run-a-two-cell-experiment). NVIDIA CUDA and experimental Intel XPU use the same Python interface. The [source build instructions](#build-and-choose-a-precision) cover the standalone CLI and custom precision.
 
 ## Install
 
-Follow the [wheel installation steps](../README.md#install-the-python-wheels) for Python 3.10 or newer. The base package includes the generated configuration classes and depends on NumPy, FlatBuffers and PyYAML. It supports editing models, checking their structure and reading saved results on machines without a GPU.
+For simulations, use CPython 3.10 or newer on Linux x86-64 with glibc 2.39 or newer. Sign in to GitHub, open a successful [Python wheels run on main](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/wheels.yml?query=branch%3Amain) and download **physicell** plus one backend from the same run.
 
-For simulation, install a matching Linux backend wheel alongside the base wheel. The extras in [the package metadata](../pyproject.toml) name these dependencies. The [CI workflow](../.github/workflows/wheels.yml) distributes them as separate downloads.
+| GPU | Backend artifact | System requirements |
+| --- | --- | --- |
+| NVIDIA | `physicell-cuda-linux-x86_64` | Driver compatible with CUDA 13.0.2 |
+| Intel (experimental) | `physicell-xpu-linux-x86_64` | Intel GPU driver and Level Zero |
 
-| Distribution | Purpose |
-| --- | --- |
-| `physicell` | Python interface for both backends |
-| `physicell-cuda` | NVIDIA simulation, selected by the `cuda` extra |
-| `physicell-xpu` | Intel simulation and SYCL runtime, selected by the `xpu` extra |
+The [workflow](../.github/workflows/wheels.yml) uploads GitHub Actions artifacts and does not publish to PyPI. Extract the `.whl` files into an empty `wheels/` directory in your working folder. For model editing, validation and analysis without a GPU, install only the base wheel.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install wheels/*.whl
+```
+
+Select the virtual environment in your editor or start Python with `.venv/bin/python`. The base package includes the generated configuration classes and depends on NumPy, FlatBuffers and PyYAML.
+
+### Install from a checkout
+
+The `cuda` and `xpu` extras in [the package metadata](../pyproject.toml) select `physicell-cuda` and `physicell-xpu`, respectively. The Intel package includes the SYCL runtime.
 
 For an editable analysis install from a checkout, run the following from the repository root.
 
@@ -22,7 +32,111 @@ python3 -m venv .venv
 .venv/bin/python -c 'from physicell import Snapshot'
 ```
 
-In the Python examples below, select the virtual environment in your editor or start Python with `.venv/bin/python` from the repository root.
+## Build a model in Python
+
+The base wheel includes the generated FlatBuffers configuration classes in `physicell_api`. Use them to describe a 200 × 200 µm plane with five cells and a uniform nutrient field. The grid spacing is 20 µm and all times are in minutes. This example needs no input files.
+
+```python
+import physicell_api as api
+from physicell import Model
+
+nutrient = api.Substrate(
+    name="nutrient", units="dimensionless", initialCondition=1,
+    physicalParameterSet=api.Physical(diffusionCoefficient=0, decayRate=0),
+)
+config = api.Model(
+    domain=api.Domain(xMin=-100, xMax=100, yMin=-100, yMax=100,
+                      zMin=-100, zMax=100, dx=20, dy=20, dz=20, use2D=True),
+    overall=api.Overall(maxTime=0.1, dtDiffusion=0.01, dtMechanics=0.1,
+                        dtPhenotype=6, timeUnits="min", spaceUnits="micron"),
+    microenvironmentSetup=api.Microenvironment(substrates=[nutrient]),
+    cellDefinitions=[api.CellDefinition(name="default", id=0, phenotype=api.Phenotype())],
+    userParameters=[api.UserParameterEntry(
+        key="number_of_cells", value=api.UserParameter(type="int", value="5")
+    )],
+    options=api.Options(randomSeed="42"),
+)
+model = Model.from_object(config)
+model.validate()
+```
+
+`api.Model` holds the configuration. `Model.from_object()` checks its structure and gives you the Python interface for running it. You can stop here with the base wheel. With a backend installed, call `model.validate_native()` to check the engine inputs even without a visible GPU.
+
+On a GPU, run the model for 0.1 simulated minutes and inspect the final coordinates.
+
+```python
+result = model.simulate(output_dir="output/five-cells", snapshots=True)
+print(result.final_snapshot.cell_column("position"))
+```
+
+### Change the starting population
+
+The generated classes use camelCase fields such as `maxTime`. User parameters store their values as text alongside a type, so the integer count above is written as `"5"`. To try ten cells with the same seed, edit the live configuration and run again in a fresh directory.
+
+```python
+settings = model.to_object()
+count = next(p.value for p in settings.userParameters if p.key == "number_of_cells")
+count.value = "10"
+second = model.simulate(output_dir="output/ten-cells", snapshots=True)
+print(second.cell_count, second.final_snapshot.cell_column("position").shape)
+```
+
+Each row gives one cell's x, y and z coordinates in µm. In this 2D domain, z stays zero. See [editing model inputs](#edit-model-inputs-in-python) for the equivalent mapping interface and [reading snapshots](#read-saved-cells-and-fields) for time series.
+
+For a larger experiment, [compare a complete tumor–immune model in Python and YAML](python-and-yaml-example.md). It defines seven cell types, places 2,800 cells on a lattice and schedules two later insertions.
+
+## Run a two-cell experiment
+
+After [installing the wheels](#install), save the raw [cell collision YAML](../examples/cell_collision/model.yaml) as `collision.yaml` in your working folder. It contains both starting positions, the movement rules and the save interval. From a repository checkout, you can copy it with `cp examples/cell_collision/model.yaml collision.yaml`.
+
+With just the base wheel, you can check the structure of the file before moving it to a GPU machine.
+
+```sh
+.venv/bin/python -c 'from physicell import Model; Model.from_yaml("collision.yaml").validate()'
+```
+
+Save this as `run.py` next to the YAML file so you can choose a different output directory for each run.
+
+```python
+import sys
+from physicell import Model
+
+model = Model.from_yaml("collision.yaml")
+model.validate()
+result = model.simulate(output_dir=sys.argv[1], snapshots=True)
+print(result.simulation_time, result.time_units, result.cell_count, "cells")
+```
+
+Run the baseline on a GPU. If you already ran the YAML example in the [README quick start](../README.md#quick-start), keep that baseline and skip this command.
+
+```sh
+.venv/bin/python run.py output/baseline
+```
+
+The two cells start 16 µm apart. The model saves their positions every four simulated minutes.
+
+### Change the duration and compare positions
+
+In `collision.yaml`, change `max_time: 120` under `overall` to `max_time: 60`. Keep the seed and save interval unchanged. Give each run a fresh output directory.
+
+```sh
+.venv/bin/python run.py output/short
+```
+
+Read the final XYZ coordinates in micrometers from both runs. You can do this later on a computer without a GPU. Copy the whole run directory so the JSON manifest stays with its binary data.
+
+```sh
+.venv/bin/python - <<'PY'
+from physicell import Snapshot
+
+for run in ("baseline", "short"):
+    frame = Snapshot(f"output/{run}/final.json")
+    print(run, frame.simulation_time, frame.time_units)
+    print(frame.cell_column("position"))
+PY
+```
+
+Check the recorded time because the engine can start a step at the requested time limit. Each position row represents one cell. For models where cells divide or disappear, use `frame.cell_column("ID")` to follow cells across frames. See [reading cells and fields](#read-saved-cells-and-fields) for time series, substrate concentrations and large snapshots.
 
 ## Choose GPUs and reserve space
 
@@ -171,7 +285,7 @@ The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.0
 
 YAML scalars in `model.settings` can retain their original spelling as strings, including `"false"` and `"0"`. For arithmetic and boolean tests, read the typed attributes on `model.to_object()`. Both views edit the same records.
 
-To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../tools/packaging/check_gpu_wheel.py) constructs a complete five-cell model. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
+To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. See [Build a model in Python](#build-a-model-in-python) for a complete example. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
 
 For a positions file, set `model.settings["initial_conditions"] = {"cell_positions": {"enabled": True, "type": "csv", "filename": "cells.csv"}}`. For inline plates, supply `cells` and optional `defaults` in place of `type` and `filename`. A model constructed in Python defaults to the current directory for relative inputs.
 
