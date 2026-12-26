@@ -74,7 +74,7 @@ struct hybrid_membrane_solver
     PC_HOST_DEVICE bool valid_cell(cell_slot slot) const
     {
         const auto& cell = cells[slot];
-        if (cell.death >= 0 || !(cell.total_volume > 0))
+        if (cell.death >= 0 || !(cell.volume.total_volume > 0))
             return false;
         const auto& membrane = pools.membrane(cell.type, substrate);
         const auto memory = hypoxia.value(slot);
@@ -95,7 +95,7 @@ struct hybrid_membrane_solver
         const auto& membrane = pools.membrane(cell.type, substrate);
         if (membrane.exchanges())
         {
-            if (!same_bits(cell.total_volume, other.total_volume))
+            if (!same_bits(cell.volume.total_volume, other.volume.total_volume))
                 return false;
             if (!same_bits(pools.available(slot, substrate), pools.available(representative, substrate)))
                 return false;
@@ -156,7 +156,7 @@ struct hybrid_membrane_solver
     PC_HOST_DEVICE bool evaluate_cell(cell_slot slot, real guess, membrane_flux_eval& ev) const
     {
         const auto& cell = cells[slot];
-        if (cell.death >= 0 || !(cell.total_volume > 0))
+        if (cell.death >= 0 || !(cell.volume.total_volume > 0))
             return false;
         const auto& k = kinetics[cell.type];
         const auto memory = hypoxia.value(slot);
@@ -168,18 +168,18 @@ struct hybrid_membrane_solver
         if (membrane.carrier_count > 0)
         {
             auto competitor = [&](unsigned int field) { return voxel_fields[voxel_stride * field]; };
-            ev = primitives::multi_carrier_exchange_step(pools.available(slot, substrate), cell.total_volume,
+            ev = primitives::multi_carrier_exchange_step(pools.available(slot, substrate), cell.volume.total_volume,
                 membrane, pools.carriers + membrane.carrier_first, dt, guess, competitor);
         }
         else if (membrane.capacity > 0)
         {
             const real competitor = membrane.competitor_half > 0 ?
                 voxel_fields[voxel_stride * membrane.competitor] : real(0);
-            ev = carrier_exchange_step(pools.available(slot, substrate), cell.total_volume, membrane,
+            ev = carrier_exchange_step(pools.available(slot, substrate), cell.volume.total_volume, membrane,
                                        dt, guess, competitor);
         }
         else if (membrane.exchanges())
-            ev = membrane_exchange_step(pools.available(slot, substrate), cell.total_volume, membrane.inward,
+            ev = membrane_exchange_step(pools.available(slot, substrate), cell.volume.total_volume, membrane.inward,
                                         membrane.outward, vmax, k.half_saturation, dt, guess);
         else
             ev = direct_uptake_step(vmax, k.half_saturation, guess);
@@ -193,7 +193,7 @@ struct hybrid_membrane_solver
         {
             const auto slot = slots[row];
             const auto& cell = cells[slot];
-            if (cell.death >= 0 || !(cell.total_volume > 0))
+            if (cell.death >= 0 || !(cell.volume.total_volume > 0))
                 continue;
             const auto& membrane = pools.membrane(cell.type, substrate);
             if (membrane.exchanges())
@@ -294,7 +294,7 @@ struct hybrid_membrane_solver
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
             if (membrane.exchanges())
-                pools.commit_exchange(slot, substrate, cell.total_volume, ev.x, ev.flux - ev.consumed, dt);
+                pools.commit_exchange(slot, substrate, cell.volume.total_volume, ev.x, ev.flux - ev.consumed, dt);
             fluxes.at(slot, column) = ev.flux;
             fluxes.at(slot, paired) = ev.consumed;
             if (internalized)
@@ -340,7 +340,7 @@ struct hybrid_membrane_solver
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
             if (membrane.exchanges())
-                pools.commit_exchange(slot, substrate, cell.total_volume,
+                pools.commit_exchange(slot, substrate, cell.volume.total_volume,
                                       workspace.shared_x[representative_row], flux - consumed, dt);
             if (internalized)
                 internalized[static_cast<std::size_t>(slot) * substrates_count + substrate] +=

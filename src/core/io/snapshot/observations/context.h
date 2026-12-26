@@ -4,6 +4,7 @@
 #include "io/snapshot/snapshot_format.h"
 #include "simulation/cell/model/custom.h"
 #include "simulation/population/snapshot.h"
+#include "simulation/mechanics/contact/axial_extent.h"
 
 #include <limits>
 #include <stdexcept>
@@ -50,6 +51,7 @@ struct Snapshot_Schema
     std::span<const std::string> fields;
     Snapshot_Format format;
     const Flux_Projection& flux;
+    unsigned int type_count{};
     bool imported = snapshot.imports_share_type_defaults();
     bool projected = imported || !snapshot.profile_indices.empty();
     Custom_Layout layout{custom, snapshot};
@@ -76,6 +78,19 @@ struct Snapshot_Row
     std::size_t record;
     const Custom_Cell_Data& defaults;
     const Phenotype* phenotype{};
+    bool initial{};
+    std::span<const BioFVM::resident_type> types{};
+
+    BioFVM::axial_extent axial = geometry();
+
+    BioFVM::axial_extent geometry() const
+    {
+        const auto& frame = schema.snapshot;
+        if (!frame.plate.vertical) return {};
+        const auto& cell = frame.cell(record);
+        return BioFVM::axial_extent::from_plate(frame.plate.rows[record].gap_um, cell.phenotype.total,
+            cell.volume.radius, frame.footprints.tracked ? frame.footprints.rows[record].area : BioFVM::real(0));
+    }
 
     double resolve(BioFVM::resident_behavior behavior, unsigned int target, double rate) const
     {

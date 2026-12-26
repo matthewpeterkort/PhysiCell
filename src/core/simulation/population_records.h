@@ -89,19 +89,32 @@ struct resident_cell_attributes
     bool attack_stop_pending : 1;
 };
 
+struct adhesion_parameters
+{
+    unsigned int affinity_profile, attachment_limit;
+    PC_HOST_DEVICE unsigned int limit() const { return attachment_limit; }
+};
+
+struct volume_capture
+{
+    real radius, rupture_volume, cytoplasmic_target;
+    unsigned int geometry_type, nuclei;
+};
+
+struct kinematics_capture
+{
+    real previous_velocity[3], motility[3], speed, bias_direction[3], orientation[3], pressure;
+};
+
 struct resident_cell : resident_cell_attributes
 {
-    real radius;
+    volume_capture volume;
     gpu_phenotype_input phenotype;
-    real previous_velocity[3], motility[3], elapsed, rupture_volume;
-    unsigned int geometry_type, nuclei;
-    real cytoplasmic_target, speed;
-    real bias_direction[3];
-    real orientation[3];
-    real pressure;
+    kinematics_capture kinematics;
+    real elapsed;
     real death_rates[resident_death_models];
-    unsigned int substrate_profile, affinity_profile;
-    unsigned int attachment_limit;
+    unsigned int substrate_profile;
+    adhesion_parameters adhesion;
 };
 
 struct resident_direction

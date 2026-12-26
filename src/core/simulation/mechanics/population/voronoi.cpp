@@ -6,6 +6,20 @@
 
 namespace BioFVM
 {
+struct sheet_step
+{
+    const resident_view& cells;
+    const resident_bin_index& bins;
+    const gpu_motion_grid& grid;
+    resident_velocity* velocities;
+    const real* density;
+    unsigned nx, ny, nz, nv;
+    gpu_gradient_spacing spacing;
+    std::size_t count;
+    std::uint64_t epoch;
+    real dt;
+};
+
 namespace
 {
 struct sheet_neighborhood
@@ -16,15 +30,15 @@ struct sheet_neighborhood
     const cell_slot* slots;
     const gpu_cell_location* locations;
     const resident_cell_state* cells;
-    const plate_attachment* plate;
+    resident_plate_attachment plate;
     real reach;
 
     KOKKOS_FUNCTION bool included(cell_slot i) const
     {
-        return !cells[i].outside && (!plate || plate[i].attached);
+        return !cells[i].outside && plate.attached(i);
     }
 
-    KOKKOS_FUNCTION real volume(cell_slot i) const { return cells[i].total_volume; }
+    KOKKOS_FUNCTION real volume(cell_slot i) const { return cells[i].volume.total_volume; }
 
     template<class Visit>
     KOKKOS_FUNCTION bool each(cell_slot i, Visit visit) const
@@ -54,24 +68,23 @@ struct sheet_neighborhood
     }
 };
 
-void resolve_normal_drag(gpu_resident_cells& p, const sheet_neighborhood& sheet, real dt)
+void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet,
+                         voronoi::dissipation_system& system, const voronoi::shape* shapes, voronoi::parameters law)
 {
-    auto& system = p.sheet_dissipation;
     auto* nodes = system.nodes();
     auto* links = system.links();
     const auto capacity = system.link_capacity();
-    const auto view = p.view;
-    const auto law = p.sheet;
     const auto scale = double(law.normal_drag_pN_min_per_um) / law.drag_pN_min_per_um;
-    const auto* shapes = p.sheet_shapes.data();
     const bool prepared = law.prepares_drive();
-    const auto count = static_cast<std::size_t>(p.work_rows);
+    const auto view = step.cells;
+    const auto count = step.count;
     const auto range = RowRange(ExecutionSpace{}, 0, count);
-    const auto* density = p.field.concentrations.data();
-    const auto nx = p.field.p.nx, ny = p.field.p.ny, nz = p.field.p.nz, nv = p.field.p.nv;
-    const auto spacing = p.spacing;
-    const auto epoch = p.mechanics_epoch;
-    auto* velocities = p.velocities.data();
+    const auto* density = step.density;
+    const auto nx = step.nx, ny = step.ny, nz = step.nz, nv = step.nv;
+    const auto spacing = step.spacing;
+    const auto epoch = step.epoch;
+    const auto dt = step.dt;
+    auto* velocities = step.velocities;
     Kokkos::parallel_for("normal_drag_rows", range, KOKKOS_LAMBDA(std::size_t i) {
         auto& row = nodes[i];
         row.begin = row.end = 0;
@@ -84,7 +97,7 @@ void resolve_normal_drag(gpu_resident_cells& p, const sheet_neighborhood& sheet,
         {
             prepare_spatial_drive(view, cell_slot(i), velocities, density, nx, ny, nz, nv,
                                   spacing, dt, epoch, law.alignment_per_min);
-            const auto active = view.motility_or_zero(cell_slot(i));
+            const auto active = view.kinematics.motility(cell_slot(i));
             row.drive.x += active.axes[0];
             row.drive.y += active.axes[1];
         }
@@ -138,21 +151,30 @@ void resolve_normal_drag(gpu_resident_cells& p, const sheet_neighborhood& sheet,
 
 void add_sheet_forces(gpu_resident_cells& p, real dt)
 {
-    const auto law = p.sheet;
-    const auto& bins = p.mechanics_index;
-    const sheet_neighborhood sheet{p.motion.mechanics_grid, bins.occupied(), bins.ranges, bins.sorted_slots,
-                                   p.view.locations, p.view.cells, p.view.plate, 2 * law.radius_um};
-    const auto rows = RowRange(ExecutionSpace{}, 0, p.work_rows);
-    auto* control = p.view.control;
-    auto* shapes = p.sheet_shapes.data();
-    auto* velocities = p.velocities.data();
-    const auto* basal = p.view.footprints;
+    const auto& field = p.field;
+    p.sheet.apply({p.view, p.mechanics_index, p.motion.mechanics_grid, p.kinematics.velocities.data(),
+                   field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv,
+                   p.spacing, static_cast<std::size_t>(p.work_rows), p.mechanics_epoch, dt});
+}
+
+void sheet_workspace::apply(const sheet_step& step)
+{
+    const auto law = this->law;
+    const auto& bins = step.bins;
+    const auto view = step.cells;
+    const sheet_neighborhood sheet{step.grid, bins.occupied(), bins.ranges, bins.sorted_slots,
+                                   view.locations, view.cells, view.plate, 2 * law.radius_um};
+    const auto rows = RowRange(ExecutionSpace{}, 0, step.count);
+    auto* control = view.control;
+    auto* shapes = geometry.data();
+    auto* velocities = step.velocities;
+    const auto basal = view.footprints;
     const bool prepare = law.prepares_drive();
-    const auto view = p.view;
-    const auto* density = p.field.concentrations.data();
-    const auto nx = p.field.p.nx, ny = p.field.p.ny, nz = p.field.p.nz, nv = p.field.p.nv;
-    const auto spacing = p.spacing;
-    const auto epoch = p.mechanics_epoch;
+    const auto* density = step.density;
+    const auto nx = step.nx, ny = step.ny, nz = step.nz, nv = step.nv;
+    const auto spacing = step.spacing;
+    const auto epoch = step.epoch;
+    const auto dt = step.dt;
     Kokkos::parallel_for("sheet_shapes", rows, KOKKOS_LAMBDA(std::size_t i) {
         if (i >= control->count || !sheet.included(i)) return;
         const auto cell = voronoi::measure(sheet, cell_slot(i), law.radius_um);
@@ -162,7 +184,7 @@ void add_sheet_forces(gpu_resident_cells& p, real dt)
     });
     Kokkos::parallel_for("sheet_forces", rows, KOKKOS_LAMBDA(std::size_t i) {
         if (i >= control->count || !sheet.included(i) || !sheet.cells[i].movable) return;
-        const auto load = basal && sheet.cells[i].death < 0 ? basal[i].traction : real(0);
+        const auto load = sheet.cells[i].death < 0 ? basal.traction(i) : real(0);
         const auto budget = voronoi::basal_force_budget::recruit(shapes[i], load, law);
         const auto force = voronoi::elastic_force(sheet, cell_slot(i), shapes, law) +
                            voronoi::edge_propulsion(shapes[i], budget.recruited_pN, law);
@@ -173,7 +195,7 @@ void add_sheet_forces(gpu_resident_cells& p, real dt)
         {
             prepare_spatial_drive(view, cell_slot(i), velocities, density, nx, ny, nz, nv,
                                   spacing, dt, epoch, law.alignment_per_min);
-            const auto preferred = view.motility_or_zero(cell_slot(i));
+            const auto preferred = view.kinematics.motility(cell_slot(i));
             if (law.basal_fibers.half_area_um2 > 0)
             {
                 const auto active = budget.allocate({preferred.axes[0], preferred.axes[1]}, law);
@@ -196,6 +218,6 @@ void add_sheet_forces(gpu_resident_cells& p, real dt)
             resident_set_bits(&control->exhausted, invalid_sheet_geometry, false);
     });
     if (law.normal_drag_pN_min_per_um > 0)
-        resolve_normal_drag(p, sheet, dt);
+        resolve_normal_drag(step, sheet, dissipation, shapes, law);
 }
 } // namespace BioFVM

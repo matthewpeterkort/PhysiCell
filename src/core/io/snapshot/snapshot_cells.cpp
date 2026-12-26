@@ -69,8 +69,6 @@
 #include "io/snapshot/observations/sinks.h"
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
-#include "simulation/mechanics/contact/axial_extent.h"
-#include "simulation/mechanics/plate/coating.h"
 #include "io/snapshot/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -88,7 +86,7 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int type_count, int death_count,
+static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
     const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
@@ -98,12 +96,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	const auto& definition = definitions.ordered[row.type];
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const Snapshot_Observations observations{frame};
-	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype};
-	const auto& volume = phenotype.volume;
-	const auto& motility = phenotype.motility;
-	const auto& mechanics = phenotype.mechanics;
+	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype, bool(initial_phenotype), types};
 	const auto& secretion = phenotype.secretion;
-	const auto& interactions = phenotype.cell_interactions;
 	const auto dead = row.death >= 0;
 	const auto death_index = dead ? row.death : phenotype.death.current_death_model_index;
 	auto& model = dead ? phenotype.death.model(death_index) : phenotype.cycle.model();
@@ -112,51 +106,33 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	    types[row.type].live_phase);
 	const auto elapsed = row.elapsed;
 	const double total = row.phenotype.total;
-	const double nuclear = row.phenotype.nuclear;
-	const resident_attack_state no_attack{0.0, real(interactions.total_damage_delivered), gpu_no_contact};
-	const auto& attack = !snapshot.attacks.empty() ? snapshot.attacks[slot] : no_attack;
-	const double zeros[3]{};
 	std::size_t index = 0;
 	const Row_Buffer value{output, labels, index};
 	const auto rule_rate = [&](resident_behavior behavior, unsigned int target, double rate) {
 		return context.resolve(behavior, target, rate);
 	};
 
-	const auto axial = snapshot.tracks_vertical ?
-		axial_extent::from_plate(snapshot.plate[slot].gap_um, total, row.radius,
-		                         snapshot.tracks_spreading ? snapshot.footprints[slot].area : real(0)) :
-		axial_extent{};
-
-	// Cell identity, geometry, and state
+	const Row_Sink emit{context, value};
 	if (snapshot.profile_indices.empty())
 	{
 		value(snapshot_id_matrix_value(snapshot.id(slot)));
-		for (int axis = 0; axis < 3; ++axis)
-			value(axis == 2 && snapshot.tracks_vertical ? axial.center :
-			      snapshot.frame.world(snapshot.locations[slot].position[axis], axis));
+		observations.visit<observation_group::position>(emit);
 	}
 	else
 	{
 		// Identity and position are dense columns and never part of a profile.
 		index += 4;
 	}
-	value(total);
+	observations.visit<observation_group::total>(emit);
 	value(definition->type);
 	value(model.code);
 	value(model.phases[phase].code);
 	value(elapsed);
-	value(nuclear);
-	value(!initial_phenotype ? total - nuclear : volume.cytoplasmic);
-	value(!initial_phenotype ? row.phenotype.fluid / (total + 1e-16) : volume.fluid_fraction);
-	value(row.phenotype.calcified);
-	const Row_Sink emit{context, value};
+	observations.visit<observation_group::components>(emit);
 	observations.visit<observation_group::orientation>(emit);
-	value(types[row.geometry_type].polarity);
-	value.legacy_array(zeros, 3);
-	value(row.pressure);
-	value(static_cast<double>(row.nuclei));
-	value(attack.time);
-	value(false);
+	observations.visit<observation_group::motion>(emit);
+	observations.visit<observation_group::nuclei>(emit);
+	observations.visit<observation_group::contact>(emit);
 
 	// Cycle, death, and volume
 	const auto cycle_rate = model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase);
@@ -166,44 +142,12 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(dead);
 	value(death_index);
 	value.legacy_array(row.death_rates, death_count);
-	value(row.phenotype.cytoplasmic_rate);
-	value(row.phenotype.nuclear_rate);
-	value(row.phenotype.fluid_rate);
-	value(row.phenotype.calcification_rate);
-	value(row.cytoplasmic_target);
-	value(row.phenotype.target_nuclear);
-	value(row.phenotype.target_fluid);
-	value(row.radius);
-	value(radius_from_volume(nuclear));
-	value(total / radius_from_volume(total) * 3.0);
-
+	observations.visit<observation_group::geometry>(emit);
 	// Mechanics
-	value(rule_rate(resident_behavior::adhesion, 0, mechanics.cell_cell_adhesion_strength));
-	value(rule_rate(resident_behavior::basement_adhesion, 0, mechanics.cell_BM_adhesion_strength));
-	value(rule_rate(resident_behavior::repulsion, 0, mechanics.cell_cell_repulsion_strength));
-	value(rule_rate(resident_behavior::basement_repulsion, 0, mechanics.cell_BM_repulsion_strength));
-	const auto* affinities = !initial_phenotype && row.affinity_profile ?
-	    snapshot.affinity_profiles->data() + static_cast<std::size_t>(row.affinity_profile - 1) * type_count : nullptr;
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::adhesion_affinity, i,
-		    affinities ? double(affinities[i]) : mechanics.cell_adhesion_affinities[i]));
-	value(rule_rate(resident_behavior::adhesion_distance, 0, mechanics.relative_maximum_adhesion_distance));
-	value(initial_phenotype ? double(mechanics.maximum_number_of_attachments) : double(row.attachment_limit));
-	value(rule_rate(resident_behavior::spring_elasticity, 0, mechanics.attachment_elastic_constant));
-	value(rule_rate(resident_behavior::attachment_rate, 0, mechanics.attachment_rate));
-	value(rule_rate(resident_behavior::detachment_rate, 0, mechanics.detachment_rate));
+	observations.visit<observation_group::mechanics>(emit);
 
 	// Motility, secretion, and molecular state
-	value(motility.is_motile && !dead);
-	value(rule_rate(resident_behavior::persistence_time, 0, motility.persistence_time));
-	value(row.speed);
-	value.legacy_array(row.bias_direction, 3);
-	value(rule_rate(resident_behavior::migration_bias, 0, motility.migration_bias));
-	value.legacy_array(row.motility, 3);
-	value(motility.chemotaxis_index);
-	value(motility.chemotaxis_direction);
-	for (int s = 0; s < substrates; ++s)
-		value(rule_rate(resident_behavior::chemotaxis, s, motility.chemotactic_sensitivities[s]));
+	observations.visit<observation_group::motility>(emit);
 	for (int s = 0; s < substrates; ++s)
 	{
 		const auto base = real(secretion.secretion_rates[s]);
@@ -240,32 +184,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	}
 
 	// Interactions, transitions, and integrity
-	value(rule_rate(resident_behavior::dead_phagocytosis, 0, interactions.apoptotic_phagocytosis_rate));
-	value(rule_rate(resident_behavior::dead_phagocytosis, 1, interactions.necrotic_phagocytosis_rate));
-	value(rule_rate(resident_behavior::dead_phagocytosis, 2, interactions.other_dead_phagocytosis_rate));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::live_phagocytosis, i, interactions.live_phagocytosis_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::attack, i, interactions.attack_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::immunogenicity, i, interactions.immunogenicities[i]));
-	double attack_id = -1.0;
-	if (attack.target != gpu_no_contact)
-		attack_id = snapshot_id_matrix_value(snapshot.id(attack.target));
-	value(attack_id);
-	value(rule_rate(resident_behavior::attack_damage, 0, interactions.attack_damage_rate));
-	value(rule_rate(resident_behavior::attack_duration, 0, interactions.attack_duration));
-	value(attack.delivered);
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::fusion, i, interactions.fusion_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::transformation, i, phenotype.cell_transformations.transformation_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::asymmetric_division, i,
-		    phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[i]));
-	value(row.phenotype.damage);
-	value(row.phenotype.damage_rate);
-	value(row.phenotype.repair_rate);
+	observations.visit<observation_group::interactions>(emit);
 	observations.visit<observation_group::metabolism>(emit);
 	if (!snapshot.intracellular_substrates.empty())
 		for (const auto& column : snapshot.metabolic_columns)
@@ -380,56 +299,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 			value(snapshot.biosynthesis_rates.empty() ? 0 :
 				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
 	observations.visit<observation_group::adaptation>(emit);
-	if (snapshot.tracks_plate)
-	{
-		const auto& pose = snapshot.plate[slot];
-		value(pose.gap_um);
-		value(pose.attached);
-		value(pose.gap_um == 0);
-		if (snapshot.tracks_vertical) value(axial.half_height);
-		if (snapshot.tracks_extrusion) value(snapshot.extrusion[slot].remaining_um);
-	}
-	if (snapshot.tracks_spreading)
-	{
-		const auto& footprint = snapshot.footprints[slot];
-		value(footprint.area);
-		value(footprint.area > 0 ? total / footprint.area : 0);
-		value(footprint.radius());
-		value(footprint.traction);
-		if (snapshot.coating.radius_um > 0)
-			value(coated_fraction(snapshot.coating, snapshot.frame, snapshot.locations[slot].position, footprint.radius()));
-	}
-	if (snapshot.tracks_sheet)
-	{
-		const auto& cell = snapshot.sheet[slot];
-		value(cell.boundary.area);
-		value(cell.boundary.perimeter);
-		value(cell.boundary.free_length);
-		value(cell.boundary.contacts);
-		value(cell.elastic_pN.x);
-		value(cell.elastic_pN.y);
-		value(cell.propulsion_pN.x);
-		value(cell.propulsion_pN.y);
-		value(row.previous_velocity[0]);
-		value(row.previous_velocity[1]);
-		if (snapshot.tracks_basal_fibers)
-		{
-			value(cell.fibers.recruitment);
-			value(cell.fibers.edge_load_pN);
-			value(cell.fibers.crawl_pN.x);
-			value(cell.fibers.crawl_pN.y);
-			value(cell.fibers.aligned_pN);
-			value(cell.fibers.isotropic_pN);
-			value(cell.substrate_reaction_pN.x);
-			value(cell.substrate_reaction_pN.y);
-		}
-		if (snapshot.tracks_anchorage)
-		{
-			value(cell.local_area_um2);
-			value(cell.drag_pN_min_per_um);
-		}
-	}
-
+	observations.visit<observation_group::plate>(emit);
+	observations.visit<observation_group::sheet>(emit);
 	observations.visit<observation_group::custom>(emit);
 	return index;
 }
@@ -489,7 +360,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         values.reserve(batch_rows * shared_width);
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
-            const auto written = write_cell_snapshot_column(batch, substrates, type_count, death_count,
+            const auto written = write_cell_snapshot_column(batch, substrates, death_count,
                 record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell profile width in " + shared_path);
@@ -544,7 +415,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             }
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
-                std::span<real>(values, width), substrates, type_count, death_count,
+                std::span<real>(values, width), substrates, death_count,
                 slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);

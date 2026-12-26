@@ -229,7 +229,7 @@ static void resident_carbon_entry(const ExecutionSpace& space, std::size_t work_
             {
                 const auto slot = slots[i];
                 const auto& cell = cells[slot];
-                if (cell.death >= 0 || cell.outside || !cell.active || !(cell.total_volume > 0))
+                if (cell.death >= 0 || cell.outside || !cell.active || !(cell.volume.total_volume > 0))
                     continue;
                 if (!carbon_entry.parameter(cell.type).active)
                     continue;
@@ -266,7 +266,7 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
             {
                 const auto slot = slots[i];
                 const auto& cell = cells[slot];
-                if (cell.death >= 0 || cell.outside || !cell.active || !(cell.total_volume > 0))
+                if (cell.death >= 0 || cell.outside || !cell.active || !(cell.volume.total_volume > 0))
                     continue;
                 const auto& pathway = oxidation.parameter(cell.type);
                 if (!pathway.active)
@@ -280,7 +280,7 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
                 const auto oxygen_per_fmol = pathway.oxygen_per_fmol * inverse_capacity;
                 const auto oxygen_amount = oxygen_mM > 0 ? oxygen_mM / oxygen_per_fmol : real(0);
                 const auto values = allocate_oxidation(
-                    pools.available(slot, pathway.substrate), cell.total_volume,
+                    pools.available(slot, pathway.substrate), cell.volume.total_volume,
                     pathway.max_rate, pathway.half_saturation, oxygen_amount,
                     pathway.oxygen_per_substrate, pathway.product_per_substrate, dt);
                 if (values.remaining_oxygen_amount != oxygen_amount)

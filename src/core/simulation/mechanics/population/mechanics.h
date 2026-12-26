@@ -24,18 +24,6 @@ void maximum_reach(const T* values, T* result, std::size_t count)
         KOKKOS_LAMBDA(std::size_t i, T& maximum) { maximum = Kokkos::max(maximum, values[i]); },
         Kokkos::Max<T, DeviceSpace>(output));
 }
-struct resident_contact_geometry
-{
-    gpu_cell_location* locations;
-    mechanics_membership_link* members;
-    cell_slot* heads;
-    cell_slot* population;
-    gpu_cell_id* ids;
-    unsigned int voxels;
-    real* reach;
-    axial_extent* axial;
-};
-
 struct pack_mechanics_row
 {
     unsigned int total_blocks;
@@ -166,30 +154,16 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
     if (cell.outside || !cell.movable)
         return;
     auto& location = view.locations[row];
-    const auto original = location;
-    const auto motility = includes_motility ? resident_direction{} : view.motility_or_zero(row);
-    for (int axis = 0; axis < active_axes(dimension); ++axis)
-    {
-        const auto velocity = includes_motility ? force[axis] : force[axis] + motility.axes[axis];
-        move_coordinate(location.position[axis], motion.current_scale * velocity,
-                        motion.previous_scale * cell.previous_velocity[axis]);
-        cell.previous_velocity[axis] = velocity;
-    }
-    if (is_planar(dimension))
-        cell.previous_velocity[2] = 0;
-    if (view.well.grid && !view.well.permits_move(view.frame, original.position, location.position))
-    {
-        location = original;
-        for (auto& rate : cell.previous_velocity) rate = 0;
+    if (!view.kinematics.integrate(row, cell.kinematics, location, force, motion, includes_motility,
+                                   dimension, view.environment.well))
         return;
-    }
     resident_rebin(view, location, cell, motion);
-    if (view.axial_depth)
+    if (view.environment.axial_depth)
     {
         const auto voxel = location.diffusion_voxel;
-        const auto scale = voxel < 0 ? real(1) : view.well.section.height_scale(voxel);
-        view.plate[row].move(view.plate_types[cell.type], force[2], motion.current_scale + motion.previous_scale,
-                             view.axial_depth * scale, view.axial(row).half_height);
+        const auto scale = voxel < 0 ? real(1) : view.environment.well.section.height_scale(voxel);
+        view.plate.move(row, view.environment.types[cell.type], force[2], motion.current_scale + motion.previous_scale,
+                        view.environment.axial_depth * scale, view.axial(row).half_height);
     }
 }
 
@@ -201,7 +175,7 @@ struct chemotaxis_weights
 
     KOKKOS_FUNCTION real operator[](std::size_t index) const
     {
-        const auto base = view.chemotaxis[index];
+        const auto base = view.kinematics.chemotaxis(index);
         return view.rule_program.changes_chemotaxis ?
             view.rule_value(row, resident_behavior::chemotaxis, static_cast<unsigned int>(index - first), base) : base;
     }
@@ -219,15 +193,11 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
     {
         auto input = type.motility;
         input.voxel = static_cast<unsigned int>(voxel);
-        if (view.migration_speed)
-            input.speed = view.migration_speed[row];
+        view.kinematics.prepare(row, input);
         input.bias = view.rule_value(row, resident_behavior::migration_bias, 0, input.bias);
         input.draw.persistence_time = view.rule_value(
             row, resident_behavior::persistence_time, 0, input.draw.persistence_time);
         input.draw.cell_id = cell.id;
-        if (input.mode == gpu_motility_bias::none && view.bias_direction)
-            for (int axis = 0; axis < 3; ++axis)
-                input.bias_direction[axis] = view.bias_direction[row].axes[axis];
         gpu_motility_output motility;
         const chemotaxis_weights sensitivities{view, row, input.weight_offset};
         compute_motility(density, nx, ny, nz, voxels, spacing, input, sensitivities, motility,
@@ -235,14 +205,8 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         if (motility.redrawn)
         {
             if (type.matrix_guidance > 0)
-                guide_along_fibers(motility.velocity, view.fibers[voxel], type.matrix_guidance, input.draw.restrict_to_2D);
-            auto& direction = *view.motility_at(row);
-            for (int axis = 0; axis < 3; ++axis)
-            {
-                if (view.bias_direction)
-                    view.bias_direction[row].axes[axis] = motility.bias_direction[axis];
-                direction.axes[axis] = motility.velocity[axis];
-            }
+                guide_along_fibers(motility.velocity, view.environment.fibers[voxel], type.matrix_guidance, input.draw.restrict_to_2D);
+            view.kinematics.redraw(row, motility);
         }
     }
 }
@@ -295,9 +259,9 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
             if (contact_counts)
                 contact_counts[row] = 0;
             const auto& cell = view.cells[row];
-            if (!implicit_bins && view.attacks && !cell.outside && cell.death < 0 && view.attacks[row].target != gpu_no_contact)
+            if (!implicit_bins && view.attacks && !cell.outside && cell.death < 0 && view.attacks.target(row) != gpu_no_contact)
             {
-                events[row] = {gpu_no_contact, gpu_no_contact, view.attacks[row].target, false};
+                events[row] = {gpu_no_contact, gpu_no_contact, view.attacks.target(row), false};
                 order[row] = cell.id;
             }
             return;
@@ -307,7 +271,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
         gpu_pair_result result{};
         if (!implicit_bins && events && cell.death < 0)
         {
-            events[row] = {gpu_no_contact, gpu_no_contact, view.attacks ? view.attacks[row].target : gpu_no_contact, false};
+            events[row] = {gpu_no_contact, gpu_no_contact, view.attacks ? view.attacks.target(row) : gpu_no_contact, false};
             bool blocked = false;
             resident_contact_event<rule_driven_attack> contact{view, row, cell, dt, epoch, events[row], blocked};
             if constexpr (observe_contacts)
@@ -329,8 +293,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
         }
         else
             visit_pairs<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
-        if (view.pressure)
-            view.pressure[row] = result.pressure;
+        view.kinematics.record_pressure(row, result.pressure);
         if (spatial_geometry)
             resident_integrate_motion(view, row, result.velocity, motion, false, motion.diffusion_grid.dimension);
         else

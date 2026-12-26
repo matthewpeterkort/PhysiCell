@@ -1,3 +1,5 @@
+#include "simulation/population/setup/initial_snapshot.h"
+#include "simulation/population/setup_data.h"
 #include "io/snapshot/observations.h"
 #include "io/snapshot/observations/sinks.h"
 #include "io/snapshot/snapshot_cells.h"
@@ -12,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,7 +39,7 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     EXPECT_TRUE(PhysiCell::snapshot_id_matrix_value(max_exact_id) == static_cast<real>(max_exact_id));
     EXPECT_TRUE(std::isnan(PhysiCell::snapshot_id_matrix_value(second.id)));
     snapshot.cells = {first, second, third};
-    snapshot.attacks = {{.target = 1}, {.target = 0}, {.target = gpu_no_contact}};
+    snapshot.attacks.records = {{.target = 1}, {.target = 0}, {.target = gpu_no_contact}};
 
     const auto files = PhysiCell::write_snapshot_ids(base, snapshot);
     EXPECT_TRUE(files.cells == base + "_ids.bin");
@@ -58,7 +61,7 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     resident_cell cell{};
     cell.id = 42;
     small.cells.push_back(cell);
-    small.attacks.push_back({.target = gpu_no_contact});
+    small.attacks.records.push_back({.target = gpu_no_contact});
     const auto small_files = PhysiCell::write_snapshot_ids((directory / "small").string(), small);
     EXPECT_TRUE(small_files.attack_targets.empty() && small_files.attack_target_count == 0);
 
@@ -82,6 +85,119 @@ struct ExpectedColumn
 };
 
 template<class Family> struct Sentinels;
+
+template<> struct Sentinels<total_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.cells[0].phenotype.total = 64;
+        s.cells[1].phenotype.total = 128;
+        return {{"total_volume", "cubic microns", {64}, {128}, Sharing::shared_volume}};
+    }
+};
+
+template<> struct Sentinels<components_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& p = s.cells[i].phenotype;
+            p.total = 64 + i * 64;
+            p.nuclear = 8 + i * 8;
+            p.fluid = 16 + i * 48;
+            p.calcified = .25 + .5 * i;
+        }
+        return {{"nuclear_volume", "cubic microns", {8}, {16}, Sharing::shared_volume},
+                {"cytoplasmic_volume", "cubic microns", {56}, {112}, Sharing::shared_volume},
+                {"fluid_fraction", "none", {.25}, {.5}, Sharing::shared_volume},
+                {"calcified_fraction", "none", .25, .75}};
+    }
+};
+
+template<> struct Sentinels<motion_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.cells[0].volume.geometry_type = 1;
+        s.cells[0].kinematics.pressure = 9;
+        s.cells[1].kinematics.pressure = 19;
+        return {{"polarity", "none", {21}, {11}, Sharing::shareable},
+                {"velocity", "micron/min", {0, 0, 0}, {0, 0, 0}, Sharing::shareable},
+                {"pressure", "none", {9}, {19}, Sharing::imported}};
+    }
+};
+
+template<> struct Sentinels<nuclei_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.cells[0].volume.nuclei = 2;
+        s.cells[1].volume.nuclei = 5;
+        return {{"number_of_nuclei", "none", 2, 5}};
+    }
+};
+
+template<> struct Sentinels<geometry_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& p = s.cells[i].phenotype;
+            p.cytoplasmic_rate = 1 + i * 10;
+            p.nuclear_rate = 2 + i * 10;
+            p.fluid_rate = 3 + i * 10;
+            p.calcification_rate = 4 + i * 10;
+            s.cells[i].volume.cytoplasmic_target = 5 + i * 10;
+            p.target_nuclear = 6 + i * 10;
+            p.target_fluid = 7 + i * 10;
+            s.cells[i].volume.radius = 8 + i * 10;
+            p.nuclear = 8 + i * 8;
+            p.total = 64 + i * 64;
+        }
+        return {{"cytoplasmic_biomass_change_rate", "1/min", 1, 11},
+                {"nuclear_biomass_change_rate", "1/min", 2, 12},
+                {"fluid_change_rate", "1/min", 3, 13},
+                {"calcification_rate", "1/min", 4, 14},
+                {"target_solid_cytoplasmic", "cubic microns", 5, 15},
+                {"target_solid_nuclear", "cubic microns", 6, 16},
+                {"target_fluid_fraction", "none", 7, 17},
+                {"radius", "microns", {8}, {18}, Sharing::dense},
+                {"nuclear_radius", "microns", {real(radius_from_volume(8))}, {real(radius_from_volume(16))}, Sharing::shared_volume},
+                {"surface_area", "square microns", {real(64 / radius_from_volume(64) * 3)},
+                 {real(128 / radius_from_volume(128) * 3)}, Sharing::shared_volume}};
+    }
+};
+
+template<> struct Sentinels<motility_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            s.cells[i].death = i - 1;
+            auto& k = s.cells[i].kinematics;
+            k.speed = 2 + i * 100;
+            for (int a = 0; a < 3; ++a)
+            {
+                k.bias_direction[a] = 3 + a + i * 100;
+                k.motility[a] = 7 + a + i * 100;
+            }
+        }
+        return {{"is_motile", "none", 1, 0},
+                {"persistence_time", "min", {1}, {101}, Sharing::shareable},
+                {"migration_speed", "micron/min", 2, 102},
+                {"migration_bias_direction", "none", {3, 4, 5}, {103, 104, 105}, Sharing::projected},
+                {"migration_bias", "none", {6}, {106}, Sharing::shareable},
+                {"motility_vector", "micron/min", {7, 8, 9}, {107, 108, 109}, Sharing::imported},
+                {"chemotaxis_index", "none", {0}, {2}, Sharing::shareable},
+                {"chemotaxis_direction", "none", {1}, {-1}, Sharing::shareable},
+                {"chemotactic_sensitivities", "none", {10, 11, 12}, {110, 111, 112}, Sharing::shareable}};
+    }
+};
+
+
 template<> struct Sentinels<chemical_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
@@ -206,11 +322,70 @@ template<> struct Sentinels<PhysiCell::hypoxia_observations>
     }
 };
 
+template<> struct Sentinels<position_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.locations.resize(2);
+        s.frame.origin[0] = 10;
+        for (int i = 0; i < 6; ++i) s.locations[i / 3].position[i % 3] = coordinate(i + 1);
+        return {{"position", "microns", {11, 2, 3}, {14, 5, 6}, Sharing::dense}};
+    }
+};
+
+template<> struct Sentinels<plate_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.plate.tracked = s.plate.vertical = s.extrusion.tracked = s.footprints.tracked = true;
+        s.plate.rows = {{0, true}, {2, false}};
+        s.extrusion.rows = {{3}, {4}};
+        s.footprints.rows = {{8, 5}, {16, 6}};
+        s.cells[0].phenotype.total = 64;
+        s.cells[1].phenotype.total = 192;
+        s.locations.resize(2);
+        s.locations[1].position[0] = coordinate(20);
+        s.footprints.coating = {0, 0, 10, .25};
+        return {{"plate_gap_um", "micron", 0, 2}, {"plate_attached", "none", 1, 0},
+                {"plate_floor_contact", "none", 1, 0}, {"plate_half_height_um", "micron", 6, 9},
+                {"extrusion_remaining_um", "micron", 3, 4}, {"plate_area_um2", "micron^2", 8, 16},
+                {"plate_height_um", "micron", 8, 12},
+                {"mechanical_radius_um", "micron", std::sqrt(8 / cell_footprint::pi), std::sqrt(16 / cell_footprint::pi)},
+                {"plate_traction_pN", "pN", 5, 6}, {"plate_coated_fraction", "none", 1, .25}};
+    }
+};
+
+template<> struct Sentinels<sheet_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.sheet.tracked = s.sheet.basal_fibers = s.sheet.anchorage = true;
+        s.sheet.rows = {
+            {{1, 2, 3, 4}, {5, 6}, {7, 8}, {11, 12, {13, 14}, 15, 16}, 19, 20, {17, 18}},
+            {{21, 22, 23, 24}, {25, 26}, {27, 28}, {31, 32, {33, 34}, 35, 36}, 39, 40, {37, 38}}};
+        for (int i = 0; i < 2; ++i)
+        {
+            s.cells[i].kinematics.previous_velocity[0] = 9 + 20 * i;
+            s.cells[i].kinematics.previous_velocity[1] = 10 + 20 * i;
+        }
+        return {{"sheet_area_um2", "micron^2", 1, 21}, {"sheet_perimeter_um", "micron", 2, 22},
+                {"sheet_free_edge_um", "micron", 3, 23}, {"sheet_neighbors", "cells", 4, 24},
+                {"sheet_elastic_force_pN", "pN", {5, 6}, {25, 26}, Sharing::projected},
+                {"sheet_edge_drive_pN", "pN", {7, 8}, {27, 28}, Sharing::projected},
+                {"sheet_step_velocity_um_min", "micron/min", {9, 10}, {29, 30}, Sharing::projected},
+                {"sheet_fiber_recruitment", "none", 11, 31}, {"sheet_edge_load_pN", "pN", 12, 32},
+                {"sheet_crawl_force_pN", "pN", {13, 14}, {33, 34}, Sharing::projected},
+                {"sheet_aligned_load_pN", "pN", 15, 35}, {"sheet_isotropic_load_pN", "pN", 16, 36},
+                {"sheet_substrate_reaction_pN", "pN", {17, 18}, {37, 38}, Sharing::projected},
+                {"sheet_local_area_um2", "micron^2", 19, 39}, {"sheet_drag_pN_min_per_um", "pN min/micron", 20, 40}};
+    }
+};
+
 template<> struct Sentinels<orientation_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
-        for (int i = 0; i < 6; ++i) snapshot.cells[i / 3].orientation[i % 3] = i + 1;
+        for (int i = 0; i < 6; ++i) snapshot.cells[i / 3].kinematics.orientation[i % 3] = i + 1;
         return {{"orientation", "none", {1, 2, 3}, {4, 5, 6}, Sharing::dense}};
     }
 };
@@ -235,16 +410,127 @@ template<> struct Sentinels<custom_observations>
     }
 };
 
+template<> struct Sentinels<contact_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.attacks.records = {{13, 14, 1}, {23, 24, gpu_no_contact}};
+        return {{"total_attack_time", "min", 13, 23},
+                {"contact_with_basement_membrane", "none", {0}, {0}, Sharing::shareable}};
+    }
+};
+
+template<> struct Sentinels<mechanics_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.cells[0].adhesion = {1, 8};
+        s.cells[1].adhesion = {0, 108};
+        s.adhesion.profiles = std::make_shared<const std::vector<real>>(std::initializer_list<real>{5, 6});
+        return {
+            {"cell_cell_adhesion_strength", "micron/min", {1}, {101}, Sharing::shareable},
+            {"cell_BM_adhesion_strength", "micron/min", {2}, {102}, Sharing::shareable},
+            {"cell_cell_repulsion_strength", "micron/min", {3}, {103}, Sharing::shareable},
+            {"cell_BM_repulsion_strength", "micron/min", {4}, {104}, Sharing::shareable},
+            {"cell_adhesion_affinities", "none", {5, 6}, {105, 106}, Sharing::shareable},
+            {"relative_maximum_adhesion_distance", "none", {7}, {107}, Sharing::shareable},
+            {"maximum_number_of_attachments", "none", {8}, {108}, Sharing::shareable},
+            {"attachment_elastic_constant", "1/min", {9}, {109}, Sharing::shareable},
+            {"attachment_rate", "1/min", {10}, {110}, Sharing::shareable},
+            {"detachment_rate", "1/min", {11}, {111}, Sharing::shareable}};
+    }
+};
+
+template<> struct Sentinels<interactions_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.attacks.records = {{13, 14, 1}, {23, 24, gpu_no_contact}};
+        s.cells[1].id = 1;
+        for (unsigned int i = 0; i < 2; ++i)
+        {
+            s.cells[i].phenotype.damage = 41 + i * 100;
+            s.cells[i].phenotype.damage_rate = 42 + i * 100;
+            s.cells[i].phenotype.repair_rate = 43 + i * 100;
+        }
+        return {
+            {"apoptotic_phagocytosis_rate", "1/min", {21}, {121}, Sharing::shareable},
+            {"necrotic_phagocytosis_rate", "1/min", {22}, {122}, Sharing::shareable},
+            {"other_dead_phagocytosis_rate", "1/min", {23}, {123}, Sharing::shareable},
+            {"live_phagocytosis_rates", "1/min", {24, 25}, {124, 125}, Sharing::shareable},
+            {"attack_rates", "1/min", {26, 27}, {126, 127}, Sharing::shareable},
+            {"immunogenicities", "none", {28, 29}, {128, 129}, Sharing::shareable},
+            {"attack_target", "none", 1, -1},
+            {"attack_damage_rate", "1/min", {30}, {130}, Sharing::shareable},
+            {"attack_duration", "min", {31}, {131}, Sharing::shareable},
+            {"attack_total_damage_delivered", "none", 14, 24},
+            {"fusion_rates", "1/min", {32, 33}, {132, 133}, Sharing::shareable},
+            {"transformation_rates", "1/min", {34, 35}, {134, 135}, Sharing::shareable},
+            {"asymmetric_division_probabilities", "none", {36, 37}, {136, 137}, Sharing::shareable},
+            {"damage", "none", 41, 141},
+            {"damage_rate", "1/min", {42}, {142}, Sharing::shareable},
+            {"damage_repair_rate", "1/min", {43}, {143}, Sharing::shareable}};
+    }
+};
+
+void set_parameters(Phenotype& phenotype, double offset)
+{
+    auto& motion = phenotype.motility;
+    motion.is_motile = true;
+    motion.persistence_time = offset + 1;
+    motion.migration_bias = offset + 6;
+    motion.chemotaxis_index = offset ? 2 : 0;
+    motion.chemotaxis_direction = offset ? -1 : 1;
+    motion.chemotactic_sensitivities = {offset + 10, offset + 11, offset + 12};
+    auto& m = phenotype.mechanics;
+    m.cell_cell_adhesion_strength = offset + 1;
+    m.cell_BM_adhesion_strength = offset + 2;
+    m.cell_cell_repulsion_strength = offset + 3;
+    m.cell_BM_repulsion_strength = offset + 4;
+    m.cell_adhesion_affinities = {offset ? 105.0 : 55.0, offset ? 106.0 : 56.0};
+    m.relative_maximum_adhesion_distance = offset + 7;
+    m.maximum_number_of_attachments = 58;
+    m.attachment_elastic_constant = offset + 9;
+    m.attachment_rate = offset + 10;
+    m.detachment_rate = offset + 11;
+    auto& i = phenotype.cell_interactions;
+    i.apoptotic_phagocytosis_rate = offset + 21;
+    i.necrotic_phagocytosis_rate = offset + 22;
+    i.other_dead_phagocytosis_rate = offset + 23;
+    i.live_phagocytosis_rates = {offset + 24, offset + 25};
+    i.attack_rates = {offset + 26, offset + 27};
+    i.immunogenicities = {offset + 28, offset + 29};
+    i.attack_damage_rate = offset + 30;
+    i.attack_duration = offset + 31;
+    i.total_damage_delivered = offset + 50;
+    i.fusion_rates = {offset + 32, offset + 33};
+    phenotype.cell_transformations.transformation_rates = {offset + 34, offset + 35};
+    phenotype.cycle.asymmetric_division.asymmetric_division_probabilities = {offset + 36, offset + 37};
+}
+
 template<observation_group Group> void check_columns()
 {
     resident_snapshot snapshot{};
     Custom_Cell_Data custom;
     const Flux_Projection flux({}, {});
     const std::vector<std::string> fields{"A", "B", "C"};
-    const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux};
+    const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux, 2};
     unsigned mandatory = 0;
     Snapshot_Observations{empty}.visit<Group>([&](auto...) { ++mandatory; });
-    EXPECT_EQ(mandatory, Group == observation_group::orientation ? 1u : 0u);
+    std::array<resident_type, 2> types{};
+    types[0].polarity = 11;
+    types[1].polarity = 21;
+    constexpr unsigned required =
+        Group == observation_group::total || Group == observation_group::nuclei ? 1 :
+        Group == observation_group::components ? 4 : Group == observation_group::geometry ? 10 :
+        Group == observation_group::motion ? 3 : Group == observation_group::motility ? 9 :
+        Group == observation_group::contact ? 2 :
+        Group == observation_group::mechanics ? 10 : Group == observation_group::interactions ? 16 :
+        Group == observation_group::position || Group == observation_group::orientation ? 1 : 0;
+    EXPECT_EQ(mandatory, required);
+    std::array<Phenotype, 2> phenotypes;
+    set_parameters(phenotypes[0], 0);
+    set_parameters(phenotypes[1], 100);
     snapshot.cells.resize(2);
     std::vector<ExpectedColumn> expected;
     Snapshot_Observations::each<Group>([&]<class Family> {
@@ -254,7 +540,7 @@ template<observation_group Group> void check_columns()
     });
     ASSERT_FALSE(expected.empty());
     const auto check = [&] {
-        const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
+        const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux, 2};
         const Snapshot_Observations observations{frame};
         std::size_t labels = 0;
         observations.visit<Group>([&](auto name, std::string_view units, std::size_t width, Sharing policy, auto) {
@@ -273,20 +559,21 @@ template<observation_group Group> void check_columns()
                 const auto& components = record ? column.second : column.first;
                 wanted.insert(wanted.end(), components.begin(), components.end());
             }
-            observations.visit<Group>(Row_Sink{Snapshot_Row{frame, record, custom},
+            observations.visit<Group>(Row_Sink{Snapshot_Row{frame, record, custom, &phenotypes[record], false, types},
                 [&](real component) { actual.push_back(component); }});
             EXPECT_EQ(actual, wanted);
         }
     };
     check();
     snapshot.projected.resize(3);
+    snapshot.projected[1].id = 1;
     snapshot.profile_indices = {0, 1, 0};
     check();
     snapshot.projected.clear();
     snapshot.profile_indices.clear();
     snapshot.imports.types = {1, 0};
     snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
-    snapshot.seed_types.resize(2);
+    snapshot.seed_types = {snapshot.cells[1], snapshot.cells[0]};
     check();
     if constexpr (Group == observation_group::metabolism)
     {
@@ -375,6 +662,8 @@ TEST(SnapshotObservations, ProjectedDenseBytesUsePhysicalSlots)
     snapshot.cells.resize(1);
     snapshot.projected.resize(2);
     snapshot.profile_indices = {0, 0};
+    snapshot.projected[0].position[2] = 11;
+    snapshot.projected[1].position[2] = 13;
     snapshot.projected[0].orientation[1] = 3;
     snapshot.projected[1].orientation[2] = 7;
     const Custom_Cell_Data custom;
@@ -398,8 +687,165 @@ TEST(SnapshotObservations, ProjectedDenseBytesUsePhysicalSlots)
         ASSERT_EQ(std::filesystem::file_size(path), data.size() * sizeof(real));
         std::ifstream input(path, std::ios::binary);
         input.read(reinterpret_cast<char*>(data.data()), data.size() * sizeof(real));
+        EXPECT_EQ(data[3], 11);
+        EXPECT_EQ(data[width + 3], 13);
         EXPECT_EQ(data[start + 1], 3);
         EXPECT_EQ(data[width + start + 2], 7);
     }
     std::filesystem::remove(path);
+}
+
+TEST(SnapshotObservations, AxialPositionAndCoatingEligibility)
+{
+    using namespace BioFVM;
+    using namespace PhysiCell;
+    resident_snapshot s{};
+    s.cells.resize(2);
+    Custom_Cell_Data custom;
+    Sentinels<plate_observations>::setup(s, custom);
+    const Flux_Projection flux({}, {});
+    const Snapshot_Schema frame{s, custom, {}, Snapshot_Format::legacy, flux};
+    const Snapshot_Observations plan{frame};
+    s.frame.origin[2] = 100;
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        std::vector<real> position;
+        plan.visit<observation_group::position>(Row_Sink{Snapshot_Row{frame, i, custom},
+            [&](real component) { position.push_back(component); }});
+        ASSERT_EQ(position.size(), 3u);
+        EXPECT_EQ(position[2], i ? 11 : 6);
+    }
+    const auto coated = [&] {
+        bool found = false;
+        plan.visit<observation_group::plate>([&](auto name, auto, auto, auto, auto) {
+            found |= std::string_view(name(frame.fields)) == "plate_coated_fraction";
+        });
+        return found;
+    };
+    EXPECT_TRUE(coated());
+    s.footprints.coating.radius_um = 0;
+    EXPECT_FALSE(coated());
+    s.footprints.coating.radius_um = 10;
+    s.footprints.tracked = false;
+    EXPECT_FALSE(coated());
+    s.cells[1].volume.radius = 4;
+    const Snapshot_Row sphere{frame, 1, custom};
+    EXPECT_EQ(sphere.axial.center, 6);
+    EXPECT_EQ(sphere.axial.half_height, 4);
+}
+
+TEST(SnapshotObservations, ImportedMeasurementsPrecedeCoatingAndSheetReconstruction)
+{
+    using namespace BioFVM;
+    Population_Setup initial{};
+    initial.imports.types = {0, 0, 0};
+    initial.seed_types.resize(1);
+    initial.seed_types[0].phenotype.total = 256;
+    initial.seed_types[0].volume.radius = 4;
+    initial.locations.resize(3);
+    initial.locations[1].position[0] = coordinate(30);
+    initial.locations[2].position[0] = coordinate(60);
+    initial.plate.resize(1);
+    auto& p = initial.plate.front();
+    p.initial_gap_um = 1;
+    p.spreading = {.initial_area = 32, .target_area = 64, .relaxation_min = 1, .minimum_height = 1,
+                   .maximum_height = 16, .traction_min = 1, .initial_traction = initial_traction_mode::equilibrium,
+                   .traction_pN_per_um2 = 2};
+    initial.coating = {0, 0, 10, .25};
+    initial.measurements = {{0, measured_quantity::plate_traction, 0, 17},
+                            {0, measured_quantity::plate_area, 0, 48},
+                            {0, measured_quantity::plate_gap, 0, 0},
+                            {0, measured_quantity::plate_attached, 0, 1},
+                            {1, measured_quantity::plate_attached, 0, 1},
+                            {1, measured_quantity::plate_gap, 0, 0},
+                            {1, measured_quantity::plate_area, 0, 40}};
+    initial.sheet.radius_um = 10;
+    initial.sheet.preferred_height_um = 4;
+    initial.sheet.drag_pN_min_per_um = 1;
+    const auto s = PhysiCell::take_imported_initial_snapshot(initial);
+    EXPECT_FALSE(s.imports_share_type_defaults());
+    EXPECT_FALSE(s.extrusion.tracked);
+    EXPECT_EQ(s.footprints.rows[0].area, 48);
+    EXPECT_EQ(s.footprints.rows[0].traction, 17);
+    EXPECT_EQ(s.footprints.rows[1].traction, 20);
+    EXPECT_EQ(s.footprints.rows[2].traction, 0);
+    EXPECT_EQ(s.plate.rows[2].gap_um, 1);
+    ASSERT_EQ(s.sheet.rows.size(), 3u);
+    EXPECT_NEAR(s.sheet.rows[0].boundary.area, 100 * std::numbers::pi, 1e-4);
+    EXPECT_NEAR(s.sheet.rows[1].boundary.area, 100 * std::numbers::pi, 1e-4);
+    EXPECT_EQ(s.sheet.rows[2].boundary.area, 0);
+}
+
+TEST(SnapshotIds, GraphSidecarsRemapHistoryByStableId)
+{
+    using namespace BioFVM;
+    using namespace PhysiCell;
+    resident_snapshot snapshot{};
+    snapshot.cells.resize(3);
+    snapshot.cells[0].id = 32;
+    snapshot.cells[1].id = 10;
+    snapshot.cells[2].id = 44;
+    // 21 was removed and 44 was born since mechanics ran.
+    snapshot.history = {{10, 21, 32}, {0, 2, 4, 6}, {1, 2, 0, 2, 1, 0}};
+    snapshot.springs = {{0, 2, 3, 4}, {2, 1, 0, 0}};
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("physicell_graphs_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    const auto base = (directory / "frame").string();
+    const auto read = [](const auto& path) {
+        std::ifstream input(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    const auto csr = [](std::vector<unsigned int> words) {
+        return std::string(reinterpret_cast<const char*>(words.data()), words.size() * sizeof(unsigned int));
+    };
+    const auto compact = write_snapshot_graphs(snapshot, base, Snapshot_Format::compact);
+    EXPECT_EQ(compact.neighbors, base + "_neighbors.bin");
+    EXPECT_EQ(compact.springs, base + "_springs.bin");
+    EXPECT_EQ(read(compact.neighbors), csr({0, 1, 2, 2, 1, 0}));
+    EXPECT_EQ(read(compact.springs), csr({0, 2, 3, 4, 2, 1, 0, 0}));
+    const auto legacy = write_snapshot_graphs(snapshot, base, Snapshot_Format::legacy);
+    EXPECT_EQ(read(legacy.neighbors), "32: 10\n10: 32\n44: ");
+    EXPECT_EQ(read(legacy.attached), "32: \n10: \n44: ");
+    EXPECT_EQ(read(legacy.springs), "32: 44,10\n10: 32\n44: 32");
+    snapshot.history.ids = {32, 10, 44};
+    write_snapshot_graphs(snapshot, base, Snapshot_Format::compact);
+    EXPECT_EQ(read(compact.neighbors), csr({0, 2, 4, 6, 1, 2, 0, 2, 1, 0}));
+    std::filesystem::remove_all(directory);
+}
+
+TEST(SnapshotObservations, InitialMechanicsRuleOverridesAndAttackFallbacks)
+{
+    using namespace BioFVM;
+    using namespace PhysiCell;
+    resident_snapshot snapshot{};
+    snapshot.cells.resize(2);
+    snapshot.cells[0].adhesion = {1, 12};
+    snapshot.cells[1].id = max_exact_snapshot_id + 1;
+    Phenotype phenotype;
+    set_parameters(phenotype, 0);
+    Custom_Cell_Data custom;
+    const Flux_Projection flux({}, {});
+    const Snapshot_Schema schema{snapshot, custom, {}, Snapshot_Format::compact, flux, 2};
+    Snapshot_Row row{schema, 0, custom, &phenotype, true};
+    const Snapshot_Observations plan{schema};
+    std::vector<double> values;
+    const auto emit = [&](double v) { values.push_back(v); };
+    plan.visit<observation_group::mechanics>(Row_Sink{row, emit});
+    EXPECT_EQ(values, (std::vector<double>{1, 2, 3, 4, 55, 56, 7, 58, 9, 10, 11}));
+    EXPECT_EQ(captured_attack(row).time, 0);
+    EXPECT_EQ(captured_attack(row).delivered, 50);
+    EXPECT_EQ(captured_attack(row).target, gpu_no_contact);
+    row.initial = false;
+    snapshot.attacks.records = {{1, 2, 1}, {}};
+    snapshot.rule_state.layout = std::make_shared<rule_rate_layout>(
+        rule_rate_layout{{0, 1}, {{rule_target{resident_behavior::attack, 1}.key(), 0}}});
+    snapshot.rule_state.values = {77, 88};
+    snapshot.rule_state.width = 1;
+    values.clear();
+    plan.visit<observation_group::interactions>(Row_Sink{row, emit});
+    ASSERT_EQ(values.size(), 22u);
+    EXPECT_EQ(values[5], 26);
+    EXPECT_EQ(values[6], 77);
+    EXPECT_TRUE(std::isnan(values[9]));
 }

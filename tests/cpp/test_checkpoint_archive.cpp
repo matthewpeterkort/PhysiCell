@@ -1,3 +1,4 @@
+#include "simulation/mechanics/storage/plate.h"
 #include "population_rows.h"
 #include "simulation/intracellular/storage/protein_synthesis.h"
 #include "simulation/intracellular/storage/chromatin.h"
@@ -167,6 +168,12 @@ struct HostStream
     void removals(double* totals, unsigned width)
     {
         resident_removal_ledger::transfer(archive, *this, totals, width, std::memcpy);
+    }
+
+    template<class T> void tagged_column(std::uint32_t tag, const char* label, T* data, cell_slot rows)
+    {
+        archive.expect(tag, label);
+        column(data, rows);
     }
 
     template<class T> void column(T* data, std::size_t count)
@@ -414,6 +421,130 @@ TEST(StateOwners, LegacyAndCurrentChemistryArchiveSegments)
     resident_removal_ledger_snapshot snapshot;
     ledger.capture(snapshot, std::memcpy);
     EXPECT_EQ(snapshot.values, (std::vector<double>{4 + 0x1p-40, 8}));
+}
+
+struct PlateColumns
+{
+    std::array<plate_attachment, 3> poses{};
+    std::array<live_extrusion, 3> strokes{};
+    std::array<cell_footprint, 3> disks{};
+
+    template<class T> T* allocate(cell_slot count)
+    {
+        EXPECT_EQ(count, 3u);
+        if constexpr (std::same_as<T, plate_attachment>) return poses.data();
+        if constexpr (std::same_as<T, live_extrusion>) return strokes.data();
+        if constexpr (std::same_as<T, cell_footprint>) return disks.data();
+    }
+};
+
+TEST(PlateOwners, PlacementMeasurementsDivisionAndRestart)
+{
+    static_assert(ColumnBinding<plate_binding, PlateColumns, cell_slot>);
+    static_assert(ColumnBinding<extrusion_binding, PlateColumns, cell_slot>);
+    static_assert(ColumnBinding<footprints_binding, PlateColumns, cell_slot>);
+    PlateColumns columns;
+    plate_parameters p{0, 4, 1000, 0, true, true, false, true};
+    p.vertical = true;
+    p.extrusion = {1000, 1, 2, 6, 3};
+    p.spreading = {.initial_area = 32, .target_area = 64, .relaxation_min = 1,
+                   .minimum_height = 1, .maximum_height = 16, .traction_min = 1,
+                   .initial_traction = initial_traction_mode::equilibrium, .traction_pN_per_um2 = 2};
+    const auto needs = plate_requirements::resolve(std::span(&p, 1));
+    const auto plate = plate_binding::bind(needs, columns, 3);
+    const auto extrusion = extrusion_binding::bind(needs, columns, 3);
+    const auto disks = footprints_binding::bind(needs, columns, 3);
+    struct Environment { const plate_parameters* types; coating_disk coating; };
+    const Environment env{&p, {0, 0, 10, .25}};
+    struct Cell { unsigned type; struct { real total_volume, radius; } volume; int death; };
+    Cell cell{0, 256, 4, -1};
+    position_frame frame{};
+    std::array<coordinate, 3> position{};
+    for (cell_slot i = 0; i < 3; ++i)
+    {
+        plate.seed(i, &p, 0);
+        extrusion.seed(i);
+        // The generated position becomes available only after base seeding.
+        position[0] = coordinate(20 * i);
+        disks.place(i, cell, plate, env, frame, position.data());
+    }
+    EXPECT_EQ(disks.traction(0), 64);
+    EXPECT_EQ(disks.traction(1), 16);
+    plate.measure(1, 2, 0);
+    disks.measure(1, cell, plate, env, frame, position.data(), 48, -1);
+    EXPECT_EQ(disks.area(1), 48);
+    EXPECT_EQ(disks.traction(1), 0);
+    plate.measure(1, 0, 1);
+    disks.measure(1, cell, plate, env, frame, position.data(), 48, -1);
+    EXPECT_EQ(disks.traction(1), 24);
+    disks.measure(1, cell, plate, env, frame, position.data(), 48, 14);
+    EXPECT_EQ(disks.traction(1), 14);
+
+    cell.volume.total_volume /= 2;
+    plate.divide(1, 2, &p, 0);
+    extrusion.inherit(1, 2);
+    disks.divide(1, 2, cell, &p, plate.attached(1));
+    EXPECT_EQ(disks.area(2), 24);
+    EXPECT_EQ(disks.traction(1) + disks.traction(2), 14);
+    const real pressure[] = {0, 0, 1};
+    ASSERT_GE(plate.advance(2, p, extrusion, pressure, 1, 17, 1, 1), 0);
+    ASSERT_FALSE(plate.attached(2));
+    disks.adjust(2, cell, &p, plate.attached(2));
+    plate.relocate(2, 0);
+    extrusion.relocate(2, 0);
+    disks.relocate(2, 0);
+
+    Directory directory;
+    const auto file = directory.path / "plate";
+    for (const auto mode : {Archive::Mode::write, Archive::Mode::read})
+    {
+        if (mode == Archive::Mode::read) columns = {};
+        HostStream stream{{file, mode}};
+        plate.checkpoint(stream, 2);
+        extrusion.checkpoint(stream, 2);
+        disks.checkpoint(stream, 2);
+        EXPECT_EQ(stream.elements, 6u);
+        stream.archive.finish();
+    }
+    // Read independently of the owners so a symmetric tag or order change fails.
+    {
+        HostStream legacy{{file, Archive::Mode::read}};
+        PlateColumns saved;
+        legacy.tagged_column(0x504c5401u, "plate", saved.poses.data(), 2);
+        legacy.tagged_column(0x45585401u, "extrusion", saved.strokes.data(), 2);
+        legacy.tagged_column(0x41524501u, "footprints", saved.disks.data(), 2);
+        legacy.archive.finish();
+        EXPECT_FALSE(saved.poses[0].attached);
+        EXPECT_GT(saved.strokes[0].remaining_um, 0);
+        EXPECT_EQ(saved.disks[1].traction, 7);
+    }
+    attachment_snapshot attachment;
+    extrusion_snapshot strokes;
+    footprint_snapshot footprints;
+    plate.capture(attachment, 2, std::memcpy);
+    extrusion.capture(strokes, 2, std::memcpy);
+    disks.capture(footprints, 2, env.coating, std::memcpy);
+    EXPECT_TRUE(attachment.vertical);
+    EXPECT_FALSE(attachment.rows[0].attached);
+    EXPECT_TRUE(attachment.rows[1].attached);
+    EXPECT_GT(strokes.rows[0].remaining_um, 0);
+    EXPECT_NEAR(attachment.rows[0].gap_um + strokes.rows[0].remaining_um, 6, 1e-6);
+    EXPECT_EQ(strokes.rows[1].remaining_um, 0);
+    EXPECT_EQ(footprints.rows[0].area, 24);
+    EXPECT_EQ(footprints.rows[0].traction, 0);
+    EXPECT_EQ(footprints.rows[1].traction, 7);
+    EXPECT_EQ(footprints.coating.radius_um, 10);
+    plate.on_death(1, &p, 0);
+    EXPECT_FALSE(plate.attached(1));
+    plate_parameters inactive{};
+    extrusion.change_type(0, &inactive, 0);
+    extrusion.capture(strokes, 2, std::memcpy);
+    EXPECT_EQ(strokes.rows[0].remaining_um, 0);
+
+    const auto disabled = plate_requirements::resolve({});
+    EXPECT_FALSE(plate_binding::bind(disabled, columns, 3).enabled());
+    EXPECT_FALSE(extrusion_binding::bind(disabled, columns, 3).enabled());
+    EXPECT_FALSE(footprints_binding::bind(disabled, columns, 3).enabled());
 }
 
 template<class Owner> struct Lifecycle;

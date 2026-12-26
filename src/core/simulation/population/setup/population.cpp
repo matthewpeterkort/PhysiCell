@@ -175,31 +175,31 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	row.phenotype = pack_phenotype_input(phenotype);
 	row.id = id;
 	row.type = type;
-	row.geometry_type = type;
+	row.volume.geometry_type = type;
 	row.phase = resident_defaults.live_phase + phenotype.cycle.data.current_phase_index;
 	row.death = -1;
-	row.radius = phenotype.geometry.radius;
-	row.rupture_volume = phenotype.volume.rupture_volume;
+	row.volume.radius = phenotype.geometry.radius;
+	row.volume.rupture_volume = phenotype.volume.rupture_volume;
 	row.elapsed = phenotype.cycle.data.elapsed_time_in_phase;
-	row.speed = phenotype.motility.migration_speed;
-	row.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
-	row.nuclei = 1;
-	row.cytoplasmic_target = phenotype.volume.target_solid_cytoplasmic;
+	row.kinematics.speed = phenotype.motility.migration_speed;
+	row.adhesion.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
+	row.volume.nuclei = 1;
+	row.volume.cytoplasmic_target = phenotype.volume.target_solid_cytoplasmic;
 	if (initial_targets_doubled(phenotype.cycle, phenotype.cycle.data.current_phase_index))
 	{
 		row.phenotype.target_nuclear *= real(2);
-		row.cytoplasmic_target *= real(2);
+		row.volume.cytoplasmic_target *= real(2);
 	}
 	row.active = active;
 	row.movable = movable;
 	row.outside = outside;
-	std::copy(phenotype.motility.motility_vector.begin(), phenotype.motility.motility_vector.end(), row.motility);
+	std::copy(phenotype.motility.motility_vector.begin(), phenotype.motility.motility_vector.end(), row.kinematics.motility);
 	std::copy(phenotype.motility.migration_bias_direction.begin(),
-	          phenotype.motility.migration_bias_direction.end(), row.bias_direction);
+	          phenotype.motility.migration_bias_direction.end(), row.kinematics.bias_direction);
 	if (planar)
 	{
-		row.bias_direction[2] = 0;
-		row.motility[2] = 0;
+		row.kinematics.bias_direction[2] = 0;
+		row.kinematics.motility[2] = 0;
 	}
 	std::copy(phenotype.death.rates.begin(), phenotype.death.rates.end(), row.death_rates);
 	return row;
@@ -548,7 +548,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				row.active = !row.outside;
 				row.movable &= !row.outside;
 				if (keep_orientation)
-					std::copy_n(imports.orientations[id].axes, 3, row.orientation);
+					std::copy_n(imports.orientations[id].axes, 3, row.kinematics.orientation);
 			}
 			imports = {};
 			initial.seed_types.clear();
@@ -632,12 +632,12 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				const auto profile = initial.affinities.size() / types;
 				if (profile >= std::numeric_limits<unsigned int>::max())
 					throw std::length_error("Too many per-cell adhesion affinity profiles");
-				updated.affinity_profile = static_cast<unsigned int>(profile + 1);
+				updated.adhesion.affinity_profile = static_cast<unsigned int>(profile + 1);
 				initial.affinities.insert(initial.affinities.end(), affinities.begin(), affinities.end());
 			}
 			if (initial.springs_enabled)
-				initial.spring_degree = std::max(initial.spring_degree, updated.attachment_limit);
-			std::copy_n(row.orientation, 3, updated.orientation);
+				initial.spring_degree = std::max(initial.spring_degree, updated.adhesion.attachment_limit);
+			std::copy_n(row.kinematics.orientation, 3, updated.kinematics.orientation);
 			row = updated;
 		}
         if (initial.measurements.size() != measured)
@@ -677,7 +677,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 					}
 					const auto& cell = imports.empty() ? initial.cells[slot] : initial.seed_types[imports.types[slot]];
 					auto& reach = initial.voxel_reach[location.mechanics_voxel];
-					reach = std::max(reach, cell.radius * initial.types[cell.type].relative_reach);
+					reach = std::max(reach, cell.volume.radius * initial.types[cell.type].relative_reach);
 				}
 			}
 			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);

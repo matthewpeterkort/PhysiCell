@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/intracellular/storage/protein_synthesis.h"
+#include "simulation/mechanics/storage/plate.h"
 
 #include "simulation/population/state.h"
 #include "simulation/population/setup_data.h"
@@ -31,7 +32,8 @@ struct column_requirements
     std::array<bool, resident_death_models> can_die{};
     bool speed{}, geometry{}, nuclei{}, bias{}, motility{}, damage{}, pressure{}, calcified{}, rupture{};
 
-    bool nuclear_target{}, cytoplasmic_target{}, extrusion{};
+    bool nuclear_target{}, cytoplasmic_target{};
+    plate_requirements plate;
 
     static bool same_bits(real left, real right)
     {
@@ -41,17 +43,17 @@ struct column_requirements
     void inspect_seed(const resident_cell& cell, const resident_type& type)
     {
         const auto& motion = type.motility;
-        speed |= !same_bits(cell.speed, motion.speed);
-        geometry |= cell.geometry_type != cell.type;
-        nuclei |= cell.nuclei != 1;
-        bias |= std::memcmp(cell.bias_direction, motion.bias_direction, sizeof(cell.bias_direction)) != 0;
+        speed |= !same_bits(cell.kinematics.speed, motion.speed);
+        geometry |= cell.volume.geometry_type != cell.type;
+        nuclei |= cell.volume.nuclei != 1;
+        bias |= std::memcmp(cell.kinematics.bias_direction, motion.bias_direction, sizeof(cell.kinematics.bias_direction)) != 0;
         constexpr real zero[3]{};
-        motility |= std::memcmp(cell.motility, zero, sizeof(zero)) != 0;
+        motility |= std::memcmp(cell.kinematics.motility, zero, sizeof(zero)) != 0;
         const auto& state = cell.phenotype;
         nuclear_target |= cell.death >= 0 || !same_bits(state.target_nuclear, type.transform_target_nuclear);
-        cytoplasmic_target |= !same_bits(cell.cytoplasmic_target, state.target_nuclear * state.target_ratio) ||
+        cytoplasmic_target |= !same_bits(cell.volume.cytoplasmic_target, state.target_nuclear * state.target_ratio) ||
                               !std::isfinite(state.target_ratio) || std::signbit(state.target_ratio) ||
-                              !std::isfinite(2 * cell.cytoplasmic_target);
+                              !std::isfinite(2 * cell.volume.cytoplasmic_target);
         damage |= state.damage != 0.0 || std::signbit(state.damage) ||
                   state.damage_rate != 0.0 || state.repair_rate != 0.0;
         calcified |= state.calcified != 0.0 || std::signbit(state.calcified) || state.calcification_rate != 0.0;
@@ -139,9 +141,8 @@ struct column_requirements
         }
         pressure |= std::any_of(initial.types.begin(), initial.types.end(),
             [](const auto& type) { return type.growth.crowding.half > 0; });
-        extrusion = std::any_of(initial.plate.begin(), initial.plate.end(),
-            [](const auto& p) { return p.extrusion.initiation_per_min > 0; });
-        pressure |= extrusion;
+        plate = plate_requirements::resolve(initial.plate);
+        pressure |= plate.extrusion;
         pressure |= initial.chemistry.needs_pressure;
         for (const auto& profile : initial.chemistry.profiles)
         {
@@ -182,22 +183,29 @@ struct column_requirements
     }
 };
 
-static volume_column prepare_volumes(gpu_resident_cells& p, const Population_Setup& initial,
-                                     cell_slot capacity)
-{
-    const auto slots = initial.host_volume_slots;
-    if (slots > capacity)
-        throw std::invalid_argument("Host volume slots exceed cell capacity");
-    const auto split = capacity - slots;
-    return {p.columns.allocate<volume_components>(split), p.volume_staging.allocate(slots), split};
-}
-
 static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Population_Setup& initial,
-                            const column_requirements& needs)
+                            const column_requirements& needs, const spring_requirements& springs)
 {
     const auto slots = view.capacity;
 
     auto& columns = p.columns;
+    static_assert(RelationshipBinding<springs_binding, cell_slot>);
+    static_assert(RelationshipBinding<attacks_binding, cell_slot>);
+    static_assert(HostWorkspace<arbitration_storage>);
+    static_assert(ParameterBinding<interaction_rates_binding>);
+    static_assert(HistoryBinding<history_binding<>, column_storage, cell_slot>);
+    view.springs = springs_binding::bind(springs, p.springs, slots);
+    view.attacks = attacks_binding::bind(initial.attacks_enabled, p.attacks, slots);
+    view.interaction_rates = interaction_rates_binding::bind(
+        {initial.interactions_enabled ? std::span(initial.interaction_rates) : std::span<const gpu_interaction_rates>{}},
+        p.interaction_rates);
+    const history_requirements history{
+        .snapshots = initial.observation.snapshots, .host_columns = initial.host_columns,
+        .implicit = p.implicit_mechanics_bins, .linked = initial.linked_mechanics(),
+        .vertical = !initial.plate.empty() && initial.plate.front().vertical,
+        .variable_reach = initial.rule_program.changes_adhesion_distance, .voxels = p.mechanics_voxels};
+    history_binding<>::bind(history, p.history, columns, slots);
+
     static_assert(PersistentBinding<custom_data_binding<>, column_storage, cell_slot>);
     static_assert(ParameterBinding<rule_program_binding<>>);
     static_assert(PersistentBinding<rule_state_binding<>, column_storage, cell_slot>);
@@ -208,17 +216,18 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
 
     if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
         view.hypoxia = {columns.allocate<real>(slots)};
-    if (!initial.plate.empty())
-    {
-        view.plate_types = p.plate_types.upload(initial.plate);
-        view.plate = columns.allocate<plate_attachment>(slots);
-        if (needs.extrusion) view.extrusion = columns.allocate<live_extrusion>(slots);
-        if (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& p) { return p.spreading.target_area > 0; }))
-            view.footprints = columns.allocate<cell_footprint>(slots);
-    }
+    static_assert(ParameterBinding<environment_binding>);
+    view.environment = environment_binding::bind(
+        {initial.plate, initial.coating, p.field.mesh.boundary(), p.field.fibers.data()}, p.environment);
+    static_assert(ColumnBinding<plate_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<extrusion_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<footprints_binding, column_storage, cell_slot>);
+    view.plate = plate_binding::bind(needs.plate, columns, slots);
+    view.extrusion = extrusion_binding::bind(needs.plate, columns, slots);
+    view.footprints = footprints_binding::bind(needs.plate, columns, slots);
     static_assert(HostQueue<lineage_event_storage<>>);
     static_assert(PersistentBinding<lineage_binding<>, column_storage, cell_slot>);
-    view.lineage = lineage_binding<>::bind({initial.track_lineage, needs.extrusion}, p.lineage_events, columns, slots);
+    view.lineage = lineage_binding<>::bind({initial.track_lineage, needs.plate.extrusion}, p.lineage_events, columns, slots);
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
     if (!initial.metabolism.membrane.empty())
@@ -233,7 +242,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.membrane_layout = initial.metabolism.membrane;
     }
     const auto& chemistry = initial.chemistry;
-    p.diffusion_emits_events = needs.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
+    p.diffusion_emits_events = needs.plate.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
     if (!chemistry.profiles.empty())
     {
         if (chemistry.tracks_forks || chemistry.tracks_mitosis)
@@ -303,7 +312,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     }
     static_assert(AccountingBinding<removal_ledger_binding<>>);
     const removal_layout layout{view.chemistry.persistent.pools.columns(),
-        chemistry.enabled() || view.plate ? view.intracellular.width : 0,
+        chemistry.enabled() || view.plate.enabled() ? view.intracellular.width : 0,
         view.chemistry.persistent.fluxes.columns(), view.chemistry.persistent.replication.enabled(), view.distributed};
     view.chemistry.persistent.removal_ledger = removal_ledger_binding<>::bind(layout, p.removal_ledger);
     if (!initial.metabolism.columns.empty())
@@ -354,38 +363,40 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         if (initial.observation.snapshots)
             p.snapshot_substrate_profiles = std::make_shared<const std::vector<resident_substrate>>(initial.substrates);
     }
-    if (initial.affinities.size() > initial.types.size() * initial.types.size())
-        view.affinity_profiles = columns.allocate<unsigned int>(slots);
-    if (initial.observation.snapshots && (view.affinity_profiles || initial.sheet.basal_fibers.half_area_um2 > 0))
-        p.snapshot_affinity_profiles = std::make_shared<const std::vector<real>>(initial.affinities);
-    if (std::any_of(initial.cells.begin(), initial.cells.end(), [&](const resident_cell& cell) {
-            return cell.attachment_limit != initial.types[cell.type].attachment_limit;
-        }))
-        view.attachment_limits = columns.allocate<unsigned int>(slots);
-    if (needs.rupture)
-        view.rupture_volume = columns.allocate<real>(slots);
-    if (needs.motility)
-        view.motility_values = columns.allocate<resident_direction>(slots);
-    if (needs.damage)
-        view.damage = columns.allocate<real>(slots);
-    if (needs.calcified)
-        view.calcified = columns.allocate<real>(slots);
-    if (needs.speed)
-        view.migration_speed = columns.allocate<real>(slots);
-    if (initial.observation.snapshots || needs.pressure)
-        view.pressure = columns.allocate<real>(slots, initial.host_columns && !needs.pressure);
-    if (needs.nuclear_target)
-        view.nuclear_target = columns.allocate<real>(slots);
-    if (initial.observation.snapshots && needs.cytoplasmic_target)
-        view.cytoplasmic_target = columns.allocate<real>(slots);
-    if (initial.needs_orientation(p.can_divide))
-        view.orientation = columns.allocate<resident_direction>(slots, initial.host_columns && !initial.polarized());
-    if (needs.geometry && (initial.observation.snapshots || p.can_divide))
-        view.geometry_type = columns.allocate<unsigned int>(slots);
-    if ((needs.nuclei || initial.chemistry.tracks_mitosis) && initial.observation.snapshots)
-        view.nuclei = columns.allocate<unsigned int>(slots);
-    if (needs.bias)
-        view.bias_direction = columns.allocate<resident_direction>(slots);
+    static_assert(PersistentBinding<adhesion_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<attachment_limits_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<cell_damage_binding, column_storage, cell_slot>);
+    const bool overrides = initial.affinities.size() > initial.types.size() * initial.types.size();
+    const bool retain = initial.observation.snapshots && (overrides || initial.sheet.basal_fibers.half_area_um2 > 0);
+    view.adhesion = adhesion_binding::bind({initial.affinities, overrides, retain}, p.adhesion, columns, slots);
+    const bool limits = std::any_of(initial.cells.begin(), initial.cells.end(), [&](const resident_cell& cell) {
+        return cell.adhesion.attachment_limit != initial.types[cell.type].attachment_limit;
+    });
+    view.attachment_limits = attachment_limits_binding::bind(limits, columns, slots);
+    view.cell_damage = cell_damage_binding::bind(needs.damage, columns, slots);
+    static_assert(PlacementBinding<volume_binding, column_storage, cell_slot>);
+    static_assert(PersistentBinding<kinematics_binding, column_storage, cell_slot>);
+    const bool snapshots = initial.observation.snapshots;
+    view.volume = volume_binding::bind({
+        .host_slots = initial.host_volume_slots,
+        .rupture = needs.rupture,
+        .calcified = needs.calcified,
+        .nuclear = needs.nuclear_target,
+        .cytoplasmic = snapshots && needs.cytoplasmic_target,
+        .geometry = needs.geometry && (snapshots || p.can_divide),
+        .nuclei = snapshots && (needs.nuclei || initial.chemistry.tracks_mitosis)
+    }, p.volume, columns, slots);
+    view.kinematics = kinematics_binding::bind({
+        .frame = initial.motion.diffusion_grid.frame,
+        .chemotaxis = initial.chemotaxis,
+        .motility = needs.motility,
+        .speed = needs.speed,
+        .bias = needs.bias,
+        .pressure = snapshots || needs.pressure,
+        .host_pressure = initial.host_columns && !needs.pressure,
+        .orientation = initial.needs_orientation(p.can_divide),
+        .host_orientation = initial.host_columns && !initial.polarized()
+    }, p.kinematics, columns, slots);
 
     if (std::any_of(needs.mutable_secretion.begin(), needs.mutable_secretion.end(), [](auto flag) { return flag; }))
     {

@@ -1,11 +1,19 @@
 #pragma once
 
 #include "io/snapshot/observations/chemistry.h"
+#include "io/snapshot/observations/geometry.h"
+#include "io/snapshot/observations/mechanics.h"
+#include "io/snapshot/observations/plate.h"
+#include "io/snapshot/observations/scalars.h"
 #include "io/snapshot/observations/vectors.h"
 
 namespace PhysiCell
 {
-enum class observation_group { orientation, metabolism, chemicals, expression, genome, lifetime, protein, adaptation, custom, count };
+enum class observation_group
+{
+    position, total, components, orientation, motion, nuclei, contact, geometry, mechanics, motility,
+    interactions, metabolism, chemicals, expression, genome, lifetime, protein, adaptation, plate, sheet, custom, count
+};
 
 template<observation_group Group, class Family> struct registration
 {
@@ -35,7 +43,17 @@ template<class... Families> struct observation_plan
 };
 
 using Snapshot_Observations = observation_plan<
+    registration<observation_group::position, position_observations>,
+    registration<observation_group::total, total_observations>,
+    registration<observation_group::components, components_observations>,
     registration<observation_group::orientation, orientation_observations>,
+    registration<observation_group::motion, motion_observations>,
+    registration<observation_group::nuclei, nuclei_observations>,
+    registration<observation_group::contact, contact_observations>,
+    registration<observation_group::geometry, geometry_observations>,
+    registration<observation_group::mechanics, mechanics_observations>,
+    registration<observation_group::motility, motility_observations>,
+    registration<observation_group::interactions, interactions_observations>,
     registration<observation_group::metabolism, metabolic_observations>,
     registration<observation_group::chemicals, chemical_observations>,
     registration<observation_group::expression, chromatin_observations>,
@@ -44,5 +62,7 @@ using Snapshot_Observations = observation_plan<
     registration<observation_group::lifetime, lifetime_observations>,
     registration<observation_group::protein, protein_observations>,
     registration<observation_group::adaptation, hypoxia_observations>,
+    registration<observation_group::plate, plate_observations>,
+    registration<observation_group::sheet, sheet_observations>,
     registration<observation_group::custom, custom_observations>>;
 }

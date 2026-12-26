@@ -1,5 +1,4 @@
 #include "simulation/population/lifecycle/removal/wash.h"
-#include "simulation/mechanics/plate/coating.h"
 #include "simulation/population/phases.h"
 #include "simulation/population/lifecycle/commit.h"
 #include "gpu/algorithms.h"
@@ -14,48 +13,32 @@ void advance_plate(gpu_resident_cells& p, real dt, double time)
     const auto epoch = p.diffusion_epoch;
     const auto fill = p.field.liquid.capture();
     const auto depth = fill.volume_ml ? real(fill.depth_um()) :
-        p.contact_axial ? real(p.motion.diffusion_grid.spacing[2]) : real(0);
-    if (p.contact_axial) p.view.axial_depth = depth;
+        p.history.axial() ? real(p.motion.diffusion_grid.spacing[2]) : real(0);
+    if (p.history.axial()) p.view.environment.axial_depth = depth;
     const auto view = p.view;
-    const auto coating = p.coating;
     const auto layers = p.sample_clearance ? p.field.p.nz : 0;
     const auto plane = p.field.p.nx * p.field.p.ny;
     if (layers) p.diffusion_index_dirty = true;
     const auto settle = KOKKOS_LAMBDA(std::size_t row) {
         if (row >= view.control->count) return;
         const auto& cell = view.cells[row];
-        auto p = view.plate_types[cell.type];
-        auto& state = view.plate[row];
         auto& voxel = view.locations[row].diffusion_voxel;
-        const auto local_depth = voxel < 0 ? depth : depth * view.well.section.height_scale(voxel);
-        if (local_depth > 0 && state.gap_um > local_depth) state.gap_um = local_depth;
+        const auto local_depth = voxel < 0 ? depth : depth * view.environment.well.section.height_scale(voxel);
+        view.plate.limit_depth(row, local_depth);
         if (cell.death < 0)
         {
-            if (coating.radius_um > 0)
-            {
-                const auto radius = view.footprints[row].radius();
-                p = local_plate(p, coated_fraction(coating, view.frame, view.locations[row].position, radius));
-            }
-            const auto was_attached = state.attached;
-            if (view.footprints)
-                view.footprints[row].advance(p.spreading, dt, cell.total_volume, cell.radius, was_attached);
-            if (view.extrusion)
-            {
-                const auto onset = view.extrusion[row].advance(state, p, view.pressure[row], dt, view.seed, epoch, cell.id);
-                if (onset >= 0)
-                    view.lineage.record_timed(cell.id, lineage_event_kind::live_extrusion, time + onset);
-            }
-            else
-                state.advance(p, dt, view.seed, epoch, cell.id);
-            if (was_attached != state.attached) view.adjust_footprint(row);
+            const auto parameters = view.environment.local(cell.type, view.kinematics.frame(), view.locations[row].position,
+                                                           view.mechanical_radius(row));
+            const auto was_attached = view.plate.attached(row);
+            view.footprints.advance(row, cell, parameters.spreading, dt, was_attached);
+            const auto onset = view.plate.advance(row, parameters, view.extrusion, view.kinematics.pressure_values(),
+                                                  dt, view.seed, epoch, cell.id);
+            if (onset >= 0)
+                view.lineage.record_timed(cell.id, lineage_event_kind::live_extrusion, time + onset);
+            if (was_attached != view.plate.attached(row)) view.adjust_footprint(row);
         }
-        auto height = state.gap_um;
-        if (p.vertical)
-        {
-            const auto half = view.axial(row).half_height;
-            state.confine(local_depth, half);
-            height = state.gap_um + half;
-        }
+        const auto height = view.environment.types[cell.type].vertical ?
+            view.plate.confine(row, local_depth, view.axial(row).half_height) : view.plate.gap(row);
         if (layers && voxel >= 0 && local_depth > 0)
         {
             const auto z = static_cast<unsigned int>(fmin(real(1), height / local_depth) * layers);
@@ -133,7 +116,7 @@ wash_receipt wash_plate(gpu_resident_cells& p, plate_wash wash, std::span<const 
     auto* data = observations.data();
     Kokkos::parallel_for("wash_decision", RowRange(ExecutionSpace{}, 0, count), KOKKOS_LAMBDA(std::size_t i) {
         const auto& cell = view.cells[i];
-        const auto& plate = view.plate[i];
+        const auto& plate = view.plate.at(i);
         const bool discard = plate.discarded(wash, view.seed, epoch, cell.id);
         data[i] = {cell.id, view.lineage.generation(i), plate, cell.death >= 0, discard};
         if (discard) view.cells[i].remove = true;
@@ -161,7 +144,7 @@ wash_receipt wash_plate(gpu_resident_cells& p, plate_wash wash, std::span<const 
         throw std::logic_error("Washed population disagrees with the native removal events");
     if (p.refresh_work_rows)
     {
-        if (p.columns.paged()) p.columns.resize(count - removed, p.contact_rows);
+        if (p.columns.paged()) p.columns.resize(count - removed, p.history.rows());
         schedule_population(p, count - removed, view.capacity);
     }
     p.diffusion_index_dirty = true;

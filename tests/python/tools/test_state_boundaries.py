@@ -25,7 +25,7 @@ STEPS = "advance_plate(p); advance_transport(p); advance_intracellular_chemistry
     ("PC203", TICK, "void advance_resident_cells(){" + STEPS.replace("advance_transport(p);", "")
      + "advance_transport(p);}"),
     ("PC401", STATE, "struct resident_view { real* memory; };"),
-    ("PC401", STATE, "struct resident_view { double* pressure; };"),
+    ("PC401", STATE, "struct resident_view { real* pressure; };"),
     ("PC401", STATE, "struct resident_seed { real radius, memory[3]; };"),
     ("PC401", STATE, "struct gpu_resident_cells { device_buffer<real> memory{}; };"),
     ("PC401", POP + "snapshot.h", "struct resident_snapshot { std::vector<real> memory; };"),
@@ -39,6 +39,7 @@ STEPS = "advance_plate(p); advance_transport(p); advance_intracellular_chemistry
     ("PC402", POP + "lifecycle/division/daughter.h", "view.chemistry.chromatin.states[to * width] = x;"),
     ("PC402", POP + "phenotype/cycle/type_change.h", "view.chemistry.persistent.chromatin.row(i)[j] = x;"),
     ("PC402", POP + "output/restart/checkpoint.cpp", "stream.column(view.new_memory, n);"),
+    ("PC402", POP + "output/restart/checkpoint.cpp", "stream.tagged_column(tag, label, view.memory, n);"),
     ("PC402", POP + "output/capture/snapshot.cpp", "download_bytes(dest, owner.raw, bytes);"),
     ("PC403", WRITER + "snapshot.cpp", 'add("hypoxia_memory", "none", 1);'),
     ("PC403", WRITER + "snapshot.cpp", "add(prefix + dynamic(i), units, 1);"),
@@ -59,7 +60,7 @@ def test_rejected(rule, path, source):
     (TICK, "void advance_resident_cells(){" + STEPS + "}"),
     (TRANSPORT, "void advance_transport(){ exchange_metabolites(p); update_atp(p); update_biosynthesis(p); update_hypoxia(p); }"),
     (POP + "phases.h", "void advance_transport(gpu_resident_cells&, real, bool);"),
-    (STATE, "struct resident_view { real /* same */ *pressure{}; real read() {return pressure[0];} };"),
+    (STATE, "struct resident_view { real /* same */ *internalized_substrates{}; real read() {return internalized_substrates[0];} };"),
     (OWNERS, "struct chemistry_state { resident_memory memory; }; using chemistry_owners = state_members<chemistry_state, &chemistry_state::memory>;"),
     (POP + "output/restart/checkpoint.cpp", "owner.checkpoint(stream, n);"),
     (WRITER + "observations.h", 'visit("hypoxia_memory", "none", read);'),
@@ -71,7 +72,7 @@ def test_delegation_and_legacy_sites(path, source):
 
 
 def test_copying_a_legacy_exception_is_not_allowed():
-    issues = list(violations(STATE, "struct resident_view { real* pressure;\nreal* pressure; };"))
+    issues = list(violations(STATE, "struct resident_view { real* internalized_substrates;\nreal* internalized_substrates; };"))
     assert len(issues) == 1
     assert ":2: PC401" in issues[0]
 
@@ -270,6 +271,35 @@ def test_only_the_registered_writer_can_forward_snapshot_columns(statement):
     assert any("snapshot_cells.cpp:2: PC403" in issue for issue in issues)
 
 
+@pytest.mark.parametrize(("stage", "calls"), [
+    ("base", {"seed_resident_row": "seed"}),
+    ("attachment", {"seed_resident_row": "seed", "apply_measurements": "measure"}),
+    ("placement", {"resident_load_cells": "place", "resident_generate_cells": "place",
+                   "seed_insertions": "place", "apply_measurements": "measure"}),
+])
+def test_placement_calls_are_checked_in_each_producer(tmp_path, stage, calls):
+    path = tmp_path / POP / "lifecycle/seeding/initialize.cpp"
+    path.parent.mkdir(parents=True)
+    source = "".join(f"void {fn}() {{ view.feature.{op}(); }}\n" for fn, op in calls.items())
+    path.write_text(source)
+    assert not list(check_state.plate_stages(tmp_path, "feature", stage))
+    for fn, op in calls.items():
+        for broken in (source.replace(fn, "wrong"), source + f"void {fn}() {{ view.feature.{op}(); }}"):
+            path.write_text(broken)
+            assert any(f"feature.{op}" in issue for issue in check_state.plate_stages(tmp_path, "feature", stage))
+
+
+def test_observed_workspace_requires_matching_name_reservation_and_capture():
+    records = {"gpu_resident_cells": "surface_workspace surface;",
+               "surface_workspace": "using snapshot_type = observation; void reserve(); void apply();"}
+    assert dict(check_state.observed_workspaces(records)) == {"surface": "surface_workspace"}
+    for change in ({"gpu_resident_cells": "surface_workspace data;"},
+                   {"surface_workspace": "void reserve(); void apply();"},
+                   {"surface_workspace": "using snapshot_type = observation; void reserve();"},
+                   {"surface_workspace": "using snapshot_type = observation;"}):
+        assert not dict(check_state.observed_workspaces(records | change))
+
+
 def test_allocation_requires_a_verified_binding_or_matching_core_layout(tmp_path):
     setup = tmp_path / POP / "storage/column_setup.h"
     setup.parent.mkdir(parents=True)
@@ -403,3 +433,128 @@ def test_untagged_rows_still_require_archive_payload(tmp_path):
     resident.write_text(resident.read_text().replace("persistent.mark.checkpoint();", ""))
     issue, = check_state.check_wiring(tmp_path)
     assert "mark.checkpoint" in issue
+
+
+def test_setup_input_and_resident_owner_can_share_a_name():
+    path = POP + "setup.cpp"
+    setup = "void prepare(const Population_Setup& initial) { if (initial.plate.front().vertical) {} }"
+    assert not list(violations(path, setup))
+    for bad in (setup.replace("initial.plate", "view.plate"), setup.replace("Population_Setup", "resident_view"),
+                setup + "void phase() { initial.plate.front().vertical; }"):
+        assert "PC402" in next(violations(path, bad))
+
+
+def test_relationship_repair_does_not_run_in_ordinary_relocation(tmp_path):
+    root = tmp_path / "src/core/simulation"
+    links = root / "mechanics/population/springs/links.h"
+    links.parent.mkdir(parents=True)
+    links.write_text("""
+        void resident_disconnect() { view.attacks.disconnect(slot); }
+        void resident_relocate_edges() { view.attacks.relocate(from, to); }
+    """)
+    restart = root / "population/output/restart/checkpoint.cpp"
+    restart.parent.mkdir(parents=True)
+    restart.write_text("""
+        void rebuild_attack_index() { graph.reconstruct(slot, count, exchange); }
+        void checkpoint_resident_cells() { view.attacks.clear_index(count, fill); rebuild_attack_index(); }
+    """)
+
+    def issues():
+        return list(check_state.relationship_calls(tmp_path, "attacks", "static constexpr bool rebuild_index = true;"))
+
+    assert not issues()
+    move = root / "population/lifecycle/removal/relocate.h"
+    move.parent.mkdir(parents=True)
+    move.write_text("void resident_move_tail() { view.attacks.relocate(tail, slot); }")
+    issue, = issues()
+    assert "expected 0 calls to attacks.relocate" in issue
+    move.write_text("")
+    restart.write_text(restart.read_text().replace("graph.reconstruct(slot, count, exchange);", ""))
+    issue, = issues()
+    assert "reconstruction in rebuild_attack_index" in issue
+
+
+def test_removal_order_requires_separate_independent_path(tmp_path):
+    root = tmp_path / POP / "lifecycle"
+    (root / "removal").mkdir(parents=True)
+    (root / "commit.cpp").write_text("""
+        void resident_commit_population() { resident_remove_linked(); }
+        void resident_fill_vacancies() { resident_fill_vacancy(); }
+    """)
+    path = root / "removal/relocate.h"
+    source = """
+        void resident_remove_linked() {
+            resident_disconnect(); resident_remove_from_bin();
+            resident_relocate_edges(); resident_move_tail(); resident_relocate_bin();
+        }
+        void resident_fill_vacancy() { resident_move_tail(); }
+    """
+    path.write_text(source)
+    assert not list(check_state.removal_order(tmp_path))
+    for original, replacement in (
+        ("resident_relocate_edges(); resident_move_tail();", "resident_move_tail(); resident_relocate_edges();"),
+        ("resident_fill_vacancy() {", "resident_fill_vacancy() { resident_disconnect();"),
+        ("resident_relocate_bin();", ""),
+    ):
+        path.write_text(source.replace(original, replacement))
+        issue, = check_state.removal_order(tmp_path)
+        assert "PC402" in issue
+
+
+def test_generated_position_must_be_local():
+    path = POP + "lifecycle/seeding/initialize.cpp"
+    code = "void generate(){gpu_cell_location p{}; p.position[i] = x;}"
+    assert not list(violations(path, code))
+    for bad in (code.replace("p.position", "view.p.position"),
+                code.replace("gpu_cell_location p{};", "auto& p = view.locations[i];"),
+                code.replace("p{};", "p;"), code.replace("p{};", "p{}; } void next(){")):
+        assert "PC402" in next(violations(path, bad))
+
+
+def test_checkpoint_segments_have_one_owner_and_fixed_order(tmp_path):
+    path = tmp_path / POP / "output/restart/checkpoint.cpp"
+    path.parent.mkdir(parents=True)
+    calls = [
+        "v.kinematics.checkpoint_locations(stream, count, v.locations);",
+        "v.volume.checkpoint_components(stream, count);",
+        "stream.column(v.slot_profiles, count);",
+        "v.kinematics.checkpoint_motion(stream, count);",
+        "v.cell_damage.checkpoint(stream, count);",
+        "v.volume.checkpoint_targets(stream, count);",
+        "v.kinematics.checkpoint_speed(stream, count);",
+        "v.volume.checkpoint_geometry(stream, count);",
+    ]
+
+    def check(rows):
+        path.write_text("void checkpoint_columns(){" + "".join(rows) + "}")
+        return list(check_state.checkpoint_order(tmp_path))
+
+    assert not check(calls)
+    for bad in (calls[::-1], calls[:-1], calls + calls[-1:], [calls[0].replace("kinematics", "volume"), *calls[1:]]):
+        assert "PC402" in check(bad)[0]
+
+
+def test_placement_and_packed_records_require_verified_owner(tmp_path):
+    setup = tmp_path / POP / "storage/column_setup.h"
+    setup.parent.mkdir(parents=True)
+    source = """void prepare_columns() {
+        static_assert(PlacementBinding<volume_binding, column_storage, cell_slot>);
+        view.volume = volume_binding::bind(layout, p.volume, columns, slots);
+    }"""
+    records = {
+        "resident_view": "resident_volume volume;",
+        "resident_volume": "using packed_type = volume_state; using capture_type = volume_capture;",
+        "volume_binding": "using view_type = resident_volume;",
+        "volume_state": "real radius, total_volume;",
+        "volume_capture": "real radius;",
+    }
+    for valid in (True, False):
+        setup.write_text(source if valid else source.replace("PlacementBinding", "UnverifiedBinding"))
+        methods = check_state.verified_methods(tmp_path, records, {"volume": "resident_volume"})
+        for path, record, kind in ((STATE, "resident_cell_state", "volume_state"),
+                                   ("simulation/population_records.h", "resident_cell", "volume_capture")):
+            decl = f"struct {record} {{ {kind} volume; }};"
+            errors = list(violations(path, decl, methods=methods, records=records))
+            assert bool(errors) != valid
+            assert "PC401" in next(violations(path, decl.replace(" volume;", " other;"),
+                                              methods=methods, records=records))

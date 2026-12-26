@@ -11,7 +11,7 @@ namespace
 PC_HOST_DEVICE inline bool active_support_cell(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
-    return cell.death < 0 && cell.total_volume > 0 && cell.active && !cell.outside &&
+    return cell.death < 0 && cell.volume.total_volume > 0 && cell.active && !cell.outside &&
            view.locations[slot].diffusion_voxel >= 0;
 }
 
@@ -21,17 +21,17 @@ PC_HOST_DEVICE inline bool make_cell_support(const resident_view& view, cell_slo
     double center[3];
     for (int axis = 0; axis < 3; ++axis)
         center[axis] = local_real(view.locations[slot].position[axis]);
-    const double height = view.axial_depth ? view.axial(slot).center : view.plate ? view.plate[slot].gap_um : real(0);
+    const double height = view.environment.axial_depth ? view.axial(slot).center : view.plate.gap(slot);
     if (is_planar(grid.dimension) && grid.extent[2] > 1)
         center[2] = grid.minimum[2] + height;
-    const double side = support_box_side(view.cells[slot].total_volume);
+    const double side = support_box_side(view.cells[slot].volume.total_volume);
     if (!(side > 0.0))
         return false;
-    if (view.well.section.columns) center[2] = grid.minimum[2];
+    if (view.environment.well.section.columns) center[2] = grid.minimum[2];
     if (!box.initialize(center, 0.5 * side, grid.minimum, grid.spacing, grid.extent)) return false;
-    if (view.well.section.columns)
+    if (view.environment.well.section.columns)
     {
-        box.section = view.well.section;
+        box.section = view.environment.well.section;
         box.width = grid.extent[0];
         box.bottom = fmax(0., height - 0.5 * side);
         box.top = height + 0.5 * side;
@@ -190,7 +190,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                     {
                         parameters.membrane = true;
                         parameters.amount = view.intracellular.available(slot, substrate);
-                        parameters.volume = cell.total_volume;
+                        parameters.volume = cell.volume.total_volume;
                         parameters.inward = attachment.inward;
                         parameters.outward = attachment.outward;
                         if (attachment.storage_only)
@@ -224,7 +224,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                     demand[voxel] = 0;
                     return;
                 }
-                const auto removed = total * dt * per_fmol * view.well.section.inverse_scale(voxel);
+                const auto removed = total * dt * per_fmol * view.environment.well.section.inverse_scale(voxel);
                 if (removed >= concentration)
                 {
                     const auto ratio = concentration / removed;
@@ -275,9 +275,9 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                         const auto vmax = attachment.storage_only ? real(0) :
                             kinetic.max_rate + memory * (kinetic.hypoxic_max_rate - kinetic.max_rate);
                         const auto value = membrane_internal_from_flux(
-                            view.intracellular.available(slot, substrate), cell.total_volume,
+                            view.intracellular.available(slot, substrate), cell.volume.total_volume,
                             vmax, kinetic.half_saturation, dt, actual);
-                        view.intracellular.commit_exchange(slot, substrate, cell.total_volume,
+                        view.intracellular.commit_exchange(slot, substrate, cell.volume.total_volume,
                                                            value.x, actual - value.consumed, dt);
                         view.metabolism.at(slot, column) = actual;
                         view.metabolism.at(slot, paired) = value.consumed;

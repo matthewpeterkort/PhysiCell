@@ -8,11 +8,10 @@
 #include "simulation/population/custom_data_program.h"
 #include "simulation/intracellular/protein_synthesis_program.h"
 
-#include "simulation/population_records.h"
+#include "simulation/mechanics/contact/records.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/rule_program.h"
-#include "simulation/mechanics/plate/extrusion.h"
-#include "simulation/mechanics/plate/footprint.h"
+#include "simulation/mechanics/plate/records.h"
 #include "simulation/field/host/well_fluid.h"
 #include "simulation/cell/replication/forks/progress.h"
 
@@ -53,10 +52,10 @@ struct resident_snapshot
     resident_imports imports;
     std::vector<resident_cell> seed_types;
     std::vector<gpu_cell_location> locations;
-    std::vector<gpu_cell_id> contact_ids;
-    std::vector<unsigned int> contact_offsets, contacts;
-    std::vector<unsigned int> spring_offsets, springs;
-    std::vector<resident_attack_state> attacks;
+    contact_snapshot history;
+    spring_snapshot springs;
+    attack_snapshot attacks;
+    adhesion_snapshot adhesion;
     resident_custom_data_snapshot custom_data;
     std::vector<real> internalized_substrates;
     std::vector<std::vector<real>> secretion_rates;
@@ -98,26 +97,19 @@ struct resident_snapshot
     std::vector<real> biosynthesis_rates;
     bool tracks_hypoxia = false;
     std::vector<real> hypoxia_memory;
-    bool tracks_plate{}, tracks_vertical{}, tracks_extrusion{};
-    std::vector<live_extrusion> extrusion;
-    bool tracks_spreading{};
-    coating_disk coating{};
-    bool tracks_sheet{};
-    bool tracks_basal_fibers{};
-    bool tracks_anchorage{};
-    std::vector<voronoi::observation> sheet;
+    attachment_snapshot plate;
+    extrusion_snapshot extrusion;
+    footprint_snapshot footprints;
+    sheet_snapshot sheet;
     void measure_sheet(const voronoi::parameters& law, const gpu_motion_grid& grid,
                        std::span<const resident_type> types, std::span<const real> affinities);
-    std::vector<cell_footprint> footprints;
-    std::vector<plate_attachment> plate;
     resident_lineage_snapshot lineage;
     std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
-    std::shared_ptr<const std::vector<real>> affinity_profiles;
     snapshot_rule_rates rule_state;
 
     bool imports_share_type_defaults() const
     {
-        return !imports.empty() && !tracks_sheet && !tracks_plate && custom_data.values.empty() && rule_state.values.empty() &&
+        return !imports.empty() && !sheet.tracked && !plate.tracked && custom_data.values.empty() && rule_state.values.empty() &&
             pools.names.empty() && fluxes.names.empty() && !replication.enabled &&
             lesions.names.empty() &&
             chromatin.names.empty() &&
@@ -147,7 +139,7 @@ struct resident_snapshot
     }
     const real* orientation(std::size_t record) const
     {
-        return imports.empty() ? cells[record].orientation : imports.orientations[record].axes;
+        return imports.empty() ? cells[record].kinematics.orientation : imports.orientations[record].axes;
     }
 };
 } // namespace BioFVM

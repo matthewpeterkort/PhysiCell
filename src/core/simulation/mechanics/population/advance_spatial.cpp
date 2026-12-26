@@ -20,7 +20,7 @@ void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
                                    });
         const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
         with_pair_parameters(p.view, [&](auto parameters) {
-            if (!p.velocities.data())
+            if (!p.kinematics.velocities.data())
                 return launch_mechanics<true, decltype(parameters)::value>(p, blocks, geometry, motion, mechanics_dt);
             with_contact_observation(p.view,
                 [&](auto observe)
@@ -30,14 +30,14 @@ void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
                                            {
                                                spatial_forces<decltype(observe)::value, decltype(parameters)::value>(
                                                    space, static_cast<std::size_t>(count) * resident_block, first,
-                                                   p.view, geometry, p.velocities.data(), p.contact_counts);
+                                                   p.view, geometry, p.kinematics.velocities.data(), p.history.counts());
                                            });
                 });
         });
     });
-    if (p.velocities.data())
+    if (p.kinematics.velocities.data())
     {
-        if (p.sheet.enabled())
+        if (p.sheet.law.enabled())
             add_sheet_forces(p, mechanics_dt);
         const auto launch_movement = [&](auto dimension)
         {
@@ -46,10 +46,10 @@ void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
                                    {
                                        integrate_rows<decltype(dimension)::value>(
                                            space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                                           p.velocities.data(), field.concentrations.data(), field.p.nx, field.p.ny,
+                                           p.kinematics.velocities.data(), field.concentrations.data(), field.p.nx, field.p.ny,
                                            field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
-                                           motion, p.sheet.alignment_per_min,
-                                           p.sheet.normal_drag_pN_min_per_um > 0 || p.sheet.prepares_drive());
+                                           motion, p.sheet.law.alignment_per_min,
+                                           p.sheet.law.normal_drag_pN_min_per_um > 0 || p.sheet.law.prepares_drive());
                                    });
         };
         if (is_planar(motion.diffusion_grid.dimension))

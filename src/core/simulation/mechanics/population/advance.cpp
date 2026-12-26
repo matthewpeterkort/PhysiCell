@@ -23,15 +23,12 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
     auto& field = p.field;
     p.diffusion_index_dirty = true;
     auto motion = p.motion;
-    const auto weights = adams_bashforth_weights(mechanics_dt, p.previous_mechanics_dt);
+    const auto weights = adams_bashforth_weights(mechanics_dt, p.kinematics.previous_mechanics_dt);
     motion.current_scale = weights.current;
     motion.previous_scale = weights.previous;
-    p.previous_mechanics_dt = mechanics_dt;
+    p.kinematics.previous_mechanics_dt = mechanics_dt;
     ++p.mechanics_epoch;
-    if (p.capture_contacts)
-        p.contact_rows = p.work_rows;
-    const resident_contact_geometry contacts{p.contact_locations.data(), p.contact_members.data(),
-        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels, p.contact_reach, p.contact_axial};
+    const auto contacts = p.history.begin(p.work_rows);
     const auto compact = !p.view.members;
     const auto& masks = p.mechanics_index.masks;
     if (masks.data())
@@ -44,55 +41,53 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
     });
     if (p.implicit_mechanics_bins)
     {
-        maximum_reach(p.block_reach.data(), p.compact_maximum_extent.data(), blocks);
+        maximum_reach(p.block_reach.data(), p.history.compact_extent(), blocks);
     }
     else
-        maximum_reach(p.voxel_reach.data(), p.maximum_extent.data(), p.mechanics_voxels);
+        maximum_reach(p.voxel_reach.data(), p.history.extent(), p.mechanics_voxels);
     if (compact)
         resident_build_index(p, p.mechanics_index, p.mechanics_voxels, blocks);
     const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.view.locations, p.centers.data(), p.voxel_reach.data(),
         p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(),
-        p.affinities.data(), p.view.affinity_profiles,
-        p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data(), {},
-        p.view.rule_state.pair_rates(p.view.rule_program), nullptr, p.contact_axial};
-    const bool interactions = p.interaction_events.data() != nullptr;
-    if (p.interaction_claims.data())
-        fill_bytes(p.interaction_claims.data(), 0xff,
-            p.view.capacity * sizeof(unsigned long long));
+        p.adhesion.table(), p.view.adhesion.overrides(),
+        p.types_count, p.heads.data(), p.members.data(), p.history.extent(), p.view.types, p.adhesion.pairs(), {},
+        p.view.rule_state.pair_rates(p.view.rule_program), nullptr, p.history.axial()};
+    const bool interactions = p.arbitration.events() != nullptr;
+    p.arbitration.reset();
     if (p.implicit_mechanics_bins)
         advance_spatial_mechanics(p, blocks, motion, mechanics_dt);
     else
         advance_linked_mechanics(p, blocks, view, motion, mechanics_dt);
-    if (p.detachments.data())
+    if (p.springs.detachments())
     {
-        resident_propose_detachment(static_cast<std::size_t>(blocks) * resident_block, p.view, p.detachments.data(), mechanics_dt, p.mechanics_epoch);
-        resident_commit_springs(p.view, view, p.detachments.data(),
+        resident_propose_detachment(static_cast<std::size_t>(blocks) * resident_block, p.view, p.springs.detachments(), mechanics_dt, p.mechanics_epoch);
+        resident_commit_springs(p.view, view, p.springs.detachments(),
             mechanics_dt, p.mechanics_epoch);
     }
-    const bool spring_forces = p.generic_spring_forces && p.view.spring_degree;
+    const bool spring_forces = p.generic_spring_forces && p.view.springs.width();
     if (spring_forces)
     {
-        resident_spring_forces(static_cast<std::size_t>(blocks) * resident_block, p.view, view, p.velocities.data());
+        resident_spring_forces(static_cast<std::size_t>(blocks) * resident_block, p.view, view, p.kinematics.velocities.data());
     }
     if (interactions)
     {
         // Reuse the idle voxel key buffers for the slot permutation. IDs
         // stay intact and removals can overwrite the input slots after sorting.
-        order_events(p.interaction_keys.data(), p.ordered_interaction_keys.data(),
+        order_events(p.arbitration.keys(), p.arbitration.ordered_keys(),
                      p.moved_slots, p.bin_keys, p.view.capacity);
-        if (p.interactions == interaction_mode::batched_attacks)
+        if (p.arbitration.mode() == interaction_mode::batched_attacks)
             enqueue_attack_batch(p, mechanics_dt);
-        else if (p.interactions == interaction_mode::independent)
+        else if (p.arbitration.mode() == interaction_mode::independent)
         {
-            resident_apply_independent_interactions(static_cast<std::size_t>(blocks) * resident_block, p.view, p.ordered_interaction_keys.data(),
-                p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(),
-                reinterpret_cast<cell_slot*>(p.interaction_keys.data()));
+            resident_apply_independent_interactions(static_cast<std::size_t>(blocks) * resident_block, p.view, p.arbitration.ordered_keys(),
+                p.bin_keys, p.arbitration.claims(), p.arbitration.events(),
+                p.arbitration.pending_slots());
             select_interaction_removals(p);
         }
         else
         {
-            resident_apply_interactions(p.view, p.ordered_interaction_keys.data(),
-                p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(), mechanics_dt, p.mechanics_epoch, p.moved_slots);
+            resident_apply_interactions(p.view, p.arbitration.ordered_keys(),
+                p.bin_keys, p.arbitration.claims(), p.arbitration.events(), mechanics_dt, p.mechanics_epoch, p.moved_slots);
         }
     }
     if (!p.implicit_mechanics_bins)
@@ -101,14 +96,14 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
                                [&](const ExecutionSpace& space, auto first, auto count)
                                {
                                    resident_move(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                                                 p.velocities.data(), motion, spring_forces);
+                                                 p.kinematics.velocities.data(), motion, spring_forces);
                                });
     }
-    if (interactions && p.interactions != interaction_mode::batched_attacks)
+    if (interactions && p.arbitration.mode() != interaction_mode::batched_attacks)
     {
         resident_commit_population(p.view, p.motion, p.mechanics_epoch, false,
             resident_removals{p.moved_slots, p.bin_keys},
-            p.interactions == interaction_mode::independent ? p.moved_count.data() : nullptr);
+            p.arbitration.mode() == interaction_mode::independent ? p.moved_count.data() : nullptr);
     }
     if (p.view.members)
     {
