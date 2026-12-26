@@ -98,6 +98,10 @@ cells.save("day21.vtp")
 
 ## Rerun the simulation
 
+The [model](model.yaml) generates a 100 × 80 × 10 slab. Its spacing is 1.5 times the radius of a sphere of volume 2,494 µm³. Each x,y column shares three independent integer marker levels from 0 through 100. Each cell draws its own oncoprotein level from a Gaussian with mean 1 and standard deviation 0.25, clipped at zero. The time-zero dose shuffles the 300 nearest sites on a 9 µm grid and assigns 100 to each CAR type.
+
+The two lattices use independent seed-17 generators. The archived CSV generator used a single Python random stream and rounded coordinates to eight decimal places. The site geometry and sampling laws carry over. Individual draws and CAR assignments differ. The [reconstruction helper](../../tests/python/glioblastoma_inputs.py) retains the archived CSV procedure.
+
 These commands run the synthetic benchmark. To compare schedules, build the executable and follow [Reconstruct the mixed tissue](#reconstruct-the-mixed-tissue).
 
 From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. The YAML includes the initial tissue and scheduled dose. For the A40 build, use `sm_86` in place of `sm_80`.

@@ -11,6 +11,7 @@ table Insertion {
   positions:string (preserve_empty);
   cells:[PlateCell] (preserve_empty);
   defaults:PlateDefaults;
+  lattice:CellLattice;
 }
 
 table StudyRecord {
@@ -95,6 +96,43 @@ table PlateDefaults {
   cell_type:string (preserve_empty);
 }
 
+table LatticeGroup {
+  cell_type:string (mandatory);
+  count:long = null (mandatory);
+}
+
+table UniformInteger {
+  min:long = null (mandatory);
+  max:long = null (mandatory);
+}
+
+table Gaussian {
+  mean:double = null (mandatory);
+  sigma:double = null (mandatory);
+  floor:double = null;
+}
+
+table LatticeDatum {
+  name:string (mandatory);
+  share_z:bool = null;
+  uniform_integer:UniformInteger;
+  gaussian:Gaussian;
+}
+
+table CellLattice {
+  // Three axes, x fastest. Use one z layer for a planar grid.
+  counts:[long] (mandatory);
+  origin_um:[double] (mandatory);
+  spacing_um:[double] (mandatory);
+  // Supply one type for a full grid or ordered groups with exact counts.
+  cell_type:string;
+  groups:[LatticeGroup];
+  nearest_center:bool = null;
+  shuffle:bool = null;
+  seed:long = null;
+  custom_data:[LatticeDatum];
+}
+
 table CellPositions {
   enabled:bool = null;
   defaults:PlateDefaults;
@@ -103,6 +141,7 @@ table CellPositions {
   folder:string (preserve_empty);
   filename:string (preserve_empty);
   csv_data:string (preserve_empty);
+  lattice:CellLattice;
 }
 
 table ReplicateInput {

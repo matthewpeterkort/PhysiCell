@@ -1,11 +1,11 @@
 """Check the glioblastoma example's input provenance and spatial summaries without a GPU."""
 
-import csv
 import json
 from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
+import physicell_api as api
 import pytest
 import yaml
 from glioblastoma_inputs import (
@@ -26,16 +26,22 @@ def test_seed_and_dose_inputs_match_archived_run(tmp_path):
     demo = json.loads((RESULTS / "measurements.json").read_text())["demo_run"]
     hashes = demo["sha256"]
     prepare(tmp_path)
-    model = Model.from_yaml(EXAMPLE / "model.yaml").settings
-    assert model["initial_conditions"]["cell_positions"]["csv_data"] == (tmp_path / "tumor.csv").read_text()
-    [dose] = model["cell_insertions"]
-    assert float(dose["time"]) == 0
-    with (tmp_path / "dose.csv").open() as stream:
-        for cell, row in zip(dose["cells"], csv.DictReader(stream), strict=True):
-            assert cell["cell_type"] == row["type"]
-            assert list(map(float, cell["position_um"])) == [float(row[axis]) for axis in "xyz"]
     for path in (tmp_path / "tumor.csv", tmp_path / "dose.csv"):
         assert sha256(path.read_bytes()).hexdigest() == hashes[path.name]
+
+
+def test_demo_lattices_round_trip():
+    model = Model.from_yaml(EXAMPLE / "model.yaml")
+    restored = Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes()))
+    tissue = restored.to_object().initialConditions.cellPositions.lattice
+    assert list(tissue.counts) == [100, 80, 10]
+    assert tissue.seed == 17
+    assert [field.shareZ for field in tissue.customData] == [True, True, True, None]
+    [dose] = restored.to_object().cellInsertions
+    assert dose.time == 0
+    assert [(group.cellType.decode(), group.count) for group in dose.lattice.groups] == [
+        (f"immune cell {name}", 100) for name in ("IL13", "EGFR", "HER2")
+    ]
 
 
 def test_demo_uses_builtin_attacks_and_damage_rules():

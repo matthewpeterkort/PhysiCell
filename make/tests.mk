@@ -12,7 +12,7 @@ REGULATION_TEST := primitives/regulation/test_regulation
 # Record tests outside CHECKS where their build or run target uses them.
 SPECIAL_TESTS :=
 register_test = $(eval SPECIAL_TESTS += $(1))$(1)
-CHECKS := test_architecture test_flatbuffers test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
+CHECKS := test_architecture test_flatbuffers test_lattice test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 GTEST_SRC ?= build/googletest-src
 GTEST_SOURCE := $(GTEST_SRC)/googletest
@@ -54,6 +54,10 @@ $(BUILD)/tests/cpp/schema_reader.o: tests/cpp/schema_reader.cpp $(ENGINE_RULES) 
 
 $(BUILD)/schema_reader: $(BUILD)/tests/cpp/schema_reader.o \
     $(BUILD)/$(CORE)/io/input/model_config.o $(BUILD)/$(CORE)/io/input/yaml_config.o $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
+
+$(BUILD)/test_lattice: $(BUILD)/tests/cpp/test_lattice.o \
+    $(BUILD)/$(CORE)/simulation/population/input/lattice.o $(BUILD)/$(CORE)/io/input/yaml_config.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
 
 $(BUILD)/test_flatbuffers: $(BUILD)/tests/cpp/test_flatbuffers.o \

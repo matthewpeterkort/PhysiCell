@@ -73,12 +73,14 @@
 
 #include "io/input/model_fields.h"
 
-namespace physicell_api { struct ModelT; struct PlateCellT; struct PlateDefaultsT; }
+namespace physicell_api { struct CellLatticeT; struct ModelT; struct PlateCellT; struct PlateDefaultsT; }
 
 namespace PhysiCell
 {
 struct Initial_Tissue;
 struct Initial_Cell_Record;
+
+std::vector<Initial_Cell_Record> expand_lattice(const physicell_api::CellLatticeT& lattice, bool planar);
 
 std::vector<Initial_Cell_Record> read_named_cells(const Model_List<physicell_api::PlateCellT>& entries, const physicell_api::PlateDefaultsT* defaults, std::string_view path);
 
