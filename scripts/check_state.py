@@ -132,11 +132,18 @@ def verified_methods(root, records, members):
     for binding in re.findall(r"static_assert\s*\(\s*(?:Persistent|Column|Relationship|Placement)Binding\s*<\s*(\w+_binding)\b", body):
         member = binding.removesuffix("_binding")
         kind = members.get(member)
-        if (kind in records and re.search(rf"using\s+view_type\s*=\s*{kind}\s*;", records.get(binding, ""))
-                and re.search(rf"\.{member}\s*=\s*{binding}\s*(?:<>)?\s*::\s*bind\s*\(", body)):
-            methods.update(((binding, "bind"), (kind, "checkpoint"), (kind, "capture")))
-            if re.search(r"\bview\.allocate\s*\(", records[binding]):
-                methods.add((kind, "allocate"))
+        if kind not in records or not re.search(rf"\.{member}\s*=\s*{binding}\s*(?:<>)?\s*::\s*bind\s*\(", body):
+            continue
+        declaration = records.get(binding, "")
+        # A checked alias specializes the binder for this exact resident view.
+        alias = re.fullmatch(rf"(\w+_binding)\s*<\s*{kind}\s*(?:,\s*{member}_storage\s*)?>", declaration)
+        if alias and re.search(r"using\s+view_type\s*=\s*View\s*;", records.get(alias[1], "")):
+            methods.add((alias[1], "bind"))
+        elif not re.search(rf"using\s+view_type\s*=\s*{kind}\s*;", declaration):
+            continue
+        methods.update(((binding, "bind"), (kind, "checkpoint"), (kind, "capture")))
+        if re.search(r"\bview\.allocate\s*\(", records[binding]):
+            methods.add((kind, "allocate"))
     if (re.search(r"static_assert\s*\(\s*HistoryBinding\s*<\s*history_binding\b", body)
             and re.search(r"history_binding<>\s*::\s*bind\s*\([^;]*p\.history\s*,", body)
             and re.search(r"using\s+storage_type\s*=\s*history_storage<Buffer>\s*;", records.get("history_binding", ""))):
@@ -515,6 +522,7 @@ def definitions(root):
         if path.suffix not in SUFFIXES - {".cpp", ".cc", ".cu", ".cxx"}:
             continue
         source = code(path.read_text())
+        yield from re.findall(r"\busing\s+(\w+_binding)\s*=\s*(\w+_binding\s*<[^;]+>)\s*;", source)
         for match in re.finditer(r"\b(?:struct|class)\s+(\w+)\s*(?:final\s*)?(?::[^;{]*)?\{", source):
             depth = 1
             for brace in re.finditer(r"[{}]", source[match.end():]):

@@ -306,6 +306,33 @@ def test_observed_workspace_requires_matching_name_reservation_and_capture():
         assert not dict(check_state.observed_workspaces(records | change))
 
 
+def test_template_binding_requires_matching_owner_and_checked_call(tmp_path):
+    setup = tmp_path / POP / "storage/column_setup.h"
+    setup.parent.mkdir(parents=True)
+    setup.write_text("""void prepare_columns(){
+        static_assert(ColumnBinding<memory_binding, column_storage, cell_slot>);
+        view.memory = memory_binding::bind(required, columns, slots);
+    }""")
+    header = setup.with_name("memory.h")
+    header.write_text("""
+        struct resident_memory {};
+        template<class View> struct column_binding { using view_type = View; };
+        using memory_binding = column_binding<resident_memory>;
+    """)
+    records = dict(check_state.definitions(tmp_path))
+
+    def verified():
+        return ("column_binding", "bind") in check_state.verified_methods(
+            tmp_path, records, {"memory": "resident_memory"})
+
+    assert verified()
+    records["memory_binding"] = "column_binding<resident_other>"
+    assert not verified()
+    records["memory_binding"] = "column_binding<resident_memory>"
+    setup.write_text(setup.read_text().replace("view.memory", "view.other"))
+    assert not verified()
+
+
 def test_allocation_requires_a_verified_binding_or_matching_core_layout(tmp_path):
     setup = tmp_path / POP / "storage/column_setup.h"
     setup.parent.mkdir(parents=True)

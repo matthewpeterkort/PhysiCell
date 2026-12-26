@@ -348,6 +348,19 @@ Host ownership describes who manages the lifetime. A queue or workspace can own 
 
 When the parameters already live in a profile, use [column binding](../src/core/simulation/intracellular/storage/protein_synthesis.h). Resolve allocation requirements in a role-neutral domain header shared by initial capture and live setup. Assert `ColumnBinding<B, column_storage, cell_slot>` at setup. The binder borrows only the requested columns. The existing profile supplies the coefficients for each cell.
 
+For intracellular state, choose by row shape and lifecycle. Keep the owner name, flags and snapshot type in the feature header so the setup and lifecycle checks can follow each member.
+
+| Shape | Shared implementation | What the owner still decides |
+| --- | --- | --- |
+| One optional record per slot | [`optional_column`](../src/core/simulation/intracellular/state/column.h) and [`column_binding<View>`](../src/core/simulation/intracellular/storage/column.h) | Mitosis, DNA damage, checkpoints, apoptosis, membrane contacts and the fork owners define renewal, splitting and retention. Replication forks also validate and retain profiles. |
+| Runtime number of elements per slot | `column_matrix` and [`named_columns_binding`](../src/core/simulation/intracellular/storage/chemistry.h) for named pools and fluxes | Pools partition amounts in fmol. Fluxes split extent in fmol and clear daughter rates in fmol/min. Production variation uses the matrix with its own target metadata and archive width. |
+| Multiple buffers, parameters or separate address spaces | A dedicated view and binder | Examples include replication roundoff, protein growth and maintenance, lesion routes, chromatin loci, packed cycle profiles and staged volumes. |
+| Relationships, events and scratch memory | Relationship, history, queue and workspace contracts | Graphs repair neighbors, contact history rotates, lineage emits events and Voronoi geometry expires after measurement. |
+
+A single column contributes a format tag only when its snapshot declares `format` and `label`. Relocation copies the full row. Always define division on the named owner, including when it clears a transient value. For example, rule inheritance clears daughter contacts while relocation preserves them.
+
+Use [`member_scalars`](../src/core/io/snapshot/observations/scalars.h) for projected scalar fields with literal labels and units. Keep computed values, dynamic names, imported defaults, dense vectors and plate or sheet measurements in their observation families. The observation plan fixes their order.
+
 [Volume](../src/core/simulation/population/storage/volume.h) uses `PlacementBinding` to split components at the first pinned host slot. A staged batch changes the borrowed component view while preserving global slots. Division partitions volume and targets before the daughter changes type. The nucleus count follows mitosis after genome partitioning. [Kinematics](../src/core/simulation/population/storage/kinematics.h) keeps previous velocity in the packed cell and binds optional columns separately. Imported orientations, generated orientations and daughter draws have distinct sources.
 
 Both owners declare their seed, packed and captured record types. Their captures run in `resident_read_cells` so representative records use the selected population slot. Their checkpoint segments interleave with profile and damage columns. Keep the segment order in `checkpoint_columns` synchronized with `CHECKPOINT_SEGMENTS` in the state checker.

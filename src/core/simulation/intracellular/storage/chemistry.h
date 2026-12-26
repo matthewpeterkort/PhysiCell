@@ -5,6 +5,7 @@
 #include "simulation/contracts/binding.h"
 #include "simulation/intracellular/program.h"
 #include "simulation/intracellular/state/owners.h"
+#include "simulation/intracellular/storage/column.h"
 
 namespace BioFVM
 {
@@ -133,63 +134,38 @@ struct replication_requirements
     }
 };
 
-struct pools_storage
-{
-    std::vector<std::string> names;
-};
+struct pools_storage { std::vector<std::string> names; };
+struct fluxes_storage { std::vector<std::string> names; };
 
-struct pools_program
+struct named_columns_program
 {
     const std::vector<std::string>& names;
     bool enabled() const { return !names.empty(); }
 };
 
-struct pools_binding
+using pools_program = named_columns_program;
+using fluxes_program = named_columns_program;
+
+template<class View, class Storage>
+struct named_columns_binding
 {
-    using program_type = pools_program;
-    using storage_type = pools_storage;
-    using view_type = resident_pools;
-    static_assert(DeviceRecord<real>);
+    using program_type = named_columns_program;
+    using storage_type = Storage;
+    using view_type = View;
 
     template<class Columns>
-    static view_type bind(const program_type& program, storage_type& storage, Columns& columns, cell_slot slots)
+    static View bind(const program_type& program, Storage& storage, Columns& columns, cell_slot slots)
     {
-        view_type view;
+        View view;
         storage.names = program.names;
         view.width = checked_range(0, storage.names.size()).count;
-        if (view.width) view.rows = columns.template allocate<real>(slots, false, view.width);
+        if (view.width) view.rows = columns.template allocate<typename View::element_type>(slots, false, view.width);
         return view;
     }
 };
 
-struct fluxes_storage
-{
-    std::vector<std::string> names;
-};
-
-struct fluxes_program
-{
-    const std::vector<std::string>& names;
-    bool enabled() const { return !names.empty(); }
-};
-
-struct fluxes_binding
-{
-    using program_type = fluxes_program;
-    using storage_type = fluxes_storage;
-    using view_type = resident_fluxes;
-    static_assert(DeviceRecord<chemical_flux>);
-
-    template<class Columns>
-    static view_type bind(const program_type& program, storage_type& storage, Columns& columns, cell_slot slots)
-    {
-        view_type view;
-        storage.names = program.names;
-        view.width = checked_range(0, storage.names.size()).count;
-        if (view.width) view.rows = columns.template allocate<chemical_flux>(slots, false, view.width);
-        return view;
-    }
-};
+using pools_binding = named_columns_binding<resident_pools, pools_storage>;
+using fluxes_binding = named_columns_binding<resident_fluxes, fluxes_storage>;
 
 struct production_variation_storage
 {
@@ -236,78 +212,9 @@ struct replication_binding
     }
 };
 
-struct mitosis_binding
-{
-    using requirements_type = bool;
-    using view_type = resident_mitosis;
-    static_assert(DeviceRecord<mitotic_progression>);
-
-    template<class Columns>
-    static view_type bind(const requirements_type& required, Columns& columns, cell_slot slots)
-    {
-        view_type view;
-        if (required) view.rows = columns.template allocate<mitotic_progression>(slots);
-        return view;
-    }
-};
-
-struct dna_damage_binding
-{
-    using requirements_type = bool;
-    using view_type = resident_dna_damage;
-    static_assert(DeviceRecord<dna_damage_state>);
-
-    template<class Columns>
-    static view_type bind(const requirements_type& required, Columns& columns, cell_slot slots)
-    {
-        view_type view;
-        if (required) view.rows = columns.template allocate<dna_damage_state>(slots);
-        return view;
-    }
-};
-
-struct checkpoints_binding
-{
-    using requirements_type = bool;
-    using view_type = resident_checkpoints;
-    static_assert(DeviceRecord<molecular_checkpoint>);
-
-    template<class Columns>
-    static view_type bind(const requirements_type& required, Columns& columns, cell_slot slots)
-    {
-        view_type view;
-        if (required) view.rows = columns.template allocate<molecular_checkpoint>(slots);
-        return view;
-    }
-};
-
-struct apoptosis_binding
-{
-    using requirements_type = bool;
-    using view_type = resident_apoptosis;
-    static_assert(DeviceRecord<intrinsic_apoptosis>);
-
-    template<class Columns>
-    static view_type bind(const requirements_type& required, Columns& columns, cell_slot slots)
-    {
-        view_type view;
-        if (required) view.rows = columns.template allocate<intrinsic_apoptosis>(slots);
-        return view;
-    }
-};
-
-struct membrane_contacts_binding
-{
-    using requirements_type = bool;
-    using view_type = resident_membrane_contacts;
-    static_assert(DeviceRecord<unsigned int>);
-
-    template<class Columns>
-    static view_type bind(const requirements_type& required, Columns& columns, cell_slot slots)
-    {
-        view_type view;
-        if (required) view.rows = columns.template allocate<unsigned int>(slots);
-        return view;
-    }
-};
+using mitosis_binding = column_binding<resident_mitosis>;
+using dna_damage_binding = column_binding<resident_dna_damage>;
+using checkpoints_binding = column_binding<resident_checkpoints>;
+using apoptosis_binding = column_binding<resident_apoptosis>;
+using membrane_contacts_binding = column_binding<resident_membrane_contacts>;
 }
