@@ -5,7 +5,7 @@
 #include "simulation/production_target.h"
 #include "gpu/voxel_sort_workspace.h"
 
-#include "simulation/population/lifecycle/lineage/events.h"
+#include "simulation/population/storage/lineage.h"
 #include "simulation/mechanics/population/attacks/graph.h"
 #include "simulation/mechanics/population/contacts/interaction_mode.h"
 #include "simulation/population/phenotype/metabolism/atp.h"
@@ -18,7 +18,8 @@
 #include "simulation/population/phenotype/metabolism/fluxes.h"
 #include "simulation/population/phenotype/metabolism/oxidation.h"
 #include "simulation/population/phenotype/cycle/profile_transition.h"
-#include "simulation/population/phenotype/interactions/rule_state.h"
+#include "simulation/population/storage/rules.h"
+#include "simulation/population/storage/custom_data.h"
 #include "simulation/population/api.h"
 #include "simulation/mechanics/contact/forces.h"
 #include "simulation/field/device/storage.h"
@@ -93,10 +94,7 @@ struct resident_view
     unsigned char* spring_owners;
     resident_attack_graph attacks;
     unsigned int spring_degree;
-    real* custom_values;
-    const real* custom_defaults;
-    const unsigned char* conserved_custom;
-    unsigned int custom_width;
+    resident_custom_data custom_data;
     const resident_type* types;
     const resident_substrate* substrates;
     unsigned int* substrate_profiles;
@@ -310,7 +308,7 @@ struct gpu_resident_cells
     device_buffer<buffer_shared_diagnostics> buffer_shared_stats;
     std::vector<resident_membrane> membrane_layout;
     bool membrane_lysis_release = false;
-    lineage_storage lineage;
+    lineage_event_storage<> lineage_events;
     std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;
     std::shared_ptr<const std::vector<real>> snapshot_affinity_profiles;
     device_buffer<gpu_interaction_rates> interaction_rates;
@@ -321,11 +319,8 @@ struct gpu_resident_cells
     device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
     device_buffer<real> maximum_extent;
     device_buffer<float> block_reach, compact_maximum_extent;
-    device_buffer<resident_rule> rules;
-    device_buffer<gpu_rule_signal> signals;
-    device_buffer<unsigned int> contact_by_type, rule_rate_offsets;
-    device_buffer<rule_rate_binding> rule_rate_bindings;
-    std::shared_ptr<const rule_rate_layout> snapshot_rule_layout;
+    rule_program_storage<> rule_program;
+    rule_state_storage<> rule_state;
     bool rule_driven_attacks = false;
     device_buffer<resident_phase> phases;
     device_buffer<gpu_cycle_link> links;
@@ -371,8 +366,7 @@ struct gpu_resident_cells
     device_buffer<unsigned char> spring_owners;
     device_buffer<resident_attack_state> attacks;
     device_buffer<attack_links> attack_index;
-    device_buffer<real> custom_defaults;
-    device_buffer<unsigned char> conserved_custom;
+    custom_data_storage<> custom_data;
     device_buffer<gpu_cell_location> contact_locations;
     device_buffer<mechanics_membership_link> contact_members;
     device_buffer<cell_slot> contact_heads, contact_population;

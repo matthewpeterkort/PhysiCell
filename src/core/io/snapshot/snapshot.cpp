@@ -670,12 +670,12 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             output << (i ? ", " : "") << shared_columns[i];
         output << "]}";
     }
-    if (snapshot.tracks_lineage)
+    if (snapshot.lineage.enabled)
     {
         static_assert(sizeof(lineage_entry) == 3 * sizeof(std::uint64_t));
         const auto path = snapshot_paths::path(base, snapshot_paths::File::lineage);
         Binary_File lineage(path);
-        lineage.write(std::span<const lineage_entry>(snapshot.ancestry));
+        lineage.write(std::span<const lineage_entry>(snapshot.lineage.ancestry));
         lineage.finish();
         output << ", \"lineage\": ";
         filename(path);

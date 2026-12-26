@@ -19,7 +19,7 @@
 namespace BioFVM
 {
 static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_view& view, cell_slot slot,
-    const resident_seed& seed, gpu_cell_id id)
+    const resident_seed& seed, gpu_cell_id id, custom_seed source = custom_seed::defaults)
 {
     auto& cell = view.cells[slot];
     cell = seed.state;
@@ -28,26 +28,15 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
     view.plate.seed(slot, view.environment.types, cell.type);
     view.extrusion.seed(slot);
-    view.lineage.seed(slot, id);
-    resident_seed_columns(view, slot, seed);
+    resident_seed_columns(view, slot, seed, source);
     if (view.attacks)
         view.attacks.seed(slot);
     return cell;
 }
 
-static KOKKOS_FUNCTION void seed_default_custom_values(const resident_view& view, cell_slot slot, unsigned int type)
-{
-    if (!view.custom_width)
-        return;
-    const auto* defaults = view.custom_defaults + static_cast<std::size_t>(type) * view.custom_width;
-    auto* custom = resident_custom(view, slot);
-    for (unsigned int i = 0; i < view.custom_width; ++i)
-        custom[i] = defaults[i];
-}
-
 static void resident_load_cells(std::size_t work_items, resident_view view, const resident_seed* input,
     cell_slot offset, cell_slot count, gpu_motion_grid mechanics_grid, bool reindex,
-    const resident_type_index* imports = nullptr)
+    custom_seed source, const resident_type_index* imports = nullptr)
 {
     Kokkos::parallel_for("resident_load_cells", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto row = static_cast<cell_slot>(flat);
@@ -55,7 +44,7 @@ static void resident_load_cells(std::size_t work_items, resident_view view, cons
             return;
         const auto slot = offset + row;
         const auto& seed = input[imports ? imports[row] : row];
-        auto& cell = seed_resident_row(view, slot, seed, slot);
+        auto& cell = seed_resident_row(view, slot, seed, slot, source);
         if (imports)
         {
             cell.outside = view.locations[slot].diffusion_voxel < 0;
@@ -131,8 +120,6 @@ static void resident_generate_cells(const ExecutionSpace& space, std::size_t wor
             if (mechanics >= 0)
                 view.members[slot].next = exchange_slot(view.heads + mechanics, slot, view.distributed);
         }
-
-        seed_default_custom_values(view, slot, type);
     });
 }
 
@@ -273,6 +260,7 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
         if (initial.locations.size() > std::numeric_limits<cell_slot>::max())
             throw std::length_error("Initial cell count exceeds the configured slot range");
     const auto count = static_cast<cell_slot>(initial.locations.size());
+    const auto source = p.view.custom_data.initialize(initial.custom_values, count, upload_bytes);
     if (!initial.imports.empty())
     {
         device_buffer<resident_seed> seeds;
@@ -294,7 +282,7 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
             const auto rows = std::min<cell_slot>(resident_transfer_rows, count - offset);
             staging.upload(std::span{initial.imports.types}.subspan(offset, rows));
             resident_load_cells(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, templates, offset, rows,
-                p.motion.mechanics_grid, p.implicit_mechanics_bins, staging.data());
+                p.motion.mechanics_grid, p.implicit_mechanics_bins, source, staging.data());
             offset += rows;
         }
     }
@@ -310,14 +298,13 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
                 packed[row] = profiles.pack(initial.cells[offset + row]);
             staging.upload(std::span{packed}.first(rows));
             resident_load_cells(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), offset, rows,
-                p.motion.mechanics_grid, p.implicit_mechanics_bins);
+                p.motion.mechanics_grid, p.implicit_mechanics_bins, source);
             offset += rows;
         }
     }
     apply_measurements(p.view, 0, initial.measurements);
     // Seed kernels clear each rate row. Overlay imported rates once, in slot order.
-    if (!initial.initial_rates.empty())
-        upload_bytes(p.view.rule_state.rates, initial.initial_rates.data(), initial.initial_rates.size() * sizeof(real));
+    p.view.rule_state.overlay(initial.initial_rates, count, upload_bytes);
 }
 
 void generate_population(gpu_resident_cells& p, cell_slot count, cell_slot per_type,
@@ -374,7 +361,6 @@ static void seed_insertions(const ExecutionSpace& space, std::size_t work_items,
                                   view.orientation[slot].axes);
         if (view.spring_counts)
             view.spring_counts[slot] = 0;
-        seed_default_custom_values(view, slot, inserted.type);
     });
 }
 

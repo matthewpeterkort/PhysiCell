@@ -211,7 +211,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
 {
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
-    if (p.sheet.law.enabled() || !p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
+    if (p.sheet.law.enabled() || !p.compact_snapshots || !p.capture_contacts || p.view.custom_data.enabled() || p.view.attacks || p.view.rule_state.width() ||
         p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
         p.view.metabolism.width || p.view.intracellular || p.view.chemistry || p.view.buffer.enabled() ||
         p.view.biosynthesis.enabled() || p.view.hypoxia || p.view.lineage || p.view.plate.enabled() ||
@@ -379,25 +379,10 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
             download_bytes(snapshot.locations.data(), p.view.locations,
                                   count * sizeof(*p.view.locations));
     }
-    if (p.view.custom_width)
-    {
-        snapshot.custom_values.resize(static_cast<std::size_t>(count) * p.view.custom_width);
-        if (count)
-            download_bytes(snapshot.custom_values.data(), p.view.custom_values,
-                                  snapshot.custom_values.size() * sizeof(real));
-    }
     if (p.attacks.data())
     {
         snapshot.attacks.resize(count);
         p.attacks.download(snapshot.attacks);
-    }
-    if (p.snapshot_rule_layout && count)
-    {
-        const auto rates = p.view.rule_state.saved_rates(count);
-        snapshot.rule_rates.layout = p.snapshot_rule_layout;
-        snapshot.rule_rates.width = p.view.rule_state.rate_width;
-        snapshot.rule_rates.values.resize(rates.size());
-        download_bytes(snapshot.rule_rates.values.data(), rates.data(), rates.size_bytes());
     }
     if (p.view.spring_degree)
     {
@@ -647,17 +632,12 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     p.view.extrusion.capture(snapshot.extrusion, count, download_bytes);
     p.view.plate.capture(snapshot.plate, count, download_bytes);
     snapshot.tracks_hypoxia = bool(p.view.hypoxia);
-    snapshot.tracks_lineage = bool(p.view.lineage);
     if (snapshot.tracks_hypoxia)
     {
         snapshot.hypoxia_memory.resize(count);
         download_bytes(snapshot.hypoxia_memory.data(), p.view.hypoxia.values, count * sizeof(real));
     }
-    if (snapshot.tracks_lineage)
-    {
-        snapshot.ancestry.resize(count);
-        download_bytes(snapshot.ancestry.data(), p.view.lineage.ancestry, count * sizeof(lineage_entry));
-    }
+    p.view.lineage.capture(snapshot.lineage, count, download_bytes);
     snapshot.metabolic_columns = p.metabolic_columns;
     snapshot.metabolic_rates.resize(static_cast<std::size_t>(count) * p.view.metabolism.width);
     if (!snapshot.metabolic_rates.empty())
@@ -687,6 +667,8 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
                 resize_capture(snapshot.volumes, count);
         });
     resident_capture_cell_records(p, snapshot, count, selected);
+    p.view.custom_data.capture(snapshot.custom_data, count, download_bytes);
+    p.view.rule_state.capture(snapshot.rule_state, count, p.rule_state.snapshot_layout(), download_bytes);
     snapshot.measure_sheet(p.sheet.law, p.motion.mechanics_grid, types,
                            snapshot.affinity_profiles ? std::span(*snapshot.affinity_profiles) : std::span<const real>{});
     resident_capture_contacts(p, snapshot, count);

@@ -23,7 +23,7 @@ bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
 
 std::vector<lineage_event> drain_lineage_events(gpu_resident_cells& p)
 {
-    return p.lineage.drain();
+    return p.lineage_events.drain();
 }
 
 cell_slot resident_cell_count(const gpu_resident_cells& population)

@@ -104,14 +104,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
     absorber.total_volume = total;
     absorber.radius = pow(total / real(4.188790204786391), real(0.333333333333333333333));
     view.adjust_footprint(source);
-    if (!fuse && view.custom_width)
-    {
-        auto* totals = resident_custom(view, source);
-        const auto* absorbed_values = resident_custom(view, target);
-        for (unsigned int i = 0; i < view.custom_width; ++i)
-            if (view.conserved_custom[i])
-                totals[i] += absorbed_values[i];
-    }
+    if (!fuse) view.custom_data.ingest(source, target);
     // Stock PhysiCell transfers the full amount on ingestion and fusion.
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)

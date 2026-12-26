@@ -48,7 +48,7 @@ struct resident_signal_reader
             return sqrt(gradient[0] * gradient[0] + gradient[1] * gradient[1] + gradient[2] * gradient[2]);
         }
         case gpu_rule_input::volume: return view.cells[slot].total_volume;
-        case gpu_rule_input::custom_scalar: return resident_custom(view, slot)[input.index];
+        case gpu_rule_input::custom_scalar: return view.custom_data.read(slot, input.index);
         case gpu_rule_input::time: return time;
         case gpu_rule_input::attacking: return view.attacks && view.attacks[slot].target != gpu_no_contact ? real(1) : real(0);
         case gpu_rule_input::damage_delivered: return view.attacks ? view.attacks[slot].delivered : real(0);
@@ -63,7 +63,7 @@ struct resident_signal_reader
             return apoptotic == (input.source == gpu_rule_input::apoptotic) ? real(1) : real(0);
         }
         case gpu_rule_input::contact:
-            return real(view.rule_state.contacts_at(slot)[input.index]);
+            return real(view.rule_state.contact(slot, input.index));
         }
         return 0;
     }

@@ -19,7 +19,7 @@ struct custom_observations
 {
     template<class Visit> static void describe(const Snapshot_Schema& schema, Visit visit)
     {
-        const auto& packed = schema.snapshot.custom_values;
+        const auto& packed = schema.snapshot.custom_data.values;
         const auto scalars = schema.custom.scalar_count();
         for (std::size_t i = 0; i < schema.layout.columns.size(); ++i)
         {

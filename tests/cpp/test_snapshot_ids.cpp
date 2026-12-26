@@ -203,7 +203,7 @@ template<> struct Sentinels<custom_observations>
     {
         custom.add_variable("score", "points", 10);
         custom.add_vector_variable("pair", "um", {11, 12});
-        snapshot.custom_values = {1, 2, 3, 4, 5, 6};
+        snapshot.custom_data.values = {1, 2, 3, 4, 5, 6};
         return {{"score", "points", 1, 4}, {"pair", "um", {2, 3}, {5, 6}, Sharing::projected}};
     }
 };
@@ -336,7 +336,7 @@ TEST(SnapshotObservations, EmptySchemaAndImportedDefaults)
     EXPECT_EQ(values, (std::vector<real>{8, 1, 2, 3, 10}));
     defaults.vector_value(0).pop_back();
     EXPECT_THROW(observations.visit<observation_group::custom>(sink), std::logic_error);
-    snapshot.custom_values = {1, 2};
+    snapshot.custom_data.values = {1, 2};
     EXPECT_THROW((void)(Snapshot_Schema{snapshot, custom, {}, Snapshot_Format::compact, flux}), std::logic_error);
 }
 

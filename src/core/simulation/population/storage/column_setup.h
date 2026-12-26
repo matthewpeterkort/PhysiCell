@@ -199,6 +199,14 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     const auto slots = view.capacity;
 
     auto& columns = p.columns;
+    static_assert(PersistentBinding<custom_data_binding<>, column_storage, cell_slot>);
+    static_assert(ParameterBinding<rule_program_binding<>>);
+    static_assert(PersistentBinding<rule_state_binding<>, column_storage, cell_slot>);
+    view.custom_data = custom_data_binding<>::bind(initial.custom_data, p.custom_data, columns, slots);
+    view.rule_program = rule_program_binding<>::bind(initial.rule_program, p.rule_program);
+    view.rule_state = rule_state_binding<>::bind({initial.rule_program, initial.observation.snapshots},
+                                                  p.rule_state, columns, slots);
+
     if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
         view.hypoxia = {columns.allocate<real>(slots)};
     static_assert(ParameterBinding<environment_binding>);
@@ -210,8 +218,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     view.plate = plate_binding::bind(needs.plate, columns, slots);
     view.extrusion = extrusion_binding::bind(needs.plate, columns, slots);
     view.footprints = footprints_binding::bind(needs.plate, columns, slots);
-    if (initial.track_lineage)
-        view.lineage = p.lineage.allocate(columns, slots, needs.plate.extrusion);
+    static_assert(HostQueue<lineage_event_storage<>>);
+    static_assert(PersistentBinding<lineage_binding<>, column_storage, cell_slot>);
+    view.lineage = lineage_binding<>::bind({initial.track_lineage, needs.plate.extrusion}, p.lineage_events, columns, slots);
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
     if (!initial.metabolism.membrane.empty())

@@ -298,3 +298,103 @@ def test_observed_workspace_requires_matching_name_reservation_and_capture():
                    {"surface_workspace": "using snapshot_type = observation; void reserve();"},
                    {"surface_workspace": "using snapshot_type = observation;"}):
         assert not dict(check_state.observed_workspaces(records | change))
+
+
+def test_allocation_requires_a_verified_binding_or_matching_core_layout(tmp_path):
+    setup = tmp_path / POP / "storage/column_setup.h"
+    setup.parent.mkdir(parents=True)
+    setup.write_text("""void prepare_columns(){
+        static_assert(PersistentBinding<memory_binding<>, column_storage, cell_slot>);
+        view.memory = memory_binding<>::bind(program, storage, columns, slots);
+    }""")
+    records = {"resident_view": "resident_cell_state* cells;", "resident_memory": "void checkpoint();",
+               "memory_binding": "using view_type = resident_memory;"}
+    methods = check_state.verified_methods(tmp_path, records, {"memory": "resident_memory"})
+    raw = "columns.template allocate<real>(slots)"
+    binder = f"struct memory_binding {{ void bind(){{ view.rows = {raw}; }} }};"
+    path = POP + "storage/memory.h"
+    assert not list(violations(path, binder, methods=methods))
+    for bad in (binder.replace("memory_binding", "other_binding"), binder.replace("bind()", "other()")):
+        assert "PC401" in next(violations(path, bad, methods=methods))
+    assert "PC401" in next(violations(path, binder))
+    for file in ("setup.cpp", "setup/packing.cpp", "storage/column_setup.h", "storage/profiles/setup.h", "other.cpp"):
+        for allocation in (raw, "p.columns.allocate<real>(capacity)"):
+            assert "PC401" in next(violations(POP + file, f"void initialize_columns(){{auto* raw = {allocation};}}",
+                                             methods=methods, records=records))
+    core = "void initialize_columns(){auto* cells = p.columns.allocate<resident_cell_state>(plan.capacity);}"
+    assert not list(violations(POP + "setup.cpp", core, records=records))
+    for bad in (core.replace("cells", "memory"), core.replace("resident_cell_state", "real"),
+                core.replace("capacity", "capacity, false, width")):
+        assert "PC401" in next(violations(POP + "setup.cpp", bad, records=records))
+    assert "PC401" in next(violations(POP + "other.cpp", core, records=records))
+
+
+@pytest.mark.parametrize("statement", [
+    "auto* alias = view.custom_data.values; alias[i] = 3;",
+    "view.custom_data.row(slot)[component] *= 2;",
+    "view.rule_state.rates_at(slot)[column] = result;",
+    "auto* alias = view.rule_state.contacts_at(slot); ++alias[i];",
+    "view.lineage.ancestry[i].generation++;",
+    "view.lineage[i].generation++;",
+    "view.lineage.record(event);",
+    "p.lineage_events.events[i] = event;",
+    "auto& q = p.lineage_events; q.count++;",
+    "p.lineage_events.reserve(n);",
+])
+def test_private_feature_state_is_not_scheduler_scratch(statement):
+    for path in (TICK, POP + "lifecycle/division/daughter.h", "simulation/mechanics/population/contacts/interactions.h"):
+        assert "PC402" in next(violations(path, "void phase(){" + statement + "}"))
+
+
+def test_verified_lineage_operations_are_scoped_to_the_defining_type(tmp_path):
+    setup = tmp_path / POP / "storage/column_setup.h"
+    setup.parent.mkdir(parents=True)
+    setup.write_text("""void prepare_columns(){
+        static_assert(PersistentBinding<lineage_binding<>, column_storage, cell_slot>);
+        static_assert(HostQueue<lineage_event_storage<>>);
+        view.lineage = lineage_binding<>::bind(program, queue, columns, slots);
+    }""")
+    path = POP + "lifecycle/lineage/events.h"
+    records = {"resident_lineage": "void checkpoint();", "lineage_binding": "using view_type = resident_lineage;",
+               "lineage_event_storage": "using host_lifetime = population_queue; void reserve(); void drain();"}
+    methods = check_state.verified_methods(tmp_path, records, {"lineage": "resident_lineage"})
+    for kind, fn, call in (("resident_lineage", "checkpoint", "stream.column(ancestry, rows);"),
+                           ("lineage_event_storage", "drain", "download_bytes(result, events, bytes);")):
+        source = f"class {kind} {{ void {fn}() {{ {call} }} }};"
+        assert not list(violations(path, source, methods=methods))
+        qualified = f"void {kind}::{fn}() {{ {call} }}"
+        assert not list(violations(path, qualified, methods=methods))
+        assert "PC402" in next(violations(path, qualified.replace(kind, "scheduler"), methods=methods))
+        for bad in (source.replace(kind, "scheduler"), source.replace(fn, "other"), f"void {fn}(){{{call}}}"):
+            assert "PC402" in next(violations(path, bad, methods=methods))
+        assert "PC402" in next(violations(path, source))
+    assert not list(violations(TICK, "auto drain_lineage_events(){ return p.lineage_events.drain(); }"))
+    assert "PC402" in next(violations(TICK, "void drain_lineage_events(){download_bytes(out, events, n);}"))
+
+
+def test_private_access_follows_the_live_member_name():
+    records = {"resident_view": "resident_memory history;", "resident_memory": "using snapshot_type = memory_record;"}
+    path = POP + "lifecycle/removal/relocate.h"
+    assert not list(violations(path, "view.history.relocate(from, to);", records=records))
+    for access in ("auto* p = view.history.rows;", "view.history.at(slot)[i]++;", "view.history[slot].value = 0;"):
+        assert "PC402" in next(violations(path, access, records=records))
+
+
+def test_ingestion_is_delegated_once_inside_absorption(tmp_path):
+    path = "mechanics/population/contacts/interactions.h"
+    source = tmp_path / "src/core/simulation" / path
+    source.parent.mkdir(parents=True)
+    call = "view.custom_data.ingest(source, target);"
+    for function, body in (("resident_absorb", call), ("other", call), ("resident_absorb", call * 2), ("resident_absorb", "")):
+        source.write_text(f"void {function}(){{{body}}}")
+        issues = list(check_state.delegations(tmp_path, "custom_data", {path: ("ingest",)}))
+        assert bool(issues) == (function != "resident_absorb" or body != call)
+
+
+def test_setup_input_and_resident_owner_can_share_a_name():
+    path = POP + "setup.cpp"
+    setup = "void prepare(const Population_Setup& initial) { if (initial.plate.front().vertical) {} }"
+    assert not list(violations(path, setup))
+    for bad in (setup.replace("initial.plate", "view.plate"), setup.replace("Population_Setup", "resident_view"),
+                setup + "void phase() { initial.plate.front().vertical; }"):
+        assert "PC402" in next(violations(path, bad))

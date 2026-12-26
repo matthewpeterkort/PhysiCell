@@ -335,7 +335,7 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     for (auto* rates : v.rates.death)
         stream.column(rates, count);
     v.rule_state.checkpoint(stream, count);
-    stream.column(v.custom_values, static_cast<std::size_t>(count) * v.custom_width);
+    v.custom_data.checkpoint(stream, count);
     stream.column(v.attacks.records, count);
     stream.column(v.spring_counts, count);
     stream.springs(v, count);
@@ -455,7 +455,7 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     archive.expect(p.view.capacity, "slot capacity");
     archive.expect(p.view.volumes.first_host, "host volume placement");
     archive.expect(p.view.spring_degree, "spring budget");
-    archive.expect(p.view.custom_width, "custom values");
+    archive.expect(p.view.custom_data.width(), "custom values");
     archive.expect(p.mechanics_voxels, "mechanics mesh");
     archive.expect<std::uint32_t>(p.capture_contacts, "snapshot setting");
     archive.expect<std::uint32_t>(p.compact_snapshots, "snapshot format");

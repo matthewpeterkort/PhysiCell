@@ -56,17 +56,7 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     view.biosynthesis.inherit(slot, daughter_slot);
     view.rule_state.inherit(slot, daughter_slot);
     daughter.id = daughter_id;
-    if (view.custom_width)
-    {
-        auto* parent_values = resident_custom(view, slot);
-        auto* daughter_values = resident_custom(view, daughter_slot);
-        for (unsigned int i = 0; i < view.custom_width; ++i)
-        {
-            if (view.conserved_custom[i])
-                parent_values[i] *= real(0.5);
-            daughter_values[i] = parent_values[i];
-        }
-    }
+    view.custom_data.divide(slot, daughter_slot);
     if (view.spring_counts)
         view.spring_counts[daughter_slot] = 0;
     if (view.attacks)
