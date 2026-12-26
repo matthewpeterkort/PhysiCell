@@ -37,7 +37,7 @@ struct Custom_Layout
         for (std::size_t i = 0; i < custom.vector_count(); ++i)
             append(custom.vector_metadata(i), custom.vector_value(i).size());
         const auto records = snapshot.profile_indices.empty() ? snapshot.size() : snapshot.cells.size();
-        const auto packed = snapshot.custom_values.size();
+        const auto packed = snapshot.custom_data.values.size();
         if (packed && (!records || packed % records || packed / records != width))
             throw std::logic_error("Invalid packed custom data width");
     }
@@ -80,7 +80,7 @@ struct Snapshot_Row
     double resolve(BioFVM::resident_behavior behavior, unsigned int target, double rate) const
     {
         const auto& snapshot = schema.snapshot;
-        return snapshot.rule_rates.resolve(record, snapshot.cell(record).type, {behavior, target}, rate);
+        return snapshot.rule_state.resolve(record, snapshot.cell(record).type, {behavior, target}, rate);
     }
 };
 

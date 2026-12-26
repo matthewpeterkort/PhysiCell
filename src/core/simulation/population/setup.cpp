@@ -178,16 +178,6 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
     if (!initial.locations.empty())
         upload_bytes(locations, initial.locations.data(), initial.locations.size() * sizeof(*locations));
     p.control.upload(std::array{resident_control{.count = plan.count, .next_id = plan.count}});
-    const auto width = initial.conserved_custom.size();
-    auto* custom = p.columns.allocate<real>(plan.capacity, false, width);
-    if (!initial.custom_values.empty())
-    {
-        if (initial.custom_values.size() != plan.count * width)
-            throw std::invalid_argument("Custom values do not match the initial population");
-        upload_bytes(custom, initial.custom_values.data(), initial.custom_values.size() * sizeof(real));
-    }
-    const auto& rules = initial.rule_program;
-    const auto& contacts = rules.contacts;
     resident_view view{
         .cells = cells,
         .volumes = volumes,
@@ -203,10 +193,6 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .spring_owners = p.spring_owners.data(),
         .attacks = {p.attacks.data(), p.attack_index.data()},
         .spring_degree = plan.spring_degree,
-        .custom_values = custom,
-        .custom_defaults = p.custom_defaults.upload(initial.custom_defaults),
-        .conserved_custom = p.conserved_custom.upload(initial.conserved_custom),
-        .custom_width = static_cast<unsigned int>(initial.conserved_custom.size()),
         .types = p.types.upload(types),
         .substrates = p.substrates.upload(initial.substrates),
         .interaction_rates = initial.interactions_enabled ? p.interaction_rates.upload(initial.interaction_rates) : nullptr,
@@ -215,16 +201,6 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .transformations = initial.transformations_enabled ? p.transformations.upload(initial.transformations) : nullptr,
         .asymmetric_probabilities = initial.asymmetric_enabled ?
             p.asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
-        .rule_program = {
-            p.rules.upload(rules.rules), p.signals.upload(rules.signals),
-            {rules.rates.bindings.empty() ? nullptr : p.rule_rate_offsets.upload(rules.rates.offsets),
-             p.rule_rate_bindings.upload(rules.rates.bindings)}, rules.changes_exchange_parameters,
-            rules.changes_chemotaxis, rules.changes_pair_strengths},
-        .rule_state = {
-            p.columns.allocate<real>(plan.capacity, false, rules.rate_width),
-            p.columns.allocate<unsigned int>(plan.capacity, false, contacts.width),
-            p.contact_by_type.upload(contacts.by_type),
-            rules.rate_width, contacts.width, contacts.live, contacts.dead, contacts.apoptotic, contacts.necrotic},
         .phases = p.phases.upload(initial.phases),
         .links = p.links.upload(initial.links),
         .substrates_count = p.field.p.ns,
@@ -350,8 +326,6 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     p.view.well = p.field.mesh.boundary();
     p.view.fibers = p.field.fibers.data();
     p.rule_driven_attacks = initial.rule_program.changes_attack_rates;
-    if (initial.rule_program.rate_width && initial.observation.snapshots)
-        p.snapshot_rule_layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
     std::vector<resident_seed> seeds_by_type;
     seeds_by_type.reserve(initial.seed_types.size());
     for (const auto& cell : initial.seed_types)

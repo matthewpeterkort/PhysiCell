@@ -3,6 +3,7 @@
 #include "simulation/population_records.h"
 #include "simulation/production_target.h"
 #include "simulation/rule_program.h"
+#include "simulation/population/custom_data_program.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/cell/metabolism/parameters.h"
 #include "simulation/cell/metabolism/carbon_entry_program.h"
@@ -101,8 +102,8 @@ struct Population_Setup
     std::vector<gpu_cycle_link> links;
     std::vector<gpu_interaction_rates> interaction_rates;
     std::vector<real> transformations, asymmetric_probabilities;
-    std::vector<real> custom_defaults, custom_values;
-    std::vector<unsigned char> conserved_custom;
+    custom_data_program custom_data;
+    std::vector<real> custom_values;
     unsigned int mechanics_voxels = 0;
     unsigned int stencil_size = 0;
     struct Observation

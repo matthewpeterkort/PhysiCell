@@ -9,13 +9,7 @@ namespace BioFVM
 // pending removals so a displaced tail can still be removed in event order.
 KOKKOS_INLINE_FUNCTION void resident_move_tail(const resident_view& view, cell_slot tail, cell_slot slot)
 {
-    if (view.custom_width)
-    {
-        auto* values = resident_custom(view, slot);
-        const auto* tail_values = resident_custom(view, tail);
-        for (unsigned int i = 0; i < view.custom_width; ++i)
-            values[i] = tail_values[i];
-    }
+    view.custom_data.relocate(tail, slot);
     view.cells[slot] = view.cells[tail];
     resident_copy_columns(view, tail, slot);
     view.metabolism.relocate(tail, slot);

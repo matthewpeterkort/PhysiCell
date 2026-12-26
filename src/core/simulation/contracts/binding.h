@@ -10,6 +10,17 @@
 
 namespace BioFVM
 {
+struct population_queue {};
+struct population_workspace {};
+
+template<class T>
+concept HostQueue = std::same_as<typename T::host_lifetime, population_queue> &&
+    requires(T& queue) { &T::reserve; queue.drain(); };
+
+template<class T>
+concept HostWorkspace = std::same_as<typename T::host_lifetime, population_workspace> &&
+    requires(T& workspace) { &T::reserve; workspace.reset(); };
+
 template<class T>
 concept DeviceRecord = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T>;
 

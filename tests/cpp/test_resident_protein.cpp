@@ -3,6 +3,9 @@
 #include "simulation/population/lifecycle/division/daughter.h"
 #include "simulation/population/lifecycle/removal/relocate.h"
 #include "simulation/population/phenotype/phenotype.h"
+#include "simulation/mechanics/population/contacts/interactions.h"
+
+#include "population_rows.h"
 
 #include <array>
 #include <cstring>
@@ -52,16 +55,21 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     program.solid_yield = 2;
     program.nuclear_fraction = .25;
     program.memory_min = 1;
+    profiles[1].synthesis = program;
     ProteinColumns columns;
     auto& protein = view.chemistry.persistent.protein_synthesis;
     protein = protein_synthesis_binding::bind(protein_synthesis_requirements::resolve(profiles), columns, 3);
+    PopulationRows rows;
+    view.custom_data = rows.bind_custom();
+    view.rule_state = rows.bind_rules();
+    view.lineage = rows.bind_lineage();
     const auto insert = [&](cell_slot slot, gpu_cell_id id) {
         cells[slot] = {};
         cells[slot].death = -1;
         cells[slot].id = id;
         cells[slot].total_volume = 20;
         volumes[slot] = {4, 0, 4, 16};
-        resident_seed_columns(view, slot, {});
+        resident_seed_columns(view, slot, {}, custom_seed::defaults);
     };
     const auto check = [&](gpu_cell_id id, real pending, real history) {
         resident_protein_synthesis_snapshot captured;
@@ -89,21 +97,44 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
         grid.maximum[i] = 50;
         grid.spacing[i] = 100;
     }
+    EXPECT_TRUE(rows.events.drain().empty());
+    view.rule_state.apply(1, 0, 13);
+    types[0].asymmetric = true;
+    const std::array<real, 2> probabilities{0, 1};
+    view.types_count = 2;
+    view.asymmetric_probabilities = probabilities.data();
     resident_divide_cell(view, {grid, grid}, 2, 1, 2, 53);
+    EXPECT_EQ(cells[2].type, 1u);
+    EXPECT_EQ(view.rule_state.rates_at(2)[0], no_rule_result);
+    EXPECT_EQ(view.custom_data.read(1, 0), 6);
+    EXPECT_EQ(view.custom_data.read(2, 0), 6);
+    EXPECT_EQ(view.custom_data.read(2, 1), 8);
     check(41, 4, .375);
     check(53, 4, .375);
     resident_move_tail(view, 2, 0);
     insert(2, 99);
+    const auto events = rows.events.drain();
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].cell, 41u);
+    EXPECT_EQ(events[0].daughter, 53u);
+    EXPECT_EQ(view.lineage.generation(0), 1u);
+    EXPECT_EQ(view.lineage.generation(2), 0u);
+    EXPECT_EQ(view.custom_data.read(2, 0), 12);
+    EXPECT_EQ(view.custom_data.read(0, 0), 6);
     check(99, 0, 0);
     check(53, 4, .375);
     update_cell_volume(view, 1, 0);
     update_cell_volume(view, 1, 0);
     check(41, 0, .375);
     EXPECT_EQ(cells[1].total_volume, 14);
-    resident_start_death(view, 0, types[0], 0, nullptr);
+    resident_start_death(view, 0, types[1], 0, nullptr);
     check(53, 0, .375);
     EXPECT_EQ(cells[0].total_volume, 14);
     EXPECT_EQ(volumes[0].nuclear_solid, 3);
     EXPECT_EQ(volumes[0].cytoplasmic_solid, 11);
+    ASSERT_TRUE(resident_absorb(view, 1, 0, false));
+    EXPECT_EQ(view.custom_data.read(1, 0), 12);
+    EXPECT_EQ(view.custom_data.read(1, 1), 4);
+    EXPECT_FALSE(resident_absorb(view, 1, 0, false));
 }
 }

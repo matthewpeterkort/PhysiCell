@@ -3,6 +3,7 @@
 #include "simulation/mechanics/voronoi/parameters.h"
 
 #include "simulation/lineage/records.h"
+#include "simulation/population/custom_data_program.h"
 #include "simulation/intracellular/protein_synthesis_program.h"
 
 #include "simulation/population_records.h"
@@ -61,7 +62,7 @@ struct resident_snapshot
     std::vector<unsigned int> contact_offsets, contacts;
     std::vector<unsigned int> spring_offsets, springs;
     std::vector<resident_attack_state> attacks;
-    std::vector<real> custom_values;
+    resident_custom_data_snapshot custom_data;
     std::vector<real> internalized_substrates;
     std::vector<std::vector<real>> secretion_rates;
     std::vector<metabolic_column> metabolic_columns;
@@ -107,7 +108,7 @@ struct resident_snapshot
     std::vector<real> buffer_ph;
     bool tracks_biosynthesis = false;
     std::vector<real> biosynthesis_rates;
-    bool tracks_hypoxia = false, tracks_lineage = false;
+    bool tracks_hypoxia = false;
     std::vector<real> hypoxia_memory;
     bool tracks_plate{}, tracks_vertical{}, tracks_extrusion{};
     std::vector<live_extrusion> extrusion;
@@ -121,14 +122,14 @@ struct resident_snapshot
                        std::span<const resident_type> types, std::span<const real> affinities);
     std::vector<cell_footprint> footprints;
     std::vector<plate_attachment> plate;
-    std::vector<lineage_entry> ancestry;
+    resident_lineage_snapshot lineage;
     std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
     std::shared_ptr<const std::vector<real>> affinity_profiles;
-    snapshot_rule_rates rule_rates;
+    snapshot_rule_rates rule_state;
 
     bool imports_share_type_defaults() const
     {
-        return !imports.empty() && !tracks_sheet && !tracks_plate && custom_values.empty() && rule_rates.values.empty() &&
+        return !imports.empty() && !tracks_sheet && !tracks_plate && custom_data.values.empty() && rule_state.values.empty() &&
             chemical_pool_names.empty() && chemical_flux_names.empty() && !tracks_replication &&
             lesion_columns.empty() &&
             locus_names.empty() &&

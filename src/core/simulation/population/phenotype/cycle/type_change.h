@@ -8,14 +8,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
 {
     auto& cell = view.cells[slot];
     const auto& type = view.types[index];
-    if (view.custom_width)
-    {
-        auto* values = resident_custom(view, slot);
-        const auto* defaults = view.custom_defaults + static_cast<std::size_t>(index) * view.custom_width;
-        for (unsigned int i = 0; i < view.custom_width; ++i)
-            if (!view.conserved_custom[i])
-                values[i] = defaults[i];
-    }
+    view.custom_data.change_type(slot, index);
     view.chemistry.persistent.chromatin.change_type(slot, view.chemistry.profiles, cell.type, index);
     cell.type = index;
     if (view.extrusion) view.extrusion[slot].change_type(view.plate_types[index].extrusion);
