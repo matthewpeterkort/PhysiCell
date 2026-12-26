@@ -41,7 +41,7 @@ struct Chemistry_Layout
         include(program.partition_shares);
         include(program.lesion_classes);
         include(program.repairs);
-        include(program.loci);
+        include(program.chromatin.loci);
         pool_bytes = bytes(program.pool_names.size(), sizeof(BioFVM::real));
         flux_bytes = bytes(program.flux_names().size(), sizeof(BioFVM::chemical_flux));
         std::ostringstream rows;

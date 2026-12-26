@@ -2,6 +2,7 @@
 
 #include "simulation/cell/expression/chromatin.h"
 #include "simulation/cell/types.h"
+#include "simulation/intracellular/chromatin_program.h"
 #include "simulation/intracellular/device/profile.h"
 
 namespace BioFVM
@@ -18,9 +19,16 @@ struct resident_chromatin
 
   public:
     resident_chromatin() = default;
-    resident_chromatin(const chromatin_parameters* parameters, chromatin_state* captured, unsigned int count)
-        : loci(parameters), states(captured), width(count) {}
 
+    // Initial output borrows host parameters and seeds directly into the snapshot.
+    resident_chromatin(const chromatin_program& program, std::vector<chromatin_state>& captured, std::size_t slots)
+        : loci(program.loci.data()), width(program.width())
+    {
+        captured.resize(slots * width);
+        states = captured.data();
+    }
+
+    PC_HOST_DEVICE bool enabled() const { return width != 0; }
     PC_HOST_DEVICE const chromatin_parameters* parameters() const { return loci; }
 
     template<class Columns>

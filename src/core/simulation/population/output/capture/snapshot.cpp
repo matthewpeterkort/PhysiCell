@@ -534,7 +534,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     if (!snapshot.lesion_counts.empty())
         download_bytes(snapshot.lesion_counts.data(), chemistry.lesions,
                        snapshot.lesion_counts.size() * sizeof(lesion_value));
-    snapshot.locus_names = p.locus_names;
+    snapshot.locus_names = p.chromatin.names;
     chemistry.persistent.chromatin.capture(snapshot.chromatin, count, download_bytes);
     snapshot.production_variation_targets = p.production_variation_targets;
     snapshot.production_variation.resize(static_cast<std::size_t>(count) * chemistry.variation_width);

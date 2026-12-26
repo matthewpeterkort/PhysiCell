@@ -5,7 +5,9 @@
 #include "simulation/rule_program.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/cell/metabolism/parameters.h"
+#include "simulation/cell/metabolism/carbon_entry_program.h"
 #include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/chromatin_program.h"
 #include "simulation/population/lifecycle/seeding/initial_measurement.h"
 #include "simulation/mechanics/plate/parameters.h"
 #include "simulation/mechanics/voronoi/parameters.h"
@@ -32,9 +34,7 @@ struct metabolic_program
     std::vector<resident_biosynthesis_type> biosynthesis_types;
     std::vector<resident_biosynthesis_term> biosynthesis_terms;
     std::vector<resident_oxidation_type> oxidation;
-    std::vector<resident_carbon_entry_type> carbon_entry_types;
-    std::vector<resident_carbon_entry_reaction> carbon_entry_reactions;
-    std::vector<resident_carbon_entry_term> carbon_entry_terms;
+    carbon_entry_program carbon_entry;
     bool hybrid_metabolism = false;
     bool support_footprint = false;
 
@@ -52,8 +52,7 @@ struct chemistry_program
     std::vector<lesion_parameters> lesion_classes;
     std::vector<repair_parameters> repairs;
     std::vector<std::string> lesion_columns;
-    std::vector<chromatin_parameters> loci;
-    std::vector<std::string> locus_names;
+    chromatin_program chromatin;
     std::vector<std::string> pool_names;
     const auto& flux_names() const { return flux_names_; }
     std::vector<production_target> variation_targets;
