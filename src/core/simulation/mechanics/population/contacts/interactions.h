@@ -106,12 +106,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
     view.adjust_footprint(source);
     if (!fuse) view.custom_data.ingest(source, target);
     // Stock PhysiCell transfers the full amount on ingestion and fusion.
-    if (view.internalized_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-        {
-            view.internalized_at(source)[s] += view.internalized_at(target)[s];
-            view.internalized_at(target)[s] = real(0);
-        }
+    view.internalized.ingest(source, target);
     view.intracellular.absorb(source, target, absorber.type);
     resident_disconnect(view, target);
     absorbed.active = false;
