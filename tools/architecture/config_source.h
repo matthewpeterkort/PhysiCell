@@ -44,6 +44,14 @@ public:
     AuthoredNode root() { return {loaded ? yaml_document_get_root_node(&document) : nullptr}; }
     AuthoredNode at(int index) { return {yaml_document_get_node(&document, index)}; }
 
+    void nodes(auto visit) const
+    {
+        if (!loaded)
+            return;
+        for (const auto* node = document.nodes.start; node != document.nodes.top; ++node)
+            visit(AuthoredNode{node});
+    }
+
     void pairs(AuthoredNode mapping, auto visit)
     {
         if (!mapping.node || mapping.node->type != YAML_MAPPING_NODE)

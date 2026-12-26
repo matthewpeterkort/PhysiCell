@@ -189,7 +189,7 @@ The configuration API has one source of truth in [`src/schema/*.fbs`](../src/sch
 
 1. **Python input.** The [adapter](../src/python/physicell/messages.py) exposes editable YAML keys on the generated `physicell_api.Model`. For example, `overall.max_time` and `model.to_object().overall.maxTime` refer to the same value. Python supplies a convenient interface for analysts. The [native binding](../src/core/python_module.cpp) receives packed bytes.
 2. **Host input.** The [binary reader](../src/core/io/input/model_config.cpp) verifies and unpacks those bytes. The CLI [YAML reader](../src/core/io/input/yaml_config.cpp) uses generated visitors and works independently of Python. Both paths produce the generated C++ object `physicell_api::ModelT`.
-3. **Model preparation.** C++ resolves inheritance, checks cross-references and packs typed parameters for the device. Preserve the difference between a missing value and an explicit zero, false or empty list. For example, a child inherits omitted metabolism and clears inherited uptake with `metabolism: {uptake: []}`. Kernels consume resolved records. Checkpoints have a separate format.
+3. **Model preparation.** C++ resolves inheritance, checks cross-references and packs typed parameters for the device. Preserve the difference between a missing value and an explicit zero, false or empty list. For example, a child inherits omitted metabolism and clears inherited uptake with an explicit empty `uptake: []` entry under `metabolism`. Kernels consume resolved records. Checkpoints have a separate format.
 
 Append optional fields in wire order, run `make flatbuffers` and review both generated trees together. Follow the [schema checks](../src/schema/README.md#schema-checks) for fixtures and compatibility. A schema round trip checks that values survive conversion. Test the resulting behavior separately.
 
@@ -349,7 +349,7 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC709–PC710 | Check canonical identifiers, resolved references and current configuration vocabulary. |
 | PC711 | Require typed Python records, ordered mappings and independent builders. |
 | PC712 | Author sparse relationship updates relative to inherited values, including affinity overrides. |
-| PC713 | Use native number and boolean literals and inline coordinate vectors. Omit proven redundant defaults, secretion targets, inactive blocks, face settings and sequential IDs. |
+| PC713 | Use native number and boolean literals. In example YAML, write mappings and lists in block form. Keep numeric coordinate and range vectors on one line. Use `{}` or `[]` when the input requires an explicitly empty collection. Omit proven redundant defaults, secretion targets, inactive blocks, face settings and sequential IDs. |
 | PC714 | Use a declarative lattice when it exactly reproduces the authored rows and their order. |
 | PC715 | Use typed rows for inline rule programs with equivalent native selectors. |
 | PC716 | Share repeated complete cell trait blocks through a profile or parent. |

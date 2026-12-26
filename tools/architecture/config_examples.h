@@ -81,6 +81,7 @@ class ExampleConfig
     std::map<string, Names> declarations;
     std::vector<Reference> references;
     std::set<const yaml_node_t*> active;
+    std::set<const yaml_node_t*> inline_vectors;
 
     static string unquote(const string& value)
     {
@@ -135,11 +136,14 @@ class ExampleConfig
             {
                 if (value.node->type == YAML_SEQUENCE_NODE)
                 {
-                    if (inline_configuration_vector(schema, property) &&
-                        (value.node->data.sequence.style != YAML_FLOW_SEQUENCE_STYLE ||
-                         value.node->start_mark.line != value.node->end_mark.line))
-                        report.add(path, value.line(), "PC713", property.qualified + " spans multiple lines.",
-                                   "Write the vector on one line, such as [-32, 0, 0].");
+                    if (element != "bool" && inline_configuration_vector(schema, property))
+                    {
+                        inline_vectors.insert(value.node);
+                        if (value.node->data.sequence.style != YAML_FLOW_SEQUENCE_STYLE ||
+                            value.node->start_mark.line != value.node->end_mark.line)
+                            report.add(path, value.line(), "PC713", property.qualified + " requires an inline numeric vector.",
+                                       "Write the vector on one line, such as [-32, 0, 0].");
+                    }
                     yaml.items(value, check_scalar);
                 }
                 else if (!type.starts_with('[') || !schema.attribute(property.qualified, "scalar_or_vector").empty())
@@ -229,6 +233,21 @@ class ExampleConfig
         active.erase(node.node);
     }
 
+    void check_collection_style()
+    {
+        yaml.nodes([&](AuthoredNode value) {
+            const auto& node = *value.node;
+            if (node.type == YAML_MAPPING_NODE && node.data.mapping.style == YAML_FLOW_MAPPING_STYLE &&
+                node.data.mapping.pairs.start != node.data.mapping.pairs.top)
+                report.add(path, value.line(), "PC713", "Use block YAML for mappings.",
+                           "Put each mapping key on its own indented line. Use {} for an explicit empty mapping.");
+            if (node.type == YAML_SEQUENCE_NODE && node.data.sequence.style == YAML_FLOW_SEQUENCE_STYLE &&
+                node.data.sequence.items.start != node.data.sequence.items.top && !inline_vectors.contains(value.node))
+                report.add(path, value.line(), "PC713", "Use block YAML for non-vector sequences.",
+                           "Put each list item on its own indented line starting with a dash.");
+        });
+    }
+
 public:
     ExampleConfig(Report& report, const string& path, const Schema& schema, std::string_view source)
         : report(report), path(path), schema(schema), yaml(report, path, source) {}
@@ -237,7 +256,10 @@ public:
     {
         visit_record("Model", yaml.root());
         if (path.starts_with("examples/"))
+        {
+            check_collection_style();
             CompactConfig(report, path, schema, authored_tree(yaml)).check();
+        }
         for (const auto& [space, value, line] : references)
             if (!declarations[space].contains(value))
                 report.add(path, line, "PC709", "Unknown " + space + " identifier \"" + value + "\".",
@@ -247,10 +269,10 @@ public:
 
 inline void check_config_examples(Report& report, const Schema& schema)
 {
-    for (const auto& directory : fs::directory_iterator("examples"))
+    for (const auto& entry : fs::recursive_directory_iterator("examples"))
     {
-        auto path = directory.path() / "model.yaml";
-        if (fs::is_regular_file(path))
+        const auto& path = entry.path();
+        if (entry.is_regular_file() && one(path.extension().string(), {".yaml", ".yml"}))
             ExampleConfig(report, path.generic_string(), schema, read(path)).check();
     }
     if (fs::is_directory("tests/fixtures/schema"))

@@ -1143,7 +1143,7 @@ TEST(ConfigurationExamples, IdentifiersAndReferencesUseSchemaRoles)
                               "table Model {\n cells:[Cell] (map_key: \"name\");\n}\n";
     Report good;
     const Schema schema(good, {{"model.fbs", descriptor}});
-    ExampleConfig(good, path, schema, "cells:\n  cd8_t_cell: {label: CD8 T cell}\n  child: {parent: cd8_t_cell}\n").check();
+    ExampleConfig(good, path, schema, "cells:\n  cd8_t_cell:\n    label: CD8 T cell\n  child:\n    parent: cd8_t_cell\n").check();
     EXPECT_TRUE(good.errors.empty());
 
     Report wrong;
@@ -1162,7 +1162,7 @@ TEST(ConfigurationExamples, FlagsVocabularyInConfigRecords)
                               "table Model {\n initial:InitialPopulation;\n custom_metadata:YamlValue;\n}\n";
     Report good;
     const Schema schema(good, {{"model.fbs", descriptor}});
-    ExampleConfig(good, path, schema, "initial: {random_per_type: 1}\ncustom_metadata: {parent_type: phenotype}\n").check();
+    ExampleConfig(good, path, schema, "initial:\n  random_per_type: 1\ncustom_metadata:\n  parent_type: phenotype\n").check();
     EXPECT_TRUE(good.errors.empty());
 
     Report wrong;
@@ -1316,7 +1316,9 @@ Report compact_example(const string& source)
         table Death { model:string; }
         table Motility { speed:double = null; }
     )"}});
-    ExampleConfig(report, "examples/test/model.yaml", schema, source).check();
+    const string path = "examples/test/model.yaml";
+    AuthoredYaml yaml(report, path, source);
+    CompactConfig(report, path, schema, authored_tree(yaml)).check();
     return report;
 }
 
@@ -1610,23 +1612,31 @@ TEST(ConfigurationExamples, ScalarAndCoordinateStyleFollowsSchemaTypes)
   x:
     - '-100'
     - 100
-options: {enabled: "false", seed: 0, label: "123"}
+options:
+  enabled: "false"
+  seed: 0
+  label: "123"
 initial:
   cells:
     - position_um: [1,
                     0, 2]
 )").check();
-    EXPECT_TRUE(found(report, "PC713 Domain.x spans multiple lines"));
+    EXPECT_TRUE(found(report, "PC713 Domain.x requires an inline numeric vector"));
     EXPECT_TRUE(found(report, "model.yaml:3: PC713 Domain.x uses text"));
     EXPECT_TRUE(found(report, "PC713 Options.enabled uses text"));
     EXPECT_TRUE(found(report, "PC713 Options.seed repeats its declared default"));
-    EXPECT_TRUE(found(report, "PC713 Position.position_um spans multiple lines"));
+    EXPECT_TRUE(found(report, "PC713 Position.position_um requires an inline numeric vector"));
     EXPECT_EQ(report.errors.size(), 5);
 
     Report passing;
-    ExampleConfig(passing, "examples/test/model.yaml", schema, R"(domain: {x: [-100, 100]}
-options: {enabled: false, label: "123"}
-initial: {cells: [{position_um: [1, 0, 2]}]}
+    ExampleConfig(passing, "examples/test/model.yaml", schema, R"(domain:
+  x: [-100, 100]
+options:
+  enabled: false
+  label: "123"
+initial:
+  cells:
+    - position_um: [1, 0, 2]
 )").check();
     EXPECT_TRUE(passing.errors.empty());
 
@@ -1659,6 +1669,44 @@ body:
     EXPECT_TRUE(found(python, "model.py:9: PC713 Domain.x spans multiple lines"));
     EXPECT_TRUE(found(python, "model.py:10: PC713 Domain.x uses text"));
     EXPECT_EQ(python.errors.size(), 4);
+}
+
+TEST(ConfigurationExamples, RequiresBlockCollectionsExceptVectorsAndExplicitEmptyValues)
+{
+    Report report;
+    const Schema schema(report, {{"model.fbs", R"(
+        table Model { options:Options; metadata:YamlValue; labels:[string]; samples:[double]; }
+        table Options { seed:uint = null; }
+        table YamlValue { scalar:string; }
+    )"}});
+    const string source = R"(options: {seed: 17}
+metadata:
+  nested:
+    - {detail: value}
+labels: [first, second]
+samples: [1, 2]
+)";
+    ExampleConfig(report, "examples/test/model.yaml", schema, source).check();
+    EXPECT_TRUE(found(report, "model.yaml:1: PC713 Use block YAML for mappings"));
+    EXPECT_TRUE(found(report, "model.yaml:4: PC713 Use block YAML for mappings"));
+    EXPECT_TRUE(found(report, "model.yaml:5: PC713 Use block YAML for non-vector sequences"));
+    EXPECT_TRUE(found(report, "model.yaml:6: PC713 Use block YAML for non-vector sequences"));
+    EXPECT_EQ(report.errors.size(), 4);
+
+    Report fixture;
+    ExampleConfig(fixture, "tests/fixtures/schema/test.yaml", schema, source).check();
+    EXPECT_TRUE(fixture.errors.empty());
+
+    Report passing;
+    ExampleConfig(passing, "examples/test/model.yaml", schema, R"(options:
+  seed: 17
+metadata: {}
+labels: []
+samples:
+  - 1
+  - 2
+)").check();
+    EXPECT_TRUE(passing.errors.empty());
 }
 
 TEST(ConfigurationExamples, EngineDefaultsKeepInheritedOverrides)

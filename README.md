@@ -47,17 +47,29 @@ print(result.final_snapshot.cell_column("position"))
 Save the same experiment as `model.yaml`.
 
 ```yaml
-domain: {x: [-100, 100], y: [-100, 100], spacing: 20, thickness: 20}
-overall: {max_time: 0.1}
-options: {seed: 42}
-save: {full_data: {enabled: true, interval: 0.1}}
+domain:
+  x: [-100, 100]
+  y: [-100, 100]
+  spacing: 20
+  thickness: 20
+overall:
+  max_time: 0.1
+options:
+  seed: 42
+save:
+  full_data:
+    enabled: true
+    interval: 0.1
 substrates:
-  nutrient: {initial_condition: 1}
+  nutrient:
+    initial_condition: 1
 cells:
   probe:
     secretion:
-      nutrient: {uptake: 0.01}
-initial: {random_per_type: 5}
+      nutrient:
+        uptake: 0.01
+initial:
+  random_per_type: 5
 ```
 
 Run `model = Model.from_yaml("model.yaml")` before calling `simulate()` above. The [Python walkthrough](docs/user-guide.md#build-a-model-in-python) shows how to edit the population. For older inputs, see the [migration guide](docs/configuration-migration.md).

@@ -5,28 +5,45 @@ domain:
   thickness: 20
   spacing: 20
 
-overall: {max_time: 120, dt_diffusion: 1, dt_mechanics: 1, dt_phenotype: 1}
+overall:
+  max_time: 120
+  dt_diffusion: 1
+  dt_mechanics: 1
+  dt_phenotype: 1
 
-options: {automated_spring_adhesions: false, seed: 5}
+options:
+  automated_spring_adhesions: false
+  seed: 5
 
-save: {full_data: {interval: 4, enabled: true}}
+save:
+  full_data:
+    interval: 4
+    enabled: true
 
-substrates: {inert: {}}
+substrates:
+  inert: {}
 
 cells:
   migrating_cell:
     cycle:
       model: live
-      transitions: [{rate: 0}]
+      transitions:
+        - rate: 0
     death:
-      - {model: apoptosis, rate: 0}
-      - {model: necrosis}
+      - model: apoptosis
+        rate: 0
+      - model: necrosis
     volume: {}
-    mechanics: {cell_cell_adhesion_strength: 0}
-    motility: {speed: 0.5, persistence_time: 1000000, enabled: true}
+    mechanics:
+      cell_cell_adhesion_strength: 0
+    motility:
+      speed: 0.5
+      persistence_time: 1000000
+      enabled: true
 
 initial:
-  defaults: {cell_type: migrating_cell}
+  defaults:
+    cell_type: migrating_cell
   cells:
     - position_um: [-8, 0, 0]
     - position_um: [8, 0, 0]

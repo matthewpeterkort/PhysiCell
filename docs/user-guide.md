@@ -167,7 +167,7 @@ Set `domain.x`, `domain.y`, `domain.spacing` and `domain.thickness`. Omit `domai
 
 ### Use cell behavior rules
 
-The rule evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Use `contact_live`, `contact_dead` and `{contact: tumor}` as typed contact selectors. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
+The rule evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Use `contact_live`, `contact_dead` and `contact: tumor` (under `signal`) as contact selectors. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
 
 Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py) · [YAML](../examples/tumor_immune_extended/model.yaml)) uses these rules together.
 
@@ -187,14 +187,17 @@ initial:
     seed: 17
     custom_data:
       oncoprotein:
-        gaussian: {mean: 1, sigma: 0.25, floor: 0}
+        gaussian:
+          mean: 1
+          sigma: 0.25
+          floor: 0
 ```
 
-A single `cell_type` fills the grid. To specify a mixture or a subset, replace it with `groups`, a sequence of records such as `{cell_type: cancer_cell, count: 50}`. The sum of the positive counts selects sites in traversal order. Set `nearest_center: true` to select by increasing physical distance from the grid midpoint, breaking ties by x, y, z. Then `shuffle: true` permutes the selected sites before assignment in group order.
+A single `cell_type` fills the grid. To specify a mixture or a subset, replace it with `groups`, a sequence of records with `cell_type` and `count` fields. For example, one record can specify `cell_type: cancer_cell` and `count: 50`. The sum of the positive counts selects sites in traversal order. Set `nearest_center: true` to select by increasing physical distance from the grid midpoint, breaking ties by x, y, z. Then `shuffle: true` permutes the selected sites before assignment in group order.
 
 Use `initial.cells` for irregular geometry or per-cell measurements and `initial.filename` for an external position CSV.
 
-For initial tissue, each `custom_data` entry names a declared scalar and uses its units. Choose a Gaussian with positive sigma and an optional clipping floor, or `uniform_integer: {min: 0, max: 100}` with inclusive bounds. Each cell gets its own draw unless `share_z: true` assigns one draw per x,y column. Sampling and shuffling require a lattice seed. Each lattice uses a separate random stream independent of the simulation seed. Repeatability assumes the same C++ standard library.
+For initial tissue, each `custom_data` entry names a declared scalar and uses its units. Choose a Gaussian with positive sigma and an optional clipping floor, or a `uniform_integer` block with inclusive bounds such as `min: 0` and `max: 100`. Each cell gets its own draw unless `share_z: true` assigns one draw per x,y column. Sampling and shuffling require a lattice seed. Each lattice uses a separate random stream independent of the simulation seed. Repeatability assumes the same C++ standard library.
 
 ### Schedule cell insertion
 
@@ -204,7 +207,8 @@ To add a cell to the [collision experiment](../examples/cell_collision/model.yam
 insertions:
   - time: 60
     cells:
-      - {cell_type: migrating_cell, position_um: [100, 0, 0]}
+      - cell_type: migrating_cell
+        position_um: [100, 0, 0]
 ```
 
 For an external batch, use `positions` instead of `cells`.

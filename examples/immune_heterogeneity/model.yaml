@@ -5,31 +5,50 @@ domain:
   thickness: 20
   spacing: 20
 
-overall: {max_time: 29.875, dt_diffusion: 0.125, dt_mechanics: 0.5, dt_phenotype: 0.5}
+overall:
+  max_time: 29.875
+  dt_diffusion: 0.125
+  dt_mechanics: 0.5
+  dt_phenotype: 0.5
 
-options: {automated_spring_adhesions: false, seed: 17}
+options:
+  automated_spring_adhesions: false
+  seed: 17
 
-save: {folder: output/immune_heterogeneity, full_data: {interval: 5, enabled: true}}
+save:
+  folder: output/immune_heterogeneity
+  full_data:
+    interval: 5
+    enabled: true
 
-substrates: {nutrient: {initial_condition: 1}}
+substrates:
+  nutrient:
+    initial_condition: 1
 
 cells:
   tumor:
     cycle:
       model: live
-      transitions: [{rate: 0}]
+      transitions:
+        - rate: 0
     death:
-      - {model: apoptosis, rate: 0}
-      - {model: necrosis}
-    integrity: {damage_repair_rate: 0.01}
+      - model: apoptosis
+        rate: 0
+      - model: necrosis
+    integrity:
+      damage_repair_rate: 0.01
   cd8:
     parent: tumor
     mechanics:
       cell_cell_adhesion_strength: 0
       cell_cell_repulsion_strength: 0
       attachment_elastic_constant: 0
-    interactions: {attack_damage_rate: 0.01}
+    interactions:
+      attack_damage_rate: 0.01
 
-initial: {filename: cells.csv}
+initial:
+  filename: cells.csv
 
-native_names: {cells: {cd8: CD8}}
+native_names:
+  cells:
+    cd8: CD8

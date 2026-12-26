@@ -119,7 +119,7 @@ Sparse relationships name only changed targets. An explicit zero overrides an in
 | `transformations.<cell>` | Supported. Sets the rate of transformation to each named cell type. |
 | `custom_data.<name>.{value,units,conserved}` | Limited to a common layout across cell types. Supply a numeric scalar or a sequence of numbers. Conserved quantities split on division. |
 
-A YAML entry such as `sample: 1.0` supplies a dimensionless scalar. Use `sample: {value: 1.0, units: mM}` to set a different unit label. In Python, use `api.CustomDatum(value=1.0)` for the dimensionless case.
+A YAML entry such as `sample: 1.0` supplies a dimensionless scalar. To set a different unit label, put `value: 1.0` and `units: mM` on separate indented lines under `sample:`. In Python, use `api.CustomDatum(value=1.0)` for the dimensionless case.
 
 ### Saturable uptake
 
@@ -211,7 +211,7 @@ When enabled, the substrate's membrane exchange becomes storage-only (no simulta
 
 ### Conserved carbon-entry network
 
-Add `carbon_entry` alongside `uptake` and `membrane` to transform explicit intracellular membrane pools through an ordered, carbon-balanced reaction network for anaplerosis or stored-carbon allocation. In YAML add `metabolism.carbon_entry.species[]` entries with unique `substrate` names and positive integer `carbon_atoms`, plus `reactions[]` entries with a unique nonempty `name`, nonempty `inputs` and `outputs` lists of `{substrate, coefficient}` terms, and finite nonnegative `requested_rate` in fmol/cell/min. Every reaction must have unique species within each side, no species appearing on both sides, and exact carbon closure within a relative tolerance of `1e-9`; every referenced species must be declared and have both configured `uptake` and `membrane` exchange. Missing keys, unknown fields, duplicate species/reactions, nonpositive coefficients or atom counts, and unbalanced reactions are rejected.
+Add `carbon_entry` alongside `uptake` and `membrane` to transform explicit intracellular membrane pools through an ordered, carbon-balanced reaction network for anaplerosis or stored-carbon allocation. In YAML add `metabolism.carbon_entry.species[]` entries with unique `substrate` names and positive integer `carbon_atoms`, plus `reactions[]` entries with a unique nonempty `name`, nonempty `inputs` and `outputs` lists of terms with `substrate` and `coefficient` fields, and finite nonnegative `requested_rate` in fmol/cell/min. Every reaction must have unique species within each side, no species appearing on both sides, and exact carbon closure within a relative tolerance of `1e-9`; every referenced species must be declared and have both configured `uptake` and `membrane` exchange. Missing keys, unknown fields, duplicate species/reactions, nonpositive coefficients or atom counts, and unbalanced reactions are rejected.
 
 After membrane exchange in each diffusion step, live cells process reactions in declared order. Each reaction is capped by `requested_rate * dt` and by available input pool amounts divided by their coefficients, consumes its inputs from the existing `intracellular` membrane amounts, and adds products to those amounts before the next reaction. The reaction coefficients conserve carbon. The engine leaves unconsumed inputs in their pools. The carbon-entry phase runs before oxygen-coupled oxidation so a newly produced oxidation substrate can be consumed in the same step. Existing `intracellular_<substrate>` snapshot columns, membrane flux/release owners, division partitioning, relocation, ingestion/lysis handling, and checkpoint order remain unchanged; carbon-entry reaction rates are transient and add no persistent cell column. Disabled models keep original behavior. The [native metabolism tests](../tests/cpp/test_metabolism.cpp) check stoichiometry, ordered reactions and pool limits.
 
@@ -225,10 +225,11 @@ Use `initial.cells` for irregular positions or imported per-cell measurements. S
 
 ```yaml
 initial:
-  defaults: {cell_type: migrating_cell}
+  defaults:
+    cell_type: migrating_cell
   cells:
-    - {position_um: [-8, 0, 0]}
-    - {position_um: [8, 0, 0]}
+    - position_um: [-8, 0, 0]
+    - position_um: [8, 0, 0]
 ```
 
 | YAML path | Support and effect |
@@ -263,7 +264,8 @@ Use `rules[].rows` for a typed program. Each row specifies its cell, signal, res
 rules:
   - rows:
       - cell: tumor
-        signal: {substrate: oxygen}
+        signal:
+          substrate: oxygen
         response: decreases
         behavior: necrosis
         limit: 0
@@ -271,7 +273,14 @@ rules:
         hill: 4
 ```
 
-Signals and behaviors with no target use strings, such as `pressure` or `cycle_entry`. Use a mapping for selectors with a target, such as `{contact: tumor}` or `{attack: tumor}`. For an external CBHG v3 program set `rules: [{filename: cell_rules.csv}]`. CSV uses native names and eight ordered columns, including the numeric apply-to-dead flag.
+Signals and behaviors with no target use strings, such as `pressure` or `cycle_entry`. For a selector with a target, use a block mapping, such as `contact: tumor` under `signal` or `attack: tumor` under `behavior`. For an external CBHG v3 program, supply a filename entry.
+
+```yaml
+rules:
+  - filename: cell_rules.csv
+```
+
+CSV uses native names and eight ordered columns, including the numeric apply-to-dead flag.
 
 | Kind | Supported names |
 | --- | --- |
@@ -280,7 +289,7 @@ Signals and behaviors with no target use strings, such as `pressure` or `cycle_e
 
 Behavior aliases share one rule per cell type and target. Their signals are processed in file order.
 
-The typed signal `{metabolic_uptake: glucose}` reads that cell's most recent realized glucose uptake in fmol/min. Substitute the configured nutrient name for `glucose`. The cell type must have a matching uptake curve. A cycle rule can use this signal even when competition has just emptied the voxel. Adding uptake alone leaves the cycle and death rates unchanged.
+A typed signal with `metabolic_uptake: glucose` under `signal` reads that cell's most recent realized glucose uptake in fmol/min. Substitute the configured nutrient name for `glucose`. The cell type must have a matching uptake curve. A cycle rule can use this signal even when competition has just emptied the voxel. Adding uptake alone leaves the cycle and death rates unchanged.
 
 Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py) · [YAML](../examples/tumor_immune_extended/model.yaml)) for a model that uses these inputs.
 

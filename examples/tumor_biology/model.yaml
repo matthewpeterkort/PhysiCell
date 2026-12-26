@@ -6,41 +6,82 @@ domain:
   thickness: 40
   spacing: 40
 
-overall: {max_time: 0.75, dt_diffusion: 0.25, dt_mechanics: 0.25, dt_phenotype: 0.25}
+overall:
+  max_time: 0.75
+  dt_diffusion: 0.25
+  dt_mechanics: 0.25
+  dt_phenotype: 0.25
 
-options: {automated_spring_adhesions: false, seed: 17}
+options:
+  automated_spring_adhesions: false
+  seed: 17
 
 substrates:
-  glucose: {units: mM}
-  oxygen: {units: mM, faces: {ymin: {enabled: true}}}
+  glucose:
+    units: mM
+  oxygen:
+    units: mM
+    faces:
+      ymin:
+        enabled: true
 
 track_lineage: true
 
 boundary_schedule:
-  - {time: 0.5, substrate: oxygen, concentration: 0.2}
+  - time: 0.5
+    substrate: oxygen
+    concentration: 0.2
 
-matrix: {geometry: fibers.csv}
+matrix:
+  geometry: fibers.csv
 
 vascular_supply:
   geometry: vessels.csv
   exchange:
-    - {substrate: glucose, blood_concentration: 1, permeability: 5}
+    - substrate: glucose
+      blood_concentration: 1
+      permeability: 5
 
 cells:
   tumor:
     cycle:
       model: cycling_quiescent
-      transitions: [{end: 1, rate: 100}, {fixed_duration: true, start: 1, rate: 4}]
+      transitions:
+        - end: 1
+          rate: 100
+        - fixed_duration: true
+          start: 1
+          rate: 4
     death:
-      - {model: apoptosis, rate: 0}
-      - {model: necrosis}
-    motility: {speed: 0.5, persistence_time: 0, enabled: true}
-    mechanics: {cell_cell_adhesion_strength: 0, cell_cell_repulsion_strength: 0}
-    metabolism: {uptake: {glucose: {max_rate: 5.4, half_saturation: 0.092}}}
+      - model: apoptosis
+        rate: 0
+      - model: necrosis
+    motility:
+      speed: 0.5
+      persistence_time: 0
+      enabled: true
+    mechanics:
+      cell_cell_adhesion_strength: 0
+      cell_cell_repulsion_strength: 0
+    metabolism:
+      uptake:
+        glucose:
+          max_rate: 5.4
+          half_saturation: 0.092
     growth:
-      nutrient: {substrate: glucose, source: uptake, half_response: 0.1}
-      crowding: {half_response: 1}
-    adaptation: {oxygen: oxygen, threshold: 0.05, induction_time: 1, recovery_time: 2}
-    matrix_response: {strength: 1}
+      nutrient:
+        substrate: glucose
+        source: uptake
+        half_response: 0.1
+      crowding:
+        half_response: 1
+    adaptation:
+      oxygen: oxygen
+      threshold: 0.05
+      induction_time: 1
+      recovery_time: 2
+    matrix_response:
+      strength: 1
 
-initial: {filename: cells.csv}
+initial:
+  filename: cells.csv

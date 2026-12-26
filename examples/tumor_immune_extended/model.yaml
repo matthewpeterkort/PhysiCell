@@ -4,33 +4,51 @@ domain:
   thickness: 20
   spacing: 20
 
-overall: {max_time: 7200}
+overall:
+  max_time: 7200
 
-options: {virtual_wall_at_domain_edge: true}
+options:
+  virtual_wall_at_domain_edge: true
 
-save: {folder: output/tumor-immune, full_data: {interval: 30, enabled: true}}
+save:
+  folder: output/tumor-immune
+  full_data:
+    interval: 30
+    enabled: true
 
 substrates:
-  debris: {diffusion_coefficient: 1}
+  debris:
+    diffusion_coefficient: 1
   oxygen:
     initial_condition: 38.0
     diffusion_coefficient: 100000.0
     decay_rate: 0.1
-    boundary: {enabled: true, value: 38.0}
-  ifn_gamma: {diffusion_coefficient: 1000, decay_rate: 0.1}
-  il_10: {diffusion_coefficient: 1000, decay_rate: 0.1}
+    boundary:
+      enabled: true
+      value: 38.0
+  ifn_gamma:
+    diffusion_coefficient: 1000
+    decay_rate: 0.1
+  il_10:
+    diffusion_coefficient: 1000
+    decay_rate: 0.1
 
 cell_profiles:
   immune:
     death:
-      - {model: apoptosis, rate: 7.2e-05}
-      - {model: necrosis, rate: 0}
-    mechanics: {cell_cell_adhesion_strength: 0.0}
+      - model: apoptosis
+        rate: 7.2e-05
+      - model: necrosis
+        rate: 0
+    mechanics:
+      cell_cell_adhesion_strength: 0.0
 
 cells:
   tumor:
-    custom_data: {sample: 1.0}
-    cycle: {model: live}
+    custom_data:
+      sample: 1.0
+    cycle:
+      model: live
     death:
       - model: apoptosis
         parameters: &death_volume_rates
@@ -40,107 +58,307 @@ cells:
         rate: 5.31667e-05
       - model: necrosis
         parameters: *death_volume_rates
-        durations: [{fixed_duration: true}, {fixed_duration: true, phase: 1, duration: 86400}]
+        durations:
+          - fixed_duration: true
+          - fixed_duration: true
+            phase: 1
+            duration: 86400
         rate: 0.0028
     volume:
       cytoplasmic_biomass_change_rate: 0.0045
       nuclear_biomass_change_rate: 0.0055
-    mechanics: {cell_bm_repulsion_strength: 10.0}
+    mechanics:
+      cell_bm_repulsion_strength: 10.0
     motility:
       speed: 0
       persistence_time: 5
       enabled: true
-      chemotaxis: {enabled: false, substrate: oxygen}
+      chemotaxis:
+        enabled: false
+        substrate: oxygen
     secretion:
-      debris: {target: 1}
-      oxygen: {target: 1, uptake: 10}
-      ifn_gamma: {target: 1}
-      il_10: {target: 1}
+      debris:
+        target: 1
+      oxygen:
+        target: 1
+        uptake: 10
+      ifn_gamma:
+        target: 1
+      il_10:
+        target: 1
   m0_macrophage:
     parent: tumor
     profile: immune
     cycle:
       model: live
-      transitions: [{rate: 0.0}]
-    motility: {speed: 1, migration_bias: 0.25, chemotaxis: {substrate: debris}}
-    secretion: {debris: {uptake: 1}}
+      transitions:
+        - rate: 0.0
+    motility:
+      speed: 1
+      migration_bias: 0.25
+      chemotaxis:
+        substrate: debris
+    secretion:
+      debris:
+        uptake: 1
     interactions:
       apoptotic_phagocytosis_rate: 0.1
       necrotic_phagocytosis_rate: 0.017
       other_dead_phagocytosis_rate: 0.01
   m1_macrophage:
     parent: m0_macrophage
-    secretion: {ifn_gamma: {rate: 10, uptake: 1}}
-    transformations: {m2_macrophage: 0.01}
+    secretion:
+      ifn_gamma:
+        rate: 10
+        uptake: 1
+    transformations:
+      m2_macrophage: 0.01
   m2_macrophage:
     parent: m0_macrophage
-    secretion: {ifn_gamma: {uptake: 1}, il_10: {rate: 10}}
+    secretion:
+      ifn_gamma:
+        uptake: 1
+      il_10:
+        rate: 10
   naive_t_cell:
     parent: tumor
     profile: immune
-    cycle: {model: live, transitions: [{rate: 7.2e-05}]}
-    motility: {speed: 1, migration_bias: 0.5, chemotaxis: {substrate: ifn_gamma}}
-    secretion: {ifn_gamma: {uptake: 1}, il_10: {uptake: 1}}
-    transformations: {cd8_t_cell: 0.001}
+    cycle:
+      model: live
+      transitions:
+        - rate: 7.2e-05
+    motility:
+      speed: 1
+      migration_bias: 0.5
+      chemotaxis:
+        substrate: ifn_gamma
+    secretion:
+      ifn_gamma:
+        uptake: 1
+      il_10:
+        uptake: 1
+    transformations:
+      cd8_t_cell: 0.001
   cd8_t_cell:
     parent: naive_t_cell
     transformations: {}
-    interactions: {attack_duration: 15, attack: {tumor: 0.1}}
+    interactions:
+      attack_duration: 15
+      attack:
+        tumor: 0.1
   exhausted_t_cell:
     parent: tumor
     profile: immune
     cycle:
       model: live
-      transitions: [{rate: 0}]
-    motility: {speed: 0.01, migration_bias: 0.1, chemotaxis: {substrate: ifn_gamma}}
-    secretion: {oxygen: {uptake: 1.0}, ifn_gamma: {uptake: 1}, il_10: {uptake: 1}}
+      transitions:
+        - rate: 0
+    motility:
+      speed: 0.01
+      migration_bias: 0.1
+      chemotaxis:
+        substrate: ifn_gamma
+    secretion:
+      oxygen:
+        uptake: 1.0
+      ifn_gamma:
+        uptake: 1
+      il_10:
+        uptake: 1
 
 rules:
   - rows:
-      - {cell: tumor, signal: pressure, response: decreases, behavior: cycle_entry, limit: 0, half_max: 0.25, hill: 3}
-      - {cell: tumor, signal: {substrate: oxygen}, response: increases, behavior: cycle_entry, limit: 0.0072, half_max: 21.5,
-        hill: 4}
-      - {cell: tumor, signal: {substrate: oxygen}, response: decreases, behavior: necrosis, limit: 0, half_max: 3.75,
-        hill: 8}
-      - {cell: tumor, signal: damage, response: increases, behavior: apoptosis, limit: 0.023, half_max: 45, hill: 16}
-      - {cell: tumor, signal: dead, response: increases, behavior: {secretion: debris}, limit: 0.017, half_max: 0.1,
-        hill: 10, apply_to_dead: true}
-      - {cell: m0_macrophage, signal: contact_dead, response: decreases, behavior: migration_speed, limit: 0.1, half_max: 0.1,
-        hill: 4}
-      - {cell: m0_macrophage, signal: contact_dead, response: increases, behavior: {transformation: m1_macrophage},
-        limit: 0.05, half_max: 0.1, hill: 10}
-      - {cell: m0_macrophage, signal: dead, response: increases, behavior: {secretion: debris}, limit: 0.017, half_max: 0.1,
-        hill: 10, apply_to_dead: true}
-      - {cell: m1_macrophage, signal: contact_dead, response: decreases, behavior: migration_speed, limit: 0.1, half_max: 0.1,
-        hill: 4}
-      - {cell: m1_macrophage, signal: {substrate: oxygen}, response: decreases, behavior: {transformation: m2_macrophage},
-        limit: 0, half_max: 5, hill: 4}
-      - {cell: m1_macrophage, signal: dead, response: increases, behavior: {secretion: debris}, limit: 0.017, half_max: 0.1,
-        hill: 10, apply_to_dead: true}
-      - {cell: m2_macrophage, signal: contact_dead, response: decreases, behavior: migration_speed, limit: 0.1, half_max: 0.1,
-        hill: 4}
-      - {cell: m2_macrophage, signal: dead, response: increases, behavior: {secretion: debris}, limit: 0.017, half_max: 0.1,
-        hill: 10, apply_to_dead: true}
-      - {cell: naive_t_cell, signal: {substrate: il_10}, response: decreases, behavior: {transformation: cd8_t_cell},
-        limit: 0, half_max: 0.25, hill: 2}
-      - {cell: naive_t_cell, signal: {substrate: ifn_gamma}, response: increases, behavior: {transformation: cd8_t_cell},
-        limit: 0.01, half_max: 0.25, hill: 2}
-      - {cell: naive_t_cell, signal: dead, response: increases, behavior: {secretion: debris}, limit: 0.017, half_max: 0.1,
-        hill: 10, apply_to_dead: true}
-      - {cell: cd8_t_cell, signal: {substrate: il_10}, response: decreases, behavior: {attack: tumor}, limit: 0, half_max: 0.25,
-        hill: 2}
-      - {cell: cd8_t_cell, signal: {substrate: il_10}, response: decreases, behavior: migration_speed, limit: 0.1,
-        half_max: 0.25, hill: 2}
-      - {cell: cd8_t_cell, signal: {contact: tumor}, response: decreases, behavior: migration_speed, limit: 0.1, half_max: 0.1,
-        hill: 2}
-      - {cell: cd8_t_cell, signal: {substrate: ifn_gamma}, response: increases, behavior: cycle_entry, limit: 0.00041,
-        half_max: 0.25, hill: 2}
-      - {cell: cd8_t_cell, signal: {substrate: il_10}, response: increases, behavior: {transformation: exhausted_t_cell},
-        limit: 0.005, half_max: 0.25, hill: 4}
-      - {cell: cd8_t_cell, signal: dead, response: increases, behavior: {secretion: debris}, limit: 0.017, half_max: 0.1,
-        hill: 10, apply_to_dead: true}
-      - {cell: exhausted_t_cell, signal: dead, response: increases, behavior: {secretion: debris}, limit: 0.017, half_max: 0.1,
-        hill: 10, apply_to_dead: true}
+      - cell: tumor
+        signal: pressure
+        response: decreases
+        behavior: cycle_entry
+        limit: 0
+        half_max: 0.25
+        hill: 3
+      - cell: tumor
+        signal:
+          substrate: oxygen
+        response: increases
+        behavior: cycle_entry
+        limit: 0.0072
+        half_max: 21.5
+        hill: 4
+      - cell: tumor
+        signal:
+          substrate: oxygen
+        response: decreases
+        behavior: necrosis
+        limit: 0
+        half_max: 3.75
+        hill: 8
+      - cell: tumor
+        signal: damage
+        response: increases
+        behavior: apoptosis
+        limit: 0.023
+        half_max: 45
+        hill: 16
+      - cell: tumor
+        signal: dead
+        response: increases
+        behavior:
+          secretion: debris
+        limit: 0.017
+        half_max: 0.1
+        hill: 10
+        apply_to_dead: true
+      - cell: m0_macrophage
+        signal: contact_dead
+        response: decreases
+        behavior: migration_speed
+        limit: 0.1
+        half_max: 0.1
+        hill: 4
+      - cell: m0_macrophage
+        signal: contact_dead
+        response: increases
+        behavior:
+          transformation: m1_macrophage
+        limit: 0.05
+        half_max: 0.1
+        hill: 10
+      - cell: m0_macrophage
+        signal: dead
+        response: increases
+        behavior:
+          secretion: debris
+        limit: 0.017
+        half_max: 0.1
+        hill: 10
+        apply_to_dead: true
+      - cell: m1_macrophage
+        signal: contact_dead
+        response: decreases
+        behavior: migration_speed
+        limit: 0.1
+        half_max: 0.1
+        hill: 4
+      - cell: m1_macrophage
+        signal:
+          substrate: oxygen
+        response: decreases
+        behavior:
+          transformation: m2_macrophage
+        limit: 0
+        half_max: 5
+        hill: 4
+      - cell: m1_macrophage
+        signal: dead
+        response: increases
+        behavior:
+          secretion: debris
+        limit: 0.017
+        half_max: 0.1
+        hill: 10
+        apply_to_dead: true
+      - cell: m2_macrophage
+        signal: contact_dead
+        response: decreases
+        behavior: migration_speed
+        limit: 0.1
+        half_max: 0.1
+        hill: 4
+      - cell: m2_macrophage
+        signal: dead
+        response: increases
+        behavior:
+          secretion: debris
+        limit: 0.017
+        half_max: 0.1
+        hill: 10
+        apply_to_dead: true
+      - cell: naive_t_cell
+        signal:
+          substrate: il_10
+        response: decreases
+        behavior:
+          transformation: cd8_t_cell
+        limit: 0
+        half_max: 0.25
+        hill: 2
+      - cell: naive_t_cell
+        signal:
+          substrate: ifn_gamma
+        response: increases
+        behavior:
+          transformation: cd8_t_cell
+        limit: 0.01
+        half_max: 0.25
+        hill: 2
+      - cell: naive_t_cell
+        signal: dead
+        response: increases
+        behavior:
+          secretion: debris
+        limit: 0.017
+        half_max: 0.1
+        hill: 10
+        apply_to_dead: true
+      - cell: cd8_t_cell
+        signal:
+          substrate: il_10
+        response: decreases
+        behavior:
+          attack: tumor
+        limit: 0
+        half_max: 0.25
+        hill: 2
+      - cell: cd8_t_cell
+        signal:
+          substrate: il_10
+        response: decreases
+        behavior: migration_speed
+        limit: 0.1
+        half_max: 0.25
+        hill: 2
+      - cell: cd8_t_cell
+        signal:
+          contact: tumor
+        response: decreases
+        behavior: migration_speed
+        limit: 0.1
+        half_max: 0.1
+        hill: 2
+      - cell: cd8_t_cell
+        signal:
+          substrate: ifn_gamma
+        response: increases
+        behavior: cycle_entry
+        limit: 0.00041
+        half_max: 0.25
+        hill: 2
+      - cell: cd8_t_cell
+        signal:
+          substrate: il_10
+        response: increases
+        behavior:
+          transformation: exhausted_t_cell
+        limit: 0.005
+        half_max: 0.25
+        hill: 4
+      - cell: cd8_t_cell
+        signal: dead
+        response: increases
+        behavior:
+          secretion: debris
+        limit: 0.017
+        half_max: 0.1
+        hill: 10
+        apply_to_dead: true
+      - cell: exhausted_t_cell
+        signal: dead
+        response: increases
+        behavior:
+          secretion: debris
+        limit: 0.017
+        half_max: 0.1
+        hill: 10
+        apply_to_dead: true
 
 initial:
   lattice:
@@ -149,9 +367,12 @@ initial:
     spacing_um: [18, 18, 18]
     nearest_center: true
     groups:
-      - {cell_type: tumor, count: 2000}
-      - {cell_type: m0_macrophage, count: 400}
-      - {cell_type: naive_t_cell, count: 400}
+      - cell_type: tumor
+        count: 2000
+      - cell_type: m0_macrophage
+        count: 400
+      - cell_type: naive_t_cell
+        count: 400
 
 insertions:
   - time: 1440
@@ -175,4 +396,6 @@ native_names:
     naive_t_cell: naive T cell
     cd8_t_cell: CD8 T cell
     exhausted_t_cell: exhausted T cell
-  substrates: {ifn_gamma: IFN-gamma, il_10: IL-10}
+  substrates:
+    ifn_gamma: IFN-gamma
+    il_10: IL-10

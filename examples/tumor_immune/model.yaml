@@ -4,30 +4,47 @@ domain:
   z: [-4.0, 4.0]
   spacing: 1.0
 
-overall: {max_time: 0.5}
+overall:
+  max_time: 0.5
 
-options: {virtual_wall_at_domain_edge: true, automated_spring_adhesions: false, seed: 5}
+options:
+  virtual_wall_at_domain_edge: true
+  automated_spring_adhesions: false
+  seed: 5
 
-save: {full_data: {interval: 0.25}}
+save:
+  full_data:
+    interval: 0.25
 
 substrates:
   anti_tumoral_factor:
     diffusion_coefficient: 3
     decay_rate: 0.001
-  pro_tumoral_factor: {diffusion_coefficient: 3, decay_rate: 0.001}
-  drug_1: {decay_rate: 0.05}
-  tumor_molecule: {diffusion_coefficient: 2, decay_rate: 0.1}
-  cytokine: {diffusion_coefficient: 0.003, decay_rate: 0.01}
+  pro_tumoral_factor:
+    diffusion_coefficient: 3
+    decay_rate: 0.001
+  drug_1:
+    decay_rate: 0.05
+  tumor_molecule:
+    diffusion_coefficient: 2
+    decay_rate: 0.1
+  cytokine:
+    diffusion_coefficient: 0.003
+    decay_rate: 0.01
 
 cell_profiles:
   immune:
-    custom_data: {sample: 0.0}
+    custom_data:
+      sample: 0.0
     cycle:
       model: live
-      transitions: [{rate: 0}]
+      transitions:
+        - rate: 0
     death:
       - model: apoptosis
-        transitions: [{end: 1, rate: 0.001938}]
+        transitions:
+          - end: 1
+            rate: 0.001938
         rate: 0
       - model: necrosis
         parameters:
@@ -36,17 +53,31 @@ cell_profiles:
           cytoplasmic_biomass_change_rate: 5.33333e-05
           nuclear_biomass_change_rate: 0.000216667
           calcification_rate: 7.0e-05
-        transitions: [{end: 1, rate: 9000000000.0}, {fixed_duration: true, start: 1, end: 2, rate: 1.15741e-05}]
-    volume: {total: 2}
-    mechanics: {affinities: {t_cell: 0, macrophage: 0}}
+        transitions:
+          - end: 1
+            rate: 9000000000.0
+          - fixed_duration: true
+            start: 1
+            end: 2
+            rate: 1.15741e-05
+    volume:
+      total: 2
+    mechanics:
+      affinities:
+        t_cell: 0
+        macrophage: 0
 
 cells:
   tumor:
-    custom_data: {sample: 1.0}
-    interactions: {attack_damage_rate: 0, attack_duration: 0}
+    custom_data:
+      sample: 1.0
+    interactions:
+      attack_damage_rate: 0
+      attack_duration: 0
     cycle:
       model: live
-      transitions: [{rate: 0.0003}]
+      transitions:
+        - rate: 0.0003
     death:
       - model: apoptosis
         parameters:
@@ -59,19 +90,31 @@ cells:
           lysed_fluid_change_rate: 0
           cytoplasmic_biomass_change_rate: 0.0166667
           nuclear_biomass_change_rate: 0.00583333
-        durations: [{fixed_duration: true}, {fixed_duration: true, phase: 1, duration: 86400}]
+        durations:
+          - fixed_duration: true
+          - fixed_duration: true
+            phase: 1
+            duration: 86400
     volume:
       total: 3
       nuclear: 2
       cytoplasmic_biomass_change_rate: 0.0045
       nuclear_biomass_change_rate: 0.0055
-    motility: {speed: 0.0, persistence_time: 0.0}
+    motility:
+      speed: 0.0
+      persistence_time: 0.0
     secretion:
-      anti_tumoral_factor: {target: 1.0}
-      pro_tumoral_factor: {target: 1.0}
-      drug_1: {target: 1.0}
-      tumor_molecule: {rate: 1.0, target: 1.0}
-      cytokine: {target: 1.0}
+      anti_tumoral_factor:
+        target: 1.0
+      pro_tumoral_factor:
+        target: 1.0
+      drug_1:
+        target: 1.0
+      tumor_molecule:
+        rate: 1.0
+        target: 1.0
+      cytokine:
+        target: 1.0
   t_cell:
     parent: tumor
     profile: immune
@@ -80,12 +123,18 @@ cells:
       persistence_time: 1
       migration_bias: 0.6
       enabled: true
-      advanced_chemotaxis: {sensitivities: {anti_tumoral_factor: 0.3}}
+      advanced_chemotaxis:
+        sensitivities:
+          anti_tumoral_factor: 0.3
     secretion:
-      anti_tumoral_factor: {uptake: 1.0}
-      pro_tumoral_factor: {uptake: 1.0}
-      tumor_molecule: {rate: 0.0}
-      cytokine: {rate: 1.0}
+      anti_tumoral_factor:
+        uptake: 1.0
+      pro_tumoral_factor:
+        uptake: 1.0
+      tumor_molecule:
+        rate: 0.0
+      cytokine:
+        rate: 1.0
   macrophage:
     parent: tumor
     profile: immune
@@ -94,13 +143,19 @@ cells:
       persistence_time: 1
       migration_bias: 0.6
       enabled: true
-      chemotaxis: {substrate: tumor_molecule}
+      chemotaxis:
+        substrate: tumor_molecule
       advanced_chemotaxis:
         enabled: false
-        sensitivities: {anti_tumoral_factor: 0.3, pro_tumoral_factor: -0.15}
-    secretion: {tumor_molecule: {rate: 0.0}}
+        sensitivities:
+          anti_tumoral_factor: 0.3
+          pro_tumoral_factor: -0.15
+    secretion:
+      tumor_molecule:
+        rate: 0.0
 
 rules:
-  - {filename: cell_rules.csv}
+  - filename: cell_rules.csv
 
-initial: {filename: cells.csv}
+initial:
+  filename: cells.csv

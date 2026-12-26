@@ -7,29 +7,52 @@ domain:
   thickness: 50
   spacing: 200
 
-overall: {max_time: 59.75, dt_diffusion: 0.25, dt_phenotype: 1, dt_mechanics: 1}
+overall:
+  max_time: 59.75
+  dt_diffusion: 0.25
+  dt_phenotype: 1
+  dt_mechanics: 1
 
-options: {automated_spring_adhesions: false, seed: 17}
+options:
+  automated_spring_adhesions: false
+  seed: 17
 
-save: {folder: output/metabolism, full_data: {interval: 5, enabled: true}}
+save:
+  folder: output/metabolism
+  full_data:
+    interval: 5
+    enabled: true
 
 substrates:
-  glucose: {units: mM, initial_condition: 1}
-  oxygen: {units: mM, initial_condition: 0.2}
+  glucose:
+    units: mM
+    initial_condition: 1
+  oxygen:
+    units: mM
+    initial_condition: 0.2
 
 cells:
   hct116:
     cycle:
       model: live
-      transitions: [{rate: 0}]
+      transitions:
+        - rate: 0
     death:
-      - {model: apoptosis, rate: 0}
-      - {model: necrosis}
+      - model: apoptosis
+        rate: 0
+      - model: necrosis
     metabolism:
       uptake:
-        glucose: {max_rate: 4.272, half_saturation: 0.092}
-        oxygen: {max_rate: 3.81, half_saturation: 0.00133}
+        glucose:
+          max_rate: 4.272
+          half_saturation: 0.092
+        oxygen:
+          max_rate: 3.81
+          half_saturation: 0.00133
 
-initial: {random_per_type: 1}
+initial:
+  random_per_type: 1
 
-native_names: {cells: {hct116: HCT116}}
+native_names:
+  cells:
+    hct116: HCT116

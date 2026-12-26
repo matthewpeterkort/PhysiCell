@@ -6,11 +6,19 @@ domain:
   z: [-80, 80]
   spacing: 20
 
-overall: {max_time: 30240}
+overall:
+  max_time: 30240
 
-options: {virtual_wall_at_domain_edge: true, automated_spring_adhesions: false, seed: 17}
+options:
+  virtual_wall_at_domain_edge: true
+  automated_spring_adhesions: false
+  seed: 17
 
-save: {folder: output/glioblastoma/run, full_data: {interval: 1440, enabled: true}}
+save:
+  folder: output/glioblastoma/run
+  full_data:
+    interval: 1440
+    enabled: true
 
 substrates:
   oxygen:
@@ -18,25 +26,41 @@ substrates:
     initial_condition: 78
     diffusion_coefficient: 100000
     decay_rate: 0.1
-    boundary: {enabled: true, value: 78}
-  immunostimulatory_factor: {diffusion_coefficient: 1000, decay_rate: 0.016}
+    boundary:
+      enabled: true
+      value: 78
+  immunostimulatory_factor:
+    diffusion_coefficient: 1000
+    decay_rate: 0.016
 
 cell_profiles:
   car_t:
-    custom_data: {oncoprotein: 0.0}
+    custom_data:
+      oncoprotein: 0.0
     death:
-      - {model: necrosis, rate: 0}
+      - model: necrosis
+        rate: 0
     motility:
       speed: 1
       persistence_time: 10
       enabled: true
-      chemotaxis: {substrate: immunostimulatory_factor}
-    volume: {total: 2494, nuclear: 540}
-    mechanics: {cell_cell_adhesion_strength: 0, cell_cell_repulsion_strength: 50}
+      chemotaxis:
+        substrate: immunostimulatory_factor
+    volume:
+      total: 2494
+      nuclear: 540
+    mechanics:
+      cell_cell_adhesion_strength: 0
+      cell_cell_repulsion_strength: 50
     secretion:
-      oxygen: {uptake: 1}
-      immunostimulatory_factor: {rate: 0}
-    interactions: {attack_duration: 60, attack: {cancer_cell: 2}}
+      oxygen:
+        uptake: 1
+      immunostimulatory_factor:
+        rate: 0
+    interactions:
+      attack_duration: 60
+      attack:
+        cancer_cell: 2
 
 cells:
   cancer_cell:
@@ -47,42 +71,74 @@ cells:
       her2_antigen_level: 0.0
     cycle:
       model: live
-      transitions: [{rate: 0}]
+      transitions:
+        - rate: 0
     death:
       - model: apoptosis
         parameters: &death_volume_rates
           lysed_fluid_change_rate: 0
           cytoplasmic_biomass_change_rate: 0.0166667
           nuclear_biomass_change_rate: 0.00583333
-        durations: [{fixed_duration: true, duration: 240}]
+        durations:
+          - fixed_duration: true
+            duration: 240
         rate: 0
       - model: necrosis
         parameters: *death_volume_rates
-        durations: [{fixed_duration: true}, {fixed_duration: true, phase: 1, duration: 86400}]
+        durations:
+          - fixed_duration: true
+          - fixed_duration: true
+            phase: 1
+            duration: 86400
         rate: 0.002777777777777778
     volume:
       total: 4239.8
       nuclear: 918.0
       cytoplasmic_biomass_change_rate: 0.0045
       nuclear_biomass_change_rate: 0.0055
-    mechanics: {cell_cell_adhesion_strength: 2}
+    mechanics:
+      cell_cell_adhesion_strength: 2
     motility:
       speed: 0.25
       persistence_time: 5
       migration_bias: 0.5
-      chemotaxis: {enabled: false, substrate: immunostimulatory_factor}
+      chemotaxis:
+        enabled: false
+        substrate: immunostimulatory_factor
     secretion:
-      oxygen: {target: 38, uptake: 10}
-      immunostimulatory_factor: {rate: 10, target: 1}
-  immune_cell_egfr: {parent: cancer_cell, profile: car_t}
-  immune_cell_il13: {parent: cancer_cell, profile: car_t}
-  immune_cell_her2: {parent: cancer_cell, profile: car_t}
+      oxygen:
+        target: 38
+        uptake: 10
+      immunostimulatory_factor:
+        rate: 10
+        target: 1
+  immune_cell_egfr:
+    parent: cancer_cell
+    profile: car_t
+  immune_cell_il13:
+    parent: cancer_cell
+    profile: car_t
+  immune_cell_her2:
+    parent: cancer_cell
+    profile: car_t
 
 rules:
   - rows:
-      - {cell: cancer_cell, signal: {substrate: oxygen}, response: decreases, behavior: necrosis, limit: 0, half_max: 5,
-        hill: 4}
-      - {cell: cancer_cell, signal: damage, response: increases, behavior: apoptosis, limit: 0.1, half_max: 1, hill: 4}
+      - cell: cancer_cell
+        signal:
+          substrate: oxygen
+        response: decreases
+        behavior: necrosis
+        limit: 0
+        half_max: 5
+        hill: 4
+      - cell: cancer_cell
+        signal: damage
+        response: increases
+        behavior: apoptosis
+        limit: 0.1
+        half_max: 1
+        hill: 4
 
 initial:
   lattice:
@@ -92,10 +148,26 @@ initial:
     spacing_um: [12.619065821931343, 12.619065821931343, 12.619065821931343]
     seed: 17
     custom_data:
-      egfr_antigen_level: {share_z: true, uniform_integer: {min: 0, max: 100}}
-      il13_antigen_level: {share_z: true, uniform_integer: {min: 0, max: 100}}
-      her2_antigen_level: {share_z: true, uniform_integer: {min: 0, max: 100}}
-      oncoprotein: {gaussian: {mean: 1, sigma: 0.25, floor: 0}}
+      egfr_antigen_level:
+        share_z: true
+        uniform_integer:
+          min: 0
+          max: 100
+      il13_antigen_level:
+        share_z: true
+        uniform_integer:
+          min: 0
+          max: 100
+      her2_antigen_level:
+        share_z: true
+        uniform_integer:
+          min: 0
+          max: 100
+      oncoprotein:
+        gaussian:
+          mean: 1
+          sigma: 0.25
+          floor: 0
 
 insertions:
   - time: 0
@@ -107,9 +179,12 @@ insertions:
       shuffle: true
       seed: 17
       groups:
-        - {cell_type: immune_cell_il13, count: 100}
-        - {cell_type: immune_cell_egfr, count: 100}
-        - {cell_type: immune_cell_her2, count: 100}
+        - cell_type: immune_cell_il13
+          count: 100
+        - cell_type: immune_cell_egfr
+          count: 100
+        - cell_type: immune_cell_her2
+          count: 100
 
 native_names:
   custom_data:
@@ -121,4 +196,5 @@ native_names:
     immune_cell_egfr: immune cell EGFR
     immune_cell_il13: immune cell IL13
     immune_cell_her2: immune cell HER2
-  substrates: {immunostimulatory_factor: immunostimulatory factor}
+  substrates:
+    immunostimulatory_factor: immunostimulatory factor
