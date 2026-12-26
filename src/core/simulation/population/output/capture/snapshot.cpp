@@ -1,6 +1,7 @@
 #include "simulation/population/output/capture/snapshot.h"
 #include "simulation/population/snapshot.h"
 #include "simulation/field/device.h"
+#include "simulation/population/output/transfer.h"
 #include "gpu/algorithms.h"
 #include "simulation/population/output/capture/contact_graph_capture.h"
 #include "simulation/mechanics/motion/directions.h"
@@ -22,6 +23,14 @@
 
 namespace BioFVM
 {
+void snapshot_field::capture(gpu_field& field)
+{
+    medium_changes_applied = medium_schedule_cursor(field);
+    fluid = field.liquid.capture();
+    gas_net_fmol = field.column.net_fmol();
+    field.chemistry.capture(extracellular);
+}
+
 static void resident_read_cells(std::size_t work_items, resident_view view, resident_cell* output,
                                            unsigned int offset, unsigned int count, const unsigned int* selected)
 {
@@ -179,12 +188,10 @@ static unsigned int select_profiles(gpu_resident_cells& population, unsigned int
     resident_snapshot_representatives(static_cast<std::size_t>(resident_blocks(count)) * resident_block,
         population.view, snapshot_words(p.bin_keys), profiles.mask, profiles.dense_volume);
     select_rows<unsigned int>(nullptr, snapshot_words(p.moved_slots), p.moved_count.data(), count, profiles);
-    cell_slot selected = 0;
-    download_bytes(&selected, p.moved_count.data(), sizeof(selected));
-    return snapshot_count(selected);
+    return snapshot_count(read_scalar(p.moved_count.data()));
 }
 
-static unsigned int resident_select_snapshot_rows(gpu_resident_cells& population, resident_snapshot& snapshot, unsigned int count)
+static unsigned int resident_select_snapshot_rows(gpu_resident_cells& population, snapshot_projection& projection, unsigned int count)
 {
     auto& p = population.keys;
     // Reuse the two key buffers. Neither is live between index construction
@@ -215,8 +222,8 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& population
         return 0;
     if (selected == 1)
     {
-        snapshot.profile_indices.assign(count, 0);
-        snapshot.dense_volume = profiles.dense_volume;
+        projection.profile_indices.assign(count, 0);
+        projection.dense_volume = profiles.dense_volume;
         return selected;
     }
     // The second half of the bucket buffer can always hold the compact
@@ -224,10 +231,9 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& population
     auto* slots = snapshot_words(p.bin_keys) + buckets;
     copy_device(slots, snapshot_words(p.moved_slots), selected * sizeof(unsigned int));
     resident_map_profiles(static_cast<std::size_t>(resident_blocks(count)) * resident_block, profiles, slots, selected, snapshot_words(p.moved_slots));
-    snapshot.profile_indices.resize(count);
-    download_bytes(snapshot.profile_indices.data(), snapshot_words(p.moved_slots),
-                          count * sizeof(unsigned int));
-    snapshot.dense_volume = profiles.dense_volume;
+    projection.profile_indices.resize(count);
+    download_span<unsigned int>(projection.profile_indices, {snapshot_words(p.moved_slots), count});
+    projection.dense_volume = profiles.dense_volume;
     return selected;
 }
 
@@ -284,7 +290,7 @@ static void resident_download_projection(gpu_resident_cells& p, unsigned int fir
             resident_project_snapshot(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), first + offset, rows);
         else
             resident_project_volumes(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), first + offset, rows);
-        download_bytes(output.data() + offset, staging.data(), rows * sizeof(Row));
+        download_span<Row>(output.subspan(offset, rows), {staging.data(), rows});
         offset += rows;
     }
 }
@@ -294,9 +300,7 @@ void read_projected_rows(gpu_resident_cells& p, unsigned int offset,
 {
     // A projection belongs to the captured frame. Spare slots may have
     // addresses but no physical pages, and old frames expire on advance.
-    if (offset > p.projected_count || rows.size() > p.projected_count - offset ||
-        (!volumes.empty() && volumes.size() != rows.size()))
-        throw std::invalid_argument("Invalid snapshot row range");
+    p.projection.validate(offset, rows.size(), volumes.size());
     resident_download_projection(p, offset, rows);
     if (!volumes.empty())
         resident_download_projection(p, offset, volumes);
@@ -329,11 +333,11 @@ struct secretion_gather
     }
 };
 
-static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapshot& snapshot,
+static void resident_capture_cell_records(gpu_resident_cells& p, snapshot_records& output,
                                           unsigned int count, unsigned int selected_count, unsigned int records,
                                           const unsigned int* selected)
 {
-    snapshot.cells.resize(records);
+    output.cells.resize(records);
     if (records)
     {
         snapshot_staging<resident_cell> staging(p, records);
@@ -341,42 +345,26 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
         {
             const auto rows = std::min(staging.size, records - offset);
             resident_read_cells(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), offset, rows, selected);
-            const auto bytes = rows * sizeof(resident_cell);
-            download_bytes(snapshot.cells.data() + offset, staging.data(), bytes);
+            download_span<resident_cell>(std::span{output.cells}.subspan(offset, rows), {staging.data(), rows});
             offset += rows;
         }
     }
-    if (!selected_count || p.view.environment.well.grid)
+    output.locations.resize(!selected_count || p.view.environment.well.grid ? count : 0);
+    if (!output.locations.empty())
     {
-        snapshot.locations.resize(count);
-        if (count)
-            download_bytes(snapshot.locations.data(), p.view.locations,
-                                  count * sizeof(*p.view.locations));
+        download_span<gpu_cell_location>(output.locations, {p.view.locations, count});
     }
-}
-
-// A new capture overwrites every element. Release oversized or outgrown
-// storage before allocating its replacement, without copying a stale frame.
-template<class Row>
-static void resize_capture(std::vector<Row>& buffer, std::size_t count)
-{
-    if (count > buffer.capacity() || count < buffer.capacity() / 2)
-    {
-        std::vector<Row>{}.swap(buffer);
-        buffer.reserve(count + count / 4);
-    }
-    buffer.resize(count);
 }
 
 void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, std::size_t buffered_rows,
                             std::span<const resident_type> types)
 {
+    p.projection.invalidate();
+    snapshot.projection.reset_selection();
+    snapshot.imported = {};
     const auto count = snapshot_count(resident_cell_count(p));
-    snapshot.frame = p.view.kinematics.frame();
-    snapshot.medium_changes_applied = medium_schedule_cursor(p.execution.field);
-    snapshot.fluid = p.execution.field.liquid.capture();
-    snapshot.gas_net_fmol = p.execution.field.column.net_fmol();
-    p.execution.field.chemistry.capture(snapshot.extracellular);
+    snapshot.records.frame = p.view.kinematics.frame();
+    snapshot.field.capture(p.execution.field);
     p.view.adhesion.capture(snapshot.adhesion, p.adhesion.retained());
     if (count > p.execution.columns.row_limit())
         throw std::logic_error("Snapshot exceeds backed cell rows");
@@ -418,34 +406,22 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     p.view.hypoxia.capture(snapshot.hypoxia, count, download_bytes);
     p.view.lineage.capture(snapshot.lineage, count, download_bytes);
     p.view.metabolism.capture(snapshot.metabolism, count, p.metabolism.layout(), download_bytes);
-    const auto selected = resident_select_snapshot_rows(p, snapshot, count);
-    p.projected_count = selected ? count : 0;
-    const bool dense_volume = snapshot.dense_volume;
+    const auto selected = resident_select_snapshot_rows(p, snapshot.projection, count);
     const bool stream = selected && count > buffered_rows;
-    if (!selected || stream)
-        snapshot.projected = std::vector<resident_snapshot_row>{};
-    if (!dense_volume || stream)
-        snapshot.volumes = std::vector<resident_snapshot_volume>{};
-
-    // Populate host pages while the device supplies the exceptional rows and
-    // contact graph. Only the main thread submits GPU work.
+    // Populate host pages while the device supplies exceptional rows and
+    // contact data. Only the simulation thread submits device work.
     std::future<void> prepare_rows;
     if (selected)
-        prepare_rows = std::async(std::launch::async, [&snapshot, count, dense_volume, stream] {
-            if (stream)
-            {
-                snapshot.streamed_ids.resize(count);
-                return;
-            }
-            resize_capture(snapshot.projected, count);
-            if (dense_volume)
-                resize_capture(snapshot.volumes, count);
+        prepare_rows = std::async(std::launch::async, [&projection = snapshot.projection, count, stream] {
+            projection.prepare(count, stream);
         });
+    else
+        snapshot.projection.prepare(count, false);
     // One profile uses the first row as its representative without an index list.
     const auto* indices = selected > 1 ? snapshot_words(p.keys.bin_keys) + std::bit_floor(count / 2) : nullptr;
     const auto records = selected ? selected : count;
     p.view.secretion.capture(snapshot.secretion, records, p.secretion, secretion_gather{p, indices});
-    resident_capture_cell_records(p, snapshot, count, selected, records, indices);
+    resident_capture_cell_records(p, snapshot.records, count, selected, records, indices);
     p.view.attacks.capture(snapshot.attacks, count, download_bytes);
     p.view.springs.capture(snapshot.springs, count, download_bytes);
     p.view.custom_data.capture(snapshot.custom_data, count, download_bytes);
@@ -459,8 +435,9 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     if (selected)
     {
         prepare_rows.get();
+        p.projection.publish(count);
         if (!stream)
-            read_projected_rows(p, 0, snapshot.projected, snapshot.volumes);
+            read_projected_rows(p, 0, snapshot.projection.rows, snapshot.projection.volumes);
     }
 }
 } // namespace BioFVM

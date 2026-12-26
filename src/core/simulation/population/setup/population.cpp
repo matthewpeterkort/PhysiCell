@@ -686,25 +686,25 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		if (!initial_path.empty() && !overrides.empty())
 		{
 			resident_snapshot snapshot;
-			snapshot.frame = initial.motion.diffusion_grid.frame;
+			snapshot.records.frame = initial.motion.diffusion_grid.frame;
 			snapshot.metabolism.columns = initial.metabolism.columns;
-			snapshot.cells.swap(initial.cells);
-			snapshot.locations.swap(initial.locations);
+			snapshot.records.cells.swap(initial.cells);
+			snapshot.records.locations.swap(initial.locations);
 			snapshot.custom_data.values.swap(initial.custom_values);
 			project_initial_snapshot_readouts(snapshot, initial);
 			const auto initial_phenotype = [&](std::size_t slot) -> Phenotype* {
 				const auto changes = overrides.find(slot);
 				if (changes == overrides.end())
-					return &seed_defaults[snapshot.cells[slot].type];
+					return &seed_defaults[snapshot.records.cells[slot].type];
 				// The exporter uses the original CSV/distribution values for fields shared on the device.
-				apply_overrides(snapshot.cells[slot], snapshot.locations[slot], changes->second);
+				apply_overrides(snapshot.records.cells[slot], snapshot.records.locations[slot], changes->second);
 				return &seed_phenotype;
 			};
 			save_snapshot(initial_path, resident_snapshot_mesh, microenvironment, definitions, time, snapshot,
 			              initial.types, format, initial_phenotype, microenvironment.initial_concentrations(),
 			              settings.flux_columns);
-			snapshot.cells.swap(initial.cells);
-			snapshot.locations.swap(initial.locations);
+			snapshot.records.cells.swap(initial.cells);
+			snapshot.records.locations.swap(initial.locations);
 			snapshot.custom_data.values.swap(initial.custom_values);
 			snapshot.rule_state.values.swap(initial.initial_rates);
 			prepared.initial_written = true;
@@ -811,7 +811,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 		resident_snapshot snapshot;
 		if (initial.generated_per_type)
 		{
-			snapshot.frame = initial.motion.diffusion_grid.frame;
+			snapshot.records.frame = initial.motion.diffusion_grid.frame;
 			capture_snapshot_cells(*resident_cells, snapshot, initial_path, initial.types);
 		}
 		else

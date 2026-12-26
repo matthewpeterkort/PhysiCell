@@ -10,11 +10,20 @@ using BioFVM::resident_snapshot_volume;
 Imported_Row imported_row(const BioFVM::resident_snapshot& snapshot, std::size_t slot, int type)
 {
     using BioFVM::real;
-    const auto& position = snapshot.locations[slot].position;
+    const auto& position = snapshot.records.locations.at(slot).position;
     const auto* direction = snapshot.orientation(slot);
-    return {snapshot_id_matrix_value(snapshot.id(slot)), static_cast<real>(snapshot.frame.world(position[0], 0)),
-            static_cast<real>(snapshot.frame.world(position[1], 1)), static_cast<real>(snapshot.frame.world(position[2], 2)),
+    return {snapshot_id_matrix_value(snapshot.id(slot)), static_cast<real>(snapshot.records.frame.world(position[0], 0)),
+            static_cast<real>(snapshot.records.frame.world(position[1], 1)), static_cast<real>(snapshot.records.frame.world(position[2], 2)),
             static_cast<real>(type), direction[0], direction[1], direction[2], snapshot.cell(slot).volume.radius};
+}
+
+void write_streamed_batch(Binary_File& file, std::span<BioFVM::gpu_cell_id> ids,
+                          std::span<const resident_snapshot_row> rows, std::span<const resident_snapshot_volume> volumes)
+{
+    // Contact graphs need the exact slot-to-ID mapping after the batch is reused.
+    if (ids.size() != rows.size()) throw std::logic_error("Incomplete streamed ID range");
+    std::transform(rows.begin(), rows.end(), ids.begin(), [](const auto& row) { return row.id; });
+    write_projected_rows(file, rows, volumes);
 }
 
 // Keep the original host math for radii and surface area. Device pow() can

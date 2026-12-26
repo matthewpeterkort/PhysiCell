@@ -37,7 +37,7 @@ struct Custom_Layout
             append(custom.scalar_metadata(i), 1);
         for (std::size_t i = 0; i < custom.vector_count(); ++i)
             append(custom.vector_metadata(i), custom.vector_value(i).size());
-        const auto records = snapshot.profile_indices.empty() ? snapshot.size() : snapshot.cells.size();
+        const auto records = snapshot.projection.profile_indices.empty() ? snapshot.size() : snapshot.records.cells.size();
         const auto packed = snapshot.custom_data.values.size();
         if (packed && (!records || packed % records || packed / records != width))
             throw std::logic_error("Invalid packed custom data width");
@@ -54,10 +54,10 @@ struct Snapshot_Schema
     unsigned int type_count{};
     std::size_t death_count{};
     bool imported = snapshot.imports_share_type_defaults();
-    bool projected = imported || !snapshot.profile_indices.empty();
+    bool projected = imported || !snapshot.projection.profile_indices.empty();
     Custom_Layout layout{custom, snapshot};
     bool concentrations = snapshot.intracellular.configured(fields.size(),
-        snapshot.profile_indices.empty() ? snapshot.size() : snapshot.cells.size(), snapshot.metabolism.columns);
+        snapshot.projection.profile_indices.empty() ? snapshot.size() : snapshot.records.cells.size(), snapshot.metabolism.columns);
 
     bool shared(Sharing policy) const
     {
@@ -68,7 +68,7 @@ struct Snapshot_Schema
         case Sharing::shareable: return true;
         case Sharing::projected: return projected;
         case Sharing::imported: return imported;
-        case Sharing::shared_volume: return projected && !snapshot.dense_volume;
+        case Sharing::shared_volume: return projected && !snapshot.projection.dense_volume;
         }
         throw std::logic_error("Invalid snapshot sharing policy");
     }

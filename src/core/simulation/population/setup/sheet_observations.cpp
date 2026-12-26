@@ -32,7 +32,7 @@ struct captured_sheet
 
     bool included(std::size_t i) const
     {
-        return cells.locations[i].diffusion_voxel >= 0 && (!cells.plate.tracked || cells.plate.rows[i].attached);
+        return cells.records.locations[i].diffusion_voxel >= 0 && (!cells.plate.tracked || cells.plate.rows[i].attached);
     }
 
     captured_sheet(const resident_snapshot& snapshot, real reach) : cells(snapshot), adjacent(snapshot.size())
@@ -41,7 +41,7 @@ struct captured_sheet
         for (std::size_t i = 0; i < cells.size(); ++i)
         {
             if (!included(i)) continue;
-            const auto& a = cells.locations[i].position;
+            const auto& a = cells.records.locations[i].position;
             const auto x = std::floor(double(local_real(a[0])) / reach);
             const auto y = std::floor(double(local_real(a[1])) / reach);
             for (int dy = -1; dy <= 1; ++dy)
@@ -51,7 +51,7 @@ struct captured_sheet
                     if (found == bins.end()) continue;
                     for (auto j : found->second)
                     {
-                        const auto& b = cells.locations[j].position;
+                        const auto& b = cells.records.locations[j].position;
                         const voronoi::vector delta{coordinate_delta(b[0], a[0]), coordinate_delta(b[1], a[1])};
                         if (dot(delta, delta) >= reach * reach) continue;
                         adjacent[i].push_back({j, delta});
@@ -106,7 +106,7 @@ struct captured_pair_system
             cells[i] = {radius, cell.type, cell.movable && !cell.outside, types[cell.type].wall};
             affinity_overrides[i] = cell.adhesion.affinity_profile;
             if (cell.outside) continue;
-            const auto& position = frame.locations[i].position;
+            const auto& position = frame.records.locations[i].position;
             const auto voxel = motion_voxel(grid, position);
             if (voxel < 0) continue;
             const auto index = static_cast<unsigned int>(voxel);
@@ -164,7 +164,7 @@ struct captured_pair_system
         pair_geometry<resident_pair_cell> view{};
         view.domain = grid;
         view.cells = cells.data();
-        view.positions = snapshot.locations.data();
+        view.positions = snapshot.records.locations.data();
         view.voxel_offsets = offsets.data();
         view.voxel_cells = slots.data();
         view.affinities = affinities.data();

@@ -1,3 +1,4 @@
+#include "simulation/population/projection_range.h"
 #include "simulation/population/setup/initial_snapshot.h"
 #include "simulation/population/setup_data.h"
 #include "io/snapshot/observations.h"
@@ -11,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -38,7 +40,7 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     third.id = (std::uint64_t{1} << 63) + 99;
     EXPECT_TRUE(PhysiCell::snapshot_id_matrix_value(max_exact_id) == static_cast<real>(max_exact_id));
     EXPECT_TRUE(std::isnan(PhysiCell::snapshot_id_matrix_value(second.id)));
-    snapshot.cells = {first, second, third};
+    snapshot.records.cells = {first, second, third};
     snapshot.attacks.records = {{.target = 1}, {.target = 0}, {.target = gpu_no_contact}};
 
     const auto files = PhysiCell::write_snapshot_ids(base, snapshot);
@@ -60,7 +62,7 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     resident_snapshot small;
     resident_cell cell{};
     cell.id = 42;
-    small.cells.push_back(cell);
+    small.records.cells.push_back(cell);
     small.attacks.records.push_back({.target = gpu_no_contact});
     const auto small_files = PhysiCell::write_snapshot_ids((directory / "small").string(), small);
     EXPECT_TRUE(small_files.attack_targets.empty() && small_files.attack_target_count == 0);
@@ -90,7 +92,7 @@ template<> struct Sentinels<identity_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.cells[1].id = 1;
+        s.records.cells[1].id = 1;
         return {{"ID", "none", {0}, {1}, Sharing::dense}};
     }
 };
@@ -99,12 +101,12 @@ template<> struct Sentinels<cycle_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.cells[0].death = -1;
-        s.cells[0].phase = 5;
-        s.cells[1].death = 0;
-        s.cells[1].phase = 7;
-        s.cells[0].elapsed = 11;
-        s.cells[1].elapsed = 23;
+        s.records.cells[0].death = -1;
+        s.records.cells[0].phase = 5;
+        s.records.cells[1].death = 0;
+        s.records.cells[1].phase = 7;
+        s.records.cells[0].elapsed = 11;
+        s.records.cells[1].elapsed = 23;
         return {{"cell_type", "none", {42}, {43}, Sharing::dense}, {"cycle_model", "none", 8, 9},
                 {"current_phase", "none", 60, 61}, {"elapsed_time_in_phase", "min", 11, 23}};
     }
@@ -115,10 +117,10 @@ template<> struct Sentinels<death_observations>
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data& custom)
     {
         Sentinels<cycle_observations>::setup(s, custom);
-        s.cells[0].death_rates[0] = 1;
-        s.cells[0].death_rates[1] = 2;
-        s.cells[1].death_rates[0] = 3;
-        s.cells[1].death_rates[1] = 4;
+        s.records.cells[0].death_rates[0] = 1;
+        s.records.cells[0].death_rates[1] = 2;
+        s.records.cells[1].death_rates[0] = 3;
+        s.records.cells[1].death_rates[1] = 4;
         return {{"current_cycle_phase_exit_rate", "1/min", 12, 13}, {"dead", "none", 0, 1},
                 {"current_death_model", "none", 1, 0}, {"death_rates", "1/min", {1, 2}, {3, 4}, Sharing::imported}};
     }
@@ -128,8 +130,8 @@ template<> struct Sentinels<total_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.cells[0].phenotype.total = 64;
-        s.cells[1].phenotype.total = 128;
+        s.records.cells[0].phenotype.total = 64;
+        s.records.cells[1].phenotype.total = 128;
         return {{"total_volume", "cubic microns", {64}, {128}, Sharing::shared_volume}};
     }
 };
@@ -140,7 +142,7 @@ template<> struct Sentinels<components_observations>
     {
         for (int i = 0; i < 2; ++i)
         {
-            auto& p = s.cells[i].phenotype;
+            auto& p = s.records.cells[i].phenotype;
             p.total = 64 + i * 64;
             p.nuclear = 8 + i * 8;
             p.fluid = 16 + i * 48;
@@ -157,9 +159,9 @@ template<> struct Sentinels<motion_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.cells[0].volume.geometry_type = 1;
-        s.cells[0].kinematics.pressure = 9;
-        s.cells[1].kinematics.pressure = 19;
+        s.records.cells[0].volume.geometry_type = 1;
+        s.records.cells[0].kinematics.pressure = 9;
+        s.records.cells[1].kinematics.pressure = 19;
         return {{"polarity", "none", {21}, {11}, Sharing::shareable},
                 {"velocity", "micron/min", {0, 0, 0}, {0, 0, 0}, Sharing::shareable},
                 {"pressure", "none", {9}, {19}, Sharing::imported}};
@@ -170,8 +172,8 @@ template<> struct Sentinels<nuclei_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.cells[0].volume.nuclei = 2;
-        s.cells[1].volume.nuclei = 5;
+        s.records.cells[0].volume.nuclei = 2;
+        s.records.cells[1].volume.nuclei = 5;
         return {{"number_of_nuclei", "none", 2, 5}};
     }
 };
@@ -182,15 +184,15 @@ template<> struct Sentinels<geometry_observations>
     {
         for (int i = 0; i < 2; ++i)
         {
-            auto& p = s.cells[i].phenotype;
+            auto& p = s.records.cells[i].phenotype;
             p.cytoplasmic_rate = 1 + i * 10;
             p.nuclear_rate = 2 + i * 10;
             p.fluid_rate = 3 + i * 10;
             p.calcification_rate = 4 + i * 10;
-            s.cells[i].volume.cytoplasmic_target = 5 + i * 10;
+            s.records.cells[i].volume.cytoplasmic_target = 5 + i * 10;
             p.target_nuclear = 6 + i * 10;
             p.target_fluid = 7 + i * 10;
-            s.cells[i].volume.radius = 8 + i * 10;
+            s.records.cells[i].volume.radius = 8 + i * 10;
             p.nuclear = 8 + i * 8;
             p.total = 64 + i * 64;
         }
@@ -214,8 +216,8 @@ template<> struct Sentinels<motility_observations>
     {
         for (int i = 0; i < 2; ++i)
         {
-            s.cells[i].death = i - 1;
-            auto& k = s.cells[i].kinematics;
+            s.records.cells[i].death = i - 1;
+            auto& k = s.records.cells[i].kinematics;
             k.speed = 2 + i * 100;
             for (int a = 0; a < 3; ++a)
             {
@@ -303,7 +305,7 @@ template<> struct Sentinels<fork_observations>
         auto& repair = s.fork_recovery;
         sites.resize(true, 2);
         sites.profiles.resize(2);
-        s.cells[1].type = 1;
+        s.records.cells[1].type = 1;
         s.replication.enabled = true;
         s.replication.values.resize(2);
         s.mitosis.enabled = true;
@@ -497,14 +499,14 @@ template<> struct Sentinels<exchange_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
-        snapshot.cells[0].death = -1;
-        snapshot.cells[1].type = 1;
+        snapshot.records.cells[0].death = -1;
+        snapshot.records.cells[1].type = 1;
         snapshot.secretion.columns = {{}, {7, 8}, {}};
         snapshot.internalized.amounts = {13, 14, 15, 16, 17, 18};
         snapshot.intracellular.release = {19, 20, 21, 22, 23, 24};
         snapshot.intracellular.transfer = {25, 26, 27, 28, 29, 30};
         snapshot.intracellular.amounts.resize(6);
-        snapshot.cells[1].substrate_profile = 1;
+        snapshot.records.cells[1].substrate_profile = 1;
         snapshot.substrates.profiles = std::make_shared<std::vector<resident_substrate>>(
             std::initializer_list<resident_substrate>{{140, 31, 5}, {150, 32, 6}, {160, 33, 7}});
         return {{"secretion_rates", "1/min", {1, 7, 3}, {0, 8, 0}, Sharing::projected},
@@ -525,8 +527,8 @@ template<> struct Sentinels<concentrations_observations>
         snapshot.intracellular.release.resize(3);
         snapshot.intracellular.transfer.resize(3);
         snapshot.intracellular.amounts = {10, 11, 12, 13, 14, 15};
-        snapshot.cells[0].phenotype.total = 2000;
-        snapshot.cells[1].phenotype.total = 1000;
+        snapshot.records.cells[0].phenotype.total = 2000;
+        snapshot.records.cells[1].phenotype.total = 1000;
         return {{"intracellular_C", "mM", 6, 15}};
     }
 };
@@ -586,9 +588,9 @@ template<> struct Sentinels<position_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.locations.resize(2);
-        s.frame.origin[0] = 10;
-        for (int i = 0; i < 6; ++i) s.locations[i / 3].position[i % 3] = coordinate(i + 1);
+        s.records.locations.resize(2);
+        s.records.frame.origin[0] = 10;
+        for (int i = 0; i < 6; ++i) s.records.locations[i / 3].position[i % 3] = coordinate(i + 1);
         return {{"position", "microns", {11, 2, 3}, {14, 5, 6}, Sharing::dense}};
     }
 };
@@ -601,10 +603,10 @@ template<> struct Sentinels<plate_observations>
         s.plate.rows = {{0, true}, {2, false}};
         s.extrusion.rows = {{3}, {4}};
         s.footprints.rows = {{8, 5}, {16, 6}};
-        s.cells[0].phenotype.total = 64;
-        s.cells[1].phenotype.total = 192;
-        s.locations.resize(2);
-        s.locations[1].position[0] = coordinate(20);
+        s.records.cells[0].phenotype.total = 64;
+        s.records.cells[1].phenotype.total = 192;
+        s.records.locations.resize(2);
+        s.records.locations[1].position[0] = coordinate(20);
         s.footprints.coating = {0, 0, 10, .25};
         return {{"plate_gap_um", "micron", 0, 2}, {"plate_attached", "none", 1, 0},
                 {"plate_floor_contact", "none", 1, 0}, {"plate_half_height_um", "micron", 6, 9},
@@ -625,8 +627,8 @@ template<> struct Sentinels<sheet_observations>
             {{21, 22, 23, 24}, {25, 26}, {27, 28}, {31, 32, {33, 34}, 35, 36}, 39, 40, {37, 38}}};
         for (int i = 0; i < 2; ++i)
         {
-            s.cells[i].kinematics.previous_velocity[0] = 9 + 20 * i;
-            s.cells[i].kinematics.previous_velocity[1] = 10 + 20 * i;
+            s.records.cells[i].kinematics.previous_velocity[0] = 9 + 20 * i;
+            s.records.cells[i].kinematics.previous_velocity[1] = 10 + 20 * i;
         }
         return {{"sheet_area_um2", "micron^2", 1, 21}, {"sheet_perimeter_um", "micron", 2, 22},
                 {"sheet_free_edge_um", "micron", 3, 23}, {"sheet_neighbors", "cells", 4, 24},
@@ -645,7 +647,7 @@ template<> struct Sentinels<orientation_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
-        for (int i = 0; i < 6; ++i) snapshot.cells[i / 3].kinematics.orientation[i % 3] = i + 1;
+        for (int i = 0; i < 6; ++i) snapshot.records.cells[i / 3].kinematics.orientation[i % 3] = i + 1;
         return {{"orientation", "none", {1, 2, 3}, {4, 5, 6}, Sharing::dense}};
     }
 };
@@ -684,8 +686,8 @@ template<> struct Sentinels<mechanics_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
-        s.cells[0].adhesion = {1, 8};
-        s.cells[1].adhesion = {0, 108};
+        s.records.cells[0].adhesion = {1, 8};
+        s.records.cells[1].adhesion = {0, 108};
         s.adhesion.profiles = std::make_shared<const std::vector<real>>(std::initializer_list<real>{5, 6});
         return {
             {"cell_cell_adhesion_strength", "micron/min", {1}, {101}, Sharing::shareable},
@@ -706,12 +708,12 @@ template<> struct Sentinels<interactions_observations>
     static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
     {
         s.attacks.records = {{13, 14, 1}, {23, 24, gpu_no_contact}};
-        s.cells[1].id = 1;
+        s.records.cells[1].id = 1;
         for (unsigned int i = 0; i < 2; ++i)
         {
-            s.cells[i].phenotype.damage = 41 + i * 100;
-            s.cells[i].phenotype.damage_rate = 42 + i * 100;
-            s.cells[i].phenotype.repair_rate = 43 + i * 100;
+            s.records.cells[i].phenotype.damage = 41 + i * 100;
+            s.records.cells[i].phenotype.damage_rate = 42 + i * 100;
+            s.records.cells[i].phenotype.repair_rate = 43 + i * 100;
         }
         return {
             {"apoptotic_phagocytosis_rate", "1/min", {21}, {121}, Sharing::shareable},
@@ -787,7 +789,7 @@ TEST(SnapshotObservations, MembraneMetadataSurvivesEmptyFramesAndRequiresComplet
             EXPECT_EQ(width, 1u);
         });
     EXPECT_EQ(labels, 1u);
-    snapshot.cells.resize(1);
+    snapshot.records.cells.resize(1);
     EXPECT_THROW((void)(Snapshot_Schema{snapshot, custom, fields, Snapshot_Format::compact, flux}), std::logic_error);
     snapshot.intracellular.amounts = {1};
     const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
@@ -835,7 +837,7 @@ template<class Family> void check_columns()
     phenotypes[1].death.add_death_model(0, &dead);
     types[0].live_phase = 5;
     types[0].deaths[0].first_phase = 7;
-    snapshot.cells.resize(2);
+    snapshot.records.cells.resize(2);
     std::vector<ExpectedColumn> expected;
     {
         auto columns = Sentinels<Family>::setup(snapshot, custom);
@@ -870,15 +872,15 @@ template<class Family> void check_columns()
         }
     };
     check();
-    snapshot.projected.resize(3);
-    snapshot.projected[1].id = 1;
-    snapshot.profile_indices = {0, 1, 0};
+    snapshot.projection.rows.resize(3);
+    snapshot.projection.rows[1].id = 1;
+    snapshot.projection.profile_indices = {0, 1, 0};
     check();
-    snapshot.projected.clear();
-    snapshot.profile_indices.clear();
-    snapshot.imports.types = {1, 0};
-    snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
-    snapshot.seed_types = {snapshot.cells[1], snapshot.cells[0]};
+    snapshot.projection.rows.clear();
+    snapshot.projection.profile_indices.clear();
+    snapshot.imported.rows.types = {1, 0};
+    snapshot.imported.rows.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
+    snapshot.imported.seed_types = {snapshot.records.cells[1], snapshot.records.cells[0]};
     check();
     if constexpr (std::same_as<Family, metabolic_observations> || std::same_as<Family, energy_observations>)
     {
@@ -911,10 +913,10 @@ TEST(SnapshotObservations, EmptySchemaAndImportedDefaults)
     const Flux_Projection flux({}, {});
     const Snapshot_Schema empty{snapshot, custom, {}, Snapshot_Format::compact, flux};
     EXPECT_EQ(empty.layout.width, 5u);
-    snapshot.imports.types = {0, 0};
-    snapshot.seed_types.resize(1);
-    snapshot.locations.resize(2);
-    snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
+    snapshot.imported.rows.types = {0, 0};
+    snapshot.imported.seed_types.resize(1);
+    snapshot.records.locations.resize(2);
+    snapshot.imported.rows.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
     const Snapshot_Schema frame{snapshot, custom, {}, Snapshot_Format::compact, flux};
     ASSERT_TRUE(frame.imported);
     std::vector<Snapshot_Label> labels;
@@ -964,27 +966,30 @@ TEST(SnapshotObservations, ProjectedDenseBytesUsePhysicalSlots)
     using namespace PhysiCell;
     using namespace BioFVM;
     resident_snapshot snapshot{};
-    snapshot.cells.resize(1);
-    snapshot.projected.resize(2);
-    snapshot.profile_indices = {0, 0};
-    snapshot.projected[0].position[2] = 11;
-    snapshot.projected[1].position[2] = 13;
-    snapshot.projected[0].orientation[1] = 3;
-    snapshot.projected[1].orientation[2] = 7;
+    snapshot.records.cells.resize(1);
+    snapshot.projection.rows.resize(2);
+    snapshot.projection.profile_indices = {0, 0};
+    snapshot.projection.rows[0].id = max_exact_snapshot_id + 1;
+    snapshot.projection.rows[1].id = 27;
+    snapshot.projection.rows[1].pressure = -real(0);
+    snapshot.projection.rows[0].position[2] = 11;
+    snapshot.projection.rows[1].position[2] = 13;
+    snapshot.projection.rows[0].orientation[1] = 3;
+    snapshot.projection.rows[1].orientation[2] = 7;
     const Custom_Cell_Data custom;
     const Flux_Projection flux({}, {});
     const auto path = std::filesystem::temp_directory_path() /
         ("physicell_dense_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     for (bool volumes : {false, true})
     {
-        snapshot.dense_volume = volumes;
+        snapshot.projection.dense_volume = volumes;
         const Snapshot_Schema frame{snapshot, custom, {}, Snapshot_Format::compact, flux};
         EXPECT_FALSE(frame.shared(Sharing::imported));
         EXPECT_TRUE(frame.shared(Sharing::projected));
         EXPECT_EQ(frame.shared(Sharing::shared_volume), !volumes);
-        if (volumes) snapshot.volumes.resize(2, {10, 5, 1});
+        if (volumes) snapshot.projection.volumes.resize(2, {10, 5, 1});
         Binary_File file(path.string());
-        write_projected_rows(file, snapshot.projected, snapshot.volumes);
+        write_projected_rows(file, snapshot.projection.rows, snapshot.projection.volumes);
         file.finish();
         const auto width = volumes ? Volume_Row{}.size() : Projected_Row{}.size();
         const auto start = volumes ? 9 : 5;
@@ -996,6 +1001,23 @@ TEST(SnapshotObservations, ProjectedDenseBytesUsePhysicalSlots)
         EXPECT_EQ(data[width + 3], 13);
         EXPECT_EQ(data[start + 1], 3);
         EXPECT_EQ(data[width + start + 2], 7);
+        input.close();
+
+        const auto& projection = snapshot.projection;
+        Binary_File streamed(path.string());
+        std::array<gpu_cell_id, 2> ids{};
+        for (std::size_t slot = 0; slot < ids.size(); ++slot)
+            write_streamed_batch(streamed, std::span{ids}.subspan(slot, 1),
+                std::span{projection.rows}.subspan(slot, 1),
+                volumes ? std::span{projection.volumes}.subspan(slot, 1) : std::span<const resident_snapshot_volume>{});
+        streamed.finish();
+        EXPECT_EQ(ids[0], max_exact_snapshot_id + 1);
+        EXPECT_EQ(ids[1], 27u);
+        ASSERT_EQ(std::filesystem::file_size(path), data.size() * sizeof(real));
+        std::ifstream stream_input(path, std::ios::binary);
+        std::vector<real> streamed_data(data.size());
+        stream_input.read(reinterpret_cast<char*>(streamed_data.data()), data.size() * sizeof(real));
+        EXPECT_EQ(std::memcmp(data.data(), streamed_data.data(), data.size() * sizeof(real)), 0);
     }
     std::filesystem::remove(path);
 }
@@ -1005,12 +1027,12 @@ TEST(SnapshotObservations, AxialPositionAndCoatingEligibility)
     using namespace BioFVM;
     using namespace PhysiCell;
     resident_snapshot s{};
-    s.cells.resize(2);
+    s.records.cells.resize(2);
     Custom_Cell_Data custom;
     Sentinels<plate_observations>::setup(s, custom);
     const Flux_Projection flux({}, {});
     const Snapshot_Schema frame{s, custom, {}, Snapshot_Format::legacy, flux};
-    s.frame.origin[2] = 100;
+    s.records.frame.origin[2] = 100;
     for (std::size_t i = 0; i < 2; ++i)
     {
         std::vector<real> position;
@@ -1032,7 +1054,7 @@ TEST(SnapshotObservations, AxialPositionAndCoatingEligibility)
     s.footprints.coating.radius_um = 10;
     s.footprints.tracked = false;
     EXPECT_FALSE(coated());
-    s.cells[1].volume.radius = 4;
+    s.records.cells[1].volume.radius = 4;
     const Snapshot_Row sphere{frame, 1, custom};
     EXPECT_EQ(sphere.axial.center, 6);
     EXPECT_EQ(sphere.axial.half_height, 4);
@@ -1085,10 +1107,10 @@ TEST(SnapshotIds, GraphSidecarsRemapHistoryByStableId)
     using namespace BioFVM;
     using namespace PhysiCell;
     resident_snapshot snapshot{};
-    snapshot.cells.resize(3);
-    snapshot.cells[0].id = 32;
-    snapshot.cells[1].id = 10;
-    snapshot.cells[2].id = 44;
+    snapshot.records.cells.resize(3);
+    snapshot.records.cells[0].id = 32;
+    snapshot.records.cells[1].id = 10;
+    snapshot.records.cells[2].id = 44;
     // 21 was removed and 44 was born since mechanics ran.
     snapshot.history = {{10, 21, 32}, {0, 2, 4, 6}, {1, 2, 0, 2, 1, 0}};
     snapshot.springs = {{0, 2, 3, 4}, {2, 1, 0, 0}};
@@ -1123,9 +1145,9 @@ TEST(SnapshotObservations, InitialMechanicsRuleOverridesAndAttackFallbacks)
     using namespace BioFVM;
     using namespace PhysiCell;
     resident_snapshot snapshot{};
-    snapshot.cells.resize(2);
-    snapshot.cells[0].adhesion = {1, 12};
-    snapshot.cells[1].id = max_exact_snapshot_id + 1;
+    snapshot.records.cells.resize(2);
+    snapshot.records.cells[0].adhesion = {1, 12};
+    snapshot.records.cells[1].id = max_exact_snapshot_id + 1;
     Phenotype phenotype;
     set_parameters(phenotype, 0);
     Custom_Cell_Data custom;
@@ -1178,4 +1200,68 @@ TEST(SnapshotObservations, OnlyLegacyRepeatsThePhaseTimerAfterExitRate)
         ASSERT_NE(exit + 1, labels.end());
         EXPECT_EQ((exit + 1)->name, format == Snapshot_Format::legacy ? "elapsed_time_in_phase" : "dead");
     }
+}
+
+TEST(SnapshotObservations, DenseLayoutRejectsEqualWidthSubstitutions)
+{
+    using namespace PhysiCell;
+    using namespace BioFVM;
+    const Custom_Cell_Data custom;
+    const Flux_Projection flux({}, {});
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        resident_snapshot snapshot{};
+        if (mode == 0)
+        {
+            snapshot.imported.rows.types = {0};
+            snapshot.imported.seed_types.resize(1);
+        }
+        else
+        {
+            snapshot.records.cells.resize(1);
+            snapshot.projection.rows.resize(1);
+            snapshot.projection.profile_indices = {0};
+            snapshot.projection.dense_volume = mode == 2;
+        }
+        const Snapshot_Schema schema{snapshot, custom, {}, Snapshot_Format::compact, flux, 1, resident_death_models};
+        std::vector<Snapshot_Label> labels;
+        int width = 0;
+        Snapshot_Observations{schema}.visit(Schema_Sink{schema, Label_Buffer{labels, width}});
+        EXPECT_NO_THROW(validate_dense_layout(schema, labels));
+        int dense = 0;
+        for (const auto& label : labels)
+            if (!label.shared_by_type) dense += label.size;
+        EXPECT_EQ(dense, 9 + 6 * mode);
+        std::swap(labels[0].name, labels[1].name);
+        EXPECT_THROW(validate_dense_layout(schema, labels), std::logic_error);
+    }
+}
+
+TEST(SnapshotObservations, PhysicalSlotsAndRepresentativeBounds)
+{
+    using namespace BioFVM;
+    projection_range range;
+    EXPECT_THROW(range.validate(0, 1, 0), std::invalid_argument);
+    range.publish(2);
+    EXPECT_NO_THROW(range.validate(1, 1, 1));
+    EXPECT_THROW(range.validate(1, 2, 0), std::invalid_argument);
+    EXPECT_THROW(range.validate(0, 2, 1), std::invalid_argument);
+    range.invalidate();
+    EXPECT_THROW(range.validate(0, 1, 0), std::invalid_argument);
+
+    resident_snapshot snapshot{};
+    snapshot.records.cells.resize(1);
+    auto& projection = snapshot.projection;
+    projection.streamed_ids = {42, 93};
+    projection.profile_indices = {0, 0};
+    EXPECT_NO_THROW(projection.validate(1));
+    EXPECT_EQ(snapshot.id(1), 93u);
+    EXPECT_THROW(snapshot.id(2), std::out_of_range);
+    EXPECT_THROW(snapshot.cell(1), std::out_of_range);
+    projection.profile_indices.back() = 1;
+    EXPECT_THROW(projection.validate(1), std::logic_error);
+    projection.reset_selection();
+    projection.prepare(1, false);
+    EXPECT_EQ(snapshot.size(), 1u);
+    EXPECT_TRUE(projection.profile_indices.empty());
 }
