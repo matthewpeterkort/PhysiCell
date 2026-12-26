@@ -54,8 +54,7 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
         p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(),
         p.affinities.data(), p.view.affinity_profiles,
         p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data(), {},
-        p.view.rule_program.changes_pair_strengths ? p.view.rule_program.rates : rule_rate_index{},
-        p.view.rule_state.rates, p.view.rule_state.rate_width, nullptr, p.contact_axial};
+        p.view.rule_state.pair_rates(p.view.rule_program), nullptr, p.contact_axial};
     const bool interactions = p.interaction_events.data() != nullptr;
     if (p.interaction_claims.data())
         fill_bytes(p.interaction_claims.data(), 0xff,

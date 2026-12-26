@@ -88,9 +88,7 @@ struct pair_geometry
     const resident_type* mechanical_types = nullptr;
     const type_pair_strength* type_pair_strengths = nullptr;
     occupied_bins occupied{};
-    rule_rate_index rule_rates{};
-    const real* rule_values = nullptr;
-    unsigned int rule_width = 0;
+    rule_rate_rows rule_rates{};
     const real* saved_reach = nullptr;
     const axial_extent* axial = nullptr;
 };
@@ -174,12 +172,11 @@ PC_HOST_DEVICE
 static real pair_parameter(const pair_geometry<Cell, Position, Reach>& view, cell_slot row,
                            resident_behavior behavior, unsigned int index, real base)
 {
-    if (!dynamic_parameters || !view.rule_rates.offsets)
+    if (!dynamic_parameters || !view.rule_rates.enabled())
         return base;
     constexpr bool sorted = std::is_same_v<Position, spatial_xyz>;
     const auto slot = sorted ? view.voxel_cells[row] : row;
-    return view.rule_rates.resolve(view.cells[row].type, {behavior, index},
-        view.rule_values + static_cast<std::size_t>(slot) * view.rule_width, base);
+    return view.rule_rates.resolve(slot, view.cells[row].type, {behavior, index}, base);
 }
 
 template<bool dynamic_parameters = true, class Cell, class Position, class Reach>

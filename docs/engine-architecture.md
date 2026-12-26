@@ -114,6 +114,10 @@ classDiagram
 
 ### Initial cell storage
 
+[Custom data](../src/core/simulation/population/phenotype/interactions/custom_data.h) uses the model's scalar and vector order, units and per-component conservation mask. The importer expands sparse overrides into complete rows. A successful bulk upload returns `custom_seed::uploaded` for those load batches only. Generated cells, rows without an upload and later insertions take type defaults, including reused slots. Division halves conserved amounts before copying the row. A daughter type change replaces only nonconserved values. Ingestion adds conserved components to the survivor once, while fusion leaves custom values alone.
+
+[Rule instructions](../src/core/simulation/population/storage/rules.h) include the immutable lookup index, even when imported rates are the only source of bindings. [Rule state](../src/core/simulation/population/phenotype/interactions/rule_state.h) owns the rate and contact rows. Seed clears both before the rate overlay. Division copies rates and clears daughter contacts. Type changes reset rates. Relocation preserves both. The snapshot retains the rate layout with the captured values.
+
 The [CSV importer](../src/core/simulation/population/setup/population.cpp) records each position, both voxel indexes and a 16-bit type index. A negative diffusion voxel marks a cell outside the domain. The [orientation column](../src/core/simulation/population/api.h) holds three values in the selected precision when snapshots or polarized division need them. Generated positions and parameter distributions share the host random stream, so the loader preserves their draw sequence even if it discards orientation.
 
 The [detailed CSV reader](../src/core/io/input/initial_cell_csv.cpp) resolves behavior names once per header. Custom scalars go directly into packed rows, with gaps filled from the cell type. Later assignments replace earlier ones. A cell with only scalar overrides can still use its type's phenotype. The importer materializes individual phenotypes for overrides such as volume or migration speed.
@@ -330,6 +334,12 @@ Follow [carbon entry](../src/core/simulation/population/storage/carbon_entry.h) 
 3. Check [`ParameterBinding` or `PersistentBinding`](../src/core/simulation/contracts/binding.h) with `static_assert` in `storage/column_setup.h`. Assign `view.foo = foo_binding<>::bind(...)`. Reject partial programs before upload, return an empty view when disabled and allocate mutable rows through the population columns.
 4. Pass `resident_foo` by value. It borrows the buffers and owns any row transitions. Parameter-only views need no row callbacks.
 
+PC401 checks column allocations across the simulation, including [population setup](../src/core/simulation/population/setup.cpp). Allocate feature rows in the verified binder. Core layout builders can assemble one element per slot for matching typed fields. Keep writable pointers private. A caller can request a transition or a read-only observation. PC402 checks shared callers and the defining method for archive and queue operations. Use compile-time access tests alongside the source checks.
+
+Host ownership describes who manages the lifetime. A queue or workspace can own device memory. Define a separate `*_storage` type by value in `gpu_resident_cells`, declare `using host_lifetime = population_queue;` or `population_workspace`, and assert `HostQueue` or `HostWorkspace` in `prepare_columns`. Both reserve backing storage. Drain the queue after producers complete or reset workspace contents before reuse. The population releases the backing buffers. These types require no resident member.
+
+[Lineage](../src/core/simulation/population/lifecycle/lineage/events.h) seeds the stable ID as founder. Division increments the generation of both rows and records one parent and daughter pair. Relocation copies ancestry without recording an event. Type changes preserve ancestry, declared with `changes_type = false`. Only ancestry enters the checkpoint. The [event queue](../src/core/simulation/population/storage/lineage.h) supplies a bounded writer, checks overflow at drain and returns events in deterministic order. Drain before checkpoint so a restart starts with an empty queue.
+
 When the parameters already live in a profile, use [column binding](../src/core/simulation/intracellular/storage/protein_synthesis.h). Resolve allocation requirements in a role-neutral domain header shared by initial capture and live setup. Assert `ColumnBinding<B, column_storage, cell_slot>` at setup. The binder borrows only the requested columns. The existing profile supplies the coefficients for each cell.
 
 [Protein synthesis](../src/core/simulation/intracellular/state/protein_synthesis.h) accumulates pending solid in µm³ during chemical commit. Division halves that amount and copies the dimensionless maintenance history. Relocation preserves both. Seed and insertion clear both. Type changes and failed divisions preserve them. Living cells apply pending solid once during volume update, including the update immediately before death onset. The checkpoint keeps the optional protein header between molecular lifetime and mitosis, with growth then maintenance payloads before chromatin.
@@ -344,7 +354,8 @@ For independent per-cell history, define a type such as `resident_immune` in a s
 | `seed` | Once in `resident_seed_columns` in `storage/columns.h` for both initial cells and later insertions |
 | `divide` or `inherit` | `lifecycle/division/daughter.h` |
 | `relocate` | `lifecycle/removal/relocate.h` |
-| `change_type` | `phenotype/cycle/type_change.h` |
+| `change_type` | `phenotype/cycle/type_change.h` unless the owner declares `changes_type = false` |
+| `ingest` when provided | `resident_absorb` in `../mechanics/population/contacts/interactions.h` |
 | `checkpoint` | `output/restart/checkpoint.cpp` |
 | `capture` | `output/capture/snapshot.cpp` |
 

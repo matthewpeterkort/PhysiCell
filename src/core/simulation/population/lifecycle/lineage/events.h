@@ -1,7 +1,11 @@
 #pragma once
 
 #include "simulation/lineage/records.h"
-#include "gpu/device_buffer.h"
+#ifdef PHYSICELL_KOKKOS
+#include <Kokkos_Core.hpp>
+#else
+#include <atomic>
+#endif
 #include "simulation/cell/types.h"
 
 #include <cstddef>
@@ -9,27 +13,47 @@
 
 namespace BioFVM
 {
-class column_storage;
-
-struct resident_lineage
+class lineage_writer
 {
-    lineage_entry* ancestry{};
+    template<template<class> class> friend class lineage_event_storage;
+    friend class resident_lineage;
     lineage_event* events{};
     unsigned long long* count{};
     std::size_t capacity{};
 
-    explicit operator bool() const
+    PC_HOST_DEVICE void record(lineage_event event) const
     {
-        return ancestry != nullptr;
+#ifdef PHYSICELL_KOKKOS
+        const auto index = Kokkos::atomic_fetch_add(count, 1ULL);
+#else
+        const auto index = std::atomic_ref(*count).fetch_add(1ULL, std::memory_order_relaxed);
+#endif
+        if (index < capacity) events[index] = event;
     }
+};
 
-    KOKKOS_FUNCTION void seed(cell_slot slot, gpu_cell_id id) const
+class resident_lineage
+{
+    template<template<class> class> friend struct lineage_binding;
+    lineage_entry* ancestry{};
+    lineage_writer writer{};
+
+  public:
+    using snapshot_type = resident_lineage_snapshot;
+    static constexpr bool changes_type = false;
+
+    PC_HOST_DEVICE bool enabled() const { return ancestry != nullptr; }
+    PC_HOST_DEVICE std::uint64_t generation(cell_slot slot) const { return ancestry[slot].generation; }
+
+    explicit operator bool() const { return enabled(); }
+
+    PC_HOST_DEVICE void seed(cell_slot slot, gpu_cell_id id) const
     {
         if (ancestry)
             ancestry[slot] = {id, gpu_no_cell, 0};
     }
 
-    KOKKOS_FUNCTION void divide(cell_slot parent, cell_slot daughter, gpu_cell_id parent_id,
+    PC_HOST_DEVICE void divide(cell_slot parent, cell_slot daughter, gpu_cell_id parent_id,
                                 gpu_cell_id daughter_id) const
     {
         if (!ancestry)
@@ -37,28 +61,28 @@ struct resident_lineage
         auto& ancestor = ancestry[parent];
         ++ancestor.generation;
         ancestry[daughter] = {ancestor.founder, parent_id, ancestor.generation};
-        record({parent_id, daughter_id, lineage_event_kind::division});
+        writer.record({parent_id, daughter_id, lineage_event_kind::division});
     }
 
-    KOKKOS_FUNCTION void record_loss(gpu_cell_id id) const
+    PC_HOST_DEVICE void record_loss(gpu_cell_id id) const
     {
         if (ancestry)
-            record({id, gpu_no_cell, lineage_event_kind::loss});
+            writer.record({id, gpu_no_cell, lineage_event_kind::loss});
     }
 
-    KOKKOS_FUNCTION void record_fate(gpu_cell_id id, lineage_event_kind kind, unsigned int index) const
+    PC_HOST_DEVICE void record_fate(gpu_cell_id id, lineage_event_kind kind, unsigned int index) const
     {
         if (ancestry)
-            record({id, index, kind});
+            writer.record({id, index, kind});
     }
 
-    KOKKOS_FUNCTION void record_timed(gpu_cell_id id, lineage_event_kind kind, double time) const
+    PC_HOST_DEVICE void record_timed(gpu_cell_id id, lineage_event_kind kind, double time) const
     {
         if (ancestry)
-            record({id, gpu_no_cell, kind, time});
+            writer.record({id, gpu_no_cell, kind, time});
     }
 
-    KOKKOS_FUNCTION void relocate(cell_slot from, cell_slot to) const
+    PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const
     {
         if (ancestry)
             ancestry[to] = ancestry[from];
@@ -70,22 +94,12 @@ struct resident_lineage
             stream.column(ancestry, rows);
     }
 
-  private:
-    KOKKOS_FUNCTION void record(lineage_event event) const
+    template<class Download>
+    void capture(snapshot_type& output, cell_slot rows, Download download) const
     {
-        const auto index = Kokkos::atomic_fetch_add(count, 1ULL);
-        if (index < capacity)
-            events[index] = event;
+        output.enabled = enabled();
+        output.ancestry.resize(enabled() ? rows : 0);
+        if (!output.ancestry.empty()) download(output.ancestry.data(), ancestry, rows * sizeof(lineage_entry));
     }
-};
-
-class lineage_storage
-{
-    device_buffer<lineage_event> events;
-    device_buffer<unsigned long long> count;
-
-  public:
-    resident_lineage allocate(column_storage& columns, cell_slot slots, bool extrusion);
-    std::vector<lineage_event> drain();
 };
 } // namespace BioFVM

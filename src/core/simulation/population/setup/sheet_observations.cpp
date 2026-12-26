@@ -173,9 +173,7 @@ struct captured_pair_system
         view.maximum_extent = &maximum_extent;
         view.mechanical_types = types.data();
         view.occupied = {masks.data(), prefixes.data()};
-        view.rule_rates = snapshot.rule_rates.layout ? snapshot.rule_rates.layout->view() : rule_rate_index{};
-        view.rule_values = snapshot.rule_rates.values.data();
-        view.rule_width = snapshot.rule_rates.width;
+        view.rule_rates = snapshot.rule_state.rows();
         return view;
     }
 };

@@ -137,7 +137,7 @@ wash_receipt wash_plate(gpu_resident_cells& p, plate_wash wash, std::span<const 
         const auto& cell = view.cells[i];
         const auto& plate = view.plate[i];
         const bool discard = plate.discarded(wash, view.seed, epoch, cell.id);
-        data[i] = {cell.id, view.lineage.ancestry[i].generation, plate, cell.death >= 0, discard};
+        data[i] = {cell.id, view.lineage.generation(i), plate, cell.death >= 0, discard};
         if (discard) view.cells[i].remove = true;
     });
     select_rows<cell_slot>(nullptr, p.moved_slots, p.moved_count.data(), count, discarded_rows{data});
