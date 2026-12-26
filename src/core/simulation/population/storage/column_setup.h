@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/intracellular/storage/protein_synthesis.h"
+
 #include "simulation/population/state.h"
 #include "simulation/population/setup_data.h"
 #include "simulation/intracellular/device/allocation.h"
@@ -284,18 +286,12 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             view.chemistry.variation = columns.allocate<production_variation_state>(slots, false,
                                                                                      view.chemistry.variation_width);
         }
-        bool growth = false, memory = false;
+        static_assert(ColumnBinding<protein_synthesis_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.protein_synthesis = protein_synthesis_binding::bind(
+            protein_synthesis_requirements::resolve(chemistry.profiles), columns, slots);
         std::size_t stride = 0;
         for (const auto& profile : chemistry.profiles)
-        {
-            growth |= profile.synthesis.solid_yield > 0;
-            memory |= profile.synthesis.memory_min > 0;
             stride = std::max(stride, chemical_workspace::width(profile));
-        }
-        if (growth)
-            view.chemistry.growth = columns.allocate<protein_growth_state>(slots);
-        if (memory)
-            view.chemistry.maintenance = columns.allocate<maintenance_history>(slots);
         if (stride > chemical_workspace::local_values)
         {
             // Reuse bounded scratch across batches, including mixed populations.

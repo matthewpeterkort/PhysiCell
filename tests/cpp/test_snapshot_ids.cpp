@@ -1,4 +1,5 @@
 #include "io/snapshot/observations.h"
+#include "io/snapshot/observations/sinks.h"
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "io/snapshot/snapshot_projection.h"
@@ -67,18 +68,24 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
 namespace
 {
 using namespace BioFVM;
-using PhysiCell::observation_group;
+using namespace PhysiCell;
 struct ExpectedColumn
 {
     std::string label, units;
-    real first, second;
+    std::vector<real> first, second;
+    Sharing policy = Sharing::projected;
+
+    ExpectedColumn(std::string name, std::string unit, real a, real b)
+        : label(std::move(name)), units(std::move(unit)), first{a}, second{b} {}
+    ExpectedColumn(std::string name, std::string unit, std::vector<real> a, std::vector<real> b, Sharing sharing)
+        : label(std::move(name)), units(std::move(unit)), first(std::move(a)), second(std::move(b)), policy(sharing) {}
 };
 
 template<class Family> struct Sentinels;
 
 template<> struct Sentinels<PhysiCell::metabolic_observations>
 {
-    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot)
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
         snapshot.metabolic_columns = {{1, 1, metabolic_direction::release}, {0, 1, metabolic_direction::uptake},
                                       {2, 1, metabolic_direction::consumption}};
@@ -90,7 +97,7 @@ template<> struct Sentinels<PhysiCell::metabolic_observations>
 
 template<> struct Sentinels<PhysiCell::chromatin_observations>
 {
-    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot)
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
         snapshot.locus_names = {"X", "Y"};
         snapshot.chromatin = {{.25, .125}, {.0625, .5}, {.375, .5}, {.125, .25}};
@@ -102,7 +109,7 @@ template<> struct Sentinels<PhysiCell::chromatin_observations>
 
 template<> struct Sentinels<PhysiCell::hypoxia_observations>
 {
-    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot)
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
         snapshot.tracks_hypoxia = true;
         snapshot.hypoxia_memory = {.25, .75};
@@ -110,49 +117,94 @@ template<> struct Sentinels<PhysiCell::hypoxia_observations>
     }
 };
 
+template<> struct Sentinels<orientation_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
+    {
+        for (int i = 0; i < 6; ++i) snapshot.cells[i / 3].orientation[i % 3] = i + 1;
+        return {{"orientation", "none", {1, 2, 3}, {4, 5, 6}, Sharing::dense}};
+    }
+};
+
+template<> struct Sentinels<protein_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
+    {
+        snapshot.protein_synthesis = {{true, true}, {8, 4}, {.375, .5}};
+        return {{"pending_protein_solid", "um^3", 8, 4}, {"maintenance_shortfall_history", "none", .375, .5}};
+    }
+};
+
+template<> struct Sentinels<custom_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data& custom)
+    {
+        custom.add_variable("score", "points", 10);
+        custom.add_vector_variable("pair", "um", {11, 12});
+        snapshot.custom_values = {1, 2, 3, 4, 5, 6};
+        return {{"score", "points", 1, 4}, {"pair", "um", {2, 3}, {5, 6}, Sharing::projected}};
+    }
+};
+
 template<observation_group Group> void check_columns()
 {
     resident_snapshot snapshot{};
-    const PhysiCell::Snapshot_Observations observations{snapshot};
-    observations.visit<Group>([](auto, auto, auto) { ADD_FAILURE() << "Disabled column"; });
+    Custom_Cell_Data custom;
+    const Flux_Projection flux({}, {});
+    const std::vector<std::string> fields{"A", "B", "C"};
+    const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux};
+    unsigned mandatory = 0;
+    Snapshot_Observations{empty}.visit<Group>([&](auto...) { ++mandatory; });
+    EXPECT_EQ(mandatory, Group == observation_group::orientation ? 1u : 0u);
+    snapshot.cells.resize(2);
     std::vector<ExpectedColumn> expected;
-    observations.each<Group>([&]<class Family> {
-        auto columns = Sentinels<Family>::setup(snapshot);
+    Snapshot_Observations::each<Group>([&]<class Family> {
+        auto columns = Sentinels<Family>::setup(snapshot, custom);
         ASSERT_FALSE(columns.empty());
         expected.insert(expected.end(), columns.begin(), columns.end());
     });
     ASSERT_FALSE(expected.empty());
-    const std::vector<std::string> fields{"A", "B", "C"};
-    std::size_t labels = 0;
-    observations.visit<Group>([&](auto name, const char* units, auto) {
-        const auto& column = expected.at(labels++);
-        EXPECT_EQ(column.label, name(fields));
-        EXPECT_EQ(column.units, units);
-    });
-    EXPECT_EQ(labels, expected.size());
-    const auto check_row = [&](unsigned slot) {
-        std::size_t values = 0;
-        observations.visit<Group>([&](auto, auto, auto read) {
-            const auto& column = expected.at(values++);
-            EXPECT_EQ(slot ? column.second : column.first, read(slot)) << column.label;
+    const auto check = [&] {
+        const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
+        const Snapshot_Observations observations{frame};
+        std::size_t labels = 0;
+        observations.visit<Group>([&](auto name, std::string_view units, std::size_t width, Sharing policy, auto) {
+            const auto& column = expected.at(labels++);
+            EXPECT_EQ(column.label, name(fields));
+            EXPECT_EQ(column.units, units);
+            EXPECT_EQ(column.first.size(), width);
+            EXPECT_EQ(column.policy, policy);
         });
-        EXPECT_EQ(values, labels);
+        EXPECT_EQ(labels, expected.size());
+        for (std::size_t record = 0; record < 2; ++record)
+        {
+            std::vector<real> actual, wanted;
+            for (const auto& column : expected)
+            {
+                const auto& components = record ? column.second : column.first;
+                wanted.insert(wanted.end(), components.begin(), components.end());
+            }
+            observations.visit<Group>(Row_Sink{Snapshot_Row{frame, record, custom},
+                [&](real component) { actual.push_back(component); }});
+            EXPECT_EQ(actual, wanted);
+        }
     };
-    snapshot.cells.resize(2);
-    check_row(0);
-    check_row(1);
-    snapshot.projected.resize(2);
-    snapshot.profile_indices = {0, 0};
-    check_row(1);
+    check();
+    snapshot.projected.resize(3);
+    snapshot.profile_indices = {0, 1, 0};
+    check();
     snapshot.projected.clear();
+    snapshot.profile_indices.clear();
     snapshot.imports.types = {1, 0};
+    snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
     snapshot.seed_types.resize(2);
-    check_row(0);
-    check_row(1);
+    check();
     if constexpr (Group == observation_group::metabolism)
     {
         snapshot.metabolic_rates.clear();
-        observations.visit<Group>([](auto, auto, auto read) { EXPECT_EQ(read(1), 0); });
+        const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
+        Snapshot_Observations{frame}.visit<Group>(Row_Sink{Snapshot_Row{frame, 1, custom},
+            [](real component) { EXPECT_EQ(component, 0); }});
     }
 }
 }
@@ -162,4 +214,103 @@ TEST(SnapshotObservations, EveryGroupHasIndependentLabelsUnitsAndRows)
     []<std::size_t... I>(std::index_sequence<I...>) {
         (check_columns<static_cast<observation_group>(I)>(), ...);
     }(std::make_index_sequence<static_cast<unsigned>(observation_group::count)>{});
+}
+
+TEST(SnapshotObservations, EmptySchemaAndImportedDefaults)
+{
+    using namespace PhysiCell;
+    using namespace BioFVM;
+    resident_snapshot snapshot{};
+    Custom_Cell_Data custom;
+    custom.add_variable("scalar", "units", 7);
+    custom.add_vector_variable("vector", "um", {1, 2, 3, 4});
+    const Flux_Projection flux({}, {});
+    const Snapshot_Schema empty{snapshot, custom, {}, Snapshot_Format::compact, flux};
+    EXPECT_EQ(empty.layout.width, 5u);
+    snapshot.imports.types = {0, 0};
+    snapshot.seed_types.resize(1);
+    snapshot.locations.resize(2);
+    snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
+    const Snapshot_Schema frame{snapshot, custom, {}, Snapshot_Format::compact, flux};
+    ASSERT_TRUE(frame.imported);
+    std::vector<Snapshot_Label> labels;
+    int width = 0;
+    const Label_Buffer add{labels, width, frame.projected};
+    const Schema_Sink label{frame, add};
+    const Snapshot_Observations plan{frame};
+    plan.visit<observation_group::orientation>(label);
+    plan.visit<observation_group::custom>(label);
+    ASSERT_EQ(labels.size(), 3u);
+    EXPECT_EQ(width, 8);
+    EXPECT_EQ(labels[0].size, 3);
+    EXPECT_FALSE(labels[0].shared_by_type);
+    EXPECT_EQ(labels[1].index, 3);
+    EXPECT_TRUE(labels[1].shared_by_type);
+    EXPECT_EQ(labels[2].index, 4);
+    EXPECT_EQ(labels[2].size, 4);
+    EXPECT_TRUE(labels[2].shared_by_type);
+    std::array<real, 8> output{};
+    std::size_t index = 0;
+    const Row_Buffer buffer{output, labels, index};
+    EXPECT_THROW(buffer.legacy_array(snapshot.orientation(0), 3), std::runtime_error);
+    const Row_Sink emit{Snapshot_Row{frame, 1, custom}, buffer};
+    plan.visit<observation_group::orientation>(emit);
+    plan.visit<observation_group::custom>(emit);
+    EXPECT_EQ(output, (std::array<real, 8>{4, 5, 6, 7, 1, 2, 3, 4}));
+    EXPECT_EQ(index, output.size());
+    EXPECT_FALSE(frame.shared(Sharing::dense));
+    EXPECT_TRUE(frame.shared(Sharing::shareable));
+    EXPECT_TRUE(frame.shared(Sharing::imported));
+    EXPECT_TRUE(frame.shared(Sharing::shared_volume));
+    const auto dense = imported_row(snapshot, 1, 9);
+    EXPECT_EQ(dense, (Imported_Row{1, 0, 0, 0, 9, 4, 5, 6, 0}));
+    auto defaults = custom;
+    defaults[0] = 8;
+    defaults.vector_value(0)[3] = 10;
+    const Snapshot_Observations observations{frame};
+    std::vector<real> values;
+    const Row_Sink sink{Snapshot_Row{frame, 1, defaults}, [&](real v) { values.push_back(v); }};
+    observations.visit<observation_group::custom>(sink);
+    EXPECT_EQ(values, (std::vector<real>{8, 1, 2, 3, 10}));
+    defaults.vector_value(0).pop_back();
+    EXPECT_THROW(observations.visit<observation_group::custom>(sink), std::logic_error);
+    snapshot.custom_values = {1, 2};
+    EXPECT_THROW((void)(Snapshot_Schema{snapshot, custom, {}, Snapshot_Format::compact, flux}), std::logic_error);
+}
+
+TEST(SnapshotObservations, ProjectedDenseBytesUsePhysicalSlots)
+{
+    using namespace PhysiCell;
+    using namespace BioFVM;
+    resident_snapshot snapshot{};
+    snapshot.cells.resize(1);
+    snapshot.projected.resize(2);
+    snapshot.profile_indices = {0, 0};
+    snapshot.projected[0].orientation[1] = 3;
+    snapshot.projected[1].orientation[2] = 7;
+    const Custom_Cell_Data custom;
+    const Flux_Projection flux({}, {});
+    const auto path = std::filesystem::temp_directory_path() /
+        ("physicell_dense_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    for (bool volumes : {false, true})
+    {
+        snapshot.dense_volume = volumes;
+        const Snapshot_Schema frame{snapshot, custom, {}, Snapshot_Format::compact, flux};
+        EXPECT_FALSE(frame.shared(Sharing::imported));
+        EXPECT_TRUE(frame.shared(Sharing::projected));
+        EXPECT_EQ(frame.shared(Sharing::shared_volume), !volumes);
+        if (volumes) snapshot.volumes.resize(2, {10, 5, 1});
+        Binary_File file(path.string());
+        write_projected_rows(file, snapshot.projected, snapshot.volumes);
+        file.finish();
+        const auto width = volumes ? Volume_Row{}.size() : Projected_Row{}.size();
+        const auto start = volumes ? 9 : 5;
+        std::vector<real> data(2 * width);
+        ASSERT_EQ(std::filesystem::file_size(path), data.size() * sizeof(real));
+        std::ifstream input(path, std::ios::binary);
+        input.read(reinterpret_cast<char*>(data.data()), data.size() * sizeof(real));
+        EXPECT_EQ(data[start + 1], 3);
+        EXPECT_EQ(data[width + start + 2], 7);
+    }
+    std::filesystem::remove(path);
 }
