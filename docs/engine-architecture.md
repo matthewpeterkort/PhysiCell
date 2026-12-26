@@ -381,7 +381,7 @@ The [sheet workspace](../src/core/simulation/mechanics/voronoi/workspace.h) rese
 
 For typed capture, declare `using snapshot_type = immune_record;` on the owner and add `immune_record immune;` to `resident_snapshot`. PC401 discovers owner relationships before consuming legacy entries and checks the record definition and member name.
 
-The [observation plan](../src/core/io/snapshot/observations.h) orders families at temporary insertion points in both writers. Each descriptor supplies a lazy name, units, width, sharing policy and component accessor. Use `Snapshot_Schema` for frame metadata and `Snapshot_Row` for captured records, type defaults, phenotype and rule resolution. Projected rows index representatives when writing shared values. Dense positions and orientations follow physical slots. Supply independent [sentinels](../tests/cpp/test_snapshot_ids.cpp) for every component in two rows, including mandatory and disabled cases.
+The [observation plan](../src/core/io/snapshot/observations.h) defines the single ordered traversal shared by the bulk and logical row writers. Each descriptor supplies a lazy name, units, width, sharing policy and component accessor. Use `Snapshot_Schema` for frame metadata and `Snapshot_Row` for captured records, type defaults, phenotype and rule resolution. Projected rows index representatives when writing shared values. Dense positions and orientations follow physical slots. Supply independent [sentinels](../tests/cpp/test_snapshot_ids.cpp) for every component in two rows, including mandatory and disabled cases.
 
 Compact output keeps dense components per cell. Shareable components can always use defaults. Projected components share for profiles and imported defaults, imported components share only for imported defaults, and shared volume additionally requires dense volume to be off. Legacy output materializes all columns. The checked bulk sink accepts only a complete remaining legacy label.
 
@@ -417,7 +417,9 @@ On large growing runs, [GPU stripes](../src/core/gpu/multi_gpu/stripes.h) divide
 
 ### Capacity and mechanics settings
 
-Positions, velocities, total volumes, spatial indexes and concentrations stay on the selected GPUs. The [core cell record](../src/core/simulation/population/state.h) contains the identity, phase, flags, radius, total volume, movement history and elapsed phase time. Other arrays hold positions and model-dependent values.
+Positions, velocities, total volumes, spatial indexes and concentrations stay on the selected GPUs. The [core cell record](../src/core/simulation/population/storage/cycle.h) contains the identity, phase, flags, radius, total volume, movement history and elapsed phase time. Other arrays hold positions and model-dependent values.
+
+[Population execution](../src/core/simulation/population/storage/execution.h) keeps the device counters and launch scope separate from the phase clocks. The [schedule](../src/core/simulation/population/storage/schedule.h) rounds work to whole blocks within the backed prefix. [Spatial storage](../src/core/simulation/population/storage/spatial.h) owns bin links across steps. Removal reuses the radix keys as a reverse index after sorting finishes.
 
 The [column allocator](../src/core/simulation/population/storage/column_storage.h) reserves a stable virtual address for each eligible column. On devices with virtual memory support, independent populations that can divide or die use this policy from 131,072 **total** slots up. The engine divides each address range into fixed GPU-owned regions. Only the occupied prefix and a margin need physical pages. Models with linked interactions, springs or attacks keep their full allocations. Sort buffers and grid storage keep their full allocations. Each writable rate has an independent column, so adding a second rate does not force allocation for every spare slot.
 
@@ -449,7 +451,7 @@ Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width`
 
 [`Simulation`](../src/core/simulation/run/run.h) owns one run. `advance(until)` stops at a diffusion boundary or the model horizon. `checkpoint(path)` saves a consistent state after pending writes finish. To resume, call `restore(path)` on a fresh simulation before advancing it. `finish()` completes the remaining steps and publishes output. The [CLI and Python guide](user-guide.md#checkpoint-and-restart) covers periodic saves.
 
-The [checkpoint writer](../src/core/simulation/population/output/restart/checkpoint.cpp) streams active columns and the field through a 4 MiB staging buffer. It preserves previous contact geometry, spring endpoints, phase clocks, random epochs and the next cell ID. Restore rebuilds the attack index from the saved targets. It rebuilds the diffusion index before its next use. The [archive](../src/core/io/checkpoint/archive.cpp) checks the payload and [model inputs](../src/core/io/checkpoint/input_fingerprint.h). Its binary layout depends on the build.
+The [checkpoint writer](../src/core/simulation/population/output/restart/checkpoint.cpp) streams active columns and the field through a [4 MiB staging buffer](../src/core/io/checkpoint/columns.h). It preserves previous contact geometry, spring endpoints, phase clocks, random epochs and the next cell ID. Restore rebuilds the attack index from the saved targets. It rebuilds the diffusion index before its next use. The [archive](../src/core/io/checkpoint/archive.cpp) checks the payload and [model inputs](../src/core/io/checkpoint/input_fingerprint.h). Its binary layout depends on the build.
 
 ## Validation
 

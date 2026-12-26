@@ -31,7 +31,6 @@ struct kinematics_storage
 {
     device_buffer<real> chemotaxis;
     device_buffer<resident_velocity> velocities;
-    real previous_mechanics_dt = 0;
 };
 
 struct kinematics_requirements

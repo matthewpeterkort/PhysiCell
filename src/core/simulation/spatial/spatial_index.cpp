@@ -126,31 +126,31 @@ void resident_prepare_indices(gpu_resident_cells& p)
     // Stable sort consumes one of the two row buffers. Its alternate is
     // free for ranges. A snapshot may need the mechanics ranges and rows
     // through several subsequent rounds of secretion.
-    const auto capacity = static_cast<std::size_t>(p.view.capacity);
-    const bool linked = p.view.members != nullptr;
-    const auto voxels = static_cast<std::size_t>(p.mechanics_voxels);
-    const bool sparse = p.implicit_mechanics_bins && voxels > capacity + capacity / 2;
+    const auto capacity = static_cast<std::size_t>(p.view.runtime.capacity);
+    const bool linked = p.view.spatial.members != nullptr;
+    const auto voxels = static_cast<std::size_t>(p.spatial.mechanics_voxels);
+    const bool sparse = p.spatial.implicit_mechanics_bins && voxels > capacity + capacity / 2;
     const auto mechanics_rows = !linked && !sparse && voxels < 2 * capacity ?
         std::max(capacity, voxels) : capacity;
-    auto& mechanics = p.history.enabled() ? p.snapshot_bin_rows : p.bin_rows;
+    auto& mechanics = p.history.enabled() ? p.keys.snapshot_bin_rows : p.keys.bin_rows;
     // A full warp can contribute up to 32 destination counts. Pad the
     // partial warp so even a 32-device partition fits in the input rows.
-    const auto rows = p.field.devices.multiple() ? ((capacity + 31) / 32) * 32 : capacity;
+    const auto rows = p.execution.field.devices.multiple() ? ((capacity + 31) / 32) * 32 : capacity;
     if (!linked)
         for (auto& buffer : mechanics)
-            buffer.reserve(std::max(mechanics_rows + 1, rows), p.columns.occupied_rows());
-    for (auto& buffer : p.bin_rows)
-        buffer.reserve(std::max(capacity + 1, rows), p.columns.occupied_rows());
-    resident_prepare_index(p, p.diffusion_index, p.bin_rows, p.field.p.nv,
-        p.field.p.nv > capacity ? bin_layout::sorted_keys : bin_layout::offsets);
+            buffer.reserve(std::max(mechanics_rows + 1, rows), p.execution.columns.occupied_rows());
+    for (auto& buffer : p.keys.bin_rows)
+        buffer.reserve(std::max(capacity + 1, rows), p.execution.columns.occupied_rows());
+    resident_prepare_index(p, p.keys.diffusion_index, p.keys.bin_rows, p.execution.field.p.nv,
+        p.execution.field.p.nv > capacity ? bin_layout::sorted_keys : bin_layout::offsets);
     if (!linked)
-        resident_prepare_index(p, p.mechanics_index, mechanics, p.mechanics_voxels,
+        resident_prepare_index(p, p.keys.mechanics_index, mechanics, p.spatial.mechanics_voxels,
             sparse ? bin_layout::occupied : bin_layout::offsets);
-    if (!p.field.devices.multiple())
+    if (!p.execution.field.devices.multiple())
     {
-        const auto bits = std::max(p.diffusion_index.key_bits, p.mechanics_index.key_bits);
-        p.voxel_sort.reserve(p.moved_slots, p.bin_keys, p.diffusion_index.slots[0],
-                             p.diffusion_index.slots[1], capacity, bits);
+        const auto bits = std::max(p.keys.diffusion_index.key_bits, p.keys.mechanics_index.key_bits);
+        p.keys.voxel_sort.reserve(p.keys.moved_slots, p.keys.bin_keys, p.keys.diffusion_index.slots[0],
+                             p.keys.diffusion_index.slots[1], capacity, bits);
     }
     prepare_partitions(p);
 }
@@ -158,22 +158,22 @@ void resident_prepare_indices(gpu_resident_cells& p)
 void resident_build_index(gpu_resident_cells& p, resident_bin_index& index,
     unsigned int voxels, unsigned int blocks)
 {
-    const auto slots = p.work_rows;
+    const auto slots = p.execution.work_rows;
     const auto offset_count = static_cast<std::size_t>(voxels) + 1;
-    auto* keys = p.moved_slots;
+    auto* keys = p.keys.moved_slots;
     auto* rows = index.slots[0];
     auto* alternate = index.slots[1];
     index.staged = false;
-    if (p.partitions.active(slots))
+    if (p.keys.partitions.active(slots))
     {
         sort_partitions(p, voxels, index);
-        keys = p.bin_keys;
+        keys = p.keys.bin_keys;
         std::swap(rows, alternate);
     }
-    else if (p.field.devices.multiple())
+    else if (p.execution.field.devices.multiple())
         gpu::stable_sort_by_key(ExecutionSpace{}, keys, rows, slots);
     else
-        p.voxel_sort.sort(ExecutionSpace{}, keys, p.bin_keys, rows, alternate, slots, index.key_bits);
+        p.keys.voxel_sort.sort(ExecutionSpace{}, keys, p.keys.bin_keys, rows, alternate, slots, index.key_bits);
     index.sorted_slots = rows;
     auto* offsets = index.offsets.data() ? index.offsets.data() : alternate;
     index.ranges = offsets;
@@ -186,7 +186,7 @@ void resident_build_index(gpu_resident_cells& p, resident_bin_index& index,
         resident_scan_masks(index);
     else if (index.layout == bin_layout::offsets)
         fill_bytes(offsets, 0xff, offset_count * sizeof(*offsets));
-    p.field.devices.dispatch(p.cell_scope, blocks,
+    p.execution.field.devices.dispatch(p.execution.cell_scope, blocks,
                              [&](const ExecutionSpace& space, auto first, auto length)
                              {
                                  resident_mark_bin_offsets(space, static_cast<std::size_t>(length) * resident_block,

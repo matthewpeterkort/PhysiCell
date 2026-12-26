@@ -35,15 +35,21 @@ class resident_rates
         for (unsigned int d = 0; d < resident_death_models; ++d) set_death(slot, d, defaults[d]);
     }
 
+    PC_HOST_DEVICE void capture(cell_slot slot, resident_cell& cell, const resident_type& type) const
+    {
+        for (unsigned int d = 0; d < resident_death_models; ++d)
+            cell.death_rates[d] = read(slot, d, type.death_rates[d]);
+    }
+
     PC_HOST_DEVICE void copy(cell_slot from, cell_slot to) const
     {
         for (auto* rates : death)
             if (rates) rates[to] = rates[from];
     }
 
-    template<class Column> void checkpoint(Column column) const
+    template<class Stream> void checkpoint(Stream& stream, cell_slot count) const
     {
-        for (auto* rates : death) column(rates);
+        for (auto* rates : death) stream.column(rates, count);
     }
 };
 
@@ -95,13 +101,9 @@ class resident_substrates
         if (indices) stream.column(indices, rows);
     }
 
-    template<class Download>
-    void capture(snapshot_type& output, std::size_t rows, const auto& profiles, Download download) const
-    {
-        output.profiles = profiles;
-        output.indices.resize(indices ? rows : 0);
-        if (!output.indices.empty()) download(output.indices.data(), indices, rows * sizeof(unsigned int));
-    }
+    PC_HOST_DEVICE unsigned int profile(cell_slot slot) const { return indices ? indices[slot] : 0; }
+
+    void capture(snapshot_type& output, const auto& profiles) const { output.profiles = profiles; }
 };
 
 struct rate_column

@@ -37,10 +37,10 @@ struct pack_mechanics_row
 
     KOKKOS_FUNCTION real operator()(cell_slot row) const
     {
-        const auto active = view.control->count;
+        const auto active = view.runtime.control->count;
         const auto voxel = row >= active ? -1 :
-            (view.members ? view.members[row].voxel : view.locations[row].mechanics_voxel);
-        if (keys && row < view.capacity)
+            (view.spatial.members ? view.spatial.members[row].voxel : view.locations[row].mechanics_voxel);
+        if (keys && row < view.runtime.capacity)
         {
             keys[row] = voxel < 0 ? contacts.voxels : static_cast<unsigned int>(voxel);
             if (slots)
@@ -48,7 +48,7 @@ struct pack_mechanics_row
             if (masks && voxel >= 0)
             {
                 const auto bin = static_cast<unsigned int>(voxel);
-                resident_set_bits(masks + bin / 32, 1u << (bin % 32), view.distributed);
+                resident_set_bits(masks + bin / 32, 1u << (bin % 32), view.runtime.distributed);
             }
         }
         if (contacts.population)
@@ -58,21 +58,21 @@ struct pack_mechanics_row
             if (contacts.heads)
                 for (std::size_t voxel = row; voxel < contacts.voxels;
                      voxel += static_cast<std::size_t>(total_blocks) * resident_block)
-                    contacts.heads[voxel] = view.heads[voxel];
+                    contacts.heads[voxel] = view.spatial.heads[voxel];
             if (row < active)
             {
                 contacts.ids[row] = view.cells[row].id;
                 if (contacts.locations)
                     contacts.locations[row] = view.locations[row];
                 if (contacts.members)
-                    contacts.members[row] = view.members[row];
+                    contacts.members[row] = view.spatial.members[row];
             }
         }
         real extent = 0.0;
         if (row < active)
         {
             const auto& cell = view.cells[row];
-            const auto& type = view.types[cell.type];
+            const auto& type = view.cycle.types[cell.type];
             const auto relative = view.rule_value(row, resident_behavior::adhesion_distance, 0, type.relative_reach);
             const auto radius = view.mechanical_radius(row);
             const auto reach = gpu::rounded_product(radius, relative);
@@ -90,7 +90,7 @@ struct pack_mechanics_row
             // Nonnegative IEEE values sort in the same order as their unsigned bits.
             auto* reach = reinterpret_cast<real_bits*>(voxel_reach + voxel);
             const auto value = Kokkos::bit_cast<real_bits>(extent);
-            raise_maximum(reach, value, view.distributed);
+            raise_maximum(reach, value, view.runtime.distributed);
         }
         return extent;
     }
@@ -134,7 +134,7 @@ static void resident_pack_sorted_geometry(const ExecutionSpace& space, std::size
 {
     Kokkos::parallel_for("resident_pack_sorted_geometry", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
-        if (rank >= view.control->count)
+        if (rank >= view.runtime.control->count)
             return;
         const auto row = rows[rank];
         const auto& xyz = view.locations[row].position;
@@ -187,7 +187,7 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
     direction_distribution distribution = direction_distribution::uniform_sphere)
 {
     const auto& cell = view.cells[row];
-    const auto& type = view.types[cell.type];
+    const auto& type = view.cycle.types[cell.type];
     const auto voxel = view.locations[row].diffusion_voxel;
     if (type.motile && cell.death < 0 && voxel >= 0)
     {
@@ -201,7 +201,7 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         gpu_motility_output motility;
         const chemotaxis_weights sensitivities{view, row, input.weight_offset};
         compute_motility(density, nx, ny, nz, voxels, spacing, input, sensitivities, motility,
-                         {epoch, view.seed, dt, true, distribution});
+                         {epoch, view.runtime.seed, dt, true, distribution});
         if (motility.redrawn)
         {
             if (type.matrix_guidance > 0)
@@ -239,15 +239,15 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
     Kokkos::parallel_for("resident_mechanics", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         auto rank = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
         constexpr bool spatial_geometry = std::is_same_v<Position, spatial_xyz>;
-        if (rank >= view.capacity || (spatial_geometry && rank >= view.control->count))
+        if (rank >= view.runtime.capacity || (spatial_geometry && rank >= view.runtime.control->count))
             return;
         const auto row = spatial_geometry ? pairs.voxel_cells[rank] : rank;
-        if (!implicit_bins && order && row < view.capacity)
+        if (!implicit_bins && order && row < view.runtime.capacity)
         {
             order[row] = gpu_no_cell;
             ordered_slots[row] = row;
         }
-        if (row >= view.control->count || view.control->exhausted)
+        if (row >= view.runtime.control->count || view.runtime.control->exhausted)
             return;
         const auto observe = begin_rule_contacts<observe_contacts, spatial_geometry>(view, row, pairs.voxel_cells);
         const auto geometry_row = spatial_geometry ? rank : row;
@@ -283,7 +283,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
                 if (target == gpu_no_contact)
                     return;
                 const auto key = static_cast<unsigned long long>(cell.id);
-                claim_minimum(claims + target, key, view.distributed);
+                claim_minimum(claims + target, key, view.runtime.distributed);
             };
             submit(contact.event.ingest);
             submit(contact.event.fuse);
@@ -308,7 +308,7 @@ static void resident_move(const ExecutionSpace& space, std::size_t work_items, u
 {
     Kokkos::parallel_for("resident_move", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto row = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
-        if (row < view.control->count && !view.control->exhausted)
+        if (row < view.runtime.control->count && !view.runtime.control->exhausted)
             resident_integrate_motion(view, row, velocities[row].axes, motion, springs, motion.diffusion_grid.dimension);
     });
 }

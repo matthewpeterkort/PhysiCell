@@ -23,11 +23,9 @@ struct secretion_snapshot
 struct substrate_snapshot
 {
     std::shared_ptr<const std::vector<resident_substrate>> profiles;
-    std::vector<unsigned int> indices;
 
-    const resident_substrate* exchange(std::size_t row, std::size_t width) const
+    const resident_substrate* exchange(unsigned int index, std::size_t width) const
     {
-        const auto index = indices.empty() ? 0 : indices.at(row);
         if (!index) return nullptr;
         if (!profiles || !width || index > profiles->size() / width)
             throw std::logic_error("Missing substrate profile");

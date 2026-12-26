@@ -17,7 +17,7 @@ struct resident_moved_voxel
 
     KOKKOS_FUNCTION bool operator()(cell_slot row) const
     {
-        return row < view.control->count && view.members[row].voxel != view.locations[row].mechanics_voxel;
+        return row < view.runtime.control->count && view.spatial.members[row].voxel != view.locations[row].mechanics_voxel;
     }
 };
 } // namespace BioFVM

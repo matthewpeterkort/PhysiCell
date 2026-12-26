@@ -18,10 +18,10 @@ namespace BioFVM
 void resident_reserve_births(resident_view view, const cell_slot* selected_count)
 {
     Kokkos::parallel_for("resident_reserve_births", RowRange(ExecutionSpace{}, 0, 1), KOKKOS_LAMBDA(std::size_t) {
-        if (!view.control->exhausted)
+        if (!view.runtime.control->exhausted)
         {
-            view.control->reserve_daughters(view.capacity, *selected_count);
-            view.control->population_events &= ~division_event;
+            view.runtime.control->reserve_daughters(view.runtime.capacity, *selected_count);
+            view.runtime.control->population_events &= ~division_event;
         }
     });
 }
@@ -32,7 +32,7 @@ void resident_apply_births(std::size_t work_items, resident_view view, gpu_motio
     Kokkos::parallel_for("resident_apply_births", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(flat);
         const auto births = *selected_count;
-        const auto& control = *view.control;
+        const auto& control = *view.runtime.control;
         if (rank >= births || control.exhausted)
             return;
         resident_divide_cell(view, grids, epoch, parents[rank],
@@ -48,7 +48,7 @@ void resident_index_removals(std::size_t work_items, resident_view view, residen
     Kokkos::parallel_for("resident_index_removals", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(flat);
         const auto removed = *selected_count;
-        if (view.control->exhausted || rank >= removed)
+        if (view.runtime.control->exhausted || rank >= removed)
             return;
         const auto slot = pending.slots[rank];
         view.lineage.record_loss(view.cells[slot].id);
@@ -56,8 +56,8 @@ void resident_index_removals(std::size_t work_items, resident_view view, residen
         pending.indices[slot] = rank;
         if (rank == 0)
         {
-            view.control->count -= removed;
-            view.control->population_events = 0;
+            view.runtime.control->count -= removed;
+            view.runtime.control->population_events = 0;
         }
     });
 }
@@ -68,7 +68,7 @@ void resident_fill_vacancies(std::size_t work_items, resident_view view, residen
     Kokkos::parallel_for("resident_fill_vacancies", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(flat);
         const auto removed = *selected_count;
-        if (view.control->exhausted || rank >= removed)
+        if (view.runtime.control->exhausted || rank >= removed)
             return;
         resident_fill_vacancy(view, pending, removed, rank);
     });
@@ -80,7 +80,7 @@ void resident_commit_population(resident_view view, gpu_motion_step grids, std::
                                                   const cell_slot* selected_count)
 {
     Kokkos::parallel_for("resident_commit_population", RowRange(ExecutionSpace{}, 0, 1), KOKKOS_LAMBDA(std::size_t) {
-        auto& control = *view.control;
+        auto& control = *view.runtime.control;
         const bool ordered_removals = !divide && selected_count;
         auto removal_count = ordered_removals ? *selected_count : control.interaction_removals;
         if (control.exhausted || !(ordered_removals ? removal_count : control.population_events))
@@ -107,7 +107,7 @@ void resident_commit_population(resident_view view, gpu_motion_step grids, std::
                 }
                 if (view.cells[row].divide)
                 {
-                    if (!control.reserve_daughters(view.capacity, 1))
+                    if (!control.reserve_daughters(view.runtime.capacity, 1))
                         return;
                     resident_divide_cell(view, grids, epoch, row, control.count - 1, control.next_id - 1);
                 }

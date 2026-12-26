@@ -12,24 +12,11 @@ struct resident_population_event
 
     KOKKOS_FUNCTION bool operator()(cell_slot row) const
     {
-        if (!(view.control->population_events & mask) || view.control->exhausted || row >= view.control->count)
+        if (!(view.runtime.control->population_events & mask) || view.runtime.control->exhausted || row >= view.runtime.control->count)
             return false;
         return ((mask & division_event) && view.cells[row].divide) ||
                ((mask & removal_event) && view.cells[row].remove) ||
                ((mask & stop_attack_event) && view.cells[row].attack_stop_pending);
-    }
-};
-
-struct resident_removals
-{
-    cell_slot* slots;
-    cell_slot* indices;
-
-    KOKKOS_FUNCTION void retarget(cell_slot from, cell_slot to) const
-    {
-        const auto rank = indices[from];
-        slots[rank] = to;
-        indices[to] = rank;
     }
 };
 

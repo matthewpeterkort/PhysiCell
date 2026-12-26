@@ -26,32 +26,23 @@ static KOKKOS_FUNCTION real resident_secretion_rate(const resident_view& view, c
 
 static KOKKOS_FUNCTION real resident_death_rate(const resident_view& view, cell_slot slot, unsigned int model)
 {
-    return view.rates.read(slot, model, view.types[view.cells[slot].type].death_rates[model]);
-}
-
-template <class Transfer>
-static KOKKOS_FUNCTION void resident_inherited_columns(const resident_view& view, Transfer transfer)
-{
-    transfer(view.slot_profiles, &resident_seed::profiles);
+    return view.rates.read(slot, model, view.cycle.types[view.cells[slot].type].death_rates[model]);
 }
 
 static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cell_slot slot, const resident_seed& seed,
                                                  custom_seed source, substrate_seed profiles = substrate_seed::defaults)
 {
-    resident_inherited_columns(view, [&](auto* column, auto member) {
-        if (column)
-            column[slot] = seed.*member;
-    });
+    view.cycle.seed(slot, seed.profiles);
     view.volume.seed(slot, seed.volume);
     view.kinematics.seed(slot, seed.kinematics);
     view.substrates.seed(slot, profiles);
     view.secretion.seed(slot, seed.state.type, view.substrates);
     view.rates.seed(slot, seed.death_rates);
-    view.hypoxia.seed(slot, view.types[seed.state.type].hypoxia);
+    view.hypoxia.seed(slot, view.cycle.types[seed.state.type].hypoxia);
     view.internalized.seed(slot);
     view.intracellular.seed(slot, seed.state.type, seed.state.volume.total_volume);
     view.chemistry.seed(slot, seed.state.type, seed.state.phase, seed.state.volume.total_volume,
-                        view.seed, view.cells[slot].id, seed.volume.components.nuclear);
+                        view.runtime.seed, view.cells[slot].id, seed.volume.components.nuclear);
     view.metabolism.seed(slot);
     view.atp_rates.seed(slot);
     view.buffer.seed(slot);
@@ -66,13 +57,4 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     view.springs.seed(slot);
 }
 
-// These columns follow their owner both on inheritance and on swap removal.
-static KOKKOS_FUNCTION void resident_copy_columns(const resident_view& view, cell_slot from, cell_slot to)
-{
-    resident_inherited_columns(view, [&](auto* column, auto) {
-        if (column)
-            column[to] = column[from];
-    });
-    view.rates.copy(from, to);
-}
 } // namespace BioFVM

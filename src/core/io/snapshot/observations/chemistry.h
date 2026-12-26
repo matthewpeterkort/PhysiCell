@@ -96,7 +96,7 @@ struct genome_observations
         {
             const auto observe = [&](const char* name, const char* units, auto read) {
                 scalar(visit, [=](const auto&) { return name; }, units, [&](std::size_t slot) {
-                    return read(snapshot.mitosis.values[slot], snapshot.fork_profiles[snapshot.cell(slot).type]);
+                    return read(snapshot.mitosis.values[slot], snapshot.replication_forks.profiles[snapshot.cell(slot).type]);
                 });
             };
             observe("chromosome_units", "groups", [](const auto& m, const auto&) { return m.units; });

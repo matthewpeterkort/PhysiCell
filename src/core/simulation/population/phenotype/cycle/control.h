@@ -32,16 +32,17 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
         const auto& origins = chemistry.profiles()[type].forks;
         if (phase == origins.entry)
         {
-            if (chemistry.forks[slot].firing_time >= 0)
+            if (chemistry.persistent.replication_forks.at(slot).firing_time >= 0)
                 control.committed_link = origins.link;
             else
                 control.blocked_link = origins.link;
         }
         if (phase == replication.phase)
         {
-            const bool hold = origins.enabled() ? chemistry.forks[slot].blocks_exit(origins, replication, state,
-                origins.responds() ? &chemistry.response[slot] : nullptr) :
-                                                  state.blocks_exit(replication);
+            const bool hold = origins.enabled()
+                ? chemistry.persistent.replication_forks.at(slot).blocks_exit(
+                      origins, replication, state, origins.responds() ? &chemistry.persistent.fork_response.at(slot) : nullptr)
+                : state.blocks_exit(replication);
             if (hold)
                 control.blocked_link = replication.exit_link;
             else if (origins.enabled())

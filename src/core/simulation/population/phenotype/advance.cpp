@@ -7,59 +7,59 @@
 
 namespace BioFVM
 {
-gpu_resident_cells::gpu_resident_cells(gpu_field& source) : field(source), columns(source.devices) {}
+gpu_resident_cells::gpu_resident_cells(gpu_field& source) : execution(source) {}
 gpu_resident_cells::~gpu_resident_cells() = default;
 
 void advance_phenotype(gpu_resident_cells& p, real phenotype_dt, real time)
 {
-    const auto blocks = resident_blocks(p.work_rows);
-    p.diffusion_index_dirty = true;
-    ++p.phenotype_epoch;
+    const auto blocks = resident_blocks(p.execution.work_rows);
+    p.keys.reset();
+    ++p.clocks.phenotype_epoch;
     update_phenotype_rows(p, phenotype_dt, time);
     release_removed_cell_metabolites(p);
     const auto select_events = [&](unsigned int mask) {
-        select_rows<cell_slot>(nullptr, p.moved_slots, p.moved_count.data(), p.work_rows,
+        select_rows<cell_slot>(nullptr, p.keys.moved_slots, p.keys.moved_count.data(), p.execution.work_rows,
                                resident_population_event{p.view, mask});
     };
-    const resident_removals pending{p.moved_slots, p.bin_keys};
+    const auto pending = p.keys.removals();
     if (p.independent_events)
     {
-        const bool reserve_pages = p.can_divide && p.columns.paged();
+        const bool reserve_pages = p.can_divide && p.execution.columns.paged();
         cell_slot reserved = 0;
         if (p.can_divide)
         {
             select_events(division_event);
-            resident_reserve_births(p.view, p.moved_count.data());
+            resident_reserve_births(p.view, p.keys.moved_count.data());
             if (reserve_pages)
             {
                 // Reserve IDs first. Back every daughter row before the first
                 // write, even when a single step crosses several page batches.
                 reserved = resident_cell_count(p);
-                p.columns.resize(reserved, std::max(p.work_rows, p.history.rows()));
+                p.execution.columns.resize(reserved, std::max(p.execution.work_rows, p.history.rows()));
             }
-            resident_apply_births(static_cast<std::size_t>(blocks) * resident_block, p.view, p.motion, p.phenotype_epoch,
-                p.moved_slots, p.moved_count.data());
+            resident_apply_births(static_cast<std::size_t>(blocks) * resident_block, p.view, p.execution.motion, p.clocks.phenotype_epoch,
+                p.keys.moved_slots, p.keys.moved_count.data());
         }
         // New daughters cannot be marked for removal in their birth phase.
         // Scan the original prefix before updating the next launch size.
         select_events(removal_event);
-        resident_index_removals(static_cast<std::size_t>(blocks) * resident_block, p.view, pending, p.moved_count.data());
-        resident_fill_vacancies(static_cast<std::size_t>(blocks) * resident_block, p.view, pending, p.moved_count.data());
-        if (p.refresh_work_rows)
+        resident_index_removals(static_cast<std::size_t>(blocks) * resident_block, p.view, pending, p.keys.moved_count.data());
+        resident_fill_vacancies(static_cast<std::size_t>(blocks) * resident_block, p.view, pending, p.keys.moved_count.data());
+        if (p.execution.refresh_work_rows)
         {
             // Reserve-before-birth and post-compaction counts both join prior
             // stream work. Reuse whichever barrier this model already needs.
             const auto rows = reserve_pages ? reserved : resident_cell_count(p);
-            if (!reserve_pages && p.columns.paged())
-                p.columns.resize(rows, p.history.rows());
-            schedule_population(p, rows, p.view.capacity);
+            if (!reserve_pages && p.execution.columns.paged())
+                p.execution.columns.resize(rows, p.history.rows());
+            p.execution.schedule(rows, p.view.runtime.capacity);
         }
     }
     else
     {
         select_events(division_event | removal_event | stop_attack_event);
-        resident_commit_population(p.view, p.motion, p.phenotype_epoch, true,
-            pending, p.moved_count.data());
+        resident_commit_population(p.view, p.execution.motion, p.clocks.phenotype_epoch, true,
+            pending, p.keys.moved_count.data());
     }
 }
 } // namespace BioFVM

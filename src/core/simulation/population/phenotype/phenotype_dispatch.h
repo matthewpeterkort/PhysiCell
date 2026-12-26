@@ -30,8 +30,8 @@ static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells&
         auto view = p.view;
         view.volume.stage(device, first);
         resident_phenotype(space, rows,
-            0, view, p.field.concentrations.data(), p.field.p.nv, dt, p.phenotype_epoch, first, rows,
-            p.field.p.nx, p.field.p.ny, p.field.p.nz, p.spacing, time);
+            0, view, p.execution.field.concentrations.data(), p.execution.field.p.nv, dt, p.clocks.phenotype_epoch, first, rows,
+            p.execution.field.p.nx, p.execution.field.p.ny, p.execution.field.p.nz, p.execution.spacing, time);
         Kokkos::deep_copy(space, source, staging);
         ++submitted;
         first += rows;
@@ -46,21 +46,21 @@ static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells&
 
 static void update_phenotype_rows(gpu_resident_cells& p, real dt, real time)
 {
-    auto& field = p.field;
+    auto& field = p.execution.field;
     auto& group = field.devices;
     const auto split = p.view.volume.split();
     // Directly mapped access is sufficient for small tails. Avoid a count
     // read and skip allocating copy queues until enough rows are active.
-    const bool stage = p.view.volume.host_tail() && p.work_rows > split &&
-        p.work_rows - split > static_cast<cell_slot>(group.size()) * volume_pipeline::batch_size;
-    const auto active = stage ? resident_cell_count(p) : p.work_rows;
+    const bool stage = p.view.volume.host_tail() && p.execution.work_rows > split &&
+        p.execution.work_rows - split > static_cast<cell_slot>(group.size()) * volume_pipeline::batch_size;
+    const auto active = stage ? resident_cell_count(p) : p.execution.work_rows;
     const auto prefix = stage ? std::min(split, active) : active;
-    group.dispatch(p.cell_scope, resident_blocks(prefix),
+    group.dispatch(p.execution.cell_scope, resident_blocks(prefix),
                    [&](const ExecutionSpace& space, auto first, auto count)
                    {
                        resident_phenotype(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                                          field.concentrations.data(), field.p.nv, dt, p.phenotype_epoch, 0, prefix,
-                                          field.p.nx, field.p.ny, field.p.nz, p.spacing, time);
+                                          field.concentrations.data(), field.p.nv, dt, p.clocks.phenotype_epoch, 0, prefix,
+                                          field.p.nx, field.p.ny, field.p.nz, p.execution.spacing, time);
                    });
     if (prefix == active)
         return;

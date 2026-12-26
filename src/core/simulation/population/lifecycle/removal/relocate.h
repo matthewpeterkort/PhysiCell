@@ -13,8 +13,9 @@ KOKKOS_INLINE_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.attachment_limits.relocate(tail, slot);
     view.cell_damage.relocate(tail, slot);
     view.custom_data.relocate(tail, slot);
-    view.cells[slot] = view.cells[tail];
-    resident_copy_columns(view, tail, slot);
+    view.cells.relocate(tail, slot);
+    view.cycle.copy(tail, slot);
+    view.rates.copy(tail, slot);
     view.internalized.relocate(tail, slot);
     view.substrates.relocate(tail, slot);
     view.secretion.relocate(tail, slot);
@@ -38,7 +39,7 @@ KOKKOS_INLINE_FUNCTION void resident_fill_vacancy(const resident_view& view, res
                                                    cell_slot removed, cell_slot rank)
 {
     const auto slot = pending.slots[rank];
-    const auto keep = view.control->count;
+    const auto keep = view.runtime.control->count;
     if (slot >= keep)
         return;
 
@@ -62,15 +63,15 @@ KOKKOS_INLINE_FUNCTION void resident_remove_linked(const resident_view& view, re
     view.lineage.record_loss(view.cells[slot].id);
     view.chemistry.record_removal(slot, view.cells[slot].type, view.intracellular);
     resident_disconnect(view, slot);
-    resident_remove_from_bin(view, slot);
-    const auto tail = --view.control->count;
+    view.spatial.remove_from_bin(slot);
+    const auto tail = --view.runtime.control->count;
     if (slot != tail)
     {
         if (view.cells[tail].remove)
             pending.retarget(tail, slot);
         resident_relocate_edges(view, tail, slot);
         resident_move_tail(view, tail, slot);
-        resident_relocate_bin(view, tail, slot);
+        view.spatial.relocate_bin(tail, slot);
     }
 }
 }

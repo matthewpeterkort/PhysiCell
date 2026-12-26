@@ -56,11 +56,11 @@ static void partition_rows(const ExecutionSpace& space, std::size_t first, std::
 
 static void prepare_partitions(gpu_resident_cells& p)
 {
-    auto& group = p.field.devices;
+    auto& group = p.execution.field.devices;
     if (!group.multiple() || group.size() > 32 ||
-        p.view.capacity / group.size() < minimum_rows_per_device)
+        p.view.runtime.capacity / group.size() < minimum_rows_per_device)
         return;
-    auto& work = p.partitions;
+    auto& work = p.keys.partitions;
     const auto parts = group.size();
     work.minimum_rows = parts * minimum_rows_per_device;
     work.boundaries.resize(parts + 1);
@@ -68,15 +68,15 @@ static void prepare_partitions(gpu_resident_cells& p)
 
 static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident_bin_index& bin)
 {
-    auto& devices = p.field.devices;
+    auto& devices = p.execution.field.devices;
     const auto exchange = prepare_exchange(p, bin);
-    const voxel_partitions plan{voxels, devices.size(), p.work_rows};
+    const voxel_partitions plan{voxels, devices.size(), p.execution.work_rows};
     const auto warps = plan.warps();
     auto* counts = bin.slots[0];
     const auto split = [&](auto scatter) {
         devices.dispatch(warps, [&](const ExecutionSpace& space, auto first, auto blocks) {
             partition_rows<decltype(scatter)::value>(space, std::size_t(first) * 32, std::size_t(blocks) * 32,
-                plan, p.view, exchange, counts, p.moved_slots, p.bin_keys, bin.slots[1]);
+                plan, p.view, exchange, counts, p.keys.moved_slots, p.keys.bin_keys, bin.slots[1]);
         });
     };
     split(std::false_type{});
@@ -87,17 +87,17 @@ static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident
                 counts[i] = sum;
             sum += count;
         });
-    auto& starts = p.partitions.boundaries;
+    auto& starts = p.keys.partitions.boundaries;
     for (unsigned int part = 0; part < plan.parts; ++part)
         download_bytes(&starts[part], counts + std::size_t(part) * warps, sizeof(cell_slot));
     starts.back() = plan.rows;
     split(std::true_type{});
     devices.dispatch(plan.parts, [&](const ExecutionSpace& space, unsigned int part, unsigned int) {
         const auto begin = starts[part];
-        gpu::stable_sort_by_key(space, p.bin_keys + begin, bin.slots[1] + begin, starts[part + 1] - begin);
+        gpu::stable_sort_by_key(space, p.keys.bin_keys + begin, bin.slots[1] + begin, starts[part + 1] - begin);
     });
     bin.staged = exchange.pairs || exchange.secretion;
     if (bin.staged)
-        finish_exchange(p, exchange, bin.slots[1], p.moved_slots);
+        finish_exchange(p, exchange, bin.slots[1], p.keys.moved_slots);
 }
 } // namespace BioFVM

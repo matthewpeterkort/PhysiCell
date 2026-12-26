@@ -9,11 +9,11 @@ namespace BioFVM
 bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double phenotype_dt, double mechanics_dt, double time)
 {
     p.projected_count = 0;
-    if (p.field.column.layered()) p.spacing.dz = real(p.field.liquid.capture().depth_um() / p.field.p.nz);
+    if (p.execution.field.column.layered()) p.execution.spacing.dz = real(p.execution.field.liquid.capture().depth_um() / p.execution.field.p.nz);
     if (p.view.plate.enabled()) advance_plate(p, diffusion_dt, time);
     advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
     advance_intracellular_chemistry(p, diffusion_dt, time);
-    ++p.diffusion_epoch;
+    ++p.clocks.diffusion_epoch;
     if (phenotype_dt > 0.0)
         advance_phenotype(p, phenotype_dt, time);
     if (mechanics_dt > 0.0)
@@ -28,8 +28,7 @@ std::vector<lineage_event> drain_lineage_events(gpu_resident_cells& p)
 
 cell_slot resident_cell_count(const gpu_resident_cells& population)
 {
-    resident_control state{};
-    download_bytes(&state, population.control.data(), sizeof(state));
+    const auto state = population.execution.control.read();
     if (state.position_error)
         throw std::overflow_error("Cell moved outside the fixed-point coordinate range. Use PRECISION=fp64.");
     if (state.ids_exhausted)

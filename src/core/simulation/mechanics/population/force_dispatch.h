@@ -34,23 +34,23 @@ template<bool implicit, bool dynamic_parameters, class Geometry>
 void launch_mechanics(gpu_resident_cells& p, unsigned int blocks, const Geometry& geometry,
                       const gpu_motion_step& motion, real mechanics_dt)
 {
-    auto& field = p.field;
+    auto& field = p.execution.field;
     with_contact_observation(p.view,
         [&](auto observe)
         {
             const auto launch = [&](auto attack)
             {
                 field.devices.dispatch(
-                    p.cell_scope, blocks,
+                    p.execution.cell_scope, blocks,
                     [&](const ExecutionSpace& space, auto first, auto count)
                     {
                         resident_mechanics<implicit,
                                            decltype(observe)::value, decltype(attack)::value, dynamic_parameters>(
                             space, static_cast<std::size_t>(count) * resident_block, first, p.view, geometry,
                             p.kinematics.velocities.data(), p.history.counts(), field.concentrations.data(), field.p.nx,
-                            field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
+                            field.p.ny, field.p.nz, field.p.nv, p.execution.spacing, mechanics_dt, p.clocks.mechanics_epoch,
                             p.arbitration.events(), p.arbitration.claims(), p.arbitration.keys(),
-                            p.moved_slots, motion);
+                            p.keys.moved_slots, motion);
                     });
             };
             if constexpr (!implicit)

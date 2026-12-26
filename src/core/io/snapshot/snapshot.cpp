@@ -199,125 +199,15 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const int n = definitions.ordered.size();
     const auto& schema =
         *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
-    const int nd = schema.phenotype.death.rates.size();
     const Flux_Projection projection(snapshot.fluxes.names, flux_columns);
-    const Snapshot_Schema frame{snapshot, schema.custom_data, field.density_names, format, projection, static_cast<unsigned int>(n)};
+    const Snapshot_Schema frame{snapshot, schema.custom_data, field.density_names, format, projection, static_cast<unsigned int>(n), schema.phenotype.death.rates.size()};
     const Snapshot_Observations observations{frame};
-    const bool imported = frame.imported;
-    const bool projected = frame.projected;
     const bool compact = format == Snapshot_Format::compact;
     int width = 0;
     std::vector<Snapshot_Label> labels;
-    const Label_Buffer add{labels, width, projected};
-    add("ID", "none", 1, false);
+    const Label_Buffer add{labels, width};
     const Schema_Sink label{frame, add};
-    observations.visit<observation_group::position>(label);
-    observations.visit<observation_group::total>(label);
-    add("cell_type", "none", 1, false);
-    add("cycle_model", "none", 1);
-    add("current_phase", "none", 1);
-    add("elapsed_time_in_phase", "min", 1);
-    observations.visit<observation_group::components>(label);
-    observations.visit<observation_group::orientation>(label);
-    observations.visit<observation_group::motion>(label);
-    observations.visit<observation_group::nuclei>(label);
-    observations.visit<observation_group::contact>(label);
-    add("current_cycle_phase_exit_rate", "1/min", 1);
-    if (!compact)
-        add("elapsed_time_in_phase", "min", 1);
-    add("dead", "none", 1);
-    add("current_death_model", "none", 1);
-    add("death_rates", "1/min", nd, imported);
-    observations.visit<observation_group::geometry>(label);
-    observations.visit<observation_group::mechanics>(label);
-    observations.visit<observation_group::motility>(label);
-    observations.visit<observation_group::exchange>(label);
-    observations.visit<observation_group::interactions>(label);
-    observations.visit<observation_group::metabolism>(label);
-    observations.visit<observation_group::concentrations>(label);
-    observations.visit<observation_group::chemicals>(label);
-    observations.visit<observation_group::expression>(label);
-    observations.visit<observation_group::genome>(label);
-    if (snapshot.tracks_forks)
-    {
-        add("mcm_phosphorylated_fraction", "none", 1);
-        add("fired_origins", "origins", 1);
-        for (const auto* name : {"active_forks", "stalled_forks", "restarted_forks", "collapsed_forks", "completed_forks"})
-            add(name, "forks", 1);
-        for (const auto* name : {"remaining_template_bp", "unresolved_bp", "inherited_bp", "gap_filled_bp"})
-            add(name, "bp", 1);
-        add("inherited_loci", "loci", 1);
-        add("origin_firing_time", "min", 1);
-        add("synthesis_onset_time", "min", 1);
-    }
-    if (snapshot.tracks_labels)
-    {
-        add("pulse_labeled", "forks", 1);
-        add("pulse_first_stops", "forks", 1);
-        add("pulse_first_resumed", "forks", 1);
-        add("pulse_repeat_stops", "forks", 1);
-        add("pulse_lost", "forks", 1);
-        add("pulse_closed", "forks", 1);
-        add("pulse_new_origins", "origins", 1);
-    }
-    if (snapshot.tracks_response)
-    {
-        add("fork_engaged", "forks", 1);
-        add("fork_recruited", "forks", 1);
-        add("fork_bypasses", "forks", 1);
-        add("fork_aborts", "forks", 1);
-        add("fork_bypass_bp", "bp", 1);
-        add("fork_reprimed", "forks", 1);
-        add("fork_gaps", "bp", 1);
-        add("fork_inherited", "bp", 1);
-        add("fork_filled", "bp", 1);
-        add("fork_resynthesized", "bp", 1);
-        add("fork_resected", "bp", 1);
-        add("fork_reversed", "forks", 1);
-        add("fork_protected_count", "forks", 1);
-        add("fork_restored", "forks", 1);
-        add("fork_degraded", "bp", 1);
-        add("fork_accessible", "bp", 1);
-        add("fork_nascent", "fmol", 1);
-        add("fork_nascent_analog", "fmol", 1);
-        add("fork_released_analog", "fmol", 1);
-        add("fork_ordinary_bp", "bp", 1);
-        add("fork_cleared", "forks", 1);
-        add("fork_cleaved", "forks", 1);
-        add("fork_pending_extension", "forks", 1);
-        add("fork_masked_total", "forks", 1);
-        add("fork_terminal_repairs", "forks", 1);
-        add("fork_progress_remainder", "fmol", 1);
-        for (unsigned i = 0; i < BioFVM::fork_parameters::auxiliary_count; ++i)
-        {
-            add("fork_aux_index_" + std::to_string(i), "none", 1);
-            add("fork_aux_remainder_" + std::to_string(i), "fmol", 1);
-        }
-    }
-    if (snapshot.tracks_handoff)
-    {
-        add("fork_handoff_waiting", "forks", 1);
-        add("fork_handoff_returned", "forks", 1);
-    }
-    if (snapshot.tracks_dormant_origins)
-        add("fired_dormant_origins", "origins", 1);
-    if (snapshot.tracks_fork_recovery)
-    {
-        add("nucleotide_starved_forks", "forks", 1);
-        add("analog_blocked_forks", "forks", 1);
-        for (const auto* name : {"repair_free_remainder", "repair_product_remainder",
-                                 "repair_natural_remainder", "repair_analog_remainder"})
-            add(name, "fmol", 1);
-        add("repair_free_index", "none", 1);
-        add("repair_product_index", "none", 1);
-    }
-    observations.visit<observation_group::lifetime>(label);
-    observations.visit<observation_group::protein>(label);
-    observations.visit<observation_group::energy>(label);
-    observations.visit<observation_group::adaptation>(label);
-    observations.visit<observation_group::plate>(label);
-    observations.visit<observation_group::sheet>(label);
-    observations.visit<observation_group::custom>(label);
+    observations.visit(label);
 
     const auto cell_path = snapshot_paths::path(base, snapshot_paths::File::cells);
     const auto field_path = snapshot_paths::path(base, compact ? snapshot_paths::File::concentrations : snapshot_paths::File::legacy_field);
@@ -340,14 +230,14 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto field_layout = write_snapshot_field(field_path, mesh, m, captured_field, format, plan.column_fraction);
     std::vector<std::size_t> shared_columns;
     if (compact)
-        for (const auto& label : labels)
-            if (label.shared_by_type)
-                for (int index = label.index; index < label.index + label.size; ++index)
+        for (const auto& column : labels)
+            if (column.shared_by_type)
+                for (int index = column.index; index < column.index + column.size; ++index)
                     shared_columns.push_back(index);
     const bool profiles = !snapshot.profile_indices.empty();
     const auto shared_path = snapshot_paths::path(base, profiles ? snapshot_paths::File::profiles : snapshot_paths::File::defaults);
     const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
-        n, nd, snapshot, types, definitions, initial_phenotype, !compact, frame, labels);
+        n, snapshot, types, definitions, initial_phenotype, frame);
     const auto exact_ids = write_snapshot_ids(base, snapshot);
     const auto graph_files = graphs.get();
 
@@ -562,12 +452,12 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     output << "], \"columns\": [";
     for (std::size_t i = 0; i < labels.size(); ++i)
     {
-        const auto& label = labels[i];
+        const auto& column = labels[i];
         output << (i ? ",\n    " : "\n    ") << "{\"name\": ";
-        string(label.name);
+        string(column.name);
         output << ", \"units\": ";
-        string(label.units);
-        output << ", \"index\": " << label.index << ", \"size\": " << label.size << '}';
+        string(column.units);
+        output << ", \"index\": " << column.index << ", \"size\": " << column.size << '}';
     }
     const auto graph_file = [&](const std::string& path) {
         if (path.empty())

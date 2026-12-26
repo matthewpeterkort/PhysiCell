@@ -1,4 +1,5 @@
 #include "gpu/multi_gpu/stripes.h"
+#include "simulation/population/storage/schedule.h"
 #include "simulation/population/snapshot.h"
 #include "simulation/population/api.h"
 #include "simulation/population/storage/control.h"
@@ -365,4 +366,25 @@ TEST(Population, ArbitrationRequiresDisjointActorsAndTargets)
     EXPECT_EQ(classify_interactions(plan), interaction_mode::batched_attacks);
     plan.changes_consumption = true;
     EXPECT_EQ(classify_interactions(plan), interaction_mode::ordered);
+}
+
+TEST(Population, ScheduledPrefixTracksBackingAndProtectedHistory)
+{
+    using BioFVM::population_schedule;
+    constexpr auto capacity = 4096u;
+    const auto initial = population_schedule::backing(1, capacity, 0, 0, 256);
+    EXPECT_EQ(initial, 512u);
+    EXPECT_EQ(population_schedule::resolve(0, capacity, initial, 2).rows, 128u);
+    EXPECT_THROW(population_schedule::resolve(513, capacity, initial, 2), std::logic_error);
+    const auto grown = population_schedule::backing(2300, capacity, 0, initial, 256);
+    EXPECT_EQ(grown, 2560u);
+    EXPECT_FALSE(population_schedule::resolve(2300, capacity, grown, 2).primary);
+    EXPECT_EQ(population_schedule::backing(100, capacity, 2300, grown, 256), grown);
+    EXPECT_EQ(population_schedule::backing(100, capacity, 1024, grown, 256), 1024u);
+    EXPECT_EQ(population_schedule::backing(100, capacity, 0, grown, 256), initial);
+    EXPECT_TRUE(population_schedule::resolve(100, capacity, initial, 2).primary);
+    EXPECT_FALSE(population_schedule::resolve(100, capacity, initial, 1).primary);
+    EXPECT_EQ(population_schedule::resolve(99, 99, 99, 1).rows, 99u);
+    EXPECT_THROW(population_schedule::backing(4097, capacity, 0, grown, 256), std::length_error);
+    EXPECT_THROW(population_schedule::backing(100, capacity, 2561, grown, 256), std::length_error);
 }

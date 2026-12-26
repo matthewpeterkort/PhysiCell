@@ -16,7 +16,7 @@ struct exchange_observations
         const auto& snapshot = schema.snapshot;
         const auto width = schema.fields.size();
         const auto profile = [&](const Snapshot_Row& row) {
-            return row.initial ? nullptr : snapshot.substrates.exchange(row.record, width);
+            return row.initial ? nullptr : snapshot.substrates.exchange(snapshot.cell(row.record).substrate_profile, width);
         };
         const auto dead = [&](const Snapshot_Row& row) { return snapshot.cell(row.record).death >= 0; };
         visit([](auto) { return "secretion_rates"; }, "1/min", width, Sharing::projected,

@@ -12,6 +12,7 @@ struct position_observations
         visit([](auto) { return "position"; }, "microns", 3, Sharing::dense,
               [&](const Snapshot_Row& row, std::size_t axis) {
                   const auto& frame = schema.snapshot;
+                  if (row.representative) return decltype(frame.frame.world(0, 0)){};
                   return axis == 2 && frame.plate.vertical ? row.axial.center :
                       frame.frame.world(frame.locations[row.record].position[axis], axis);
               });

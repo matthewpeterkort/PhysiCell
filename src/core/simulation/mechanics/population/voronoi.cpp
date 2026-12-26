@@ -90,7 +90,7 @@ void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet
         row.begin = row.end = 0;
         row.relative_drag = 1;
         row.drive = {};
-        if (i >= view.control->count || !view.cells[i].movable || view.cells[i].outside) return;
+        if (i >= view.runtime.control->count || !view.cells[i].movable || view.cells[i].outside) return;
         const auto& v = velocities[i].axes;
         row.drive = {v[0], v[1]};
         if (!prepared)
@@ -118,7 +118,7 @@ void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet
                 if (nodes[i].end > capacity)
                 {
                     nodes[i].begin = nodes[i].end = 0;
-                    resident_set_bits(&view.control->exhausted, invalid_sheet_geometry, false);
+                    resident_set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
                 }
             }
             next += entries;
@@ -135,15 +135,15 @@ void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet
         if (k != row.end)
         {
             row.end = row.begin;
-            resident_set_bits(&view.control->exhausted, invalid_sheet_geometry, false);
+            resident_set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
         }
     });
     system.solve(count);
     Kokkos::parallel_for("normal_drag_commit", range, KOKKOS_LAMBDA(std::size_t i) {
-        if (i >= view.control->count) return;
+        if (i >= view.runtime.control->count) return;
         const auto v = nodes[i].velocity;
         if (!(fabs(v.x) <= largest_real && fabs(v.y) <= largest_real))
-            resident_set_bits(&view.control->exhausted, invalid_sheet_geometry, false);
+            resident_set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
         velocities[i] = {{real(v.x), real(v.y), 0}};
     });
 }
@@ -151,10 +151,10 @@ void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet
 
 void add_sheet_forces(gpu_resident_cells& p, real dt)
 {
-    const auto& field = p.field;
-    p.sheet.apply({p.view, p.mechanics_index, p.motion.mechanics_grid, p.kinematics.velocities.data(),
+    const auto& field = p.execution.field;
+    p.sheet.apply({p.view, p.keys.mechanics_index, p.execution.motion.mechanics_grid, p.kinematics.velocities.data(),
                    field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv,
-                   p.spacing, static_cast<std::size_t>(p.work_rows), p.mechanics_epoch, dt});
+                   p.execution.spacing, static_cast<std::size_t>(p.execution.work_rows), p.clocks.mechanics_epoch, dt});
 }
 
 void sheet_workspace::apply(const sheet_step& step)
@@ -163,9 +163,9 @@ void sheet_workspace::apply(const sheet_step& step)
     const auto& bins = step.bins;
     const auto view = step.cells;
     const sheet_neighborhood sheet{step.grid, bins.occupied(), bins.ranges, bins.sorted_slots,
-                                   view.locations, view.cells, view.plate, 2 * law.radius_um};
+                                   view.locations, view.cells.data(), view.plate, 2 * law.radius_um};
     const auto rows = RowRange(ExecutionSpace{}, 0, step.count);
-    auto* control = view.control;
+    auto* control = view.runtime.control;
     auto* shapes = geometry.data();
     auto* velocities = step.velocities;
     const auto basal = view.footprints;

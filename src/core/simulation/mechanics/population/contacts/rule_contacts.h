@@ -33,7 +33,7 @@ template<bool enabled, bool sorted>
 static KOKKOS_FUNCTION auto begin_rule_contacts(const resident_view& view, cell_slot row, const cell_slot* sorted_slots)
 {
     if constexpr (enabled)
-        return resident_rule_contacts<sorted>{view.cells, view.types, sorted_slots,
+        return resident_rule_contacts<sorted>{view.cells.data(), view.cycle.types, sorted_slots,
             view.rule_state.observe(row),
             view.chemistry.persistent.membrane_contacts.begin(row)};
     else
@@ -56,7 +56,7 @@ static KOKKOS_FUNCTION void observe_stationary_contacts(const resident_view& vie
     }
     else if constexpr (requires { observe.touching; })
     {
-        if (observe.touching || view.types[cell.type].observes_contacts)
+        if (observe.touching || view.cycle.types[cell.type].observes_contacts)
             visit_neighbor_cells<true, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
     }
 }

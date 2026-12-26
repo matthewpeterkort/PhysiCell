@@ -2,7 +2,7 @@
 #include "simulation/population/state.h"
 #include "simulation/population/output/capture/atp_projection.h"
 #include "gpu/context.h"
-#include "io/checkpoint/archive.h"
+#include "io/checkpoint/columns.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -59,47 +59,20 @@ void canonicalize(std::span<std::byte> bytes, std::size_t offset)
     }
 }
 
-// A single bounded staging buffer serves both mapped and device columns.
-// All kernels have joined the primary stream before the first transfer.
-class Checkpoint_Columns
+struct DeviceTransfer
 {
-    Archive& archive;
-    static constexpr std::size_t batch_bytes = 4u * 1024 * 1024;
-    std::vector<std::byte> staging_bytes{batch_bytes};
+    static constexpr auto download = download_bytes;
+    static constexpr auto upload = upload_bytes;
+    template<class T> static void normalize(std::span<std::byte> bytes, std::size_t offset)
+    {
+        canonicalize<T>(bytes, offset);
+    }
+};
 
+class Checkpoint_Columns : public PhysiCell::checkpoint::ColumnStream<DeviceTransfer>
+{
   public:
-    explicit Checkpoint_Columns(Archive& file) : archive(file) {}
-
-
-    template <class T> void range(const T* source, T* destination, std::size_t count)
-    {
-        static_assert(std::is_trivially_copyable_v<T> && !std::is_pointer_v<T>);
-        if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
-            throw std::length_error("Checkpoint column size overflows size_t");
-        if (count && !(archive.loading() ? destination : source))
-            throw std::logic_error("Missing active checkpoint column");
-        const auto bytes = count * sizeof(T);
-        archive.expect<std::uint64_t>(bytes, "column size");
-        for (std::size_t offset = 0; offset < bytes;)
-        {
-            const auto size = std::min(bytes - offset, staging_bytes.size());
-            auto batch = std::span(staging_bytes).first(size);
-            if (!archive.loading())
-            {
-                download_bytes(batch.data(), reinterpret_cast<const std::byte*>(source) + offset, size);
-                canonicalize<T>(batch, offset);
-            }
-            archive.transfer(batch);
-            if (archive.loading())
-                upload_bytes(reinterpret_cast<std::byte*>(destination) + offset, batch.data(), size);
-            offset += size;
-        }
-    }
-
-    template <class T> void column(T* pointer, std::size_t rows)
-    {
-        range(pointer, pointer, pointer ? rows : 0);
-    }
+    using ColumnStream::ColumnStream;
 
     void removals(double* totals, unsigned int width)
     {
@@ -111,26 +84,17 @@ class Checkpoint_Columns
         resident_replication::replication_error(archive, *this, state, rows, fill_bytes);
     }
 
-    template<class T>
-    void tagged_column(std::uint32_t tag, const char* description, T* state, cell_slot rows)
-    {
-        archive.expect(tag, description);
-        column(state, rows);
-    }
-
     void chemistry(const resident_chemistry& state, cell_slot rows)
     {
-        if (state.forks || state.persistent.apoptosis.enabled() || state.persistent.membrane_contacts.enabled())
+        if (state.persistent.replication_forks.enabled() || state.persistent.apoptosis.enabled() || state.persistent.membrane_contacts.enabled())
             archive.expect<std::uint32_t>(0x43484d31, "molecular lifetime format");
         state.persistent.protein_synthesis.check_format(archive);
         state.persistent.mitosis.check_format(archive);
-        if (state.labels) archive.expect<std::uint32_t>(0x4c424c31, "labels format");
-        if (state.response) archive.expect<std::uint32_t>(0x46525303, "response format");
-        if (state.handoff) archive.expect<std::uint32_t>(0x484f4601, "fork handoff format");
-        if (state.dormant_origins)
-            archive.expect<std::uint32_t>(0x444f5231, "dormant origin format");
-        if (state.fork_recovery)
-            archive.expect<std::uint32_t>(0x46524b32, "fork recovery format");
+        state.persistent.fork_labels.check_format(archive);
+        state.persistent.fork_response.check_format(archive);
+        state.persistent.fork_handoff.check_format(archive);
+        state.persistent.dormant_origins.check_format(archive);
+        state.persistent.fork_recovery.check_format(archive);
         state.persistent.lesions.check_format(archive);
         state.persistent.chromatin.check_format(archive);
         state.persistent.production_variation.check_format(archive);
@@ -208,28 +172,21 @@ class Checkpoint_Columns
     }
 };
 
-template <class T> T read_scalar(const T* device)
-{
-    T result{};
-    download_bytes(&result, device, sizeof(T));
-    return result;
-}
-
 void checkpoint_columns(Archive& archive, Checkpoint_Columns& stream, gpu_resident_cells& p, cell_slot count)
 {
     auto& v = p.view;
-    stream.column(p.field.concentrations.data(), p.field.concentrations.capacity());
-    stream.column(v.cells, count);
+    p.execution.checkpoint(stream);
+    v.cells.checkpoint(stream, count);
     v.kinematics.checkpoint_locations(stream, count, v.locations);
     v.volume.checkpoint_components(stream, count);
-    stream.column(v.slot_profiles, count);
+    v.cycle.checkpoint(stream, count);
     v.kinematics.checkpoint_motion(stream, count);
     v.cell_damage.checkpoint(stream, count);
     v.volume.checkpoint_targets(stream, count);
     v.kinematics.checkpoint_speed(stream, count);
     v.volume.checkpoint_geometry(stream, count);
     v.secretion.checkpoint(stream, count, p.secretion, v.substrates.fields());
-    v.rates.checkpoint([&](auto* rates) { stream.column(rates, count); });
+    v.rates.checkpoint(stream, count);
     v.rule_state.checkpoint(stream, count);
     v.custom_data.checkpoint(stream, count);
     v.attacks.checkpoint(stream, count);
@@ -237,10 +194,7 @@ void checkpoint_columns(Archive& archive, Checkpoint_Columns& stream, gpu_reside
 
     // Linked traversal determines event priority. Rebuilding these lists from
     // the current positions could choose a different target after restart.
-    stream.column(v.heads, p.mechanics_voxels);
-    stream.column(v.tails, p.mechanics_voxels);
-    stream.column(v.members, count);
-    stream.column(p.voxel_reach.data(), p.mechanics_voxels);
+    p.spatial.checkpoint(stream, count);
     v.substrates.checkpoint(stream, count);
     v.adhesion.checkpoint(stream, count);
     v.attachment_limits.checkpoint(stream, count);
@@ -253,7 +207,7 @@ void checkpoint_columns(Archive& archive, Checkpoint_Columns& stream, gpu_reside
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     v.metabolism.checkpoint(stream, count);
-    v.atp_rates.checkpoint(stream, count, atp_projection{v.atp_rates, v.metabolism, v.cells});
+    v.atp_rates.checkpoint(stream, count, atp_projection{v.atp_rates, v.metabolism, v.cells.data()});
     v.buffer.checkpoint(stream, count);
     v.biosynthesis.checkpoint(stream, count);
 }
@@ -278,51 +232,43 @@ static void rebuild_attack_index(std::size_t work_items, resident_attack_graph g
 void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Archive& archive)
 {
     gpu_finish_pending_work();
-    archive.expect(p.view.capacity, "slot capacity");
+    archive.expect(p.view.runtime.capacity, "slot capacity");
     archive.expect(p.view.volume.split(), "host volume placement");
     archive.expect(p.view.springs.width(), "spring budget");
     archive.expect(p.view.custom_data.width(), "custom values");
-    archive.expect(p.mechanics_voxels, "mechanics mesh");
+    archive.expect(p.spatial.mechanics_voxels, "mechanics mesh");
     archive.expect<std::uint32_t>(p.history.enabled(), "snapshot setting");
     archive.expect<std::uint32_t>(p.compact_snapshots, "snapshot format");
-    archive.expect<std::uint32_t>(p.view.members != nullptr, "traversal mode");
+    archive.expect<std::uint32_t>(p.view.spatial.members != nullptr, "traversal mode");
     archive.expect<std::uint64_t>(p.volume.profiles.capacity(), "volume profiles");
-    archive.expect<std::uint64_t>(p.phenotype_profiles.capacity(), "phenotype profiles");
-    archive.value(p.diffusion_epoch);
-    archive.value(p.phenotype_epoch);
-    archive.value(p.mechanics_epoch);
-    // Keep the checkpoint's equal-step weights as the encoding for the last interval.
-    auto weights = adams_bashforth_weights(p.kinematics.previous_mechanics_dt, p.kinematics.previous_mechanics_dt);
-    archive.value(weights.current);
-    archive.value(weights.previous);
-    if (archive.loading())
-        p.kinematics.previous_mechanics_dt = -real(2) * weights.previous;
+    archive.expect<std::uint64_t>(p.cycle.phenotype_profiles.capacity(), "phenotype profiles");
+    p.clocks.checkpoint(archive);
     p.history.checkpoint_rows(archive);
     resident_control control{};
     if (!archive.loading())
     {
         resident_cell_count(p);
-        control = read_scalar(p.control.data());
+        control = p.execution.control.read();
     }
     archive.value(control.count);
     archive.value(control.next_id);
     archive.value(control.population_events);
     archive.value(control.interaction_removals);
     const auto count = control.count;
-    if (count > p.view.capacity || control.next_id < count || p.history.rows() > p.view.capacity ||
-        control.interaction_removals > p.view.capacity)
+    if (count > p.view.runtime.capacity || control.next_id < count || p.history.rows() > p.view.runtime.capacity ||
+        control.interaction_removals > p.view.runtime.capacity)
         throw std::runtime_error("Invalid checkpoint population counters");
     if (archive.loading())
     {
-        if (p.columns.paged())
-            p.columns.resize(std::max(count, p.history.rows()), 0);
-        schedule_population(p, p.refresh_work_rows ? count : p.view.capacity, p.view.capacity);
+        if (p.execution.columns.paged())
+            p.execution.columns.resize(std::max(count, p.history.rows()), 0);
+        p.execution.schedule(p.execution.refresh_work_rows ? count : p.view.runtime.capacity, p.view.runtime.capacity);
     }
     Checkpoint_Columns stream(archive);
     checkpoint_columns(archive, stream, p, count);
-    p.history.checkpoint(archive, stream, p.mechanics_epoch, p.columns.row_limit(),
-                         {p.pairs.data(), p.radii, p.sorted_positions}, p.mechanics_index, download_bytes, upload_bytes);
-    const auto fluid = p.field.liquid.capture();
+    p.history.checkpoint(archive, stream, p.clocks.mechanics_epoch, p.execution.columns.row_limit(),
+                         {p.spatial.pairs.data(), p.spatial.radii, p.keys.sorted_positions}, p.keys.mechanics_index, download_bytes, upload_bytes);
+    const auto fluid = p.execution.field.liquid.capture();
     if (fluid.volume_ml)
     {
         archive.expect<std::uint32_t>(0x4c495101, "well fluid format");
@@ -330,10 +276,10 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
         double amount = fluid.volume_ml;
         archive.value(cursor);
         archive.value(amount);
-        if (archive.loading()) p.field.liquid.restore(cursor, amount);
-        p.field.column.checkpoint(stream, archive);
-        p.field.chemistry.checkpoint(stream, archive);
-        if (p.field.column.layered() && p.view.plate.enabled())
+        if (archive.loading()) p.execution.field.liquid.restore(cursor, amount);
+        p.execution.field.column.checkpoint(stream, archive);
+        p.execution.field.chemistry.checkpoint(stream, archive);
+        if (p.execution.field.column.layered() && p.view.plate.enabled())
         {
             auto sample = static_cast<std::uint8_t>(p.sample_clearance);
             archive.value(sample);
@@ -343,14 +289,14 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     }
     if (archive.loading())
     {
-        upload_bytes(p.control.data(), &control, sizeof(control));
+        p.execution.control.publish(control);
         if (p.view.attacks && count)
         {
             p.view.attacks.clear_index(count, fill_bytes);
             rebuild_attack_index(static_cast<std::size_t>(resident_blocks(count)) * resident_block,
-                p.view.attacks, count, p.control.data(), p.view.distributed);
+                p.view.attacks, count, p.view.runtime.control, p.view.runtime.distributed);
         }
-        p.diffusion_index_dirty = true;
+        p.keys.reset();
         p.projected_count = 0;
     }
 }

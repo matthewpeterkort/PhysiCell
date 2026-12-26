@@ -53,19 +53,19 @@ struct contact_writer
 template<class Capture>
 void with_contact_writer(gpu_resident_cells& p, Capture capture)
 {
-    if (p.implicit_mechanics_bins)
+    if (p.spatial.implicit_mechanics_bins)
         with_spatial_cells(p, [&](const auto* cells) {
-            auto pairs = resident_fine_pairs(p, p.sorted_positions, cells);
+            auto pairs = resident_fine_pairs(p, p.keys.sorted_positions, cells);
             pairs.rule_rates = {};
             pairs.affinity_overrides = nullptr;
             capture(contact_writer{pairs});
         });
     else
     {
-        const resident_pair_view pairs{p.motion.mechanics_grid, p.pairs.data(), nullptr, p.centers.data(),
-            p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots,
-            p.neighbor_offsets.data(), p.neighbors.data(), p.adhesion.table(), nullptr, p.types_count,
-            nullptr, nullptr, p.history.extent(), p.view.types, p.adhesion.pairs()};
+        const resident_pair_view pairs{p.execution.motion.mechanics_grid, p.spatial.pairs.data(), nullptr, p.spatial.centers.data(),
+            p.spatial.voxel_reach.data(), p.keys.mechanics_index.ranges, p.keys.mechanics_index.sorted_slots,
+            p.spatial.neighbor_offsets.data(), p.spatial.neighbors.data(), p.adhesion.table(), nullptr, p.view.cycle.types_count,
+            nullptr, nullptr, p.history.extent(), p.view.cycle.types, p.adhesion.pairs()};
         capture(contact_writer{pairs});
     }
 }

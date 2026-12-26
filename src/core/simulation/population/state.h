@@ -3,12 +3,17 @@
 #include "simulation/cell/metabolism/parameters.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/intracellular/storage/chemistry.h"
+#include "simulation/intracellular/storage/replication_forks.h"
 #include "simulation/intracellular/storage/workspace.h"
-#include "gpu/voxel_sort_workspace.h"
+#include "simulation/population/storage/execution.h"
+#include "simulation/population/storage/spatial.h"
 
 #include "simulation/population/storage/lineage.h"
 #include "simulation/mechanics/population/relationships.h"
 #include "simulation/mechanics/population/contacts/history.h"
+#include "simulation/population/phenotype/metabolism/atp.h"
+#include "simulation/population/phenotype/metabolism/biosynthesis.h"
+#include "simulation/population/phenotype/metabolism/buffer.h"
 #include "simulation/population/storage/carbon_entry.h"
 #include "simulation/intracellular/storage/chromatin.h"
 #include "simulation/population/storage/transport_workspace.h"
@@ -30,6 +35,7 @@
 #include "simulation/mechanics/voronoi/workspace.h"
 #include "simulation/population/storage/volume.h"
 #include "simulation/population/storage/kinematics.h"
+#include "simulation/population/storage/cycle.h"
 
 #include <algorithm>
 #include <array>
@@ -47,48 +53,18 @@ static constexpr unsigned int division_event = 1u;
 static constexpr unsigned int removal_event = 2u;
 static constexpr unsigned int stop_attack_event = 4u;
 
-struct resident_cell_state : resident_cell_attributes
-{
-    volume_state volume;
-    kinematics_state kinematics;
-    real elapsed;
-};
-
-struct resident_seed
-{
-    resident_profile_ids profiles;
-    resident_cell_state state;
-    volume_seed volume;
-    kinematics_seed kinematics;
-    real death_rates[resident_death_models];
-    adhesion_parameters adhesion;
-    damage_seed cell_damage;
-};
-
-static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
-static_assert(sizeof(resident_cell_attributes) == 16);
-static_assert(sizeof(resident_volume_profile) == 4 * sizeof(real));
-static_assert(sizeof(resident_phenotype_profile) == 4 * sizeof(real));
-static_assert(sizeof(spatial_xyz) == 3 * sizeof(coordinate));
-static_assert(std::is_trivially_copyable_v<resident_cell_state>);
-static_assert(sizeof(volume_state) == 2 * sizeof(real));
-static_assert(sizeof(kinematics_state) == 3 * sizeof(real));
-static_assert(sizeof(resident_cell_state) == (sizeof(real) == 4 ? 40 : 64));
-
 struct resident_view
 {
-    resident_cell_state* cells;
+    resident_cell_rows cells;
     resident_volume volume;
     resident_kinematics kinematics;
     gpu_cell_location* locations;
-    cell_slot* heads;
-    cell_slot* tails;
-    mechanics_membership_link* members;
-    resident_control* control;
+    resident_spatial_membership spatial;
+    resident_runtime runtime;
     resident_spring_graph springs;
     resident_attack_graph attacks;
     resident_custom_data custom_data;
-    const resident_type* types;
+    resident_cycle cycle;
     resident_substrates substrates;
     resident_secretion_rates secretion;
     resident_adhesion adhesion;
@@ -109,21 +85,10 @@ struct resident_view
     resident_footprints footprints{};
     resident_lineage lineage;
     resident_interaction_rates interaction_rates;
-    unsigned int types_count;
-    const real* transformations;
-    const real* asymmetric_probabilities;
     resident_rule_program_view rule_program;
     resident_rule_state rule_state;
-    const resident_phase* phases;
-    const gpu_cycle_link* links;
-    const resident_phenotype_profile* phenotype_profiles;
-    const resident_profile_ids* phase_profiles;
-    resident_profile_ids* slot_profiles;
     resident_cell_damage cell_damage;
-    cell_slot capacity;
-    unsigned int seed;
     resident_rates rates{};
-    bool distributed;
 
     KOKKOS_FUNCTION axial_extent axial(cell_slot slot) const
     {
@@ -150,7 +115,7 @@ struct resident_view
 
     KOKKOS_FUNCTION unsigned int attachment_limit(cell_slot slot) const
     {
-        const auto base = this->attachment_limits.base(slot, types[cells[slot].type].attachment_limit);
+        const auto base = this->attachment_limits.base(slot, cycle.types[cells[slot].type].attachment_limit);
         const auto& cache = rule_program.rates;
         return cache.offsets ? cache.resolve(cells[slot].type, {resident_behavior::max_attachments, 0},
                                              rule_state.rates_at(slot), base) : base;
@@ -168,7 +133,7 @@ static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_vi
 {
     const auto& cell = view.cells[slot];
     return {view.mechanical_radius(slot), cell.type,
-            cell.movable && !cell.outside, view.types[cell.type].wall};
+            cell.movable && !cell.outside, view.cycle.types[cell.type].wall};
 }
 
 static_assert(sizeof(resident_pair_cell) == (sizeof(real) == 4 ? 8 : 16));
@@ -176,60 +141,28 @@ using resident_pair_view = pair_geometry<resident_pair_cell>;
 
 static_assert(sizeof(resident_direction) == 3 * sizeof(real));
 
-enum class bin_layout { offsets, occupied, sorted_keys };
-
-struct resident_bin_index
-{
-    bin_layout layout = bin_layout::offsets;
-    int key_bits = 0;
-    device_buffer<cell_slot> offsets;
-    device_buffer<unsigned int> masks, prefixes;
-    const cell_slot* ranges = nullptr;
-    std::array<cell_slot*, 2> slots{};
-    const cell_slot* sorted_slots = nullptr;
-    bool staged = false;
-
-    occupied_bins occupied() const { return {masks.data(), prefixes.data()}; }
-};
-
-struct partition_workspace
-{
-    std::vector<cell_slot> boundaries;
-
-    // A partitioned sort needs two scatters, a scan, and a host read of
-    // the partition boundaries before the local sorts.
-    cell_slot minimum_rows = 0;
-    bool active(cell_slot rows) const { return minimum_rows && rows >= minimum_rows; }
-};
-
 struct gpu_resident_cells
 {
     explicit gpu_resident_cells(gpu_field& source);
     ~gpu_resident_cells();
 
-    gpu_field& field;
+    population_execution execution;
+    population_clocks clocks;
+    spatial_storage spatial;
+    spatial_workspace_storage keys;
     resident_view view{};
-    gpu_motion_step motion{};
-    gpu_gradient_spacing spacing{};
-    real voxel_volume = 0.0;
     bool diffusion_emits_events{};
-    std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
-    column_storage columns;
     volume_storage volume;
     kinematics_storage kinematics;
-    device_buffer<resident_control> control;
-    device_buffer<resident_type> types;
+    cycle_storage cycle;
     environment_storage environment;
-    device_buffer<resident_phenotype_profile> phenotype_profiles;
-    device_buffer<resident_profile_ids> profiles;
-    device_buffer<resident_seed> insertion_seeds;
     substrates_storage<> substrates;
     secretion_storage<> secretion;
     metabolism_storage<> metabolism;
     intracellular_storage<> intracellular;
     reaction_tables_storage<> reaction_tables;
-    std::vector<chemical_profile> fork_profiles;
+    replication_forks_storage replication_forks;
     lesions_storage<> lesions;
     pools_storage pools;
     fluxes_storage fluxes;
@@ -250,70 +183,20 @@ struct gpu_resident_cells
     adhesion_storage adhesion;
     interaction_rates_storage interaction_rates;
     arbitration_storage arbitration;
-    device_buffer<real> voxel_reach, transformations, asymmetric_probabilities;
-    device_buffer<float> block_reach;
     rule_program_storage<> rule_program;
     rule_state_storage<> rule_state;
-    device_buffer<resident_phase> phases;
-    device_buffer<gpu_cycle_link> links;
-    device_buffer<gpu_pair_voxel_center> centers;
-    device_buffer<resident_pair_cell> pairs;
-    single_type_radius* radii = nullptr;
-    device_buffer<unsigned char> spatial_scratch;
-    spatial_xyz* sorted_positions = nullptr;
     sheet_workspace sheet;
     history_storage<> history;
-    device_buffer<unsigned int> neighbor_offsets, neighbors;
-    device_buffer<cell_slot> heads, tails, moved_count;
-    device_buffer<mechanics_membership_link> members;
-    std::array<device_buffer<cell_slot>, 2> key_storage;
-    gpu::voxel_sort_workspace voxel_sort;
-    cell_slot* moved_slots = nullptr;
-    cell_slot* bin_keys = nullptr;
-    std::array<device_buffer<cell_slot>, 2> bin_rows, snapshot_bin_rows;
-    resident_bin_index mechanics_index, diffusion_index;
-    partition_workspace partitions;
-    bool diffusion_index_dirty = true;
     bool sample_clearance = false;
-    unsigned int mechanics_voxels = 0, types_count = 0;
     bool generic_spring_forces = false;
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;
-    // The allocation stride never changes. Only a dense prefix is scheduled.
-    cell_slot work_rows = 0;
-    device_scope cell_scope = device_scope::all;
     cell_slot projected_count = 0;
-    bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool report_shared_counters = false;
-    bool implicit_mechanics_bins = false;
     springs_storage springs;
     attacks_storage attacks;
     custom_data_storage<> custom_data;
 };
 
-static constexpr unsigned int resident_block = resident_threads_per_block;
-
-static unsigned int resident_blocks(std::size_t work)
-{
-    const auto blocks = work / resident_block + (work % resident_block != 0);
-    if (blocks > std::numeric_limits<int>::max())
-        throw std::length_error("Population exceeds the CUDA grid x dimension");
-    return static_cast<unsigned int>(blocks);
-}
-
-static void schedule_population(gpu_resident_cells& p, cell_slot count, cell_slot capacity)
-{
-    const auto blocks = static_cast<std::size_t>(resident_blocks(std::max(cell_slot{1}, count)));
-    const auto rows = std::min<std::size_t>(capacity, blocks * resident_block);
-    if (count > rows || rows > p.columns.row_limit())
-        throw std::logic_error("Scheduled population exceeds backed cell rows");
-    p.work_rows = static_cast<cell_slot>(rows);
-    // Compaction fills the lowest rows. Once a small active prefix fits
-    // on the first device, a peer launch would read those rows remotely.
-    const auto& group = p.field.devices;
-    const bool local = group.multiple() && rows <= capacity / group.size() &&
-                       rows < minimum_rows_per_device;
-    p.cell_scope = local ? device_scope::primary : device_scope::all;
-}
 } // namespace BioFVM

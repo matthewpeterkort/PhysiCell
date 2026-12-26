@@ -86,170 +86,22 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static std::size_t write_cell_snapshot_column(std::span<real> output, int death_count,
+static std::size_t write_cell_snapshot_column(std::span<real> output,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
-    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
-    const Snapshot_Schema& frame, std::span<const Snapshot_Label> labels)
+    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype,
+    const Snapshot_Schema& frame)
 {
 	const auto& row = snapshot.cell(slot);
 	const auto& definition = definitions.ordered[row.type];
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const Snapshot_Observations observations{frame};
-	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype, bool(initial_phenotype), types};
-	const auto dead = row.death >= 0;
-	const auto death_index = dead ? row.death : phenotype.death.current_death_model_index;
-	auto& model = dead ? phenotype.death.model(death_index) : phenotype.cycle.model();
-	auto& cycle = dead ? model.data : phenotype.cycle.data;
-	const auto phase = row.phase - (dead ? types[row.type].deaths[death_index].first_phase :
-	    types[row.type].live_phase);
-	const auto elapsed = row.elapsed;
+	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype, bool(initial_phenotype),
+                               types, definition->type, !snapshot.profile_indices.empty()};
 	std::size_t index = 0;
-	const Row_Buffer value{output, labels, index};
-	const auto rule_rate = [&](resident_behavior behavior, unsigned int target, double rate) {
-		return context.resolve(behavior, target, rate);
-	};
-
+	const Row_Buffer value{output, index};
 	const Row_Sink emit{context, value};
-	if (snapshot.profile_indices.empty())
-	{
-		value(snapshot_id_matrix_value(snapshot.id(slot)));
-		observations.visit<observation_group::position>(emit);
-	}
-	else
-	{
-		// Identity and position are dense columns and never part of a profile.
-		index += 4;
-	}
-	observations.visit<observation_group::total>(emit);
-	value(definition->type);
-	value(model.code);
-	value(model.phases[phase].code);
-	value(elapsed);
-	observations.visit<observation_group::components>(emit);
-	observations.visit<observation_group::orientation>(emit);
-	observations.visit<observation_group::motion>(emit);
-	observations.visit<observation_group::nuclei>(emit);
-	observations.visit<observation_group::contact>(emit);
-
-	// Cycle, death, and volume
-	const auto cycle_rate = model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase);
-	value(!dead ? rule_rate(resident_behavior::cycle_entry, phase, cycle_rate) : cycle_rate);
-	if (legacy_phase_timer)
-		value(elapsed);
-	value(dead);
-	value(death_index);
-	value.legacy_array(row.death_rates, death_count);
-	observations.visit<observation_group::geometry>(emit);
-	// Mechanics
-	observations.visit<observation_group::mechanics>(emit);
-
-	// Motility, secretion, and molecular state
-	observations.visit<observation_group::motility>(emit);
-	observations.visit<observation_group::exchange>(emit);
-	observations.visit<observation_group::interactions>(emit);
-	observations.visit<observation_group::metabolism>(emit);
-	observations.visit<observation_group::concentrations>(emit);
-	const auto pool_width = snapshot.pools.names.size();
-	observations.visit<observation_group::chemicals>(emit);
-	observations.visit<observation_group::expression>(emit);
-	observations.visit<observation_group::genome>(emit);
-	if (snapshot.tracks_forks)
-	{
-		const auto& sites = snapshot.forks[slot];
-		const auto& profile = snapshot.fork_profiles[snapshot.cell(slot).type];
-		const auto& p = profile.forks;
-		value(sites.phosphorylated);
-		value(sites.fired);
-		value(sites.active);
-		value(sites.stalled);
-		value(sites.restarted);
-		value(sites.collapsed);
-		value(sites.completed);
-		const auto target = snapshot.mitosis.enabled ?
-			snapshot.mitosis.values[slot].target(profile.mitosis, profile.replication.target) : profile.replication.target;
-		value(p.enabled() ? (target - snapshot.replication[slot].progress) / p.fmol_per_bp : 0);
-		value(sites.unresolved_bp);
-		value(sites.inherited_bp);
-		value(sites.repaired_bp);
-		value(sites.inherited_loci(p));
-		value(sites.firing_time);
-		value(sites.synthesis_time);
-	}
-	if (snapshot.tracks_labels)
-	{
-		const auto& detail = snapshot.labels[slot];
-		value(detail.labeled);
-		value(detail.first_stops);
-		value(detail.first_resumed);
-		value(detail.repeat_stops);
-		value(detail.lost);
-		value(detail.closed);
-		value(detail.new_origins);
-	}
-	if (snapshot.tracks_response)
-	{
-		const auto& detail = snapshot.response[slot];
-		value(detail.engaged);
-		value(detail.recruited);
-		value(detail.bypasses);
-		value(detail.aborts);
-		value(detail.bypass_bp);
-		value(detail.reprimed);
-		value(detail.gaps);
-		value(detail.inherited);
-		value(detail.filled);
-		value(detail.resynthesized);
-		value(detail.resected);
-		value(detail.reversed);
-		value(detail.protected_count);
-		value(detail.restored);
-		value(detail.degraded);
-		value(detail.accessible);
-		value(detail.nascent);
-		value(detail.nascent_analog);
-		value(detail.released_analog);
-		value(detail.ordinary_bp);
-		value(detail.cleared);
-		value(detail.cleaved);
-		value(detail.pending);
-		value(detail.masked);
-		value(detail.terminal_repairs);
-		value(detail.progress_low);
-		const auto& p = snapshot.fork_profiles[row.type].forks;
-		for (unsigned i = 0; i < p.auxiliary_count; ++i)
-		{
-			value(p.auxiliary[i] == no_chemical_index ? -1.0 : double(p.auxiliary[i]));
-			value(detail.residual[i]);
-		}
-	}
-	if (snapshot.tracks_handoff)
-	{
-		value(snapshot.handoff[slot].waiting);
-		value(snapshot.handoff[slot].returned);
-	}
-	if (snapshot.tracks_dormant_origins)
-		value(snapshot.dormant_origins[slot]);
-	if (snapshot.tracks_fork_recovery)
-	{
-		const auto& recovery = snapshot.fork_recovery[slot];
-		value(recovery.shortage);
-		value(recovery.analog_blocked);
-		const auto& p = snapshot.fork_profiles[row.type].forks.recovery;
-		value(recovery.residual.nucleotide);
-		value(recovery.residual.product);
-		value(recovery.residual.incorporated);
-		value(recovery.residual.analog);
-		value(p.free_column == no_chemical_index ? -1.0 : p.free_column + (p.membrane_free ? pool_width : 0));
-		value(p.product_column == no_chemical_index ? -1.0 : double(p.product_column));
-	}
-	observations.visit<observation_group::lifetime>(emit);
-	observations.visit<observation_group::protein>(emit);
-	observations.visit<observation_group::energy>(emit);
-	observations.visit<observation_group::adaptation>(emit);
-	observations.visit<observation_group::plate>(emit);
-	observations.visit<observation_group::sheet>(emit);
-	observations.visit<observation_group::custom>(emit);
+	observations.visit(emit);
 	return index;
 }
 
@@ -274,10 +126,10 @@ void add_column(std::vector<Column_Run>& runs, std::size_t column)
 
 std::size_t write_cell_snapshot(const std::string& cell_path, const std::string& shared_path,
     std::size_t width, std::span<const std::size_t> shared_columns,
-    int type_count, int death_count, const resident_snapshot& snapshot,
+    int type_count, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, const Cell_Definitions& definitions,
-    const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
-    const Snapshot_Schema& frame, std::span<const Snapshot_Label> labels)
+    const Initial_Snapshot_Phenotype& initial_phenotype,
+    const Snapshot_Schema& frame)
 {
     const auto count = snapshot.size();
     const auto shared_width = shared_columns.size();
@@ -308,8 +160,8 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         values.reserve(batch_rows * shared_width);
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
-            const auto written = write_cell_snapshot_column(batch, death_count,
-                record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
+            const auto written = write_cell_snapshot_column(batch,
+                record, snapshot, types, definitions, initial_phenotype, frame);
             if (written != width)
                 throw std::runtime_error("Invalid cell profile width in " + shared_path);
             for (auto column : shared_columns)
@@ -363,8 +215,8 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             }
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
-                std::span<real>(values, width), death_count,
-                slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
+                std::span<real>(values, width),
+                slot, snapshot, types, definitions, initial_phenotype, frame);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);
             if (!shared_width)
