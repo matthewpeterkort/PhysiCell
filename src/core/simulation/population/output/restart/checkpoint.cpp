@@ -135,17 +135,15 @@ class Checkpoint_Columns
 
     void chemistry(const resident_chemistry& state, cell_slot rows)
     {
-        if (state.forks || state.persistent.apoptosis.enabled() || state.persistent.membrane_contacts.enabled())
+        if (state.persistent.replication_forks.enabled() || state.persistent.apoptosis.enabled() || state.persistent.membrane_contacts.enabled())
             archive.expect<std::uint32_t>(0x43484d31, "molecular lifetime format");
         state.persistent.protein_synthesis.check_format(archive);
         state.persistent.mitosis.check_format(archive);
-        if (state.labels) archive.expect<std::uint32_t>(0x4c424c31, "labels format");
-        if (state.response) archive.expect<std::uint32_t>(0x46525303, "response format");
-        if (state.handoff) archive.expect<std::uint32_t>(0x484f4601, "fork handoff format");
-        if (state.dormant_origins)
-            archive.expect<std::uint32_t>(0x444f5231, "dormant origin format");
-        if (state.fork_recovery)
-            archive.expect<std::uint32_t>(0x46524b32, "fork recovery format");
+        state.persistent.fork_labels.check_format(archive);
+        state.persistent.fork_response.check_format(archive);
+        state.persistent.fork_handoff.check_format(archive);
+        state.persistent.dormant_origins.check_format(archive);
+        state.persistent.fork_recovery.check_format(archive);
         state.persistent.lesions.check_format(archive);
         state.persistent.chromatin.check_format(archive);
         state.persistent.production_variation.check_format(archive);

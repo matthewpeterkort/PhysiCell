@@ -23,7 +23,7 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
     const auto& state = chemistry.persistent;
     const auto& repair = profile.forks.recovery;
     if (repair.excised_analog != no_chemical_index)
-        chemistry.fork_recovery[slot].residual.refresh(
+        chemistry.persistent.fork_recovery.at(slot).residual.refresh(
             chemistry.pool(slot, profile.species_first + profile.replication.nucleotide, membrane),
             chemistry.internal(slot, repair.product_column));
     for (unsigned int s = 0; s < profile.species_count; ++s)
@@ -45,8 +45,8 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
     inputs.stress = state.replication.enabled() ? state.replication.at(slot).stress : 0;
     if (profile.forks.enabled())
     {
-        inputs.stalled = chemistry.forks[slot].stalled;
-        inputs.inherited = chemistry.forks[slot].inherited_loci(profile.forks);
+        inputs.stalled = chemistry.persistent.replication_forks.at(slot).stalled;
+        inputs.inherited = chemistry.persistent.replication_forks.at(slot).inherited_loci(profile.forks);
     }
     if (profile.mitosis.enabled() &&
         !advance_spindle(state.mitosis.at(slot), profile.mitosis, inputs, state.reaction_tables.regulators, clock, dt))

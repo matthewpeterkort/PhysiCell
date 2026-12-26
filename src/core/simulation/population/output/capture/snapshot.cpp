@@ -509,31 +509,13 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     chemistry.persistent.apoptosis.capture(snapshot.apoptosis, count, download_bytes);
     chemistry.persistent.membrane_contacts.capture(snapshot.membrane_contacts, count, download_bytes);
     chemistry.persistent.protein_synthesis.capture(snapshot.protein_synthesis, count, download_bytes);
-    snapshot.tracks_forks = chemistry.forks != nullptr;
-    snapshot.tracks_labels = chemistry.labels != nullptr;
-    snapshot.labels.resize(snapshot.tracks_labels ? count : 0);
-    if (!snapshot.labels.empty())
-        download_bytes(snapshot.labels.data(), chemistry.labels, count * sizeof(fork_label));
-    snapshot.tracks_response = chemistry.response != nullptr;
-    snapshot.response.resize(snapshot.tracks_response ? count : 0);
-    if (!snapshot.response.empty())
-        download_bytes(snapshot.response.data(), chemistry.response, count * sizeof(fork_response_state));
-    snapshot.tracks_handoff = chemistry.handoff != nullptr;
-    snapshot.handoff.resize(snapshot.tracks_handoff ? count : 0);
-    if (!snapshot.handoff.empty())
-        download_bytes(snapshot.handoff.data(), chemistry.handoff, count * sizeof(fork_handoff_state));
-    snapshot.tracks_dormant_origins = chemistry.dormant_origins != nullptr;
-    snapshot.dormant_origins.resize(snapshot.tracks_dormant_origins ? count : 0);
-    if (!snapshot.dormant_origins.empty())
-        download_bytes(snapshot.dormant_origins.data(), chemistry.dormant_origins, count * sizeof(real));
-    snapshot.tracks_fork_recovery = chemistry.fork_recovery != nullptr;
-    snapshot.fork_recovery.resize(snapshot.tracks_fork_recovery ? count : 0);
-    if (!snapshot.fork_recovery.empty())
-        download_bytes(snapshot.fork_recovery.data(), chemistry.fork_recovery, count * sizeof(fork_recovery_state));
-    snapshot.fork_profiles = p.fork_profiles;
-    snapshot.forks.resize(snapshot.tracks_forks ? count : 0);
-    if (!snapshot.forks.empty())
-        download_bytes(snapshot.forks.data(), chemistry.forks, snapshot.forks.size() * sizeof(replication_forks));
+    snapshot.replication_forks.profiles = p.replication_forks.profiles;
+    chemistry.persistent.replication_forks.capture(snapshot.replication_forks, count, download_bytes);
+    chemistry.persistent.fork_labels.capture(snapshot.fork_labels, count, download_bytes);
+    chemistry.persistent.fork_response.capture(snapshot.fork_response, count, download_bytes);
+    chemistry.persistent.fork_handoff.capture(snapshot.fork_handoff, count, download_bytes);
+    chemistry.persistent.dormant_origins.capture(snapshot.dormant_origins, count, download_bytes);
+    chemistry.persistent.fork_recovery.capture(snapshot.fork_recovery, count, download_bytes);
     p.view.atp_rates.capture(snapshot.atp_rates, count, capture_atp{p.view.metabolism, p.view.cells});
     p.view.buffer.capture(snapshot.buffer, count, download_bytes);
     p.view.biosynthesis.capture(snapshot.biosynthesis, count, download_bytes);

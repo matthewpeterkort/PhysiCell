@@ -14,7 +14,6 @@
 #include "simulation/mechanics/plate/extrusion.h"
 #include "simulation/mechanics/plate/footprint.h"
 #include "simulation/field/host/well_fluid.h"
-#include "simulation/cell/replication/forks/progress.h"
 
 #include <memory>
 #include <span>
@@ -75,18 +74,12 @@ struct resident_snapshot
     resident_membrane_contacts_snapshot membrane_contacts;
     resident_chromatin_snapshot chromatin;
     resident_removal_ledger_snapshot removal_ledger;
-    std::vector<replication_forks> forks;
-    std::vector<fork_recovery_state> fork_recovery;
-    std::vector<chemical_profile> fork_profiles;
-    bool tracks_forks = false;
-    bool tracks_labels = false;
-    std::vector<fork_label> labels;
-    bool tracks_response = false;
-    std::vector<fork_response_state> response;
-    bool tracks_handoff = false;
-    std::vector<fork_handoff_state> handoff;
-    bool tracks_fork_recovery = false, tracks_dormant_origins = false;
-    std::vector<real> dormant_origins;
+    resident_replication_forks_snapshot replication_forks;
+    resident_fork_labels_snapshot fork_labels;
+    resident_fork_response_snapshot fork_response;
+    resident_fork_handoff_snapshot fork_handoff;
+    resident_dormant_origins_snapshot dormant_origins;
+    resident_fork_recovery_snapshot fork_recovery;
     resident_protein_synthesis_snapshot protein_synthesis;
     atp_snapshot atp_rates;
     buffer_snapshot buffer;
@@ -115,7 +108,7 @@ struct resident_snapshot
             lesions.names.empty() &&
             chromatin.names.empty() &&
             production_variation.targets.empty() &&
-            !dna_damage.enabled && !checkpoints.enabled && !tracks_forks && !apoptosis.enabled && !membrane_contacts.enabled &&
+            !dna_damage.enabled && !checkpoints.enabled && !replication_forks.enabled && !apoptosis.enabled && !membrane_contacts.enabled &&
             !protein_synthesis.tracks.growth && !protein_synthesis.tracks.maintenance;
     }
     std::size_t size() const

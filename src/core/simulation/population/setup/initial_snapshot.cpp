@@ -102,26 +102,19 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             snapshot.replication.values.resize(snapshot.size());
         snapshot.dna_damage.enabled = chemistry.tracks_damage;
         snapshot.checkpoints.enabled = chemistry.gates_entry;
-        snapshot.tracks_forks = chemistry.tracks_forks;
-        snapshot.tracks_labels = chemistry.tracks_labels;
-        if (snapshot.tracks_labels) snapshot.labels.resize(snapshot.size());
-        snapshot.tracks_response = chemistry.tracks_response;
-        if (snapshot.tracks_response) snapshot.response.resize(snapshot.size());
-        snapshot.tracks_handoff = chemistry.tracks_handoff;
-        if (snapshot.tracks_handoff) snapshot.handoff.resize(snapshot.size());
-        snapshot.tracks_dormant_origins = chemistry.tracks_dormant_origins;
-        if (snapshot.tracks_dormant_origins)
-            snapshot.dormant_origins.resize(snapshot.size());
-        snapshot.tracks_fork_recovery = chemistry.tracks_fork_recovery;
-        if (snapshot.tracks_fork_recovery)
-            snapshot.fork_recovery.resize(snapshot.size());
+        snapshot.replication_forks.resize(chemistry.tracks_forks, snapshot.size());
+        snapshot.fork_labels.resize(chemistry.tracks_labels, snapshot.size());
+        snapshot.fork_response.resize(chemistry.tracks_response, snapshot.size());
+        snapshot.fork_handoff.resize(chemistry.tracks_handoff, snapshot.size());
+        snapshot.dormant_origins.resize(chemistry.tracks_dormant_origins, snapshot.size());
+        snapshot.fork_recovery.resize(chemistry.tracks_fork_recovery, snapshot.size());
+        if (chemistry.tracks_forks || chemistry.tracks_mitosis)
+            snapshot.replication_forks.profiles = chemistry.profiles;
         snapshot.apoptosis.enabled = chemistry.tracks_apoptosis;
         snapshot.membrane_contacts.enabled = chemistry.tracks_contacts;
         snapshot.protein_synthesis.resize(protein_synthesis_requirements::resolve(chemistry.profiles), snapshot.size());
         if (snapshot.membrane_contacts.enabled)
             snapshot.membrane_contacts.values.resize(snapshot.size());
-        if (snapshot.tracks_forks) snapshot.forks.resize(snapshot.size());
-        if (snapshot.tracks_forks || snapshot.mitosis.enabled) snapshot.fork_profiles = chemistry.profiles;
         if (snapshot.apoptosis.enabled)
             snapshot.apoptosis.values.resize(snapshot.size());
         if (snapshot.dna_damage.enabled)
@@ -151,8 +144,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                 snapshot.replication.values[row] = replication_state::seed(profile.replication, cell.phase);
             if (snapshot.dna_damage.enabled)
                 snapshot.dna_damage.values[row] = {profile.damage.initial};
-            if (snapshot.tracks_forks)
-                snapshot.forks[row] = replication_forks::seed(profile.forks, profile.replication.phase == cell.phase);
+            if (snapshot.replication_forks.enabled)
+                snapshot.replication_forks.values[row] = replication_forks::seed(profile.forks, profile.replication.phase == cell.phase);
             chemical_seed seed{profile, chemistry.species.data(),
                 width ? snapshot.pools.values.data() + row * width : nullptr,
                 membrane_width ? snapshot.intracellular.amounts.data() + row * membrane_width : nullptr,

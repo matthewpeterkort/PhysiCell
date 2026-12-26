@@ -3,6 +3,7 @@
 #include "simulation/cell/metabolism/parameters.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/intracellular/storage/chemistry.h"
+#include "simulation/intracellular/storage/replication_forks.h"
 #include "simulation/intracellular/storage/workspace.h"
 #include "gpu/voxel_sort_workspace.h"
 
@@ -277,7 +278,7 @@ struct gpu_resident_cells
     metabolism_storage<> metabolism;
     intracellular_storage<> intracellular;
     reaction_tables_storage<> reaction_tables;
-    std::vector<chemical_profile> fork_profiles;
+    replication_forks_storage replication_forks;
     lesions_storage<> lesions;
     pools_storage pools;
     fluxes_storage fluxes;

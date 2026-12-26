@@ -13,6 +13,8 @@
 #include "simulation/intracellular/state/removals.h"
 #include "simulation/intracellular/state/chromatin.h"
 #include "simulation/intracellular/state/protein_synthesis.h"
+#include "simulation/intracellular/state/replication_forks.h"
+#include "simulation/intracellular/state/fork_recovery.h"
 
 #include <concepts>
 #include <type_traits>
@@ -53,6 +55,8 @@ concept ChangesType = requires(const T& state, cell_slot slot, const chemical_pr
 template<class T>
 concept RetainsGenome = requires(const T& state, cell_slot slot) {
     { state.retain_genome(slot) } -> std::same_as<void>;
+} || requires(const T& state, cell_slot slot, const typename T::retention_input& input) {
+    { state.retain_genome(slot, input) } -> std::same_as<void>;
 };
 
 template<class T>
@@ -112,6 +116,12 @@ struct chemistry_state
     resident_lesions lesions;
     resident_production_variation production_variation;
     resident_replication replication;
+    resident_replication_forks replication_forks;
+    resident_fork_labels fork_labels;
+    resident_fork_response fork_response;
+    resident_fork_handoff fork_handoff;
+    resident_dormant_origins dormant_origins;
+    resident_fork_recovery fork_recovery;
     resident_mitosis mitosis;
     resident_dna_damage dna_damage;
     resident_checkpoints checkpoints;
@@ -127,6 +137,12 @@ using chemistry_owners = state_members<chemistry_state, &chemistry_state::chroma
                                       &chemistry_state::lesions,
                                       &chemistry_state::production_variation,
                                       &chemistry_state::replication,
+                                      &chemistry_state::replication_forks,
+                                      &chemistry_state::fork_labels,
+                                      &chemistry_state::fork_response,
+                                      &chemistry_state::fork_handoff,
+                                      &chemistry_state::dormant_origins,
+                                      &chemistry_state::fork_recovery,
                                       &chemistry_state::mitosis,
                                       &chemistry_state::dna_damage,
                                       &chemistry_state::checkpoints,

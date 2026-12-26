@@ -234,9 +234,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     p.diffusion_emits_events = needs.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
     if (!chemistry.profiles.empty())
     {
-        if (chemistry.tracks_forks || chemistry.tracks_mitosis)
-            p.fork_profiles = chemistry.profiles;
-        view.chemistry = {chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr};
+        static_assert(PersistentBinding<replication_forks_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.replication_forks = replication_forks_binding::bind(
+            chemistry, p.replication_forks, columns, slots);
         static_assert(ParameterBinding<reaction_tables_binding<>>);
         view.chemistry.persistent.reaction_tables = reaction_tables_binding<>::bind(chemistry, p.reaction_tables);
         static_assert(PersistentBinding<pools_binding, column_storage, cell_slot>);
@@ -272,16 +272,21 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         static_assert(PersistentBinding<chromatin_binding<>, column_storage, cell_slot>);
         view.chemistry.persistent.chromatin =
             chromatin_binding<>::bind(chemistry.chromatin, p.chromatin, columns, slots);
-        if (chemistry.tracks_labels)
-            view.chemistry.labels = columns.allocate<fork_label>(slots);
-        if (chemistry.tracks_response)
-            view.chemistry.response = columns.allocate<fork_response_state>(slots);
-        if (chemistry.tracks_handoff)
-            view.chemistry.handoff = columns.allocate<fork_handoff_state>(slots);
-        if (chemistry.tracks_dormant_origins)
-            view.chemistry.dormant_origins = columns.allocate<real>(slots);
-        if (chemistry.tracks_fork_recovery)
-            view.chemistry.fork_recovery = columns.allocate<fork_recovery_state>(slots);
+        static_assert(ColumnBinding<fork_labels_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_labels = fork_labels_binding::bind(
+            chemistry.tracks_labels, columns, slots);
+        static_assert(ColumnBinding<fork_response_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_response = fork_response_binding::bind(
+            chemistry.tracks_response, columns, slots);
+        static_assert(ColumnBinding<fork_handoff_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_handoff = fork_handoff_binding::bind(
+            chemistry.tracks_handoff, columns, slots);
+        static_assert(ColumnBinding<dormant_origins_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.dormant_origins = dormant_origins_binding::bind(
+            chemistry.tracks_dormant_origins, columns, slots);
+        static_assert(ColumnBinding<fork_recovery_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_recovery = fork_recovery_binding::bind(
+            chemistry.tracks_fork_recovery, columns, slots);
         static_assert(ColumnBinding<protein_synthesis_binding, column_storage, cell_slot>);
         view.chemistry.persistent.protein_synthesis = protein_synthesis_binding::bind(
             protein_synthesis_requirements::resolve(chemistry.profiles), columns, slots);

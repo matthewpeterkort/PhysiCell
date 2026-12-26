@@ -3,10 +3,11 @@
 #include "io/snapshot/observations/chemistry.h"
 #include "io/snapshot/observations/exchange.h"
 #include "io/snapshot/observations/vectors.h"
+#include "io/snapshot/observations/forks.h"
 
 namespace PhysiCell
 {
-enum class observation_group { orientation, exchange, metabolism, concentrations, chemicals, expression, genome, lifetime, protein, energy, adaptation, custom, count };
+enum class observation_group { orientation, exchange, metabolism, concentrations, chemicals, expression, genome, forks, lifetime, protein, energy, adaptation, custom, count };
 
 template<observation_group Group, class Family> struct registration
 {
@@ -44,6 +45,7 @@ using Snapshot_Observations = observation_plan<
     registration<observation_group::expression, chromatin_observations>,
     registration<observation_group::genome, production_observations>,
     registration<observation_group::genome, genome_observations>,
+    registration<observation_group::forks, fork_observations>,
     registration<observation_group::lifetime, lifetime_observations>,
     registration<observation_group::protein, protein_observations>,
     registration<observation_group::energy, energy_observations>,

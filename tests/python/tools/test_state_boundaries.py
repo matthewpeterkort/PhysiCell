@@ -362,6 +362,9 @@ def test_ingestion_is_delegated_once_inside_absorption(tmp_path):
 
 
 @pytest.mark.parametrize(("function", "operation"), [
+    ("divide", "replication_forks.renew(from, to, forks, seed, birth)"),
+    ("divide", "replication_forks.unload(from, forks, pools)"),
+    ("divide", "replication_forks.reverse_partition(forks, seed, birth)"),
     ("checkpoint", "replication.checkpoint_error(stream, count)"),
     ("enter_phase", "mitosis.enter(slot, entry)"),
     ("record_removal", "removal_ledger.inventory(slot, type)"),
