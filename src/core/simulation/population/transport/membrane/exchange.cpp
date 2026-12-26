@@ -35,19 +35,19 @@ template<bool sorted_keys>
 static void resident_metabolism(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                                 gpu_resident_cells& p, real dt, bool skip_uptake = false)
 {
-    auto& field = p.field;
+    auto& field = p.execution.field;
     const auto voxels = field.p.nv;
-    const auto* ranges = p.diffusion_index.ranges;
-    const auto* slots = p.diffusion_index.sorted_slots;
-    const auto* cells = p.view.cells;
-    const auto* control = p.view.control;
+    const auto* ranges = p.keys.diffusion_index.ranges;
+    const auto* slots = p.keys.diffusion_index.sorted_slots;
+    const auto* cells = p.view.cells.data();
+    const auto* control = p.view.runtime.control;
     const auto fluxes = p.view.metabolism;
     const auto hypoxia = p.view.hypoxia;
     const auto pools = p.view.intracellular;
     const auto internalized = p.view.internalized;
     const auto* all_kinetics = p.metabolism.demands();
-    const auto types_count = p.types_count;
-    const auto volume = field.liquid.voxel_volume(p.voxel_volume);
+    const auto types_count = p.view.cycle.types_count;
+    const auto volume = field.liquid.voxel_volume(p.execution.voxel_volume);
     const auto section = field.mesh.section();
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
     std::size_t product_offset = 0;
@@ -91,7 +91,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
             const auto paired = nutrient.paired_column;
             const auto substrate = nutrient.substrate;
             const auto hybrid = p.transport_workspace.groups(p.diagnostics.metabolism_counters());
-            const auto* types = p.view.types;
+            const auto* types = p.view.cycle.types;
             const auto* concentrations = field.concentrations.data();
             Kokkos::parallel_for("metabolic_membrane", RowRange(space, 0, work_items),
                 KOKKOS_LAMBDA(std::size_t flat) {
@@ -153,13 +153,13 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
 {
     if (!p.membrane_lysis_release)
         return;
-    auto& field = p.field;
+    auto& field = p.execution.field;
     const auto voxels = field.p.nv;
-    const auto* ranges = p.diffusion_index.ranges;
-    const auto* slots = p.diffusion_index.sorted_slots;
-    const auto* cells = p.view.cells;
-    const auto* control = p.view.control;
-    const auto* phases = p.view.phases;
+    const auto* ranges = p.keys.diffusion_index.ranges;
+    const auto* slots = p.keys.diffusion_index.sorted_slots;
+    const auto* cells = p.view.cells.data();
+    const auto* control = p.view.runtime.control;
+    const auto* phases = p.view.cycle.phases;
     const auto pools = p.view.intracellular;
     const auto chemistry = p.view.chemistry;
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
@@ -202,12 +202,12 @@ static void resident_carbon_entry(const ExecutionSpace& space, std::size_t work_
 {
     if (!p.view.carbon_entry.enabled())
         return;
-    auto& field = p.field;
+    auto& field = p.execution.field;
     const auto voxels = field.p.nv;
-    const auto* ranges = p.diffusion_index.ranges;
-    const auto* slots = p.diffusion_index.sorted_slots;
-    const auto* cells = p.view.cells;
-    const auto* control = p.view.control;
+    const auto* ranges = p.keys.diffusion_index.ranges;
+    const auto* slots = p.keys.diffusion_index.sorted_slots;
+    const auto* cells = p.view.cells.data();
+    const auto* control = p.view.runtime.control;
     const auto pools = p.view.intracellular;
     const auto carbon_entry = p.view.carbon_entry;
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
@@ -235,13 +235,13 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
 {
     if (!p.view.oxidation.enabled())
         return;
-    auto& field = p.field;
+    auto& field = p.execution.field;
     const auto voxels = field.p.nv;
     auto* concentrations = field.concentrations.data();
-    const auto* ranges = p.diffusion_index.ranges;
-    const auto* slots = p.diffusion_index.sorted_slots;
-    const auto* cells = p.view.cells;
-    const auto* control = p.view.control;
+    const auto* ranges = p.keys.diffusion_index.ranges;
+    const auto* slots = p.keys.diffusion_index.sorted_slots;
+    const auto* cells = p.view.cells.data();
+    const auto* control = p.view.runtime.control;
     const auto pools = p.view.intracellular;
     const auto oxidation = p.view.oxidation;
     const auto section = field.mesh.section();
@@ -288,9 +288,9 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
 template<bool sorted_keys>
 static void enqueue_metabolic_exchange(gpu_resident_cells& p, real dt)
 {
-    auto& field = p.field;
-    const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) : static_cast<std::size_t>(field.p.nv);
-    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
+    auto& field = p.execution.field;
+    const auto rows = sorted_keys ? static_cast<std::size_t>(p.execution.work_rows) : static_cast<std::size_t>(field.p.nv);
+    const auto scope = p.keys.partitions.active(p.execution.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows), [&](const ExecutionSpace& space, auto first, auto count) {
         const auto work = static_cast<std::size_t>(count) * resident_block;
         resident_metabolism<sorted_keys>(space, work, first, p, dt, p.support_footprint);
@@ -307,7 +307,7 @@ void exchange_metabolites(gpu_resident_cells& p, real dt)
         return;
     if (p.support_footprint)
         resident_support_exchange(p, dt);
-    if (p.diffusion_index.layout == bin_layout::sorted_keys)
+    if (p.keys.diffusion_index.layout == bin_layout::sorted_keys)
         enqueue_metabolic_exchange<true>(p, dt);
     else
         enqueue_metabolic_exchange<false>(p, dt);
@@ -317,14 +317,14 @@ void release_removed_cell_metabolites(gpu_resident_cells& p)
 {
     if (!p.membrane_lysis_release)
         return;
-    if (!p.diffusion_index.ranges || !p.diffusion_index.sorted_slots)
+    if (!p.keys.diffusion_index.ranges || !p.keys.diffusion_index.sorted_slots)
         return;
-    auto& field = p.field;
-    const auto rows = static_cast<std::size_t>(p.work_rows);
-    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
+    auto& field = p.execution.field;
+    const auto rows = static_cast<std::size_t>(p.execution.work_rows);
+    const auto scope = p.keys.partitions.active(p.execution.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows), [&](const ExecutionSpace& space, auto first, auto count) {
         const auto work = static_cast<std::size_t>(count) * resident_block;
-        if (p.diffusion_index.layout == bin_layout::sorted_keys)
+        if (p.keys.diffusion_index.layout == bin_layout::sorted_keys)
             resident_lysis_release<true>(space, work, first, p, true);
         else
             resident_lysis_release<false>(space, work, first, p, true);

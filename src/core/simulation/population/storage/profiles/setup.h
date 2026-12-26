@@ -73,11 +73,11 @@ struct resident_profile_tables
         // damage and repair coefficients. Lysis retains the previous ratio.
         // Include newly interned targets so every transition is defined.
         std::vector<resident_target_transitions> transitions;
-        if (p.view.slot_profiles)
+        if (p.view.cycle.slots.per_slot())
             for (unsigned int i = 0; i < phenotype.values.size(); ++i)
                 transitions.push_back(transition(i));
         p.view.volume.bind_profiles(p.volume.profiles.upload(volume.values), p.volume.transitions.upload(transitions));
-        p.view.phenotype_profiles = p.phenotype_profiles.upload(phenotype.values);
+        p.view.cycle.phenotype_profiles = p.cycle.phenotype_profiles.upload(phenotype.values);
     }
 
     resident_seed pack(const resident_cell& cell)
@@ -190,8 +190,8 @@ static void bind_profiles(gpu_resident_cells& p, const Population_Setup& model,
 {
     std::vector<resident_profile_ids> by_phase;
     if (resolve_phase_profiles(model, types, seeds, tables, by_phase))
-        p.view.phase_profiles = p.profiles.upload(by_phase);
+        p.view.cycle.phase_profiles = p.cycle.profiles.upload(by_phase);
     else
-        p.view.slot_profiles = p.columns.allocate<resident_profile_ids>(p.view.capacity);
+        p.view.cycle.slots.bind(p.execution.columns, p.view.runtime.capacity);
 }
 } // namespace BioFVM

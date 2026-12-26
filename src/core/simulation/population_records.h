@@ -5,6 +5,7 @@
 #include "simulation/limits.h"
 
 #include <algorithm>
+#include <type_traits>
 #include <vector>
 
 namespace BioFVM
@@ -71,8 +72,17 @@ struct scheduled_cell
     real total_volume{};
 };
 
+enum class packed_role { attributes, live, seed, capture };
+
+// These transfers intentionally retain data-bearing inheritance. Optional
+// parameter records still require the stricter standard-layout contract.
+template<class T, packed_role Role, std::size_t Bytes>
+concept PackedRow = std::is_trivially_copyable_v<T> && T::role == Role &&
+    sizeof(T) == Bytes && alignof(T) == alignof(gpu_cell_id);
+
 struct resident_cell_attributes
 {
+    static constexpr auto role = packed_role::attributes;
     gpu_cell_id id;
     unsigned int phase;
     resident_type_index type; // Dense index into the model, independent of the configured type ID.
@@ -108,11 +118,13 @@ struct kinematics_capture
 
 struct resident_cell : resident_cell_attributes
 {
+    static constexpr auto role = packed_role::capture;
     volume_capture volume;
     gpu_phenotype_input phenotype;
     kinematics_capture kinematics;
     real elapsed;
     real death_rates[resident_death_models];
+    unsigned int substrate_profile;
     adhesion_parameters adhesion;
 };
 
@@ -138,7 +150,8 @@ struct resident_attack_state
 };
 
 static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 328 : 536));
-static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 176 : 320));
+static_assert(PackedRow<resident_cell_attributes, packed_role::attributes, 16>);
+static_assert(PackedRow<resident_cell, packed_role::capture, sizeof(real) == 4 ? 184 : 328>);
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
 static_assert(sizeof(resident_substrate) == 4 * sizeof(real));

@@ -52,6 +52,7 @@ struct Snapshot_Schema
     Snapshot_Format format;
     const Flux_Projection& flux;
     unsigned int type_count{};
+    std::size_t death_count{};
     bool imported = snapshot.imports_share_type_defaults();
     bool projected = imported || !snapshot.profile_indices.empty();
     Custom_Layout layout{custom, snapshot};
@@ -82,6 +83,8 @@ struct Snapshot_Row
     const Phenotype* phenotype{};
     bool initial{};
     std::span<const BioFVM::resident_type> types{};
+    int definition_id{};
+    bool representative{};
 
     BioFVM::axial_extent axial = geometry();
 
@@ -110,7 +113,7 @@ template<class Add> struct Schema_Sink
     void operator()(Name name, const std::string_view units, std::size_t width, Sharing policy, Read) const
     {
         if (width > std::numeric_limits<int>::max()) throw std::length_error("Snapshot label too wide");
-        append(name(schema.fields), std::string(units), static_cast<int>(width), schema.shared(policy), true);
+        append(name(schema.fields), std::string(units), static_cast<int>(width), schema.shared(policy));
     }
 };
 

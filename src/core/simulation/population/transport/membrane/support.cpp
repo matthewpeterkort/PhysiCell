@@ -119,16 +119,16 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
 {
     if (!p.support_footprint || p.metabolism.layout().empty())
         return;
-    auto& field = p.field;
+    auto& field = p.execution.field;
     const auto voxels = field.p.nv;
-    const auto types_count = p.types_count;
-    auto grid = p.motion.diffusion_grid;
+    const auto types_count = p.view.cycle.types_count;
+    auto grid = p.execution.motion.diffusion_grid;
     if (field.column.layered() || field.mesh.active())
         grid.spacing[2] = real(field.liquid.capture().depth_um() / grid.extent[2]);
     const auto view = p.view;
     const auto raw_kinetics = p.metabolism.demands();
-    const auto work_rows = p.work_rows;
-    const auto voxel_volume = field.liquid.voxel_volume(p.voxel_volume);
+    const auto work_rows = p.execution.work_rows;
+    const auto voxel_volume = field.liquid.voxel_volume(p.execution.voxel_volume);
 
     for (unsigned int column = 0; column < p.metabolism.layout().size(); ++column)
     {
@@ -146,7 +146,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
         Kokkos::parallel_for("support_request", RowRange(ExecutionSpace{}, 0, work_rows),
             KOKKOS_LAMBDA(std::size_t row) {
                 const auto slot = static_cast<cell_slot>(row);
-                if (slot >= view.control->count)
+                if (slot >= view.runtime.control->count)
                     return;
                 const auto clear = [&]() {
                     view.metabolism.set(slot, column, 0);
@@ -234,7 +234,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
         Kokkos::parallel_for("support_finalize", RowRange(ExecutionSpace{}, 0, work_rows),
             KOKKOS_LAMBDA(std::size_t row) {
                 const auto slot = static_cast<cell_slot>(row);
-                if (slot >= view.control->count)
+                if (slot >= view.runtime.control->count)
                     return;
                 const auto clear = [&]() {
                     view.metabolism.set(slot, column, 0);

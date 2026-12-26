@@ -187,12 +187,15 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
                             const column_requirements& needs, const spring_requirements& springs)
 {
     initial.chemistry.validate_regulators();
-    const auto slots = view.capacity;
+    const auto slots = view.runtime.capacity;
 
-    auto& columns = p.columns;
+    auto& columns = p.execution.columns;
     static_assert(RelationshipBinding<springs_binding, cell_slot>);
     static_assert(RelationshipBinding<attacks_binding, cell_slot>);
+    static_assert(HostWorkspace<transport_workspace_storage<>>);
+    static_assert(HostWorkspace<transport_diagnostics_storage<>>);
     static_assert(HostWorkspace<arbitration_storage>);
+    static_assert(HostWorkspace<spatial_workspace_storage>);
     static_assert(ParameterBinding<interaction_rates_binding>);
     static_assert(HistoryBinding<history_binding<>, column_storage, cell_slot>);
     view.springs = springs_binding::bind(springs, p.springs, slots);
@@ -202,9 +205,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.interaction_rates);
     const history_requirements history{
         .snapshots = initial.observation.snapshots, .host_columns = initial.host_columns,
-        .implicit = p.implicit_mechanics_bins, .linked = initial.linked_mechanics(),
+        .implicit = p.spatial.implicit_mechanics_bins, .linked = initial.linked_mechanics(),
         .vertical = !initial.plate.empty() && initial.plate.front().vertical,
-        .variable_reach = initial.rule_program.changes_adhesion_distance, .voxels = p.mechanics_voxels};
+        .variable_reach = initial.rule_program.changes_adhesion_distance, .voxels = p.spatial.mechanics_voxels};
     history_binding<>::bind(history, p.history, columns, slots);
 
     static_assert(PersistentBinding<custom_data_binding<>, column_storage, cell_slot>);
@@ -220,7 +223,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         [](const auto& type) { return type.hypoxia.threshold > 0; }), columns, slots);
     static_assert(ParameterBinding<environment_binding>);
     view.environment = environment_binding::bind(
-        {initial.plate, initial.coating, p.field.mesh.boundary(), p.field.fibers.data()}, p.environment);
+        {initial.plate, initial.coating, p.execution.field.mesh.boundary(), p.execution.field.fibers.data()}, p.environment);
     static_assert(ColumnBinding<plate_binding, column_storage, cell_slot>);
     static_assert(ColumnBinding<extrusion_binding, column_storage, cell_slot>);
     static_assert(ColumnBinding<footprints_binding, column_storage, cell_slot>);
@@ -230,7 +233,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     static_assert(HostQueue<lineage_event_storage<>>);
     static_assert(PersistentBinding<lineage_binding<>, column_storage, cell_slot>);
     view.lineage = lineage_binding<>::bind({initial.track_lineage, needs.plate.extrusion}, p.lineage_events, columns, slots);
-    const auto fields = p.field.p.ns;
+    const auto fields = p.execution.field.p.ns;
     const auto types = initial.types.size();
     const auto& program = initial.metabolism;
     static_assert(ColumnBinding<internalized_binding, column_storage, cell_slot>);
@@ -243,9 +246,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     p.diffusion_emits_events = needs.plate.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
     if (!chemistry.profiles.empty())
     {
-        if (chemistry.tracks_forks || chemistry.tracks_mitosis)
-            p.fork_profiles = chemistry.profiles;
-        view.chemistry = {chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr};
+        static_assert(PersistentBinding<replication_forks_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.replication_forks = replication_forks_binding::bind(
+            chemistry, p.replication_forks, columns, slots);
         static_assert(ParameterBinding<reaction_tables_binding<>>);
         view.chemistry.persistent.reaction_tables = reaction_tables_binding<>::bind(chemistry, p.reaction_tables);
         static_assert(PersistentBinding<pools_binding, column_storage, cell_slot>);
@@ -281,16 +284,21 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         static_assert(PersistentBinding<chromatin_binding<>, column_storage, cell_slot>);
         view.chemistry.persistent.chromatin =
             chromatin_binding<>::bind(chemistry.chromatin, p.chromatin, columns, slots);
-        if (chemistry.tracks_labels)
-            view.chemistry.labels = columns.allocate<fork_label>(slots);
-        if (chemistry.tracks_response)
-            view.chemistry.response = columns.allocate<fork_response_state>(slots);
-        if (chemistry.tracks_handoff)
-            view.chemistry.handoff = columns.allocate<fork_handoff_state>(slots);
-        if (chemistry.tracks_dormant_origins)
-            view.chemistry.dormant_origins = columns.allocate<real>(slots);
-        if (chemistry.tracks_fork_recovery)
-            view.chemistry.fork_recovery = columns.allocate<fork_recovery_state>(slots);
+        static_assert(ColumnBinding<fork_labels_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_labels = fork_labels_binding::bind(
+            chemistry.tracks_labels, columns, slots);
+        static_assert(ColumnBinding<fork_response_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_response = fork_response_binding::bind(
+            chemistry.tracks_response, columns, slots);
+        static_assert(ColumnBinding<fork_handoff_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_handoff = fork_handoff_binding::bind(
+            chemistry.tracks_handoff, columns, slots);
+        static_assert(ColumnBinding<dormant_origins_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.dormant_origins = dormant_origins_binding::bind(
+            chemistry.tracks_dormant_origins, columns, slots);
+        static_assert(ColumnBinding<fork_recovery_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fork_recovery = fork_recovery_binding::bind(
+            chemistry.tracks_fork_recovery, columns, slots);
         static_assert(ColumnBinding<protein_synthesis_binding, column_storage, cell_slot>);
         view.chemistry.persistent.protein_synthesis = protein_synthesis_binding::bind(
             protein_synthesis_requirements::resolve(chemistry.profiles), columns, slots);
@@ -299,7 +307,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             stride = std::max(stride, chemical_workspace::width(profile));
         static_assert(HostWorkspace<chemistry_workspace_storage<>>);
         p.chemistry_workspace.reserve(stride, slots,
-            stride > chemical_workspace::local_values ? p.field.devices.free_bytes(0) : 0);
+            stride > chemical_workspace::local_values ? p.execution.field.devices.free_bytes(0) : 0);
         if (p.report_phase_times)
         {
             const auto batch = p.chemistry_workspace.batch(slots);
@@ -311,10 +319,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     static_assert(AccountingBinding<removal_ledger_binding<>>);
     const removal_layout layout{view.chemistry.persistent.pools.columns(),
         chemistry.enabled() || view.plate.enabled() ? view.intracellular.columns() : 0,
-        view.chemistry.persistent.fluxes.columns(), view.chemistry.persistent.replication.enabled(), view.distributed};
+        view.chemistry.persistent.fluxes.columns(), view.chemistry.persistent.replication.enabled(), view.runtime.distributed};
     view.chemistry.persistent.removal_ledger = removal_ledger_binding<>::bind(layout, p.removal_ledger);
-    static_assert(HostWorkspace<transport_workspace_storage<>>);
-    static_assert(HostWorkspace<transport_diagnostics_storage<>>);
     static_assert(PersistentBinding<metabolism_binding<>, column_storage, cell_slot>);
     static_assert(PersistentBinding<atp_rates_binding<>, column_storage, cell_slot>);
     static_assert(PersistentBinding<biosynthesis_binding<>, column_storage, cell_slot>);
@@ -330,7 +336,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         {program.biosynthesis_types, program.biosynthesis_terms, types, width}, p.biosynthesis, columns, slots);
     view.oxidation = oxidation_binding<>::bind({program.oxidation, types, width, fields}, p.oxidation);
     view.carbon_entry = carbon_entry_binding<>::bind(program.carbon_entry, p.carbon_entry);
-    view.buffer = buffer_binding<>::bind({p.field.buffer, fields}, p.buffer, columns, slots);
+    view.buffer = buffer_binding<>::bind({p.execution.field.buffer, fields}, p.buffer, columns, slots);
     static_assert(PersistentBinding<substrates_binding<>, column_storage, cell_slot>);
     view.substrates = substrates_binding<>::bind(
         {initial.substrates, initial.substrate_indices, types, initial.locations.size(), fields,

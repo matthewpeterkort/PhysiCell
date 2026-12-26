@@ -6,8 +6,10 @@
 #include "simulation/intracellular/storage/protein_synthesis.h"
 #include "simulation/intracellular/storage/chromatin.h"
 #include "simulation/intracellular/storage/chemistry.h"
+#include "simulation/intracellular/storage/replication_forks.h"
 #include "simulation/intracellular/storage/workspace.h"
 #include "io/checkpoint/archive.h"
+#include "io/checkpoint/columns.h"
 #include "io/checkpoint/input_fingerprint.h"
 #include "io/input/model_config.h"
 
@@ -278,9 +280,9 @@ TEST(PopulationRows, SparseExchangeProfilesAndArchivePositions)
     fields.change_type(1);
     EXPECT_EQ(fields.exchange(1, 1, 1).secretion, 4);
     substrate_snapshot output;
-    fields.capture(output, 2, profiles.layout(), std::memcpy);
-    EXPECT_EQ(output.exchange(0, 2)[0].uptake, 5);
-    EXPECT_EQ(output.exchange(1, 2), nullptr);
+    fields.capture(output, profiles.layout());
+    EXPECT_EQ(output.exchange(fields.profile(0), 2)[0].uptake, 5);
+    EXPECT_EQ(output.exchange(fields.profile(1), 2), nullptr);
     fields.relocate(0, 1);
     fields.seed(0, substrate_seed::defaults);
     EXPECT_EQ(fields.exchange(0, 0, 1).secretion, 2);
@@ -307,7 +309,7 @@ TEST(PopulationRows, SparseExchangeProfilesAndArchivePositions)
     death.set_death(1, 0, 9);
     ExchangeArchive archive;
     secretion.checkpoint(archive, 2, rates, 2);
-    death.checkpoint([&](auto* data) { archive.column(data, 2); });
+    death.checkpoint(archive, 2);
     ASSERT_EQ(archive.positions.size(), 8 + resident_death_models);
     for (unsigned int s = 0; s < 8; ++s)
         EXPECT_EQ(archive.positions[s], secretion.column(s));
@@ -951,6 +953,220 @@ template<> struct Lifecycle<resident_replication> : ChemistryRows
     }
 };
 
+template<> struct Lifecycle<resident_replication_forks> : ChemistryRows
+{
+    using Binding = replication_forks_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        chemistry_program program;
+        Binding::storage_type storage;
+        EXPECT_FALSE(Binding::bind(program, storage, columns, 3).enabled());
+        program.tracks_handoff = true;
+        EXPECT_THROW(Binding::bind(program, storage, columns, 3), std::logic_error);
+        program.tracks_handoff = false;
+        program.tracks_mitosis = true;
+        EXPECT_THROW(Binding::bind(program, storage, columns, 3), std::logic_error);
+        auto& profile = program.profiles.emplace_back();
+        profile.replication.phase = 2;
+        profile.replication.target = 8;
+        EXPECT_FALSE(Binding::bind(program, storage, columns, 3).enabled());
+        EXPECT_TRUE(columns.columns.empty());
+        ASSERT_EQ(storage.profiles.size(), 1u);
+        EXPECT_EQ(storage.profiles.front().replication.target, 8);
+
+        program.tracks_forks = true;
+        auto& f = profile.forks;
+        f.entry = 1;
+        f.initial_fired = 3;
+        f.daughter_fraction = .25;
+        f.loading = {0, 1};
+        auto state = Binding::bind(program, storage, columns, 3);
+        pools_storage storage_pools;
+        auto pools = pools_binding::bind({{"free", "loaded"}}, storage_pools, columns, 3);
+        pools.internal(0, 0) = 2;
+        pools.internal(0, 1) = 6;
+        const auto draw = [](unsigned event, gpu_cell_id id, unsigned purpose, unsigned sister) {
+            const auto bits = cell_random_bits(17, event, id, purpose, sister);
+            return -std::log((double(bits >> 32) + 0.5) * 0x1.0p-32);
+        };
+        state.seed(0, {{profile, 2}, 17, 41});
+        EXPECT_EQ(state.at(0).active, 6);
+        EXPECT_EQ(state.at(0).initiation_remaining, draw(0, 41, 41, 0));
+        state.at(0).inherited_bp = 3;
+        state.at(0).unresolved_bp = 5;
+        state.retain_genome(0, {f, pools, 17, 41, 7});
+        EXPECT_EQ(pools.internal(0, 0), 8);
+        EXPECT_EQ(pools.internal(0, 1), 0);
+        EXPECT_EQ(state.at(0).inherited_bp, 8);
+        EXPECT_EQ(state.at(0).active, 0);
+        EXPECT_EQ(state.at(0).initiation_remaining, draw(7, 41, 176, 0));
+        const bool reverse = state.reverse_partition(f, 17, 42);
+        EXPECT_EQ(reverse, cell_random(17, 0, 42, 43, 0) < .5);
+        state.divide(0, 1, {f, reverse});
+        state.renew(0, 1, f, 17, 42);
+        EXPECT_EQ(state.at(1).inherited_bp, reverse ? 6 : 2);
+        EXPECT_EQ(state.at(1).inherited_bp + state.at(0).inherited_bp, 8);
+        EXPECT_EQ(state.at(0).initiation_remaining, draw(0, 42, 41, 1));
+        EXPECT_EQ(state.at(1).initiation_remaining, draw(0, 42, 41, 0));
+        restart(state);
+        EXPECT_EQ(state.at(2).initiation_remaining, draw(0, 42, 41, 0));
+        state.seed(2, {{profile, 1}, 17, 53});
+        EXPECT_EQ(state.at(2).inherited_bp, 0);
+        EXPECT_EQ(state.at(2).active, 0);
+    }
+};
+
+template<> struct Lifecycle<resident_fork_labels> : ChemistryRows
+{
+    using Binding = fork_labels_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        EXPECT_FALSE(Binding::bind(false, columns, 3).enabled());
+        EXPECT_TRUE(columns.columns.empty());
+        auto state = Binding::bind(true, columns, 3);
+        state.seed(0);
+        state.at(0).pulse(7);
+        state.retain_genome(0);
+        EXPECT_EQ(state.at(0).moving.first, 0);
+        state.at(0).pulse(8);
+        state.at(1).pulse(9);
+        state.divide(0, 1);
+        EXPECT_EQ(state.at(0).labeled, 0);
+        EXPECT_EQ(state.at(1).labeled, 0);
+        state.at(1).pulse(11);
+        restart(state);
+        EXPECT_EQ(state.at(2).moving.first, 11);
+    }
+};
+
+template<> struct Lifecycle<resident_dormant_origins> : ChemistryRows
+{
+    using Binding = dormant_origins_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        EXPECT_FALSE(Binding::bind(false, columns, 3).enabled());
+        auto state = Binding::bind(true, columns, 3);
+        state.seed(0);
+        state.at(0) = 4;
+        state.retain_genome(0);
+        EXPECT_EQ(state.at(0), 0);
+        state.at(0) = state.at(1) = 7;
+        state.divide(0, 1);
+        EXPECT_EQ(state.at(0), 0);
+        EXPECT_EQ(state.at(1), 0);
+        state.at(1) = 14;
+        restart(state);
+        EXPECT_EQ(state.at(2), 14);
+        resident_dormant_origins_snapshot snapshot;
+        state.capture(snapshot, 0, std::memcpy);
+        EXPECT_TRUE(snapshot.enabled);
+        EXPECT_TRUE(snapshot.values.empty());
+    }
+};
+
+template<> struct Lifecycle<resident_fork_handoff> : ChemistryRows
+{
+    using Binding = fork_handoff_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        EXPECT_FALSE(Binding::bind(false, columns, 3).enabled());
+        auto state = Binding::bind(true, columns, 3);
+        state.seed(0);
+        state.at(0).waiting = 8;
+        state.retain_genome(0);
+        EXPECT_EQ(state.at(0).waiting, 0);
+        state.at(0).waiting = state.at(1).returned = 7;
+        state.divide(0, 1);
+        EXPECT_EQ(state.at(0).waiting, 0);
+        EXPECT_EQ(state.at(1).returned, 0);
+        state.at(1).returned = 13;
+        restart(state);
+        EXPECT_EQ(state.at(2).returned, 13);
+    }
+};
+
+template<> struct Lifecycle<resident_fork_response> : ChemistryRows
+{
+    using Binding = fork_response_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        EXPECT_FALSE(Binding::bind(false, columns, 3).enabled());
+        auto state = Binding::bind(true, columns, 3);
+        pools_storage storage;
+        auto pools = pools_binding::bind({{"aux"}}, storage, columns, 3);
+        fork_parameters f;
+        f.auxiliary[0] = 0;
+        pools.internal(0, 0) = 1;
+        pools.internal(1, 0) = 3;
+        state.seed(0);
+        state.at(0).gaps = 6;
+        state.at(0).inherited = 2;
+        state.at(0).residual[0] = 12;
+        state.retain_genome(0);
+        EXPECT_EQ(state.at(0).inherited, 8);
+        EXPECT_EQ(state.at(0).gaps, 0);
+        state.divide(0, 1, {f, pools});
+        EXPECT_EQ(state.at(1).inherited, 4);
+        EXPECT_EQ(state.at(1).residual[0], 9);
+        EXPECT_EQ(state.at(0).residual[0], 3);
+        double total = 0;
+        for (cell_slot slot : {0, 1})
+            state.inventory(slot, f, [&](unsigned column, double amount) {
+                EXPECT_EQ(column, 0u);
+                total += amount;
+            });
+        EXPECT_EQ(total, 12);
+        restart(state);
+        EXPECT_EQ(state.at(2).residual[0], 9);
+        state.seed(2);
+        EXPECT_EQ(state.at(2).residual[0], 0);
+    }
+};
+
+template<> struct Lifecycle<resident_fork_recovery> : ChemistryRows
+{
+    using Binding = fork_recovery_binding;
+    static void exercise()
+    {
+        Lifecycle columns;
+        EXPECT_FALSE(Binding::bind(false, columns, 3).enabled());
+        EXPECT_TRUE(columns.columns.empty());
+        pools_storage storage;
+        auto pools = pools_binding::bind({{"free", "product"}}, storage, columns, 3);
+        fork_parameters f;
+        f.recovery.free_column = 0;
+        f.recovery.product_column = 1;
+        pools.internal(0, 0) = pools.internal(1, 1) = 3;
+        pools.internal(0, 1) = pools.internal(1, 0) = 1;
+        auto state = Binding::bind(true, columns, 3);
+        f.recovery.membrane_free = true;
+        state.at(0).residual.nucleotide = 8;
+        state.divide(0, 1, {f, pools});
+        EXPECT_EQ(state.at(1).residual.nucleotide, 4);
+        f.recovery.membrane_free = false;
+        state.seed(0);
+        state.at(0) = {4, 5, {8, 4, 6, 10}};
+        state.retain_genome(0);
+        EXPECT_EQ(state.at(0).analog_blocked, 0);
+        state.divide(0, 1, {f, pools});
+        EXPECT_EQ(state.at(1).residual.nucleotide, 2);
+        EXPECT_EQ(state.at(1).residual.product, 3);
+        std::array<double, 4> totals{};
+        for (cell_slot slot : {0, 1})
+            state.inventory(slot, f, 2, 2, [&](unsigned column, double amount) { totals.at(column) += amount; });
+        EXPECT_EQ(totals, (std::array<double, 4>{8, 4, 6, 10}));
+        restart(state);
+        EXPECT_EQ(state.at(2).residual.product, 3);
+        state.seed(2);
+        EXPECT_EQ(state.at(2).residual.product, 0);
+    }
+};
+
 template<> struct Lifecycle<resident_mitosis> : ChemistryRows
 {
     using Binding = mitosis_binding;
@@ -1344,4 +1560,51 @@ TEST(StateOwners, BindingInheritanceCompactionCaptureAndRestart)
         Fixture::exercise();
     });
 }
+}
+
+namespace
+{
+struct HostTransfer
+{
+    static constexpr auto download = std::memcpy;
+    static constexpr auto upload = std::memcpy;
+    template<class T> static void normalize(std::span<std::byte>, std::size_t) {}
+};
+}
+
+TEST(CheckpointArchive, BoundedColumnMatchesHistoricalBlockEncoding)
+{
+    const Directory dir;
+    constexpr std::size_t block = 4 * 1024 * 1024;
+    std::vector<std::byte> bytes(block + 23, std::byte{0x7b});
+    bytes[block] = std::byte{0xe1};
+    const auto reference = dir.path / "reference";
+    const auto output = dir.path / "output";
+    {
+        Archive archive(reference, Archive::Mode::write);
+        archive.expect<std::uint64_t>(bytes.size(), "column size");
+        archive.transfer(std::span(bytes).first(block));
+        archive.transfer(std::span(bytes).subspan(block));
+        archive.expect<std::uint64_t>(0, "column size");
+        archive.finish();
+    }
+    {
+        Archive archive(output, Archive::Mode::write);
+        ColumnStream<HostTransfer> stream(archive);
+        EXPECT_THROW(stream.range<int>(nullptr, nullptr, 1), std::logic_error);
+        EXPECT_THROW(stream.range<int>(nullptr, nullptr, SIZE_MAX), std::length_error);
+        stream.column(bytes.data(), bytes.size());
+        stream.column<int>(nullptr, 42);
+        archive.finish();
+    }
+    std::ifstream left(reference, std::ios::binary), right(output, std::ios::binary);
+    EXPECT_TRUE(std::equal(std::istreambuf_iterator<char>(left), {}, std::istreambuf_iterator<char>(right),
+                           std::istreambuf_iterator<char>()));
+    std::vector<std::byte> restored(bytes.size());
+    Archive archive(output, Archive::Mode::read);
+    ColumnStream<HostTransfer> stream(archive);
+    stream.column(restored.data(), restored.size());
+    stream.column<int>(nullptr, 42);
+    archive.finish();
+    EXPECT_EQ(restored, bytes);
 }

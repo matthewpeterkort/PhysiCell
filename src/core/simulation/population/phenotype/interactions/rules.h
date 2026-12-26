@@ -59,7 +59,7 @@ struct resident_signal_reader
             const auto& cell = view.cells[slot];
             if (cell.death < 0)
                 return 0;
-            const bool apoptotic = view.types[cell.type].is_apoptotic(cell.death);
+            const bool apoptotic = view.cycle.types[cell.type].is_apoptotic(cell.death);
             return apoptotic == (input.source == gpu_rule_input::apoptotic) ? real(1) : real(0);
         }
         case gpu_rule_input::contact:
@@ -77,7 +77,7 @@ struct resident_transformation_rates
 
     KOKKOS_FUNCTION real operator()(unsigned int rate) const
     {
-        return view.rule_value(slot, resident_behavior::transformation, rate - first_rate, view.transformations[rate]);
+        return view.rule_value(slot, resident_behavior::transformation, rate - first_rate, view.cycle.transformations[rate]);
     }
 };
 

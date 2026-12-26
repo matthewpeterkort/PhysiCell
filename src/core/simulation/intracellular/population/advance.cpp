@@ -23,7 +23,7 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
     const auto& state = chemistry.persistent;
     const auto& repair = profile.forks.recovery;
     if (repair.excised_analog != no_chemical_index)
-        chemistry.fork_recovery[slot].residual.refresh(
+        chemistry.persistent.fork_recovery.at(slot).residual.refresh(
             chemistry.pool(slot, profile.species_first + profile.replication.nucleotide, membrane),
             chemistry.internal(slot, repair.product_column));
     for (unsigned int s = 0; s < profile.species_count; ++s)
@@ -45,8 +45,8 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
     inputs.stress = state.replication.enabled() ? state.replication.at(slot).stress : 0;
     if (profile.forks.enabled())
     {
-        inputs.stalled = chemistry.forks[slot].stalled;
-        inputs.inherited = chemistry.forks[slot].inherited_loci(profile.forks);
+        inputs.stalled = chemistry.persistent.replication_forks.at(slot).stalled;
+        inputs.inherited = chemistry.persistent.replication_forks.at(slot).inherited_loci(profile.forks);
     }
     if (profile.mitosis.enabled() &&
         !advance_spindle(state.mitosis.at(slot), profile.mitosis, inputs, state.reaction_tables.regulators, clock, dt))
@@ -168,23 +168,23 @@ void advance_intracellular_chemistry(gpu_resident_cells& p, real dt, double time
     const auto view = p.view;
     if (!view.chemistry)
         return;
-    const auto rows = static_cast<std::size_t>(p.work_rows);
+    const auto rows = static_cast<std::size_t>(p.execution.work_rows);
     const auto stride = p.chemistry_workspace.width();
     const auto batch = p.chemistry_workspace.batch(rows);
-    const local_environment environment{view.locations, p.field.concentrations.data(), p.field.p.nv,
+    const local_environment environment{view.locations, p.execution.field.concentrations.data(), p.execution.field.p.nv,
                                         view.kinematics.pressure_values(), view.volume.layout(), view.atp_rates, view.metabolism, view.footprints};
     for (std::size_t base = 0; base < rows; base += batch)
     {
         const auto count = std::min(rows - base, batch);
-        p.field.devices.dispatch(p.cell_scope, resident_blocks(count),
+        p.execution.field.devices.dispatch(p.execution.cell_scope, resident_blocks(count),
             [&](const ExecutionSpace& space, auto first, auto blocks) {
                 const auto offset = static_cast<std::size_t>(first) * resident_block;
                 const auto work = std::min(count - offset, static_cast<std::size_t>(blocks) * resident_block);
                 const auto launch = [&]<bool large>() {
                     auto* scratch = large ? p.chemistry_workspace.row(offset) : nullptr;
                     advance_rows<large>(space, work, base + offset, base + count, view.chemistry,
-                                        view.intracellular, view.cells, view.control, view.distributed,
-                                        environment, dt, view.lineage, time, view.seed, p.diffusion_epoch, scratch, stride);
+                                        view.intracellular, view.cells.data(), view.runtime.control, view.runtime.distributed,
+                                        environment, dt, view.lineage, time, view.runtime.seed, p.clocks.diffusion_epoch, scratch, stride);
                 };
                 if (stride)
                     launch.template operator()<true>();

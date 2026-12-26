@@ -27,22 +27,19 @@ struct population_plan
 
 static void distribute_population(gpu_resident_cells& p)
 {
-    auto& devices = p.field.devices;
+    auto& devices = p.execution.field.devices;
     if (!devices.multiple())
         return;
     const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
-    spread(p.profiles, p.pairs, p.spatial_scratch, p.kinematics.velocities, p.voxel_reach, p.block_reach,
-        p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
+    spread(p.cycle.profiles, p.kinematics.velocities);
+    p.spatial.distribute(spread);
+    p.keys.distribute(spread);
     p.springs.distribute(spread);
     p.attacks.distribute(spread);
     p.arbitration.distribute(spread);
     p.transport_workspace.distribute(spread);
     p.diagnostics.distribute(spread);
     p.history.distribute(spread);
-    for (auto* index : {&p.diffusion_index, &p.mechanics_index})
-        spread(index->offsets, index->masks, index->prefixes);
-    for (auto* columns : {&p.key_storage, &p.bin_rows, &p.snapshot_bin_rows})
-        spread(columns->front(), columns->back());
 }
 
 static population_plan configure_population(gpu_resident_cells& p,
@@ -52,17 +49,16 @@ static population_plan configure_population(gpu_resident_cells& p,
         initial.seed_types.size() * initial.generated_per_type : initial.locations.size();
     if (count > capacity || capacity == 0)
         throw std::invalid_argument("Invalid resident population capacity");
-    p.motion = initial.motion;
+    p.execution.motion = initial.motion;
     p.sheet.law = initial.sheet;
-    p.spacing = initial.spacing;
-    p.spacing.section = p.field.mesh.section();
-    p.voxel_volume = initial.voxel_volume;
-    p.sample_clearance = !initial.plate.empty() && p.field.column.layered() &&
+    p.execution.spacing = initial.spacing;
+    p.execution.spacing.section = p.execution.field.mesh.section();
+    p.execution.voxel_volume = initial.voxel_volume;
+    p.sample_clearance = !initial.plate.empty() && p.execution.field.column.layered() &&
         (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& t) { return t.vertical || t.initial_gap_um > 0; }) ||
          std::any_of(initial.measurements.begin(), initial.measurements.end(), [](const auto& m) {
              return m.quantity == measured_quantity::plate_gap && m.value > 0;
          }));
-    p.types_count = static_cast<unsigned int>(initial.types.size());
     p.compact_snapshots = initial.observation.compact;
     p.report_phase_times = initial.observation.phase_times;
     p.report_shared_counters = initial.observation.shared_counters;
@@ -77,80 +73,31 @@ static population_plan configure_population(gpu_resident_cells& p,
     const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled)
         ? initial.spring_degree : 0u;
     const bool linked_mechanics = initial.linked_mechanics();
-    p.implicit_mechanics_bins = initial.stencil_size == 0;
-    p.mechanics_voxels = initial.mechanics_voxels;
+    p.spatial.implicit_mechanics_bins = initial.stencil_size == 0;
+    p.spatial.mechanics_voxels = initial.mechanics_voxels;
     p.independent_events = !linked_mechanics && !spring_degree && !initial.attacks_enabled;
     p.can_divide = resident_division_possible(initial);
     return {static_cast<cell_slot>(count), capacity, spring_degree, linked_mechanics, automatic_springs};
-}
-
-static void initialize_membership(gpu_resident_cells& p, const Population_Setup& initial,
-                                  const population_plan& plan)
-{
-    if (!plan.linked_mechanics)
-        return;
-    p.members.reserve(plan.capacity);
-    if (initial.generated_per_type)
-    {
-        p.heads.reserve(p.mechanics_voxels);
-        p.tails.reserve(p.mechanics_voxels);
-        fill_bytes(p.heads.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot));
-        fill_bytes(p.tails.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot));
-        return;
-    }
-    std::vector<mechanics_membership_link> members(plan.count, {gpu_no_contact, gpu_no_contact, -1});
-    std::vector<cell_slot> heads(p.mechanics_voxels, gpu_no_contact), tails = heads;
-    for (unsigned int voxel = 0; voxel < p.mechanics_voxels; ++voxel)
-    {
-        const auto begin = initial.membership.offsets[voxel];
-        const auto end = initial.membership.offsets[voxel + 1];
-        for (auto i = begin; i < end; ++i)
-        {
-            const auto slot = initial.membership.cells[i];
-            members[slot] = {i + 1 == end ? gpu_no_contact : initial.membership.cells[i + 1],
-                i == begin ? gpu_no_contact : initial.membership.cells[i - 1], static_cast<int>(voxel)};
-        }
-        if (begin != end)
-        {
-            heads[voxel] = initial.membership.cells[begin];
-            tails[voxel] = initial.membership.cells[end - 1];
-        }
-    }
-    p.heads.upload(heads);
-    p.tails.upload(tails);
-    p.members.upload(members);
 }
 
 static resident_view initialize_columns(gpu_resident_cells& p, const Population_Setup& initial,
                                         const population_plan& plan, std::span<const resident_type> types,
                                         const column_requirements& needs)
 {
-    schedule_population(p, p.columns.paged() ? plan.count : plan.capacity, plan.capacity);
-    auto* cells = p.columns.allocate<resident_cell_state>(plan.capacity);
+    p.execution.schedule(p.execution.columns.paged() ? plan.count : plan.capacity, plan.capacity);
+    auto* cells = p.execution.columns.allocate<resident_cell_state>(plan.capacity);
     if (initial.observation.phase_times)
         std::clog << "CUDA volumes host_slots " << initial.host_volume_slots << " host_bytes "
                   << initial.host_volume_slots * sizeof(volume_components) << '\n';
-    auto* locations = p.columns.allocate<gpu_cell_location>(plan.capacity);
+    auto* locations = p.execution.columns.allocate<gpu_cell_location>(plan.capacity);
     if (!initial.locations.empty())
         upload_bytes(locations, initial.locations.data(), initial.locations.size() * sizeof(*locations));
-    p.control.upload(std::array{resident_control{.count = plan.count, .next_id = plan.count}});
     resident_view view{
-        .cells = cells,
+        .cells = resident_cell_rows(cells),
         .locations = locations,
-        .heads = p.heads.data(),
-        .tails = p.tails.data(),
-        .members = p.members.data(),
-        .control = p.control.data(),
-        .types = p.types.upload(types),
-        .types_count = p.types_count,
-        .transformations = initial.transformations_enabled ? p.transformations.upload(initial.transformations) : nullptr,
-        .asymmetric_probabilities = initial.asymmetric_enabled ?
-            p.asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
-        .phases = p.phases.upload(initial.phases),
-        .links = p.links.upload(initial.links),
-        .capacity = plan.capacity,
-        .seed = initial.seed,
-        .distributed = p.field.devices.multiple()
+        .spatial = p.spatial.bind(),
+        .runtime = p.execution.control.bind(plan.count, plan.capacity, initial.seed, p.execution.field.devices.multiple()),
+        .cycle = p.cycle.bind(initial, types)
     };
     prepare_columns(p, view, initial, needs, {plan.spring_degree, plan.automatic_springs, initial.attacks_enabled});
     return view;
@@ -159,14 +106,14 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
 static void reserve_hybrid_scratch(gpu_resident_cells& p, const Population_Setup& initial)
 {
     const bool metabolism = initial.metabolism.uses_hybrid_workspace();
-    const bool buffer = p.field.buffer.shared_response();
-    p.transport_workspace.reserve(metabolism ? p.view.capacity : 0, p.support_footprint ? p.field.p.nv : 0);
+    const bool buffer = p.execution.field.buffer.shared_response();
+    p.transport_workspace.reserve(metabolism ? p.view.runtime.capacity : 0, p.support_footprint ? p.execution.field.p.nv : 0);
     if (p.report_shared_counters) p.diagnostics.reserve(metabolism, buffer);
 }
 
 static void reserve_event_scratch(gpu_resident_cells& p, const Population_Setup& initial)
 {
-    const auto capacity = p.view.capacity;
+    const auto capacity = p.view.runtime.capacity;
     resident_prepare_indices(p);
     if (initial.interactions_enabled)
         p.arbitration.reserve(capacity, {initial.types, initial.interaction_rates, initial.spring_degree,
@@ -180,13 +127,14 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     resident_cells_handle population(new gpu_resident_cells(field));
     auto& p = *population;
     const auto plan = configure_population(p, initial, capacity);
-    const column_requirements needs(initial, p.field.p.ns);
+    const column_requirements needs(initial, p.execution.field.p.ns);
     const auto can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool value) { return value; });
-    p.refresh_work_rows = p.independent_events && plan.capacity >= 65'536 &&
+    p.execution.refresh_work_rows = p.independent_events && plan.capacity >= 65'536 &&
         (p.can_divide || can_die || !initial.insertion_types.empty());
-    p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.observation.phase_times);
+    p.execution.columns.configure(plan.capacity, plan.count, p.execution.refresh_work_rows, initial.observation.phase_times);
     distribute_population(p);
-    initialize_membership(p, initial, plan);
+    if (plan.linked_mechanics)
+        p.spatial.initialize_membership(initial.membership, plan.count, plan.capacity, initial.generated_per_type != 0);
 
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
@@ -205,7 +153,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
         if (seeds_by_type.empty())
             for (const auto& cell : initial.insertion_types)
                 seeds_by_type.push_back(profiles.pack(cell));
-        p.insertion_seeds.upload(seeds_by_type);
+        p.cycle.insertion_seeds.upload(seeds_by_type);
     }
     profiles.upload(p);
 
@@ -215,11 +163,11 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     reserve_hybrid_scratch(p, initial);
     reserve_event_scratch(p, initial);
     try_stage_motion(p);
-    p.columns.check_growth_budget();
+    p.execution.columns.check_growth_budget();
     if (initial.observation.phase_times)
     {
-        p.columns.report();
-        const auto mechanics = plan.linked_mechanics ? "linked" : p.implicit_mechanics_bins ? "spatial" : "indexed";
+        p.execution.columns.report();
+        const auto mechanics = plan.linked_mechanics ? "linked" : p.spatial.implicit_mechanics_bins ? "spatial" : "indexed";
         std::clog << "CUDA precision fp" << 8 * sizeof(real) << " state_bytes " << sizeof(resident_cell_state)
                   << " location_bytes " << sizeof(gpu_cell_location) << " volume_bytes " << sizeof(volume_components)
                   << " pair_bytes " << sizeof(resident_pair_cell) << '\n';
@@ -227,8 +175,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
                   << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
                   << " rate_columns "
                   << needs.rate_column_count() << '\n';
-        std::clog << "CUDA scratch spatial_bytes " << p.spatial_scratch.capacity()
-                  << " voxel_sort_workspace_bytes " << p.voxel_sort.bytes()
+        std::clog << "CUDA scratch spatial_bytes " << p.keys.spatial_scratch.capacity()
+                  << " voxel_sort_workspace_bytes " << p.keys.voxel_sort.bytes()
                   << " velocity_bytes " << p.kinematics.velocities.capacity() * sizeof(resident_velocity) << '\n';
     }
     if (initial.generated_per_type)
@@ -239,7 +187,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
 void resident_cells_deleter::operator()(gpu_resident_cells* cells) const noexcept
 {
     if (cells)
-        cells->columns.report_peak();
+        cells->execution.columns.report_peak();
     delete cells;
 }
 } // namespace BioFVM

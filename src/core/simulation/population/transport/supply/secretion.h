@@ -14,7 +14,7 @@ static void gather_secretion(const ExecutionSpace& space, std::size_t work_items
 {
     Kokkos::parallel_for("gather_secretion", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto thread_rank = static_cast<std::uint64_t>(first) * resident_block + static_cast<std::uint64_t>(flat);
-        if (thread_rank < view.control->count)
+        if (thread_rank < view.runtime.control->count)
         {
             const auto rank = static_cast<cell_slot>(thread_rank);
             inputs[rank] = secretion_state(view.cells[slots[rank]]);
@@ -39,7 +39,7 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
     Kokkos::parallel_for("resident_secretion", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto thread = static_cast<std::uint64_t>(first_block) * resident_block + static_cast<std::uint64_t>(flat);
         const auto bin = exchange_voxel<sorted_keys>::locate(
-            thread / view.substrates.fields(), ranges, view.control->count, voxels);
+            thread / view.substrates.fields(), ranges, view.runtime.control->count, voxels);
         if (bin.first == bin.limit)
             return;
         const auto substrate = static_cast<unsigned int>(thread % view.substrates.fields());
@@ -91,12 +91,12 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
 
 template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p, real dt, const secretion_input* inputs)
 {
-    const auto& index = p.diffusion_index;
-    auto& field = p.field;
-    const exchange_voxel_volume volume{p.field.liquid.voxel_volume(p.voxel_volume)};
-    const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) :
+    const auto& index = p.keys.diffusion_index;
+    auto& field = p.execution.field;
+    const exchange_voxel_volume volume{p.execution.field.liquid.voxel_volume(p.execution.voxel_volume)};
+    const auto rows = sorted_keys ? static_cast<std::size_t>(p.execution.work_rows) :
         static_cast<std::size_t>(field.p.nv);
-    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
+    const auto scope = p.keys.partitions.active(p.execution.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows * field.p.ns),
                            [&](const ExecutionSpace& space, auto first, auto blocks)
                            {

@@ -14,7 +14,7 @@ static void spatial_forces(const ExecutionSpace& space, std::size_t work_items, 
 {
     Kokkos::parallel_for("spatial_forces", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
-        if (rank >= view.control->count || view.control->exhausted)
+        if (rank >= view.runtime.control->count || view.runtime.control->exhausted)
             return;
         const auto row = pairs.voxel_cells[rank];
         const auto observe = begin_rule_contacts<observe_contacts, true>(view, row, pairs.voxel_cells);
@@ -58,7 +58,7 @@ static void integrate_rows(const ExecutionSpace& space, std::size_t work_items, 
 {
     Kokkos::parallel_for("integrate_rows", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto row = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
-        if (row >= view.control->count || view.control->exhausted ||
+        if (row >= view.runtime.control->count || view.runtime.control->exhausted ||
             !view.cells[row].movable || view.cells[row].outside)
             return;
         if (!drive_included)

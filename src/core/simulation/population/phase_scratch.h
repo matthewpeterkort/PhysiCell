@@ -31,7 +31,7 @@ inline secretion_input* transport_secretion_scratch(gpu_resident_cells& p)
     // these inputs together. The intervening uptake steps can reuse both.
     static_assert(sizeof(secretion_input) <= sizeof(resident_velocity));
     static_assert(alignof(secretion_input) <= alignof(resident_velocity));
-    if (!p.field.devices.multiple() && !p.implicit_mechanics_bins)
+    if (!p.execution.field.devices.multiple() && !p.spatial.implicit_mechanics_bins)
         return nullptr;
     return reinterpret_cast<secretion_input*>(p.kinematics.velocities.data());
 }
@@ -47,12 +47,12 @@ inline spatial_xyz* mechanics_position_staging(gpu_resident_cells& population)
 // Row staging occupies the sorted geometry before mechanics packs its pairs.
 inline staged_row<resident_pair_cell>* mechanics_pair_staging(gpu_resident_cells& population)
 {
-    return reinterpret_cast<staged_row<resident_pair_cell>*>(population.sorted_positions);
+    return reinterpret_cast<staged_row<resident_pair_cell>*>(population.keys.sorted_positions);
 }
 
 // Transport can reuse that geometry only when snapshots do not retain it.
 inline staged_row<secretion_input>* transport_row_staging(gpu_resident_cells& population)
 {
-    return reinterpret_cast<staged_row<secretion_input>*>(population.sorted_positions);
+    return reinterpret_cast<staged_row<secretion_input>*>(population.keys.sorted_positions);
 }
 }

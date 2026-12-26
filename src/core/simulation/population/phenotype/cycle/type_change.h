@@ -7,7 +7,7 @@ namespace BioFVM
 static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell_slot slot, unsigned int index)
 {
     auto& cell = view.cells[slot];
-    const auto& type = view.types[index];
+    const auto& type = view.cycle.types[index];
     view.custom_data.change_type(slot, index);
     view.chemistry.persistent.chromatin.change_type(slot, view.chemistry.profiles(), cell.type, index);
     cell.type = index;
@@ -17,11 +17,9 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     view.atp_rates.change_type(slot);
     view.biosynthesis.change_type(slot);
     view.hypoxia.change_type(slot, type.hypoxia);
-    cell.phase = type.live_phase;
-    cell.elapsed = type.default_elapsed;
+    view.cycle.change_type(slot, cell, type);
     view.volume.change_type(slot, type.transform_target_nuclear);
     view.cell_damage.change_type(slot, type.damage);
-    view.slot_profiles[slot].phenotype = type.phenotype_profile;
     view.kinematics.change_type(slot, type.motility);
     view.rates.seed(slot, type.death_rates);
     view.substrates.change_type(slot);

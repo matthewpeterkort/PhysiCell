@@ -20,7 +20,7 @@ KOKKOS_INLINE_FUNCTION void advance_chromatin(const resident_chemistry& chemistr
         if (target > 0)
         {
             const auto resected = profile.forks.responds() ?
-                chemistry.response[slot].resected * profile.forks.fmol_per_bp : real(0);
+                chemistry.persistent.fork_response.at(slot).resected * profile.forks.fmol_per_bp : real(0);
             const auto first_pass = chemistry.persistent.replication.at(slot).progress + resected;
             coverage = fmin(real(1), first_pass / target);
             const real prior = fmax(real(0), (first_pass - dna.synthesized - dna.analog) / target);
