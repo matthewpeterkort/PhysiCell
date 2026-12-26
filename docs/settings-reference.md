@@ -9,7 +9,7 @@ Use this reference when setting keys in Python's `Model.settings`, writing YAML,
 Convert legacy XML to standalone YAML with the repository script, then load it with `Model.from_yaml(path)`.
 
 ```sh
-python3 scripts/convert_model_xml.py path/to/PhysiCell_settings.xml path/to/model.yaml
+python3 tools/models/convert_model_xml.py path/to/PhysiCell_settings.xml path/to/model.yaml
 ./project_gpu --validate path/to/model.yaml
 ```
 

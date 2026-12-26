@@ -24,7 +24,7 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 | `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/python/integration/test_multi_gpu.py) agree across device counts |
 | `make check-precision-gpu` | NVIDIA GPU | Actual CUDA results in both precisions against the same numerical bounds |
 
-`make check-kokkos` runs the shared component tests with CUDA by default or SYCL with `BACKEND=sycl`. The host reference tests run separately with `make check`. The CLI and Python extension share one position-independent engine build within `make check-gpu`. [CI](../.github/workflows/ci.yml) runs CUDA model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
+`make check-kokkos` runs the shared component tests with CUDA by default or SYCL with `BACKEND=sycl`. The host reference tests run separately with `make check`. The CLI and Python extension share one position-independent engine build within `make check-gpu`. [CI](../.github/workflows/ci.yml) runs CUDA model validation and the host-side Kokkos lifecycle tests with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../tools/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
 
 The [model validation suite](../tests/python/integration/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
 
@@ -65,7 +65,7 @@ The [component cases](../tests/cpp/test_precision.cpp) evaluate the field, rules
 
 ## Reproduce the large population check
 
-Use the [comparison tool](../scripts/compare_populations.py) from the repository root. It scales the [simple fixture](../tests/fixtures/growing/model.yaml) to ten million randomly placed cells, with a cubic domain from −1,800 to +1,800 µm on each axis. The directory name is historical. Division, death and motility are disabled in this fixture. It exercises mechanics and uptake. Event-specific tests cover other paths.
+Use the [comparison tool](../tools/validation/compare_populations.py) from the repository root. It scales the [simple fixture](../tests/fixtures/growing/model.yaml) to ten million randomly placed cells, with a cubic domain from −1,800 to +1,800 µm on each axis. The directory name is historical. Division, death and motility are disabled in this fixture. It exercises mechanics and uptake. Event-specific tests cover other paths.
 
 Run on a CUDA machine with room for all three output directories. The following commands use a fresh working directory for every invocation.
 
@@ -77,7 +77,7 @@ make -j8 PRECISION=fp32
 work=$(mktemp -d)
 for seed in 5 6
 do
-    python scripts/compare_populations.py prepare --seed "$seed" --output "$work/$seed.yaml"
+    python tools/validation/compare_populations.py prepare --seed "$seed" --output "$work/$seed.yaml"
 done
 
 for trial in fp64-5 fp64-6 fp32-5
@@ -86,10 +86,10 @@ do
     seed=${trial#*-}
     "build/$precision/project_gpu" "$work/$seed.yaml" --gpus 1 --capacity 10000000 \
         --snapshots on --snapshot-format compact --run-dir "$work/$trial"
-    python scripts/compare_populations.py summarize "$work/$trial" --output "$work/$trial.json"
+    python tools/validation/compare_populations.py summarize "$work/$trial" --output "$work/$trial.json"
 done
 
-python scripts/compare_populations.py compare --fp64-a "$work/fp64-5.json" \
+python tools/validation/compare_populations.py compare --fp64-a "$work/fp64-5.json" \
     --fp64-b "$work/fp64-6.json" --fp32 "$work/fp32-5.json" --output "$work/comparison.json"
 ```
 

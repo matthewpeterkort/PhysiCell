@@ -66,6 +66,7 @@ public:
     std::size_t free_bytes(unsigned int rank) const;
     std::size_t stripe_size(std::size_t bytes) const;
     void* map(std::span<const std::size_t> stripes);
+    void fence_for_cleanup() noexcept;
     void unmap(void* base, std::span<const std::size_t> stripes) noexcept;
 
     template<class Launch>

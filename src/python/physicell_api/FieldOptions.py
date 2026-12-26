@@ -138,6 +138,8 @@ class FieldOptionsT(object):
     def _UnPack(self, fieldOptions):
         if fieldOptions is None:
             return
+        if fieldOptions._tab.Offset(10):
+            raise ValueError("Legacy FlatBuffer FieldOptions.dirichlet_nodes. Export YAML with the original Python version and reload with Model.from_yaml().")
         self.calculateGradients = fieldOptions.CalculateGradients()
         self.trackInternalizedSubstratesInEachAgent = fieldOptions.TrackInternalizedSubstratesInEachAgent()
         if fieldOptions.InitialCondition() is not None:

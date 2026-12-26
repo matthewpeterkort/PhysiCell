@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 import pytest
 import yaml
 
-from scripts.convert_model_xml import dump_model
+from tools.models.convert_model_xml import dump_model
 
 
 def test_conversion(tmp_path):

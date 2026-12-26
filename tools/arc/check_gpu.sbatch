@@ -10,7 +10,7 @@
 set -euo pipefail
 : "${SLURM_JOB_ID:?Submit this script through Slurm on ARC}"
 checkout=$PWD
-source "$checkout/scripts/arc/environment.sh"
+source "$checkout/tools/arc/environment.sh"
 
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
@@ -48,7 +48,7 @@ cp -Rp \
     "$checkout/src" \
     "$checkout/third_party" \
     "$checkout/tests" \
-    "$checkout/scripts" \
+    "$checkout/tools" \
     "$checkout/examples" \
     "$work/"
 cd "$work"
@@ -63,7 +63,7 @@ case "$mode" in
     all) suites=(check-models check-gpu-with-bindings check-gpu-memcheck check-multi-gpu) ;;
     single) suites=(check-models check-gpu-with-bindings check-gpu-memcheck) ;;
     kernels) suites=(check-models) ;;
-    *) echo "Usage: sbatch scripts/arc/check_gpu.sbatch [all|single|kernels]" >&2; exit 2 ;;
+    *) echo "Usage: sbatch tools/arc/check_gpu.sbatch [all|single|kernels]" >&2; exit 2 ;;
 esac
 
 # Poller submissions may inherit a bare login Python. Use the same interpreter
@@ -78,7 +78,7 @@ select_python() {
         candidates+=("$checkout/.venv/bin/python")
     fi
     for candidate in "${candidates[@]}"; do
-        if "$candidate" -c 'import sys, numpy, pytest, yaml
+        if "$candidate" -c 'import sys, flatbuffers, numpy, pytest, yaml
 sys.exit(sys.version_info < (3, 10) or pytest.version_tuple < (8,))' 2>/dev/null; then
             export PYTHON="$candidate"
             return

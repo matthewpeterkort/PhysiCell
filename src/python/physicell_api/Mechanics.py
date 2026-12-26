@@ -270,6 +270,8 @@ class MechanicsT(object):
     def _UnPack(self, mechanics):
         if mechanics is None:
             return
+        if mechanics._tab.Offset(24):
+            raise ValueError("Legacy FlatBuffer Mechanics.options. Export YAML with the original Python version and reload with Model.from_yaml().")
         self.attachmentElasticConstant = mechanics.AttachmentElasticConstant()
         self.attachmentRate = mechanics.AttachmentRate()
         self.cellBmAdhesionStrength = mechanics.CellBmAdhesionStrength()

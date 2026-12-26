@@ -4,7 +4,7 @@ import ast
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "src/python/physicell_api/_contract.py"
 TABLES = next(
     ast.literal_eval(node.value)
@@ -153,7 +153,7 @@ def violations(path, source):
                 node,
                 "PC703",
                 "Model.from_xml does not exist",
-                "Convert XML using scripts/convert_model_xml.py then call Model.from_yaml().",
+                "Convert XML using tools/models/convert_model_xml.py then call Model.from_yaml().",
             )
         if method == "from_yaml" and name.endswith("Model.from_yaml") and node.args:
             if any(
@@ -235,7 +235,7 @@ def violations(path, source):
 
 def main():
     issues = []
-    for directory in ("src/python", "scripts"):
+    for directory in ("src/python", "tools"):
         for path in sorted((ROOT / directory).rglob("*.py")):
             relative = path.relative_to(ROOT)
             if "physicell_api" not in relative.parts:

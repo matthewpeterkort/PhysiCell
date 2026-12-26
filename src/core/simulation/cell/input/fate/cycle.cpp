@@ -70,10 +70,10 @@
 #include <cmath>
 #include "simulation/cell/input/cell_config.h"
 #include "simulation/cell/model/constants.h"
-#include "simulation/numerics/vector_math.h"
 
 #include <algorithm>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <span>
 #include <sstream>

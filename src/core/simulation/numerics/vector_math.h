@@ -46,45 +46,26 @@
 #############################################################################
 */
 
-#ifndef __BioFVM_vector_h__
-#define __BioFVM_vector_h__
+#pragma once
 
 #include <array>
-#include <iostream>
-#include <cstdlib>
-#include <vector> 
-#include <cmath>
-#include <cstring>
+#include <vector>
 
-namespace BioFVM{
+namespace BioFVM
+{
+void operator+=(std::vector<double>& v1, const std::vector<double>& v2);
+void operator/=(std::vector<double>& v1, const std::vector<double>& v2);
+void operator*=(std::vector<double>& values, const double& scale);
+void operator/=(std::vector<double>& values, const double& divisor);
+void axpy(std::vector<double>* y, const std::vector<double>& a, const std::vector<double>& x);
 
-/* faster operator overloading. multiplication and division are element-wise (Hadamard) */ 
-
-void operator+=( std::vector<double>& v1, const std::vector<double>& v2 ); 
-void operator/=( std::vector<double>& v1, const std::vector<double>& v2 ); 
-void operator*=( std::vector<double>& v1, const double& a );
 void operator*=(std::array<double, 3>& values, double scale);
-void operator/=( std::vector<double>& v1, const double& a );
-
-/* other commonly needed operations on vectors */ 
-
-std::ostream& operator<<(std::ostream& os, const std::vector<double>& v ); 
-
 void normalize(std::array<double, 3>* values);
-
-/* axpy and related BLAS-type operations */ 
 
 template<class Coordinates>
 void axpy(std::array<double, 3>* y, double a, const Coordinates& x)
 {
- for (unsigned int axis = 0; axis < 3; ++axis)
-  (*y)[axis] += a * x[axis];
+    for (unsigned int axis = 0; axis < 3; ++axis)
+        (*y)[axis] += a * x[axis];
 }
-
-// y = y + a.*x
-void axpy( std::vector<double>* y, const std::vector<double>& a , const std::vector<double>& x ); 
-
-
 }
-
-#endif

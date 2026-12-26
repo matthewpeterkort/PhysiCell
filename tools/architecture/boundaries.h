@@ -49,7 +49,7 @@ inline string forbidden(const string& a, const string& b)
         return "local mechanisms cannot depend on population or orchestration";
     if (field && cell(b) && !layer(b, "model"))
         return "field code cannot own cell biology";
-    if (layer(a, "model") && (host(b) || layer(b, "population") || (!a.ends_with(".cpp") && layer(b, "device"))))
+    if (layer(a, "model") && (host(b) || layer(b, "population") || (!translation_unit(fs::path(a).extension().string()) && layer(b, "device"))))
         return "model declarations cannot import parsing, setup, population or device code";
     if ((layer(a, "storage") || layer(a, "state")) && host(b))
         return "resident storage cannot import parsing or host setup";
@@ -221,11 +221,11 @@ inline void registration(Report& r, const Files& files, const Words& cpu, const 
             if (path.starts_with("src/core/"))
                 ++counts[path.substr(9)];
     for (auto& [path, _] : files)
-        if (path.ends_with(".cpp") && !path.starts_with("tests/"))
+        if (translation_unit(fs::path(path).extension().string()) && !path.starts_with("tests/"))
             counts.try_emplace(path);
     for (auto& [path, count] : counts)
     {
-        int expected = files.contains(path) && path.ends_with(".cpp") &&
+        int expected = files.contains(path) && translation_unit(fs::path(path).extension().string()) &&
                        path != "gpu/"s + (backend == "sycl" ? "cuda" : "sycl") + "/context.cpp";
         bool device =
             (prefix(path, {"gpu/", "simulation/spatial/"}) || layer(path, "device") || layer(path, "population")) &&

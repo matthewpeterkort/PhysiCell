@@ -3,14 +3,12 @@
 import copy
 import json
 import struct
-import sys
 
 import numpy as np
 import pytest
 from physicell import Model
 
-sys.path.insert(0, "scripts")
-from compare_populations import compare_summaries, main, summarize_run
+from tools.validation.compare_populations import compare_summaries, main, summarize_run
 
 
 def test_precision_inputs_only_differ_by_seed(tmp_path):

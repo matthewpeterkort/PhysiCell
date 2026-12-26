@@ -249,6 +249,12 @@ settings: {enabled: false}
     const auto& field = *binary.object().microenvironment_setup->options;
     EXPECT_FALSE(field.legacy_dirichlet_nodes);
     EXPECT_EQ(field.dirichlet_nodes->enabled, false);
+
+    auto& distance = mechanics.legacy_options->mapping.front()->value;
+    distance->mapping.front()->key = "enablde";
+    builder.Clear();
+    physicell_api::FinishModelBuffer(builder, physicell_api::Model::Pack(builder, &model));
+    EXPECT_THROW(FlatBuffer_Model(std::span(builder.GetBufferPointer(), builder.GetSize())), std::invalid_argument);
 }
 
 TEST(FlatBuffers, RejectInvalidWireValues)

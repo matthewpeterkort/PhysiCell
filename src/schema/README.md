@@ -4,7 +4,7 @@
 
 ## Editing and generation
 
-Edit the tables here. Run `make flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell_api) together. Run `python scripts/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
+Edit the tables here. Run `make flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell_api) together. Run `python tools/codegen/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
 
 The generator reads one declaration per line and uses FlatBuffers to generate both language bindings. Keep YAML identifiers and units case sensitive. Append new fields to retain wire order. Use `= null` for scalars, including flags and counts. A missing value then differs from false or zero. Vectors of key/value tables represent ordered mappings. Keep configuration defaults and inheritance in C++ model preparation.
 
@@ -27,7 +27,7 @@ The [YAML loader](../core/io/input/yaml_config.cpp) checks a selected record aga
 
 Mark strings and vectors with `preserve_empty` when omission and an explicit empty value have different meanings. The generator adds C++ presence flags and preserves them through copy, pack and unpack without changing the wire format. For example, omitting metabolism inherits the parent block, while `metabolism: {uptake: []}` clears it.
 
-The retired free-form mechanics options and interior Dirichlet settings retain their original wire slots. Only the C++ loader reads these deprecated fields. It converts older buffers to typed settings before model preparation. Use matching Python and native packages to write and read new buffers.
+The retired free-form mechanics options and interior Dirichlet settings retain their original wire slots. The C++ loader converts these fields to typed settings before model preparation and rejects unknown keys. Python rejects these buffers during unpacking. Export YAML with the original package and reload it with `Model.from_yaml()`. Use matching Python and native packages to write and read new buffers.
 
 The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. Use [generated classes](../python/physicell_api) directly for specialist settings. Python checks the structure and C++ validates engine semantics. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.
 
@@ -35,6 +35,6 @@ The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys
 
 Run `make check-schema` to compare the generated C++ reflection slots, YAML visitors and Python metadata, then exercise both native readers on synthetic inputs. The probe stops before model preparation. Study records use the Python adapter. The check also runs through `make check-boundaries` and `make lint`.
 
-PC002 protects the slots and presence attributes in [the original inventory](wire-baseline.txt). Each line lists a table followed by its fields in wire order. Keep this inventory fixed when appending fields. New fields on existing tables must be optional so older inputs remain readable. CI also checks the PR merge base once the target branch contains the inventory. Set `PHYSICELL_SCHEMA_BASE` to compare against another Git ref locally. A missing ref leaves the tracked inventory in force.
+PC002 protects the slots and presence attributes in [the original inventory](wire-baseline.txt). Each line lists a table followed by its fields in wire order. Keep this inventory fixed when appending fields. New fields on existing tables must be optional so older inputs remain readable. CI also checks the schemas at the PR merge base. For bases older than the inventory, it accounts for the shared table names above, the two retired slots and added `preserve_empty` annotations. Fetch the target branch and its history before running the check. Set `PHYSICELL_SCHEMA_BASE` to compare against another Git ref locally. An unresolved ref or missing merge base fails the check.
 
 PC701 requires each new schema to be included directly or indirectly from `model.fbs`. For each added Model field, supply a valid YAML model under `tests/fixtures/schema/` that uses it. The coverage check walks these files and the metabolism example. `make check-native-contracts` prepares the same inputs through both native paths. PC001 checks validation tests throughout `tests/python`. Mark them `@pytest.mark.native` and call `validate_input(model)` to exercise both paths. Add a behavioral test in [test_composition.py](../../tests/python/api/test_composition.py) for each new composition helper.

@@ -15,8 +15,8 @@ on:
       - src/**
       - tests/**
       - examples/**
-      - scripts/check_gpu_wheel.py
-      - scripts/repair_wheel.sh
+      - tools/codegen/**
+      - tools/packaging/**
 
 permissions:
   contents: read
@@ -114,7 +114,7 @@ jobs:
           fi
           export PATH="/tmp/wheel-env/bin:$PATH"
           PHYSICELL_PREBUILT_EXTENSION="$PWD/build/release/_native.so" python -m build --wheel --outdir dist src/python/native
-          bash "$GITHUB_WORKSPACE/scripts/repair_wheel.sh"
+          bash "$GITHUB_WORKSPACE/tools/packaging/repair_wheel.sh"
           twine check --strict wheelhouse/*.whl
       - name: Install the extra and import without a compiler environment
         working-directory: /tmp

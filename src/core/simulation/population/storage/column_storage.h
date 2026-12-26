@@ -143,9 +143,8 @@ public:
 
     ~column_storage()
     {
-        // The primary stream has joined all streams that can touch these columns.
         if (!ranges.empty() || !pinned.empty())
-            ExecutionSpace{}.fence();
+            devices.fence_for_cleanup();
         for (const auto& column : ranges)
         {
             auto address = column.base;

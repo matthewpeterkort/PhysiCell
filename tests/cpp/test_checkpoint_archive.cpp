@@ -88,6 +88,20 @@ TEST(CheckpointArchive, AtomicallyReplacesCompleteArchives)
     EXPECT_EQ(load(target), 23);
 }
 
+TEST(CheckpointArchive, ProtectsDanglingLinksAndRejectsClosedLookahead)
+{
+    const Directory dir;
+    const auto link = dir.path / "link";
+    fs::create_symlink("missing", link);
+    EXPECT_THROW(save(link, 1), std::runtime_error);
+    EXPECT_TRUE(fs::is_symlink(link));
+    const auto target = dir.path / "state";
+    Archive(target, Archive::Mode::write).finish();
+    Archive reader(target, Archive::Mode::read);
+    reader.finish();
+    EXPECT_THROW((void)reader.next_is(1), std::logic_error);
+}
+
 TEST(CheckpointArchive, RejectsInvalidArchives)
 {
     const Directory dir;
@@ -134,6 +148,22 @@ TEST(CheckpointArchive, PackedModelFingerprintIncludesEmbeddedZeros)
     changed.add_model(bytes);
     EXPECT_EQ(first.fingerprint(), repeated.fingerprint());
     EXPECT_NE(first.fingerprint(), changed.fingerprint());
+    const Directory dir;
+    const auto target = dir.path / "state";
+    Archive writer(target, Archive::Mode::write);
+    first.transfer(writer);
+    writer.finish();
+    Archive reader(target, Archive::Mode::read);
+    try
+    {
+        changed.transfer(reader);
+        FAIL() << "Accepted different packed bytes";
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("identical FlatBuffer bytes"), std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("original package versions"), std::string::npos);
+    }
 }
 
 TEST(CheckpointArchive, NamedModelsShareAFileButHaveDistinctInputs)

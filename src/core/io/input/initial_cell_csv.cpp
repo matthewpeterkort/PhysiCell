@@ -72,9 +72,6 @@
 #include "simulation/cell/model/cell_definitions.h"
 #include "simulation/cell/model/signal_behavior.h"
 #include "io/input/numeric_list.h"
-#include "simulation/numerics/vector_math.h"
-
-#include "simulation/numerics/vector_math.h"
 
 #include <algorithm>
 #include <array>
@@ -83,6 +80,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <filesystem>
+#include <iostream>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -95,36 +94,24 @@ namespace PhysiCell
 static void load_cells_csv_v1(std::istream& file, std::string line, const std::string& filename,
                               const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
-    using BioFVM::operator<<;
     std::cout << "Loading cells from simple (v1) CSV file " << filename << " ... " << std::endl;
+    std::vector<double> data;
     do
-	{
-		std::vector<double> data;
-		parse_numeric_list( line.c_str() , data );
-
-		if( data.size() != 4 )
-		{
-			std::ostringstream message;
-			message << "Error! Importing cells from a CSV file expects each row to be x,y,z,typeID.";
-			throw std::invalid_argument(message.str());
-		}
-
-		std::vector<double> position = { data[0] , data[1] , data[2] };
-
-		int my_type = (int) data[3];
-		Cell_Definition* pCD = definitions.find_loaded(my_type);
-		if( pCD != NULL )
-		{
-
-			loader.append(*pCD, {{data[0], data[1], data[2]}});
-		}
-		else
-		{
-			std::cout << "Warning! No cell definition found for index " << my_type << "!" << std::endl
-			<< "\tIgnoring cell in " << filename << " at position " << position << std::endl;
-		}
-
-	} while (std::getline(file, line));
+    {
+        parse_numeric_list(line.c_str(), data);
+        if (data.size() != 4)
+            throw std::invalid_argument("Importing cells from a CSV file expects each row to be x,y,z,typeID.");
+        const auto id = data[3];
+        if (std::trunc(id) != id || id < std::numeric_limits<int>::min() || id > std::numeric_limits<int>::max())
+            throw std::invalid_argument("Invalid initial cell CSV typeID in " + filename);
+        const auto type = static_cast<int>(id);
+        if (auto* definition = definitions.find_loaded(type))
+            loader.append(*definition, {data[0], data[1], data[2]});
+        else
+            std::cout << "Warning! No cell definition found for index " << type << "!\n"
+                      << "\tIgnoring cell in " << filename << " at position " << data[0] << ' ' << data[1] << ' '
+                      << data[2] << '\n';
+    } while (std::getline(file, line));
 }
 
 struct Cell_Column
@@ -269,12 +256,6 @@ static void load_cells_csv_v2(std::istream& file, std::string line, const std::s
 		if (!line.empty())
 			process_csv_v2_line(line, columns, definitions, loader, tokens);
 	}
-
-	if (file.bad())
-		throw std::runtime_error("Cannot read initial cell CSV " + filename);
-	std::cout << "Done! " << std::endl << std::endl;
-
-	return;
 }
 
 static std::ifstream open_cell_csv(const std::string& filename)
@@ -296,12 +277,15 @@ void load_initial_cells_csv(std::istream& file, const std::string& filename, con
                             const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
     std::string header;
-    if (!std::getline(file, header))
-        return;
-    if (header.starts_with('X') || header.starts_with('x'))
-        load_cells_csv_v2(file, std::move(header), filename, signals, definitions, loader);
-    else
-        load_cells_csv_v1(file, std::move(header), filename, definitions, loader);
+    if (std::getline(file, header))
+    {
+        if (header.starts_with('X') || header.starts_with('x'))
+            load_cells_csv_v2(file, std::move(header), filename, signals, definitions, loader);
+        else
+            load_cells_csv_v1(file, std::move(header), filename, definitions, loader);
+    }
+    if (file.bad())
+        throw std::runtime_error("Cannot read initial cell CSV " + filename);
 }
 
 void load_scheduled_positions_csv(const std::string& filename,

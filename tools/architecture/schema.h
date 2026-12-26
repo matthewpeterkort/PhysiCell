@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 namespace audit
 {
 inline const string baseline = "src/schema/wire-baseline.txt";
@@ -90,6 +91,37 @@ struct Schema
                 if (i >= old.size() && (has(slot, ":required") || has(slot, ":mandatory")))
                     fail(r, field, field + " rejects old buffers");
             }
+        }
+    }
+    // Before the first inventory, identical tables were consolidated and
+    // two metadata slots retired. Check every old layout, including both
+    // sides of each consolidation, against its replacement.
+    void compare_before_inventory(Report& r, const Wire& previous) const
+    {
+        const std::map<string, string> renamed{
+            {"NamedRate", "NamedValue"}, {"AdhesionAffinity", "NamedValue"},
+            {"PressureInhibition", "ResponseCurve"}, {"MinimumBiomass", "ResponseCurve"},
+            {"BiomassStoichiometry", "SubstrateCoefficient"}, {"CarbonTerm", "SubstrateCoefficient"},
+            {"StudyInitialConditions", "InitialConditions"}};
+        for (const auto& [name, fields] : previous)
+        {
+            const auto& current = renamed.contains(name) ? renamed.at(name) : name;
+            auto slots = fields;
+            for (size_t i = 0; i < slots.size(); ++i)
+            {
+                auto& slot = slots[i];
+                auto type = slot.substr(slot.find(':') + 1);
+                for (const auto& [from, to] : renamed)
+                    if (type == from || type == "[" + from + "]")
+                        slot.replace(slot.find(from, slot.find(':')), from.size(), to);
+                if ((name == "Mechanics" && slot == "options:YamlValue") ||
+                    (name == "FieldOptions" && slot == "dirichlet_nodes:YamlValue"))
+                    slot = "legacy_" + slot + ":deprecated";
+                if (wire.contains(current) && i < wire.at(current).size() &&
+                    wire.at(current)[i] == slot + ":preserve_empty")
+                    slot += ":preserve_empty";
+            }
+            compare(r, {{current, slots}});
         }
     }
     void adapters(Report& r, const Files& generated) const
@@ -202,35 +234,44 @@ inline string git(const Words& args)
                 command += c;
         command += "'";
     }
-    command += " 2>/dev/null";
     auto close = [](FILE* pipe) { pclose(pipe); };
     std::unique_ptr<FILE, decltype(close)> stream(popen(command.c_str(), "r"), close);
     if (!stream)
-        return {};
+        throw std::runtime_error("Cannot launch git " + args.front());
     string result;
     char buffer[4096];
     while (auto n = std::fread(buffer, 1, sizeof buffer, stream.get()))
         result.append(buffer, n);
-    if (pclose(stream.release()) != 0)
-        return {};
+    if (std::ferror(stream.get()) || pclose(stream.release()) != 0)
+        throw std::runtime_error("PC002 failed to read schema history with " + command +
+                                 ". Fetch the base and full history or set PHYSICELL_SCHEMA_BASE to a local commit.");
     if (result.ends_with('\n'))
         result.pop_back();
     return result;
 }
-inline Files previous_schemas(const string& ref, auto run)
+struct History
+{
+    Files files;
+    std::optional<string> inventory;
+};
+inline History previous_schemas(const string& ref, auto run)
 {
     string rev = run(Words{"rev-parse", "--verify", "--end-of-options", ref + "^{commit}"});
     if (rev.empty())
-        return {};
+        throw std::runtime_error("PC002 cannot resolve schema base " + ref);
     string base = run(Words{"merge-base", "HEAD", rev});
     if (base.empty())
-        base = rev;
-    Files result;
+        throw std::runtime_error("PC002 cannot find merge base with " + ref);
+    History result;
     std::istringstream paths(run(Words{"ls-tree", "-rz", "--name-only", base, "src/schema"}));
     string path;
     while (std::getline(paths, path, '\0'))
         if (path.ends_with(".fbs"))
-            result[path] = run(Words{"show", base + ":" + path});
+            result.files[path] = run(Words{"show", base + ":" + path});
+        else if (path == baseline)
+            result.inventory = run(Words{"show", base + ":" + path});
+    if (!result.files.contains("src/schema/model.fbs"))
+        throw std::runtime_error("PC002 missing model.fbs at schema base " + base);
     return result;
 }
 inline void check_schema(Report& r)
@@ -242,18 +283,22 @@ inline void check_schema(Report& r)
             r.add(path, 1, "PC002", "misplaced schema", "Move into src/schema/.");
     auto branch = std::getenv("GITHUB_BASE_REF");
     string ref = branch && *branch ? "origin/"s + branch : "HEAD";
-    string original = git({"show", ref + ":" + baseline});
+    if (auto override_ref = std::getenv("PHYSICELL_SCHEMA_BASE"); override_ref && *override_ref)
+        ref = override_ref;
+    auto previous = previous_schemas(ref, git);
+    auto original = previous.inventory ? *previous.inventory : git({"show", "HEAD:" + baseline});
+    if (original.empty())
+        throw std::runtime_error("PC002 empty wire inventory in Git");
     auto pinned = fs::exists(baseline) ? read(baseline) : "";
     if (pinned.ends_with('\n'))
         pinned.pop_back();
     Schema schema(r, sources("src/schema", "src/schema/", true));
     schema.compare(r, inventory(r, pinned, original));
-    auto override_ref = std::getenv("PHYSICELL_SCHEMA_BASE");
-    if (original.empty())
-        ref = "HEAD";
-    if (override_ref && *override_ref)
-        ref = override_ref;
-    schema.compare(r, Schema(r, previous_schemas(ref, git)).wire);
+    Schema history(r, previous.files);
+    if (previous.inventory)
+        schema.compare(r, history.wire);
+    else
+        schema.compare_before_inventory(r, history.wire);
     schema.adapters(r, sources("src/generated/cpp/physicell_api"));
 }
 } // namespace audit

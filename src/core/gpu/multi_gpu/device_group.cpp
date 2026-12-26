@@ -1,5 +1,6 @@
 #include "gpu/execution.h"
 #include "device_group.h"
+#include "cleanup.h"
 
 #include <iostream>
 #include <limits>
@@ -64,17 +65,12 @@ void device_group::initialize(unsigned int count)
 
 void device_group::drain() noexcept
 {
-    try
-    {
-        for (auto it = devices.rbegin(); it != devices.rend(); ++it)
-        {
-            if (!it->space)
-                continue;
-            activate(*it);
-            it->space->fence();
-        }
-    }
-    catch (...) {}
+    cleanup_devices(devices, [](participant& device) {
+        if (!device.space)
+            return;
+        activate(device);
+        device.space->fence();
+    });
     restore_primary();
 }
 
@@ -131,10 +127,16 @@ void* device_group::map(std::span<const std::size_t> stripes)
     return reinterpret_cast<void*>(base);
 }
 
-void device_group::unmap(void* ptr, std::span<const std::size_t> stripes) noexcept
+void device_group::fence_for_cleanup() noexcept
 {
     // The primary stream joins every peer before releasing their storage.
-    devices.front().space->fence();
+    auto& primary = devices.front();
+    cleanup_device(primary.ordinal, [&] { primary.space->fence(); });
+}
+
+void device_group::unmap(void* ptr, std::span<const std::size_t> stripes) noexcept
+{
+    fence_for_cleanup();
     const auto base = reinterpret_cast<device_address>(ptr);
     const auto per_device = std::accumulate(stripes.begin(), stripes.end(), std::size_t{});
     const auto bytes = per_device * size();

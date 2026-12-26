@@ -19,23 +19,23 @@ Fetch the pinned Kokkos source on the login node so the compute job can build of
 For a specific experiment, check out the same revision you used to prepare the inputs. Compare the output of `git rev-parse HEAD` on both machines. To test an open pull request, use `git switch --track origin/BRANCH` with its branch name in a fresh clone.
 
 ```sh
-job=$(sbatch --parsable scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on)
+job=$(sbatch --parsable tools/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on)
 job=${job%%;*}
 echo "$job"
 squeue --jobs="$job"
 ```
 
-The [launcher](../scripts/arc/run.sbatch) requests one A40, eight CPU cores, 16 GiB of host memory and 15 minutes. It [loads CUDA and locates libyaml](../scripts/arc/environment.sh), builds for the allocated GPU in a temporary directory, and runs the model from the checkout root. Relative CSV and field paths resolve from there. Keep the checkout and inputs unchanged until the job finishes.
+The [launcher](../tools/arc/run.sbatch) requests one A40, eight CPU cores, 16 GiB of host memory and 15 minutes. It [loads CUDA and locates libyaml](../tools/arc/environment.sh), builds for the allocated GPU in a temporary directory, and runs the model from the checkout root. Relative CSV and field paths resolve from there. Keep the checkout and inputs unchanged until the job finishes.
 
 ## Build once and reuse the executable
 
-The [CPU build job](../scripts/arc/build_cuda.sbatch) compiles for the A40. It keeps object files in a separate directory for each GPU architecture, precision, and slot width. Submit the build from the checkout root, then let Slurm start the GPU job after it succeeds.
+The [CPU build job](../tools/arc/build_cuda.sbatch) compiles for the A40. It keeps object files in a separate directory for each GPU architecture, precision, and slot width. Submit the build from the checkout root, then let Slurm start the GPU job after it succeeds.
 
 ```sh
-build_job=$(sbatch --parsable scripts/arc/build_cuda.sbatch)
+build_job=$(sbatch --parsable tools/arc/build_cuda.sbatch)
 export PHYSICELL_EXECUTABLE="$PWD/build/arc-cuda/sm_86/fp32-32/project_gpu"
 sbatch --dependency="afterok:${build_job%%;*}" --kill-on-invalid-dep=yes \
-    --cpus-per-task=2 --mem=8G --time=00:03:00 scripts/arc/run.sbatch \
+    --cpus-per-task=2 --mem=8G --time=00:03:00 tools/arc/run.sbatch \
     examples/metabolism/model.yaml --snapshots on
 ```
 
@@ -73,10 +73,10 @@ Put Slurm options before the script and simulator options after it. The launcher
 
 ```sh
 # One A100
-sbatch --partition=a100 --gpus=a100:1 scripts/arc/run.sbatch examples/tumor_immune/model.yaml
+sbatch --partition=a100 --gpus=a100:1 tools/arc/run.sbatch examples/tumor_immune/model.yaml
 
 # Two peer-connected A100s on one host
-sbatch --partition=a100 --gpus=a100:2 scripts/arc/run.sbatch examples/tumor_immune/model.yaml
+sbatch --partition=a100 --gpus=a100:2 tools/arc/run.sbatch examples/tumor_immune/model.yaml
 ```
 
 Use a single A40 per simulation. A multi-GPU run requires peer access and native peer atomics. Request enough time and host RAM for your inputs and saves with `--time` and `--mem`. Set `--capacity` after the model path if you need extra room for growth. See [launch settings](user-guide.md#launch-settings) for defaults.
@@ -85,7 +85,7 @@ The default output root is `output` in your checkout. For larger jobs set `RUN_R
 
 ```sh
 export RUN_ROOT=/path/to/your/project/physicell-runs
-sbatch --time=02:00:00 --mem=32G scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots off
+sbatch --time=02:00:00 --mem=32G tools/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots off
 ```
 
 ## Run the 21-day glioblastoma example
@@ -95,14 +95,14 @@ Choose the [synthetic benchmark](../examples/glioblastoma/README.md#rerun-the-si
 For a reconstructed simultaneous run with seed 17, submit the generated YAML on one A40.
 
 ```sh
-job=$(sbatch --parsable --time=00:20:00 scripts/arc/run.sbatch \
+job=$(sbatch --parsable --time=00:20:00 tools/arc/run.sbatch \
     output/glioblastoma/pbt025/simultaneous-17/model.yaml \
     --capacity 100000 --snapshots on --snapshot-format legacy)
 job=${job%%;*}
 echo "${RUN_ROOT:-output}/arc-$job"
 ```
 
-Use `scripts/arc/run.sbatch` with `examples/glioblastoma/model.yaml` for the synthetic run. The launcher writes to `$RUN_ROOT/arc-$job` or `output/arc-$job` by default. Pass that directory to the [day-21 counter](../examples/glioblastoma/README.md#count-marker-positive-cells). The reported benchmarks used node-local storage. Shared storage can change the wall time.
+Use `tools/arc/run.sbatch` with `examples/glioblastoma/model.yaml` for the synthetic run. The launcher writes to `$RUN_ROOT/arc-$job` or `output/arc-$job` by default. Pass that directory to the [day-21 counter](../examples/glioblastoma/README.md#count-marker-positive-cells). The reported benchmarks used node-local storage. Shared storage can change the wall time.
 
 ## Recover an interrupted run
 
@@ -111,9 +111,9 @@ Choose a unique checkpoint path on persistent storage for each independent run. 
 ```sh
 mkdir -p "${RUN_ROOT:-output}"
 checkpoint="${RUN_ROOT:-output}/demo.pc"
-sbatch scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on \
+sbatch tools/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on \
     --checkpoint "$checkpoint" --checkpoint-interval 0.3
-sbatch scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on --resume "$checkpoint"
+sbatch tools/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on --resume "$checkpoint"
 ```
 
 Keep the same revision, inputs, build variant, storage layout and save settings. A resumed job gets its own output directory. See [checkpoint and restart](user-guide.md#checkpoint-and-restart) for compatibility details.
