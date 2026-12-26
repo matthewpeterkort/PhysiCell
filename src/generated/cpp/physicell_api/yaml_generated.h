@@ -1559,4 +1559,6 @@ void visit(PlateWashT& object, Reader& read)
     read(keys[2], object.remove_unbound);
     read(keys[3], object.remove_attached);
 }
+
+template<class Check> void validate_authoring(const ModelT&, Check) {}
 }

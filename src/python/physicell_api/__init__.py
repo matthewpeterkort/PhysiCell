@@ -157,3 +157,55 @@ from ._contract import FIELDS as _FIELDS
 for _name in _FIELDS:
     _cls = globals()[_name]
     setattr(_cls, _cls.__name__, _cls)
+
+from collections.abc import Mapping as _Mapping
+from inspect import Parameter as _Parameter, Signature as _Signature
+from ._contract import FILE_IDENTIFIER as _tag, INLINE_FIELDS as _inline, MAP_KEYS as _maps, SCALAR_OR_VECTOR as _numbers
+
+
+def _public(table):
+    for key, child in _FIELDS[table].items():
+        if (table, key) in _inline:
+            yield from _public(child)
+        else:
+            yield key
+
+
+def _install(cls, table):
+    original = cls.__init__
+    native = list(vars(cls()))
+    aliases = dict(zip(native, _FIELDS[table], strict=True))
+    public = tuple(_public(table))
+
+    def initialize(self, *args, **kwargs):
+        if not args and not kwargs:
+            original(self)
+            return
+        if not (_tag or _inline or _maps or _numbers) and all(
+            key in aliases and not isinstance(value, _Mapping)
+            and not (isinstance(value, (list, tuple)) and any(isinstance(x, _Mapping) for x in value))
+            for key, value in kwargs.items()
+        ):
+            original(self, *args, **kwargs)
+            return
+        if args and (_tag or len(args) > len(native)):
+            raise TypeError(f"{table} expects keyword arguments")
+        from physicell.messages import bind_constructor
+        original(self)
+        supplied = set()
+        for name, value in [*zip(native, args), *kwargs.items()]:
+            key = name if _tag or name in public else aliases.get(name, name)
+            if key not in public or key in supplied:
+                raise TypeError(f"{table}: unknown or duplicate keyword {name!r}")
+            supplied.add(key)
+            bind_constructor(self, table, key, value)
+
+    initialize.__signature__ = _Signature([
+        _Parameter("self", _Parameter.POSITIONAL_ONLY),
+        *(_Parameter(key, _Parameter.KEYWORD_ONLY, default=None) for key in public),
+    ])
+    cls.__init__ = initialize
+
+
+for _name in _FIELDS:
+    _install(globals()[_name], _name)

@@ -896,3 +896,78 @@ REQUIRED = [('TranslationActivity', 'initial'),
  ('CoatingDisk', 'center_y_um'),
  ('CoatingDisk', 'radius_um'),
  ('CoatingDisk', 'exterior_fraction')]
+MAP_KEYS = {}
+MAP_VALUES = {}
+INLINE_FIELDS = {}
+PRESERVE_EMPTY = {('CellDefinition', 'parent_type'): True,
+ ('Death', 'transition_rates'): True,
+ ('IntracellularSpecies', 'compartment'): True,
+ ('IntracellularReaction', 'law'): True,
+ ('IntracellularReaction', 'driver'): True,
+ ('IntracellularReaction', 'cycle_state'): True,
+ ('IntrinsicApoptosis', 'pore_counting'): True,
+ ('DivisionPartition', 'shares'): True,
+ ('DivisionPartition', 'mode'): True,
+ ('DivisionPartition', 'orientation'): True,
+ ('YamlValue', 'scalar'): True,
+ ('YamlValue', 'sequence'): True,
+ ('YamlValue', 'mapping'): True,
+ ('ProteinSynthesis', 'proteins'): True,
+ ('ProteinSynthesis', 'size_basis'): True,
+ ('ProteinProduction', 'immature_pool'): True,
+ ('Metabolism', 'uptake'): True,
+ ('MembraneExchange', 'carriers'): True,
+ ('ReversibleCarrier', 'competitor'): True,
+ ('Glycolysis', 'acid'): True,
+ ('ATPCoupling', 'size_basis'): True,
+ ('Biosynthesis', 'maintenance'): True,
+ ('MinimumSupply', 'source'): True,
+ ('HypoxiaResponse', 'oxygen'): True,
+ ('Insertion', 'positions'): True,
+ ('Insertion', 'cells'): True,
+ ('PlateCell', 'cell_type'): True,
+ ('PlateDefaults', 'cell_type'): True,
+ ('CellPositions', 'cells'): True,
+ ('CellPositions', 'type'): True,
+ ('CellPositions', 'folder'): True,
+ ('CellPositions', 'filename'): True,
+ ('CellPositions', 'csv_data'): True,
+ ('ReactionRegulator', 'name'): True,
+ ('ForkRemodeling', 'products'): True,
+ ('LesionRepair', 'energy_pool'): True,
+ ('LesionRepair', 'spent_energy_pool'): True,
+ ('Options', 'gpu_mechanics_work'): True,
+ ('Save', 'folder'): True,
+ ('FullData', 'flux_columns'): True,
+ ('MediumEvent', 'action'): True,
+ ('BoundaryEvent', 'face'): True,
+ ('Ruleset', 'protocol'): True,
+ ('Ruleset', 'format'): True,
+ ('Ruleset', 'folder'): True,
+ ('Ruleset', 'csv_data'): True,
+ ('CellSpreading', 'division'): True,
+ ('CellSpreading', 'detachment'): True,
+ ('PlateAttachment', 'division'): True,
+ ('PlateAttachment', 'death'): True,
+ ('WellFluid', 'events'): True,
+ ('LiquidEvent', 'fresh_mM'): True,
+ ('LiquidEvent', 'withdrawal_mask'): True,
+ ('LiquidEvent', 'addition_mask'): True,
+ ('LiquidEvent', 'evaporation_mask'): True,
+ ('WellGeometry', 'center_um'): True,
+ ('WellGeometry', 'depths_um'): True,
+ ('SurfaceBinding', 'site_weights'): True,
+ ('ExtracellularConversion', 'products'): True,
+ ('BufferComponent', 'kind'): True,
+ ('InventoryEntry', 'value'): True}
+IDENTIFIERS = {}
+REFERENCES = {}
+UNITS = {}
+VECTOR_LENGTHS = {}
+PROFILE_BLOCKS = {}
+SEQUENCE_ROLES = {}
+CHOICE_GROUPS = {}
+SCALAR_OR_VECTOR = {}
+TEXT_ROLES = {}
+AUTHORING_DEFAULTS = {}
+FILE_IDENTIFIER = None

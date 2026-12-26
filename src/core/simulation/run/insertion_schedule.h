@@ -39,6 +39,9 @@ class Insertion_Schedule
     Insertion_Requirements needs;
 
 public:
+#ifdef PHYSICELL_CAPTURE_PREPARED
+    const auto& prepared_batches() const { return batches; }
+#endif
     static Insertion_Schedule load(const Model_List<physicell_api::InsertionT>& schedule, const BioFVM::Microenvironment& field,
                                    const Cell_Definitions& definitions, const PhysiCell_Settings& settings,
                                    checkpoint::Inputs* inputs);

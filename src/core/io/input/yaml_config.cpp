@@ -1,4 +1,5 @@
 #include "model_config.h"
+#include "model_fields.h"
 #include "physicell_api/yaml_generated.h"
 
 #include <yaml.h>
@@ -114,6 +115,65 @@ public:
         const auto found = fields_.find(key);
         if (found == fields_.end()) return false;
         read(*found->second, field, key);
+        fields_.erase(found);
+        return true;
+    }
+
+    template<class T>
+    void inline_record(const char*, std::unique_ptr<T>& field)
+    {
+        const auto before = fields_.size();
+        auto nested = std::make_unique<T>();
+        visit(*nested, *this);
+        if (fields_.size() != before)
+            field = std::move(nested);
+    }
+
+    template<class T>
+    bool numbers(const char* key, std::vector<T>& field)
+    {
+        const auto found = fields_.find(key);
+        if (found == fields_.end()) return false;
+        if (found->second->type != YAML_SCALAR_NODE)
+            return (*this)(key, field);
+        read(*found->second, field.emplace_back(), key);
+        fields_.erase(found);
+        return true;
+    }
+
+    template<class T, class Value = std::nullptr_t>
+    bool entries(const char* key, std::vector<std::unique_ptr<T>>& field, std::string_view hidden,
+                 std::string T::*identity, bool repeated, bool allow_empty,
+                 Value projection = nullptr, bool T::*present = nullptr)
+    {
+        const auto found = fields_.find(key);
+        if (found == fields_.end()) return false;
+        const auto& node = *found->second;
+        if (node.type == YAML_SEQUENCE_NODE &&
+            (repeated || (allow_empty && node.data.sequence.items.start == node.data.sequence.items.top)))
+        {
+            const auto& items = node.data.sequence.items;
+            for (auto* item = items.start; item != items.top; ++item)
+                read(*yaml_document_get_node(&doc_, *item), field.emplace_back(), key);
+        }
+        else
+            mapping(node, [&](auto name, const auto& value) {
+                auto& row = *field.emplace_back(std::make_unique<T>());
+                row.*identity = name;
+                if constexpr (std::is_same_v<Value, std::nullptr_t>)
+                {
+                    Model_Reader reader(doc_, value, name);
+                    if (reader.fields_.contains(hidden))
+                        throw std::invalid_argument(location(value.start_mark) + ": map owns " + std::string(hidden));
+                    visit(row, reader);
+                    reader.check_keys();
+                }
+                else
+                {
+                    read(value, row.*projection, name);
+                    if (present) row.*present = true;
+                }
+            });
         fields_.erase(found);
         return true;
     }
@@ -262,6 +322,7 @@ Model_Config::Model_Config(const std::string& path, std::string_view record)
     }
     Model_Reader reader(document.data, *root, "model");
     visit(model_, reader);
+    validate_authoring(model_, Authoring_Check{});
     reader.check_keys();
 }
 

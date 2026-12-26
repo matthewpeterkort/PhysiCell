@@ -12,6 +12,8 @@ using Wire = std::map<string, Words>;
 struct Schema
 {
     Wire wire;
+    std::optional<string> identifier;
+    std::map<string, std::map<string, string>> attributes;
     std::map<string, std::pair<string, int>> locations;
     void fail(Report& r, const string& name, const string& reason) const
     {
@@ -26,6 +28,13 @@ struct Schema
             Tokens t(text);
             for (int i = 0; i < t.size(); ++i)
             {
+                if (t[i] == "file_identifier")
+                {
+                    locations["file_identifier"] = {path, t.line(i)};
+                    if (identifier || t[i + 1].size() != 6 || !t[i + 1].starts_with('"') || t[i + 2] != ";")
+                        fail(r, "file_identifier", "invalid or duplicate file_identifier");
+                    identifier = t[i + 1];
+                }
                 if (t[i] != "table" || t[i + 2] != "{")
                     continue;
                 auto name = t[i + 1];
@@ -57,6 +66,8 @@ struct Schema
                     Names attrs;
                     for (int k = after; k < stop; ++k)
                     {
+                        if (t[k - 1] == "(" || t[k - 1] == ",")
+                            attributes[field][t[k]] = t[k + 1] == ":" ? t[k + 2] : "true";
                         if (t.at(k, {"id", ":"}))
                             fail(r, field, "explicit slot ID");
                         if (t[k + 1] != ":")
@@ -71,6 +82,11 @@ struct Schema
                 i = std::max(i, end);
             }
         }
+    }
+    void compare_generation(Report& r, const Schema& previous) const
+    {
+        if (identifier != previous.identifier)
+            fail(r, "file_identifier", "configuration generation changed without a migration inventory");
     }
     void compare(Report& r, const Wire& previous) const
     {
@@ -124,6 +140,34 @@ struct Schema
             compare(r, {{current, slots}});
         }
     }
+    string attribute(const string& field, const string& key) const
+    {
+        auto it = attributes.find(field);
+        if (it == attributes.end() || !it->second.contains(key)) return {};
+        return it->second.at(key);
+    }
+
+    string reader(const string& field, const string& child, string args) const
+    {
+        if (!attribute(field, "inline_fields").empty()) return "read.inline_record(" + args + ");";
+        if (!attribute(field, "scalar_or_vector").empty()) return "read.numbers(" + args + ");";
+        auto member = attribute(field, "map_key");
+        if (member.empty()) return "read(" + args + ");";
+        auto pointer = [&](const string& quoted) {
+            return ",&" + child + "T::" + quoted.substr(1, quoted.size() - 2);
+        };
+        args += "," + member + pointer(member);
+        args += attribute(field, "sequence_role") == R"("repeated_updates")" ? ",true" : ",false";
+        args += attribute(field, "preserve_empty").empty() ? ",false" : ",true";
+        if (auto value = attribute(field, "map_value"); !value.empty())
+        {
+            args += pointer(value);
+            if (!attribute(child + "." + value.substr(1, value.size() - 2), "preserve_empty").empty())
+                args += pointer(value) + "_present";
+        }
+        return "read.entries(" + args + ");";
+    }
+
     void adapters(Report& r, const Files& generated) const
     {
         Wire reflected;
@@ -171,6 +215,8 @@ struct Schema
                 auto kind = slot.substr(first, slot.find(':', first) - first);
                 if (kind.starts_with('['))
                     kind = kind.substr(1, kind.size() - 2);
+                if (!attribute(name + "." + slot.substr(0, first - 1), "map_key").empty())
+                    ordinary.insert(kind);
                 todo.push_back(kind);
             }
         }
@@ -193,7 +239,7 @@ struct Schema
                     continue;
                 if (has(slot, ":preserve_empty"))
                     body += "object." + key + "_present=";
-                body += "read(keys[" + index + "],object." + key + ");";
+                body += reader(name + "." + key, child, "keys[" + index + "],object." + key);
             }
             if (!reflected.contains(name) || reflected.at(name) != names)
                 fail(r, name, name + " C++ reflection slots differ from schema");
@@ -295,6 +341,7 @@ inline void check_schema(Report& r)
     Schema schema(r, sources("src/schema", "src/schema/", true));
     schema.compare(r, inventory(r, pinned, original));
     Schema history(r, previous.files);
+    schema.compare_generation(r, history);
     if (previous.inventory)
         schema.compare(r, history.wire);
     else

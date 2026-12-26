@@ -1,0 +1,864 @@
+old_schema_field,wire_type,new_schema_field_or_conversion,migration_policy,prepared_input_witness,behavioral_witness
+ATPAccounting.oxygen,string,ATPAccounting.oxygen,retain,energy,energy
+ATPAccounting.lactate,string,ATPAccounting.lactate,retain,energy,energy
+ATPAccounting.p_to_o2,double,ATPAccounting.p_to_o2,retain,energy,energy
+ATPAccounting.leak_weight,double,ATPAccounting.leak_weight,retain,energy,energy
+ATPAccounting.atp_linked_fraction,double,ATPAccounting.atp_linked_fraction,retain,energy,energy
+ATPAccounting.leak_fraction,double,ATPAccounting.leak_fraction,retain,energy,energy
+ATPAccounting.glycolytic_atp_per_lactate,double,ATPAccounting.glycolytic_atp_per_lactate,retain,energy,energy
+ATPAccounting.coupling,ATPCoupling,ATPAccounting.coupling,retain,coupling,coupling
+ATPCoupling.energy_pool,string,ATPCoupling.energy_pool,retain,coupling,coupling
+ATPCoupling.spent_energy_pool,string,ATPCoupling.spent_energy_pool,retain,coupling,coupling
+ATPCoupling.maintenance_fmol_per_min,double,ATPCoupling.maintenance_fmol_per_min,retain,coupling,coupling
+ATPCoupling.reference_volume_um3,double,ATPCoupling.reference_volume_um3,retain,coupling,coupling
+ATPCoupling.max_recharges_per_carrier_per_min,double,ATPCoupling.max_recharges_per_carrier_per_min,retain,coupling,coupling
+ATPCoupling.size_basis,string,ATPCoupling.size_basis,retain,coupling,coupling
+ATPCoupling.maintenance_memory_min,double,ATPCoupling.maintenance_memory_min,retain,memory,memory
+AdvancedChemotaxis.enabled,bool,AdvancedChemotaxis.enabled,retain,short_tumor_immune,short_tumor_immune
+AdvancedChemotaxis.normalize_each_gradient,bool,AdvancedChemotaxis.normalize_each_gradient,retain,short_tumor_immune,short_tumor_immune
+AdvancedChemotaxis.chemotactic_sensitivities,[Sensitivity],AdvancedChemotaxis.sensitivities,ordered map,short_tumor_immune,short_tumor_immune
+BasalFibers.half_area_um2,double,BasalFibers.half_area_um2,retain,sheet,sheet
+BasalFibers.area_hill,double,BasalFibers.area_hill,retain,sheet,sheet
+BasalFibers.basal_fraction,double,BasalFibers.basal_fraction,retain,sheet,sheet
+BasalFibers.polar_fraction,double,BasalFibers.polar_fraction,retain,sheet,sheet
+BasalFibers.aligned_fraction,double,BasalFibers.aligned_fraction,retain,sheet,sheet
+BasalTraction.cell_modulus_kPa,double,BasalTraction.cell_modulus_kpa,lower to existing owner,plate,plate
+BasalTraction.contractile_strain,double,BasalTraction.contractile_strain,retain,plate,plate
+BasalTraction.ligand_half_per_um2,double,BasalTraction.ligand_half_per_um2,retain,plate,plate
+BasalTraction.relaxation_min,double,BasalTraction.relaxation_min,retain,plate,plate
+BasalTraction.initial_pN,string,BasalTraction.initial_pn or equilibrium,parse quantity or policy,plate,plate
+Biosynthesis.stoichiometry,[SubstrateCoefficient],Biosynthesis.stoichiometry,ordered map,biosynthesis,biosynthesis
+Biosynthesis.maintenance,[MaintenanceDemand],Biosynthesis.maintenance,ordered map,biosynthesis,biosynthesis
+Biosynthesis.requested_biomass_rate,double,Biosynthesis.requested_biomass_rate,retain,biosynthesis,biosynthesis
+Biosynthesis.volume_per_biomass_fmol,double,Biosynthesis.volume_per_biomass_fmol,retain,biosynthesis,biosynthesis
+BoundaryEvent.time,double,BoundaryEvent.time,retain,short_tumor_biology,short_tumor_biology
+BoundaryEvent.concentration,double,BoundaryEvent.concentration,retain,short_tumor_biology,short_tumor_biology
+BoundaryEvent.substrate,string,BoundaryEvent.substrate,retain,short_tumor_biology,short_tumor_biology
+BoundaryEvent.face,string,BoundaryEvent.face,retain,short_tumor_biology,short_tumor_biology
+BufferComponent.name,string,BufferComponent.name,preserve identity and order,buffer,buffer
+BufferComponent.pka,double,BufferComponent.pka,retain,buffer,buffer
+BufferComponent.kind,string,BufferComponent.kind,retain,buffer,buffer
+BufferComponent.total_mM,double,BufferComponent.total_mm,lower to existing owner,buffer,buffer
+BufferComponent.co2_mM,double,BufferComponent.co2_mm,lower to existing owner,buffer,buffer
+BufferModel.acid_field,string,BufferModel.acid_field,retain,buffer,buffer
+BufferModel.initial_ph,double,BufferModel.initial_ph,retain,buffer,buffer
+BufferModel.water_p_kw,double,BufferModel.water_p_kw,retain,buffer,buffer
+BufferModel.components,[BufferComponent],BufferModel.components,ordered map,buffer,buffer
+BufferModel.share_voxel_response,bool,BufferModel.share_voxel_response,retain,buffer,buffer
+CarbonEntry.species,[CarbonSpecies],CarbonEntry.species,ordered map,carbon,carbon
+CarbonEntry.reactions,[CarbonReaction],CarbonEntry.reactions,retain,carbon,carbon
+CarbonReaction.name,string,CarbonReaction.name,preserve identity and order,carbon,carbon
+CarbonReaction.inputs,[SubstrateCoefficient],CarbonReaction.inputs,ordered map,carbon,carbon
+CarbonReaction.outputs,[SubstrateCoefficient],CarbonReaction.outputs,ordered map,carbon,carbon
+CarbonReaction.requested_rate,double,CarbonReaction.requested_rate,retain,carbon,carbon
+CarbonSpecies.substrate,string,CarbonSpecies.substrate,retain,carbon,carbon
+CarbonSpecies.carbon_atoms,long,CarbonSpecies.carbon_atoms,retain,carbon,carbon
+Caspase9Timer.released9,string,Caspase9Timer.released9,retain,timer,timer
+Caspase9Timer.release_per_min,double,Caspase9Timer.release_per_min,retain,timer,timer
+CellDefinition.name,string,Cell.name,preserve identity and order,short_cell_collision,short_cell_collision
+CellDefinition.parent_type,string,Cell.parent,materialize implicit resets,short_glioblastoma,short_glioblastoma
+CellDefinition.ID,long,Cell.id,lower to existing owner,short_cell_collision,short_cell_collision
+CellDefinition.phenotype,Phenotype,Cell.traits,lower to existing owner,short_cell_collision,short_cell_collision
+CellDefinition.custom_data,[CustomDatumEntry],Cell.traits.custom_data,lower to existing owner,short_glioblastoma,short_glioblastoma
+CellDefinition.initial_parameter_distributions,ParameterDistributions,Cell.traits.distributions,lower to existing owner,short_tumor_immune,short_tumor_immune
+CellIntegrity.damage_rate,double,CellIntegrity.damage_rate,retain,short_immune_heterogeneity,short_immune_heterogeneity
+CellIntegrity.damage_repair_rate,double,CellIntegrity.damage_repair_rate,retain,short_immune_heterogeneity,short_immune_heterogeneity
+CellInteractions.dead_phagocytosis_rate,double,CellInteractions.dead_phagocytosis_rate,retain,normal,normal
+CellInteractions.apoptotic_phagocytosis_rate,double,CellInteractions.apoptotic_phagocytosis_rate,retain,short_tumor_immune,short_tumor_immune
+CellInteractions.necrotic_phagocytosis_rate,double,CellInteractions.necrotic_phagocytosis_rate,retain,short_tumor_immune,short_tumor_immune
+CellInteractions.other_dead_phagocytosis_rate,double,CellInteractions.other_dead_phagocytosis_rate,retain,short_tumor_immune,short_tumor_immune
+CellInteractions.attack_damage_rate,double,CellInteractions.attack_damage_rate,retain,short_glioblastoma,short_glioblastoma
+CellInteractions.attack_duration,double,CellInteractions.attack_duration,retain,short_glioblastoma,short_glioblastoma
+CellInteractions.live_phagocytosis_rates,[NamedValue],CellInteractions.live_phagocytosis,ordered map,short_tumor_immune,short_tumor_immune
+CellInteractions.attack_rates,[NamedValue],CellInteractions.attack,ordered map,short_glioblastoma,short_glioblastoma
+CellInteractions.fusion_rates,[NamedValue],CellInteractions.fusion,ordered map,short_tumor_immune,short_tumor_immune
+CellLattice.counts,[long],CellLattice.counts,retain,short_glioblastoma,short_glioblastoma
+CellLattice.origin_um,[double],CellLattice.origin_um,retain,short_glioblastoma,short_glioblastoma
+CellLattice.spacing_um,[double],CellLattice.spacing_um,retain,short_glioblastoma,short_glioblastoma
+CellLattice.cell_type,string,CellLattice.cell_type,preserve identity and order,short_glioblastoma,short_glioblastoma
+CellLattice.groups,[LatticeGroup],CellLattice.groups,retain,short_glioblastoma,short_glioblastoma
+CellLattice.nearest_center,bool,CellLattice.nearest_center,retain,short_glioblastoma,short_glioblastoma
+CellLattice.shuffle,bool,CellLattice.shuffle,retain,short_glioblastoma,short_glioblastoma
+CellLattice.seed,long,CellLattice.seed,retain,short_glioblastoma,short_glioblastoma
+CellLattice.custom_data,[LatticeDatum],CellLattice.custom_data,ordered map,short_glioblastoma,short_glioblastoma
+CellPositions.enabled,bool,InitialPopulation.enabled,lower to existing owner,short_cell_collision,short_cell_collision
+CellPositions.defaults,PlateDefaults,InitialPopulation.defaults,lower to existing owner,short_cell_collision,short_cell_collision
+CellPositions.cells,[PlateCell],InitialPopulation.cells,lower to existing owner,short_cell_collision,short_cell_collision
+CellPositions.type,string,InitialPopulation.filename or csv_data,validate source format,short_immune_heterogeneity,short_immune_heterogeneity
+CellPositions.folder,string,InitialPopulation.filename,resolve relative path,short_immune_heterogeneity,short_immune_heterogeneity
+CellPositions.filename,string,InitialPopulation.filename,lower to existing owner,short_immune_heterogeneity,short_immune_heterogeneity
+CellPositions.csv_data,string,InitialPopulation.csv_data,lower to existing owner,csv,csv
+CellPositions.lattice,CellLattice,InitialPopulation.lattice,lower to existing owner,short_glioblastoma,short_glioblastoma
+CellSpreading.initial_area_um2,double,CellSpreading.initial_area_um2,retain,plate,plate
+CellSpreading.target_area_um2,double,CellSpreading.target_area_um2,retain,plate,plate
+CellSpreading.relaxation_min,double,CellSpreading.relaxation_min,retain,plate,plate
+CellSpreading.minimum_height_um,double,CellSpreading.minimum_height_um,retain,plate,plate
+CellSpreading.maximum_height_um,double,CellSpreading.maximum_height_um,retain,plate,plate
+CellSpreading.division,string,CellSpreading.division,retain,plate,plate
+CellSpreading.detachment,string,CellSpreading.detachment,retain,plate,plate
+CellSpreading.traction,BasalTraction,CellSpreading.traction,retain,plate,plate
+CellTransformations.transformation_rates,[NamedValue],CellTraits.transformations,ordered map,short_tumor_immune,short_tumor_immune
+CellVolume.total,double,CellVolume.total,retain,short_cell_collision,short_cell_collision
+CellVolume.nuclear,double,CellVolume.nuclear,retain,short_cell_collision,short_cell_collision
+CellVolume.fluid_fraction,double,CellVolume.fluid_fraction,retain,short_cell_collision,short_cell_collision
+CellVolume.fluid_change_rate,double,CellVolume.fluid_change_rate,retain,short_glioblastoma,short_glioblastoma
+CellVolume.cytoplasmic_biomass_change_rate,double,CellVolume.cytoplasmic_biomass_change_rate,retain,short_glioblastoma,short_glioblastoma
+CellVolume.nuclear_biomass_change_rate,double,CellVolume.nuclear_biomass_change_rate,retain,short_glioblastoma,short_glioblastoma
+CellVolume.calcified_fraction,double,CellVolume.calcified_fraction,retain,short_glioblastoma,short_glioblastoma
+CellVolume.calcification_rate,double,CellVolume.calcification_rate,retain,short_glioblastoma,short_glioblastoma
+CellVolume.relative_rupture_volume,double,CellVolume.relative_rupture_volume,retain,short_glioblastoma,short_glioblastoma
+Chemotaxis.direction,long,Chemotaxis.direction,retain,short_glioblastoma,short_glioblastoma
+Chemotaxis.substrate,string,Chemotaxis.substrate,retain,short_glioblastoma,short_glioblastoma
+Chemotaxis.enabled,bool,Chemotaxis.enabled,retain,short_glioblastoma,short_glioblastoma
+ChromatinLocus.name,string,ChromatinLocus.name,preserve identity and order,lifecycle,lifecycle
+ChromatinLocus.transcription,[string],ChromatinLocus.transcription,retain,lifecycle,lifecycle
+ChromatinLocus.initial_accessible,double,ChromatinLocus.initial_accessible,retain,lifecycle,lifecycle
+ChromatinLocus.initial_reversible,double,ChromatinLocus.initial_reversible,retain,lifecycle,lifecycle
+ChromatinLocus.initial_persistent,double,ChromatinLocus.initial_persistent,retain,lifecycle,lifecycle
+ChromatinLocus.write_per_min,double,ChromatinLocus.write_per_min,retain,lifecycle,lifecycle
+ChromatinLocus.lock_per_min,double,ChromatinLocus.lock_per_min,retain,lifecycle,lifecycle
+ChromatinLocus.reopen_per_min,double,ChromatinLocus.reopen_per_min,retain,lifecycle,lifecycle
+ChromatinLocus.erase_per_min,double,ChromatinLocus.erase_per_min,retain,lifecycle,lifecycle
+ChromatinLocus.accessible_output,double,ChromatinLocus.accessible_output,retain,lifecycle,lifecycle
+ChromatinLocus.reversible_output,double,ChromatinLocus.reversible_output,retain,lifecycle,lifecycle
+ChromatinLocus.persistent_output,double,ChromatinLocus.persistent_output,retain,lifecycle,lifecycle
+ChromatinLocus.maintenance,double,ChromatinLocus.maintenance,retain,lifecycle,lifecycle
+ChromatinLocus.writer,[ReactionRegulator],ChromatinLocus.writer,retain,lifecycle,lifecycle
+ChromatinLocus.eraser,[ReactionRegulator],ChromatinLocus.eraser,retain,lifecycle,lifecycle
+CoatingDisk.center_x_um,double,CoatingDisk.center_x_um,retain,sheet,sheet
+CoatingDisk.center_y_um,double,CoatingDisk.center_y_um,retain,sheet,sheet
+CoatingDisk.radius_um,double,CoatingDisk.radius_um,retain,sheet,sheet
+CoatingDisk.exterior_fraction,double,CoatingDisk.exterior_fraction,retain,sheet,sheet
+ContactGuidance.strength,double,ContactGuidance.strength,retain,short_tumor_biology,short_tumor_biology
+Conversion.substrate,string,Conversion.substrate,retain,limited,limited
+Conversion.product,string,Conversion.product,retain,limited,limited
+Conversion.yield_per_uptake,double,Conversion.yield_per_uptake,retain,limited,limited
+Conversion.hypoxic_yield_per_uptake,double,Conversion.hypoxic_yield_per_uptake,retain,limited,limited
+CountedProtein.initial_molecules,uint,CountedProtein.initial_molecules,retain,counted,counted
+CustomDatum.units,string,CustomDatum.units,retain,short_glioblastoma,short_glioblastoma
+CustomDatum.conserved,bool,CustomDatum.conserved,retain,short_tumor_immune,short_tumor_immune
+CustomDatum.value,string,CustomDatum.value,parse scalar or vector,short_glioblastoma,short_glioblastoma
+CustomDatumEntry.key,string,CustomDatumEntry.key,preserve identity and order,short_glioblastoma,short_glioblastoma
+CustomDatumEntry.value,CustomDatum,CustomDatumEntry.value,retain,short_glioblastoma,short_glioblastoma
+Cycle.code,long,Cycle.model,canonical model,short_cell_collision,short_cell_collision
+Cycle.initial_phase,long,Cycle.initial_phase,retain,cycle,cycle
+Cycle.name,string,Cycle.model,canonical model,short_cell_collision,short_cell_collision
+Cycle.phase_transition_rates,[PhaseTransition],Cycle.transitions,lower to existing owner,short_cell_collision,short_cell_collision
+Cycle.phase_durations,[PhaseDuration],Cycle.durations,lower to existing owner,lifecycle,lifecycle
+Cycle.standard_asymmetric_division,DivisionProbabilities,Cycle.asymmetric_division,lower to existing owner,short_tumor_immune,short_tumor_immune
+Cycle.initial_elapsed,double,Cycle.initial_elapsed,retain,cycle,cycle
+DNADamage.lesion_class,string,DNADamage.lesion_class,retain,damage,damage
+DNADamage.lesions_per_collapse,double,DNADamage.lesions_per_collapse,retain,damage,damage
+DNADamage.initial_lesions,double,DNADamage.initial_lesions,retain,damage,damage
+DNADamage.lesions_per_min,double,DNADamage.lesions_per_min,retain,damage,damage
+DNADamage.repair_per_min,double,DNADamage.repair_per_min,retain,damage,damage
+DNADamage.synthesis_lesions_per_fmol,double,DNADamage.synthesis_lesions_per_fmol,retain,damage,damage
+DNADamage.analog_lesions_per_fmol,double,DNADamage.analog_lesions_per_fmol,retain,damage,damage
+DNADamage.shortage_lesions_per_fmol,double,DNADamage.shortage_lesions_per_fmol,retain,damage,damage
+DNADamage.daughter_fraction,double,DNADamage.daughter_fraction,retain,damage,damage
+DNADamage.induction_regulators,[ReactionRegulator],DNADamage.induction_regulators,retain,damage,damage
+DNADamage.repair_regulators,[ReactionRegulator],DNADamage.repair_regulators,retain,damage,damage
+Death.death_rate,double,Death.rate,lower to existing owner,short_cell_collision,short_cell_collision
+Death.code,long,Death.model,canonical model,short_cell_collision,short_cell_collision
+Death.name,string,Death.model,canonical model,short_cell_collision,short_cell_collision
+Death.parameters,DeathParameters,Death.parameters,retain,short_glioblastoma,short_glioblastoma
+Death.phase_transition_rates,[PhaseTransition],Death.transitions,only if transition_rates absent,short_tumor_immune,short_tumor_immune
+Death.transition_rates,[PhaseTransition],Death.transitions,takes precedence even when empty,normal,normal
+Death.phase_durations,[PhaseDuration],Death.durations,lower to existing owner,short_glioblastoma,short_glioblastoma
+DeathParameters.unlysed_fluid_change_rate,double,DeathParameters.unlysed_fluid_change_rate,retain,short_glioblastoma,short_glioblastoma
+DeathParameters.lysed_fluid_change_rate,double,DeathParameters.lysed_fluid_change_rate,retain,short_glioblastoma,short_glioblastoma
+DeathParameters.cytoplasmic_biomass_change_rate,double,DeathParameters.cytoplasmic_biomass_change_rate,retain,short_glioblastoma,short_glioblastoma
+DeathParameters.nuclear_biomass_change_rate,double,DeathParameters.nuclear_biomass_change_rate,retain,short_glioblastoma,short_glioblastoma
+DeathParameters.calcification_rate,double,DeathParameters.calcification_rate,retain,short_glioblastoma,short_glioblastoma
+DeathParameters.relative_rupture_volume,double,DeathParameters.relative_rupture_volume,retain,short_glioblastoma,short_glioblastoma
+Distribution.min,double,Distribution.min,retain,seed-v2,seed-v2
+Distribution.max,double,Distribution.max,retain,seed-v2,seed-v2
+Distribution.mu,double,Distribution.mu,retain,normal,normal
+Distribution.sigma,double,Distribution.sigma,retain,normal,normal
+Distribution.lower_bound,double,Distribution.lower_bound,retain,normal,normal
+Distribution.upper_bound,double,Distribution.upper_bound,retain,normal,normal
+Distribution.behavior,string,Distribution.behavior,retain,normal,normal
+Distribution.type,string,Distribution.type,retain,normal,normal
+Distribution.enabled,bool,Distribution.enabled,retain,normal,normal
+Distribution.check_base,bool,Distribution.check_base,retain,normal,normal
+DivisionPartition.name,string,DivisionPartition.name,preserve identity and order,partition,partition
+DivisionPartition.pools,[string],DivisionPartition.pools,retain,partition,partition
+DivisionPartition.fraction,double,DivisionPartition.fraction,retain,partition,partition
+DivisionPartition.shares,[NumberMap],DivisionPartition.shares,retain,empirical,empirical
+DivisionPartition.mode,string,DivisionPartition.mode,retain,partition,partition
+DivisionPartition.orientation,string,DivisionPartition.orientation,retain,empirical,empirical
+DivisionProbabilities.enabled,bool,DivisionProbabilities.enabled,retain,short_tumor_immune,short_tumor_immune
+DivisionProbabilities.probabilities,[NamedValue],DivisionProbabilities.probabilities,ordered map,short_tumor_immune,short_tumor_immune
+Domain.x_min,double,Domain.x,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.x_max,double,Domain.x,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.y_min,double,Domain.y,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.y_max,double,Domain.y,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.z_min,double,Domain.z,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.z_max,double,Domain.z,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.dx,double,Domain.spacing,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.dy,double,Domain.spacing,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.dz,double,Domain.spacing or thickness,resolve mesh geometry,short_cell_collision,short_cell_collision
+Domain.use_2D,bool,Domain.z presence,resolve mesh geometry,short_cell_collision,short_cell_collision
+DormantOrigins.kinase,string,DormantOrigins.kinase,retain,responses,responses
+DormantOrigins.sites_per_stalled_fork,double,DormantOrigins.sites_per_stalled_fork,retain,responses,responses
+DormantOrigins.firing_per_mM_min,double,DormantOrigins.firing_per_mm_min,lower to existing owner,responses,responses
+DormantOrigins.regulators,[ReactionRegulator],DormantOrigins.regulators,retain,responses,responses
+EquilibriumDistance.enabled,bool,EquilibriumDistance.enabled,retain,short_glioblastoma,short_glioblastoma
+EquilibriumDistance.value,double,EquilibriumDistance.value,retain,short_glioblastoma,short_glioblastoma
+ExpressionCapacity.name,string,ExpressionCapacity.name,preserve identity and order,maturation,maturation
+ExpressionCapacity.targets,[string],ExpressionCapacity.targets,retain,maturation,maturation
+ExpressionCapacity.log_sigma,double,ExpressionCapacity.log_sigma,retain,maturation,maturation
+ExpressionCapacity.rho,double,ExpressionCapacity.rho,retain,maturation,maturation
+ExternalInput.type,string,ExternalInput.type,retain,short_tumor_immune,short_tumor_immune
+ExternalInput.folder,string,ExternalInput.folder,retain,field-csv,field-csv
+ExternalInput.filename,string,ExternalInput.filename,retain,field-csv,field-csv
+ExternalInput.enabled,bool,ExternalInput.enabled,retain,short_tumor_immune,short_tumor_immune
+ExtracellularChemistry.substeps,long,ExtracellularChemistry.substeps,retain,well,well
+ExtracellularChemistry.inventories,[InventoryEntry],ExtracellularChemistry.inventories,retain,well,well
+ExtracellularChemistry.binding,[MobileBinding],ExtracellularChemistry.binding,ordered map,circulation,circulation
+ExtracellularChemistry.adsorption,[SurfaceBinding],ExtracellularChemistry.adsorption,ordered map,well,well
+ExtracellularChemistry.conversions,[ExtracellularConversion],ExtracellularChemistry.conversions,ordered map,circulation,circulation
+ExtracellularConversion.name,string,ExtracellularConversion.name,preserve identity and order,circulation,circulation
+ExtracellularConversion.reactant,string,ExtracellularConversion.reactant,retain,circulation,circulation
+ExtracellularConversion.products,[NumberEntry],ExtracellularConversion.products,retain,circulation,circulation
+ExtracellularConversion.rate_per_min,double,ExtracellularConversion.rate_per_min,retain,circulation,circulation
+FiberMatrix.geometry,string,FiberMatrix.geometry,retain,short_tumor_biology,short_tumor_biology
+FieldOptions.calculate_gradients,bool,migration metadata,verify no consumer,short_glioblastoma,short_glioblastoma
+FieldOptions.track_internalized_substrates_in_each_agent,bool,FieldOptions.track_internalized_substrates,lower to existing owner,short_glioblastoma,short_glioblastoma
+FieldOptions.initial_condition,ExternalInput,FieldOptions.initial_condition,retain,short_tumor_immune,short_tumor_immune
+FieldOptions.legacy_dirichlet_nodes,YamlValue,FieldOptions.dirichlet_nodes,offline metadata upgrade,FlatBuffers.UpgradeRetiredMetadataSlots,FlatBuffers.UpgradeRetiredMetadataSlots
+FieldOptions.dirichlet_nodes,ExternalInput,FieldOptions.dirichlet_nodes,retain,short_tumor_immune,short_tumor_immune
+FiniteVoronoi.radius_um,double,FiniteVoronoi.radius_um,retain,sheet,sheet
+FiniteVoronoi.preferred_height_um,double,FiniteVoronoi.preferred_height_um,retain,sheet,sheet
+FiniteVoronoi.area_modulus_pN_per_um3,double,FiniteVoronoi.area_modulus_pn_per_um3,lower to existing owner,sheet,sheet
+FiniteVoronoi.perimeter_modulus_pN_per_um,double,FiniteVoronoi.perimeter_modulus_pn_per_um,lower to existing owner,sheet,sheet
+FiniteVoronoi.preferred_shape_index,double,FiniteVoronoi.preferred_shape_index,retain,sheet,sheet
+FiniteVoronoi.drag_pN_min_per_um,double,FiniteVoronoi.drag_pn_min_per_um,lower to existing owner,sheet,sheet
+FiniteVoronoi.alignment_per_min,double,FiniteVoronoi.alignment_per_min,retain,sheet,sheet
+FiniteVoronoi.edge_propulsion_fraction,double,FiniteVoronoi.edge_propulsion_fraction,retain,sheet,sheet
+FiniteVoronoi.normal_drag_pN_min_per_um,double,FiniteVoronoi.normal_drag_pn_min_per_um,lower to existing owner,sheet,sheet
+FiniteVoronoi.basal_fibers,BasalFibers,FiniteVoronoi.basal_fibers,retain,sheet,sheet
+FiniteVoronoi.area_tension_pN_per_um,double,FiniteVoronoi.area_tension_pn_per_um,lower to existing owner,sheet,sheet
+FiniteVoronoi.anchorage,SheetAnchorage,FiniteVoronoi.anchorage,retain,sheet,sheet
+FixedBoundary.ID,string,BoundaryFace.face,map face key,short_tumor_biology,short_tumor_biology
+FixedBoundary.enabled,bool,FixedBoundary.enabled,retain,short_glioblastoma,short_glioblastoma
+FixedBoundary.value,double,FixedBoundary.value,retain,short_glioblastoma,short_glioblastoma
+ForkCleavage.nuclease,string,ForkCleavage.nuclease,retain,responses,responses
+ForkCleavage.rate_per_mM_min,double,ForkCleavage.rate_per_mm_min,lower to existing owner,responses,responses
+ForkCleavage.turnover_per_min,double,ForkCleavage.turnover_per_min,retain,responses,responses
+ForkCleavage.regulators,[ReactionRegulator],ForkCleavage.regulators,retain,responses,responses
+ForkPolymerase.enzyme,string,ForkPolymerase.enzyme,retain,responses,responses
+ForkPolymerase.nucleotide_km_mM,double,ForkPolymerase.nucleotide_km_mm,lower to existing owner,responses,responses
+ForkPolymerase.analog_km_mM,double,ForkPolymerase.analog_km_mm,lower to existing owner,responses,responses
+ForkPolymerase.nucleotide_kcat_per_min,double,ForkPolymerase.nucleotide_kcat_per_min,retain,responses,responses
+ForkPolymerase.analog_kcat_per_min,double,ForkPolymerase.analog_kcat_per_min,retain,responses,responses
+ForkRecovery.shortage_restart_per_min,double,ForkRecovery.shortage_restart_per_min,retain,responses,responses
+ForkRecovery.shortage_collapse_per_min,double,ForkRecovery.shortage_collapse_per_min,retain,responses,responses
+ForkRecovery.analog_repair_per_min,double,ForkRecovery.analog_repair_per_min,retain,responses,responses
+ForkRecovery.analog_collapse_per_min,double,ForkRecovery.analog_collapse_per_min,retain,responses,responses
+ForkRecovery.excised_analog,string,ForkRecovery.excised_analog,retain,responses,responses
+ForkRecovery.repair_regulators,[ReactionRegulator],ForkRecovery.repair_regulators,retain,responses,responses
+ForkRemodeling.remodeler,string,ForkRemodeling.remodeler,retain,responses,responses
+ForkRemodeling.restorer,string,ForkRemodeling.restorer,retain,responses,responses
+ForkRemodeling.protector,string,ForkRemodeling.protector,retain,responses,responses
+ForkRemodeling.bound_protector,string,ForkRemodeling.bound_protector,retain,responses,responses
+ForkRemodeling.nuclease,string,ForkRemodeling.nuclease,retain,responses,responses
+ForkRemodeling.energy_pool,string,ForkRemodeling.energy_pool,retain,responses,responses
+ForkRemodeling.spent_energy_pool,string,ForkRemodeling.spent_energy_pool,retain,responses,responses
+ForkRemodeling.reversal_per_mM_min,double,ForkRemodeling.reversal_per_mm_min,lower to existing owner,responses,responses
+ForkRemodeling.restore_per_mM_min,double,ForkRemodeling.restore_per_mm_min,lower to existing owner,responses,responses
+ForkRemodeling.binding_per_mM_min,double,ForkRemodeling.binding_per_mm_min,lower to existing owner,responses,responses
+ForkRemodeling.release_per_min,double,ForkRemodeling.release_per_min,retain,responses,responses
+ForkRemodeling.collapse_per_min,double,ForkRemodeling.collapse_per_min,retain,responses,responses
+ForkRemodeling.degradation_bp_per_min,double,ForkRemodeling.degradation_bp_per_min,retain,responses,responses
+ForkRemodeling.accessible_bp,double,ForkRemodeling.accessible_bp,retain,responses,responses
+ForkRemodeling.atp_per_reversal,double,ForkRemodeling.atp_per_reversal,retain,responses,responses
+ForkRemodeling.atp_per_restoration,double,ForkRemodeling.atp_per_restoration,retain,responses,responses
+ForkRemodeling.nuclease_turnover_per_min,double,ForkRemodeling.nuclease_turnover_per_min,retain,responses,responses
+ForkRemodeling.obstruction,string,ForkRemodeling.obstruction,retain,responses,responses
+ForkRemodeling.products,[StringEntry],ForkRemodeling.products,retain,responses,responses
+ForkRemodeling.regulators,[ReactionRegulator],ForkRemodeling.regulators,retain,responses,responses
+ForkRepriming.primase,string,ForkRepriming.primase,retain,responses,responses
+ForkRepriming.fill_enzyme,string,ForkRepriming.fill_enzyme,retain,responses,responses
+ForkRepriming.recruitment_per_mM_min,double,ForkRepriming.recruitment_per_mm_min,lower to existing owner,responses,responses
+ForkRepriming.gap_bp,double,ForkRepriming.gap_bp,retain,responses,responses
+ForkRepriming.fill_bp_per_min,double,ForkRepriming.fill_bp_per_min,retain,responses,responses
+ForkRepriming.exit_policy,string,ForkRepriming.exit_policy,retain,responses,responses
+ForkRepriming.regulators,[ReactionRegulator],ForkRepriming.regulators,retain,responses,responses
+ForkTermination.extension_nt,long,ForkTermination.extension_nt,retain,responses,responses
+ForkTermination.extension_per_min,double,ForkTermination.extension_per_min,retain,responses,responses
+ForkTolerance.polymerase,string,ForkTolerance.polymerase,retain,responses,responses
+ForkTolerance.bound_polymerase,string,ForkTolerance.bound_polymerase,retain,responses,responses
+ForkTolerance.recruitment_per_mM_min,double,ForkTolerance.recruitment_per_mm_min,lower to existing owner,responses,responses
+ForkTolerance.release_per_min,double,ForkTolerance.release_per_min,retain,responses,responses
+ForkTolerance.tract_bp,double,ForkTolerance.tract_bp,retain,responses,responses
+ForkTolerance.speed_bp_per_min,double,ForkTolerance.speed_bp_per_min,retain,responses,responses
+ForkTolerance.regulators,[ReactionRegulator],ForkTolerance.regulators,retain,responses,responses
+ForkTolerance.extension_regulators,[ReactionRegulator],ForkTolerance.extension_regulators,retain,responses,responses
+ForkTolerance.handoff_per_mM_min,double,ForkTolerance.handoff_per_mm_min,lower to existing owner,responses,responses
+FounderField.unit,string,FounderField.unit,retain,test_python_parity[Study],test_python_parity[Study]
+FounderField.evidence,string,FounderField.evidence,retain,test_python_parity[Study],test_python_parity[Study]
+FounderField.mean,double,FounderField.mean,retain,test_python_parity[Study],test_python_parity[Study]
+FounderField.cv,double,FounderField.cv,retain,test_python_parity[Study],test_python_parity[Study]
+FounderField.zero_fraction,double,FounderField.zero_fraction,retain,test_python_parity[Study],test_python_parity[Study]
+FounderField.compartment_volume_um3_column,string,FounderField.compartment_volume_um3_column,retain,test_python_parity[Study],test_python_parity[Study]
+FounderFieldEntry.key,string,FounderFieldEntry.key,preserve identity and order,test_python_parity[Study],test_python_parity[Study]
+FounderFieldEntry.value,FounderField,FounderFieldEntry.value,retain,test_python_parity[Study],test_python_parity[Study]
+FullData.enable,bool,FullData.enabled,lower to existing owner,short_cell_collision,short_cell_collision
+FullData.interval,double,FullData.interval,retain,short_cell_collision,short_cell_collision
+FullData.flux_columns,[string],FullData.flux_columns,retain,selected,selected
+FullData.lineage_columns,[string],FullData.lineage_columns,retain,scheduled,scheduled
+Gaussian.mean,double,Gaussian.mean,retain,short_glioblastoma,short_glioblastoma
+Gaussian.sigma,double,Gaussian.sigma,retain,short_glioblastoma,short_glioblastoma
+Gaussian.floor,double,Gaussian.floor,retain,short_glioblastoma,short_glioblastoma
+GeneExpression.transcript,string,GeneExpression.transcript,retain,gene,gene
+GeneExpression.synthesis,string,GeneExpression.synthesis,retain,gene,gene
+GeneExpression.decay,string,GeneExpression.decay,retain,gene,gene
+GeneExpression.initial_molecules,long,GeneExpression.initial_molecules,retain,gene,gene
+GeneExpression.on_rate_per_min,double,GeneExpression.on_rate_per_min,retain,gene,gene
+GeneExpression.off_rate_per_min,double,GeneExpression.off_rate_per_min,retain,gene,gene
+GeneExpression.initial,string,GeneExpression.initial,retain,gene,gene
+GeneExpression.daughter,string,GeneExpression.daughter,retain,gene,gene
+GeneExpression.daughter_fraction,double,GeneExpression.daughter_fraction,retain,gene,gene
+Glycolysis.glucose,string,Glycolysis.glucose,retain,energy,energy
+Glycolysis.lactate,string,Glycolysis.lactate,retain,energy,energy
+Glycolysis.lactate_per_glucose,double,Glycolysis.lactate_per_glucose,retain,energy,energy
+Glycolysis.hypoxic_lactate_per_glucose,double,Glycolysis.hypoxic_lactate_per_glucose,retain,energy,energy
+Glycolysis.acid,string,Glycolysis.acid,retain,energy,energy
+Glycolysis.acid_per_lactate,double,Glycolysis.acid_per_lactate,retain,energy,energy
+GrowthControl.nutrient,MinimumSupply,GrowthControl.nutrient,retain,short_tumor_biology,short_tumor_biology
+GrowthControl.crowding,ResponseCurve,GrowthControl.crowding,retain,short_tumor_biology,short_tumor_biology
+GrowthControl.biomass,ResponseCurve,GrowthControl.biomass,retain,biosynthesis,biosynthesis
+HypoxiaResponse.oxygen,string,HypoxiaResponse.oxygen,retain,short_tumor_biology,short_tumor_biology
+HypoxiaResponse.threshold,double,HypoxiaResponse.threshold,retain,short_tumor_biology,short_tumor_biology
+HypoxiaResponse.induction_time,double,HypoxiaResponse.induction_time,retain,short_tumor_biology,short_tumor_biology
+HypoxiaResponse.recovery_time,double,HypoxiaResponse.recovery_time,retain,short_tumor_biology,short_tumor_biology
+HypoxiaResponse.initial,double,HypoxiaResponse.initial,retain,short_tumor_biology,short_tumor_biology
+InitialConditions.cell_positions,CellPositions,Model.initial,flatten population source,short_cell_collision,short_cell_collision
+Insertion.time,double,Insertion.time,retain,short_glioblastoma,short_glioblastoma
+Insertion.positions,string,Insertion.positions,retain,csv,csv
+Insertion.cells,[PlateCell],Insertion.cells,retain,lifecycle,lifecycle
+Insertion.defaults,PlateDefaults,Insertion.defaults,retain,scheduled,scheduled
+Insertion.lattice,CellLattice,Insertion.lattice,retain,short_glioblastoma,short_glioblastoma
+IntracellularChemistry.species,[IntracellularSpecies],IntracellularChemistry.species,ordered map,limited,limited
+IntracellularChemistry.reactions,[IntracellularReaction],IntracellularChemistry.reactions,ordered map,limited,limited
+IntracellularChemistry.substeps,long,IntracellularChemistry.substeps,retain,kinetics,kinetics
+IntracellularChemistry.replication,Replication,IntracellularChemistry.replication,retain,forks,forks
+IntracellularChemistry.dna_damage,DNADamage,IntracellularChemistry.dna_damage,retain,damage,damage
+IntracellularChemistry.lesion_classes,[LesionClass],IntracellularChemistry.lesion_classes,ordered map,forks,forks
+IntracellularChemistry.molecular_checkpoint,MolecularCheckpoint,IntracellularChemistry.molecular_checkpoint,retain,forks,forks
+IntracellularChemistry.intrinsic_apoptosis,IntrinsicApoptosis,IntracellularChemistry.intrinsic_apoptosis,retain,apoptosis,apoptosis
+IntracellularChemistry.record_fluxes,bool,IntracellularChemistry.record_fluxes,retain,full,full
+IntracellularChemistry.division_partition,[DivisionPartition],IntracellularChemistry.division_partition,retain,partition,partition
+IntracellularChemistry.chromatin,[ChromatinLocus],IntracellularChemistry.chromatin,ordered map,lifecycle,lifecycle
+IntracellularChemistry.gene_expression,[GeneExpression],IntracellularChemistry.gene_expression,retain,gene,gene
+IntracellularChemistry.mitosis,Mitosis,IntracellularChemistry.mitosis,retain,forks,forks
+IntracellularReaction.name,string,IntracellularReaction.name,preserve identity and order,limited,limited
+IntracellularReaction.reactants,[NumberEntry],IntracellularReaction.reactants,retain,limited,limited
+IntracellularReaction.products,[NumberEntry],IntracellularReaction.products,retain,limited,limited
+IntracellularReaction.law,string,IntracellularReaction.law,retain,limited,limited
+IntracellularReaction.rate,double,IntracellularReaction.rate,retain,limited,limited
+IntracellularReaction.driver,string,IntracellularReaction.driver,retain,gene,gene
+IntracellularReaction.half_mM,double,IntracellularReaction.half_mm,lower to existing owner,kinetics,kinetics
+IntracellularReaction.inhibitor,string,IntracellularReaction.inhibitor,retain,kinetics,kinetics
+IntracellularReaction.catalyst,string,IntracellularReaction.catalyst,retain,kinetics,kinetics
+IntracellularReaction.inhibition_half_mM,double,IntracellularReaction.inhibition_half_mm,lower to existing owner,kinetics,kinetics
+IntracellularReaction.area_um2,double,IntracellularReaction.area_um2,retain,kinetics,kinetics
+IntracellularReaction.external,bool,IntracellularReaction.external,retain,lifecycle,lifecycle
+IntracellularReaction.phase,long,IntracellularReaction.phase,retain,kinetics,kinetics
+IntracellularReaction.generation,long,IntracellularReaction.generation,retain,kinetics,kinetics
+IntracellularReaction.cycle_state,string,IntracellularReaction.cycle_state,retain,licensing,licensing
+IntracellularReaction.regulators,[ReactionRegulator],IntracellularReaction.regulators,retain,regulated,regulated
+IntracellularSpecies.name,string,IntracellularSpecies.name,preserve identity and order,limited,limited
+IntracellularSpecies.substrate,string,IntracellularSpecies.substrate,retain,translation,translation
+IntracellularSpecies.initial_fmol,double,IntracellularSpecies.initial_fmol,retain,limited,limited
+IntracellularSpecies.inventory,[NumberEntry],IntracellularSpecies.inventory,retain,translation,translation
+IntracellularSpecies.compartment,string,IntracellularSpecies.compartment,retain,regulated,regulated
+IntrinsicApoptosis.pore,string,IntrinsicApoptosis.pore,retain,apoptosis,apoptosis
+IntrinsicApoptosis.mitochondrial_c,string,IntrinsicApoptosis.mitochondrial_c,retain,apoptosis,apoptosis
+IntrinsicApoptosis.cytosolic_c,string,IntrinsicApoptosis.cytosolic_c,retain,apoptosis,apoptosis
+IntrinsicApoptosis.apaf,string,IntrinsicApoptosis.apaf,retain,apoptosis,apoptosis
+IntrinsicApoptosis.loaded_apaf,string,IntrinsicApoptosis.loaded_apaf,retain,apoptosis,apoptosis
+IntrinsicApoptosis.pro9,string,IntrinsicApoptosis.pro9,retain,apoptosis,apoptosis
+IntrinsicApoptosis.active9,string,IntrinsicApoptosis.active9,retain,apoptosis,apoptosis
+IntrinsicApoptosis.pro3,string,IntrinsicApoptosis.pro3,retain,apoptosis,apoptosis
+IntrinsicApoptosis.active3,string,IntrinsicApoptosis.active3,retain,apoptosis,apoptosis
+IntrinsicApoptosis.mitochondrial_fraction,double,IntrinsicApoptosis.mitochondrial_fraction,retain,apoptosis,apoptosis
+IntrinsicApoptosis.cytosolic_fraction,double,IntrinsicApoptosis.cytosolic_fraction,retain,apoptosis,apoptosis
+IntrinsicApoptosis.conductance_um3_per_pore_min,double,IntrinsicApoptosis.conductance_um3_per_pore_min,retain,apoptosis,apoptosis
+IntrinsicApoptosis.assembly_per_mM_min,double,IntrinsicApoptosis.assembly_per_mm_min,lower to existing owner,apoptosis,apoptosis
+IntrinsicApoptosis.activation9_per_mM_min,double,IntrinsicApoptosis.activation9_per_mm_min,lower to existing owner,apoptosis,apoptosis
+IntrinsicApoptosis.activation3_per_mM_min,double,IntrinsicApoptosis.activation3_per_mm_min,lower to existing owner,apoptosis,apoptosis
+IntrinsicApoptosis.apaf_subunits,long,IntrinsicApoptosis.apaf_subunits,retain,apoptosis,apoptosis
+IntrinsicApoptosis.cleavage_target,string,IntrinsicApoptosis.cleavage_target,retain,apoptosis,apoptosis
+IntrinsicApoptosis.cleavage_per_mM_min,double,IntrinsicApoptosis.cleavage_per_mm_min,lower to existing owner,apoptosis,apoptosis
+IntrinsicApoptosis.mode,string,IntrinsicApoptosis.mode,retain,apoptosis,apoptosis
+IntrinsicApoptosis.target_sites,long,IntrinsicApoptosis.target_sites,retain,apoptosis,apoptosis
+IntrinsicApoptosis.pore_counting,string,IntrinsicApoptosis.pore_counting,retain,apoptosis,apoptosis
+IntrinsicApoptosis.caspase9_timer,Caspase9Timer,IntrinsicApoptosis.caspase9_timer,retain,timer,timer
+InventoryEntry.key,string,InventoryEntry.key,preserve identity and order,well,well
+InventoryEntry.value,[NumberEntry],InventoryEntry.value,retain,well,well
+LatticeDatum.name,string,LatticeDatum.name,preserve identity and order,short_glioblastoma,short_glioblastoma
+LatticeDatum.share_z,bool,LatticeDatum.share_z,retain,short_glioblastoma,short_glioblastoma
+LatticeDatum.uniform_integer,UniformInteger,LatticeDatum.uniform_integer,retain,short_glioblastoma,short_glioblastoma
+LatticeDatum.gaussian,Gaussian,LatticeDatum.gaussian,retain,short_glioblastoma,short_glioblastoma
+LatticeGroup.cell_type,string,LatticeGroup.cell_type,preserve identity and order,short_glioblastoma,short_glioblastoma
+LatticeGroup.count,long,LatticeGroup.count,retain,short_glioblastoma,short_glioblastoma
+LesionClass.lesion_class,string,LesionClass.lesion_class,retain,forks,forks
+LesionClass.lesions_per_collapse,double,LesionClass.lesions_per_collapse,retain,responses,responses
+LesionClass.initial_lesions,double,LesionClass.initial_lesions,retain,forks,forks
+LesionClass.lesions_per_min,double,LesionClass.lesions_per_min,retain,forks,forks
+LesionClass.repair_per_min,double,LesionClass.repair_per_min,retain,forks,forks
+LesionClass.synthesis_lesions_per_fmol,double,LesionClass.synthesis_lesions_per_fmol,retain,responses,responses
+LesionClass.analog_lesions_per_fmol,double,LesionClass.analog_lesions_per_fmol,retain,responses,responses
+LesionClass.shortage_lesions_per_fmol,double,LesionClass.shortage_lesions_per_fmol,retain,responses,responses
+LesionClass.daughter_fraction,double,LesionClass.daughter_fraction,retain,forks,forks
+LesionClass.induction_regulators,[ReactionRegulator],LesionClass.induction_regulators,retain,responses,responses
+LesionClass.repair_regulators,[ReactionRegulator],LesionClass.repair_regulators,retain,responses,responses
+LesionClass.lesions_per_cleavage,double,LesionClass.lesions_per_cleavage,retain,responses,responses
+LesionClass.repair_routes,[LesionRepair],LesionClass.repair_routes,ordered map,forks,forks
+LesionRepair.name,string,LesionRepair.name,preserve identity and order,forks,forks
+LesionRepair.enzyme,string,LesionRepair.enzyme,retain,forks,forks
+LesionRepair.rate_per_min,double,LesionRepair.rate_per_min,retain,forks,forks
+LesionRepair.turnover_per_min,double,LesionRepair.turnover_per_min,retain,forks,forks
+LesionRepair.phase,long,LesionRepair.phase,retain,responses,responses
+LesionRepair.energy_pool,string,LesionRepair.energy_pool,retain,responses,responses
+LesionRepair.spent_energy_pool,string,LesionRepair.spent_energy_pool,retain,responses,responses
+LesionRepair.energy_per_lesion,double,LesionRepair.energy_per_lesion,retain,responses,responses
+LesionRepair.regulators,[ReactionRegulator],LesionRepair.regulators,retain,responses,responses
+LiquidEvent.time,double,LiquidEvent.time,retain,well,well
+LiquidEvent.withdraw_ml,double,LiquidEvent.withdraw_ml,retain,well,well
+LiquidEvent.evaporate_ml,double,LiquidEvent.evaporate_ml,retain,well,well
+LiquidEvent.add_ml,double,LiquidEvent.add_ml,retain,well,well
+LiquidEvent.fresh_mM,[NumberEntry],LiquidEvent.fresh_mm,lower to existing owner,well,well
+LiquidEvent.return_sample,bool,LiquidEvent.return_sample,retain,well,well
+LiquidEvent.duration_min,double,LiquidEvent.duration_min,retain,well,well
+LiquidEvent.withdrawal_mask,[double],LiquidEvent.withdrawal_mask,retain,well,well
+LiquidEvent.addition_mask,[double],LiquidEvent.addition_mask,retain,well,well
+LiquidEvent.evaporation_mask,[double],LiquidEvent.evaporation_mask,retain,well,well
+LiquidFlow.from_voxel,long,LiquidFlow.from_voxel,retain,circulation,circulation
+LiquidFlow.to_voxel,long,LiquidFlow.to_voxel,retain,circulation,circulation
+LiquidFlow.flux_um3_per_min,double,LiquidFlow.flux_um3_per_min,retain,circulation,circulation
+LiveExtrusion.initiation_per_min,double,LiveExtrusion.initiation_per_min,retain,extrusion,extrusion
+LiveExtrusion.pressure_half,double,LiveExtrusion.pressure_half,retain,extrusion,extrusion
+LiveExtrusion.hill,double,LiveExtrusion.hill,retain,extrusion,extrusion
+LiveExtrusion.stroke_um,double,LiveExtrusion.stroke_um,retain,extrusion,extrusion
+LiveExtrusion.speed_um_per_min,double,LiveExtrusion.speed_um_per_min,retain,extrusion,extrusion
+MaintenanceDemand.substrate,string,MaintenanceDemand.substrate,retain,biosynthesis,biosynthesis
+MaintenanceDemand.rate,double,MaintenanceDemand.rate,retain,biosynthesis,biosynthesis
+Mechanics.attachment_elastic_constant,double,Mechanics.attachment_elastic_constant,retain,short_glioblastoma,short_glioblastoma
+Mechanics.attachment_rate,double,Mechanics.attachment_rate,retain,short_tumor_immune,short_tumor_immune
+Mechanics.cell_BM_adhesion_strength,double,Mechanics.cell_bm_adhesion_strength,lower to existing owner,short_tumor_immune_extended,short_tumor_immune_extended
+Mechanics.cell_BM_repulsion_strength,double,Mechanics.cell_bm_repulsion_strength,lower to existing owner,short_tumor_immune_extended,short_tumor_immune_extended
+Mechanics.cell_cell_adhesion_strength,double,Mechanics.cell_cell_adhesion_strength,retain,short_cell_collision,short_cell_collision
+Mechanics.cell_cell_repulsion_strength,double,Mechanics.cell_cell_repulsion_strength,retain,short_cell_collision,short_cell_collision
+Mechanics.detachment_rate,double,Mechanics.detachment_rate,retain,short_tumor_immune,short_tumor_immune
+Mechanics.relative_maximum_adhesion_distance,double,Mechanics.relative_maximum_adhesion_distance,retain,short_cell_collision,short_cell_collision
+Mechanics.maximum_number_of_attachments,long,Mechanics.maximum_number_of_attachments,retain,short_tumor_immune,short_tumor_immune
+Mechanics.cell_adhesion_affinities,[NamedValue],Mechanics.affinities,ordered map,short_tumor_immune,short_tumor_immune
+Mechanics.legacy_options,YamlValue,Mechanics.relative_equilibrium + absolute_equilibrium,offline metadata upgrade,FlatBuffers.UpgradeRetiredMetadataSlots,FlatBuffers.UpgradeRetiredMetadataSlots
+Mechanics.options,MechanicsOptions,Mechanics.relative_equilibrium + absolute_equilibrium,lower to existing owner,short_glioblastoma,short_glioblastoma
+MechanicsOptions.set_relative_equilibrium_distance,EquilibriumDistance,Mechanics.relative_equilibrium,lower to existing owner,short_glioblastoma,short_glioblastoma
+MechanicsOptions.set_absolute_equilibrium_distance,EquilibriumDistance,Mechanics.absolute_equilibrium,lower to existing owner,short_glioblastoma,short_glioblastoma
+MediumEvent.time,double,MediumEvent.time,retain,buffer,buffer
+MediumEvent.fraction,double,MediumEvent.fraction,retain,buffer,buffer
+MediumEvent.concentration,double,MediumEvent.concentration,retain,buffer,buffer
+MediumEvent.substrate,string,MediumEvent.substrate,retain,buffer,buffer
+MediumEvent.action,string,MediumEvent.action,retain,buffer,buffer
+MembraneExchange.substrate,string,MembraneExchange.substrate,retain,translation,translation
+MembraneExchange.kin,double,MembraneExchange.kin,retain,translation,translation
+MembraneExchange.kout,double,MembraneExchange.kout,retain,translation,translation
+MembraneExchange.initial_concentration,double,MembraneExchange.initial_concentration,retain,carbon,carbon
+MembraneExchange.lysis_release_fraction,double,MembraneExchange.lysis_release_fraction,retain,carbon,carbon
+MembraneExchange.ingestion_transfer_fraction,double,MembraneExchange.ingestion_transfer_fraction,retain,carbon,carbon
+MembraneExchange.transport_only,bool,MembraneExchange.transport_only,retain,translation,translation
+MembraneExchange.carrier,ReversibleCarrier,MembraneExchange.carrier,retain,named_carrier,named_carrier
+MembraneExchange.carriers,[ReversibleCarrierEntry],MembraneExchange.carriers,ordered map,carrier,carrier
+Metabolism.uptake,[MichaelisMenten],Metabolism.uptake,ordered map,short_metabolism,short_metabolism
+Metabolism.membrane,[MembraneExchange],Metabolism.membrane,ordered map,translation,translation
+Metabolism.glycolysis,Glycolysis,Metabolism.glycolysis,retain,energy,energy
+Metabolism.conversions,[Conversion],Metabolism.conversions,retain,limited,limited
+Metabolism.atp,ATPAccounting,Metabolism.atp,retain,energy,energy
+Metabolism.biosynthesis,Biosynthesis,Metabolism.biosynthesis,retain,biosynthesis,biosynthesis
+Metabolism.oxidation,Oxidation,Metabolism.oxidation,retain,oxidation,oxidation
+Metabolism.carbon_entry,CarbonEntry,Metabolism.carbon_entry,retain,carbon,carbon
+Metabolism.share_voxel_response,bool,Metabolism.share_voxel_response,retain,energy,energy
+Metabolism.support_footprint,bool,Metabolism.support_footprint,retain,support,support
+MichaelisMenten.substrate,string,MichaelisMenten.substrate,retain,short_metabolism,short_metabolism
+MichaelisMenten.max_rate,double,MichaelisMenten.max_rate,retain,short_metabolism,short_metabolism
+MichaelisMenten.half_saturation,double,MichaelisMenten.half_saturation,retain,short_metabolism,short_metabolism
+MichaelisMenten.hypoxic_uptake_factor,double,MichaelisMenten.hypoxic_uptake_factor,retain,lifecycle,lifecycle
+Microenvironment.substrates,[Substrate],Model.substrates,ordered map,short_cell_collision,short_cell_collision
+Microenvironment.options,FieldOptions,Model.field_options,lower to existing owner,short_glioblastoma,short_glioblastoma
+MinimumSupply.substrate,string,MinimumSupply.substrate,retain,short_tumor_biology,short_tumor_biology
+MinimumSupply.half_response,double,MinimumSupply.half_response,retain,short_tumor_biology,short_tumor_biology
+MinimumSupply.source,string,MinimumSupply.source,retain,short_tumor_biology,short_tumor_biology
+MinimumSupply.power,double,MinimumSupply.power,retain,short_tumor_biology,short_tumor_biology
+Mitosis.phase,long,Mitosis.phase,retain,forks,forks
+Mitosis.reference_units,long,Mitosis.reference_units,retain,forks,forks
+Mitosis.attachment_per_min,double,Mitosis.attachment_per_min,retain,forks,forks
+Mitosis.detachment_per_min,double,Mitosis.detachment_per_min,retain,forks,forks
+Mitosis.merotelic_probability,double,Mitosis.merotelic_probability,retain,forks,forks
+Mitosis.correction_per_min,double,Mitosis.correction_per_min,retain,forks,forks
+Mitosis.nondisjunction_probability,double,Mitosis.nondisjunction_probability,retain,forks,forks
+Mitosis.daughter_gain_probability,double,Mitosis.daughter_gain_probability,retain,forks,forks
+Mitosis.cytokinesis_failure_probability,double,Mitosis.cytokinesis_failure_probability,retain,forks,forks
+Mitosis.attachment_regulators,[ReactionRegulator],Mitosis.attachment_regulators,retain,mitosis,mitosis
+Mitosis.merotely_regulators,[ReactionRegulator],Mitosis.merotely_regulators,retain,mitosis,mitosis
+Mitosis.correction_regulators,[ReactionRegulator],Mitosis.correction_regulators,retain,mitosis,mitosis
+Mitosis.failure_regulators,[ReactionRegulator],Mitosis.failure_regulators,retain,mitosis,mitosis
+Mitosis.slippage,MitoticSlippage,Mitosis.slippage,retain,mitosis,mitosis
+MitoticSlippage.cyclin,string,MitoticSlippage.cyclin,retain,mitosis,mitosis
+MitoticSlippage.below_mM,double,MitoticSlippage.below_mm,lower to existing owner,mitosis,mitosis
+MobileBinding.name,string,MobileBinding.name,preserve identity and order,circulation,circulation
+MobileBinding.solute,string,MobileBinding.solute,retain,circulation,circulation
+MobileBinding.partner,string,MobileBinding.partner,retain,circulation,circulation
+MobileBinding.complex,string,MobileBinding.complex,retain,circulation,circulation
+MobileBinding.association_per_mM_min,double,MobileBinding.association_per_mm_min,lower to existing owner,circulation,circulation
+MobileBinding.dissociation_per_min,double,MobileBinding.dissociation_per_min,retain,circulation,circulation
+Model.domain,Domain,Model.domain,retain,short_cell_collision,short_cell_collision
+Model.overall,Overall,Model.overall,retain,short_cell_collision,short_cell_collision
+Model.options,Options,Model.options,retain,short_cell_collision,short_cell_collision
+Model.save,Save,Model.save,retain,short_cell_collision,short_cell_collision
+Model.microenvironment_setup,Microenvironment,Model.substrates + field_options,lower to existing owner,short_cell_collision,short_cell_collision
+Model.initial_conditions,InitialConditions,Model.initial,flatten population source,short_cell_collision,short_cell_collision
+Model.cell_definitions,[CellDefinition],Model.cells,ordered map,short_cell_collision,short_cell_collision
+Model.user_parameters,[UserParameterEntry],Model.parameters,lower to existing owner,short_cell_collision,short_cell_collision
+Model.buffer_model,BufferModel,Model.buffer_model,retain,buffer,buffer
+Model.matrix,FiberMatrix,Model.matrix,retain,short_tumor_biology,short_tumor_biology
+Model.vascular_supply,PerfusedVessels,Model.vascular_supply,retain,short_tumor_biology,short_tumor_biology
+Model.plate_surface,PlateSurface,Model.plate_surface,retain,plate,plate
+Model.finite_voronoi,FiniteVoronoi,Model.finite_voronoi,retain,sheet,sheet
+Model.cell_rules,[Ruleset],Model.rules,lower to existing owner,short_glioblastoma,short_glioblastoma
+Model.cell_insertions,[Insertion],Model.insertions,lower to existing owner,short_glioblastoma,short_glioblastoma
+Model.medium_schedule,[MediumEvent],Model.medium_schedule,retain,buffer,buffer
+Model.boundary_schedule,[BoundaryEvent],Model.boundary_schedule,retain,short_tumor_biology,short_tumor_biology
+Model.plate_washes,[PlateWash],Model.plate_washes,retain,circulation,circulation
+Model.well_fluid,WellFluid,Model.well_fluid,retain,well,well
+Model.track_lineage,bool,Model.track_lineage,retain,short_tumor_biology,short_tumor_biology
+Model.track_medium,bool,Model.track_medium,retain,well,well
+Model.custom_metadata,YamlValue,Model.custom_metadata,retain,scheduled,scheduled
+Model.settings,YamlValue,Model.settings,retain,scheduled,scheduled
+MolecularCheckpoint.phase,long,MolecularCheckpoint.phase,retain,forks,forks
+MolecularCheckpoint.next_phase,long,MolecularCheckpoint.next_phase,retain,forks,forks
+MolecularCheckpoint.activity,string,MolecularCheckpoint.activity,retain,forks,forks
+MolecularCheckpoint.pause_mM,double,MolecularCheckpoint.pause_mm,lower to existing owner,forks,forks
+MolecularCheckpoint.resume_mM,double,MolecularCheckpoint.resume_mm,lower to existing owner,forks,forks
+MolecularCheckpoint.commit_mM,double,MolecularCheckpoint.commit_mm,lower to existing owner,forks,forks
+MolecularCheckpoint.mode,string,MolecularCheckpoint.mode,retain,forks,forks
+Motility.speed,double,Motility.speed,retain,short_cell_collision,short_cell_collision
+Motility.persistence_time,double,Motility.persistence_time,retain,short_cell_collision,short_cell_collision
+Motility.migration_bias,double,Motility.migration_bias,retain,short_cell_collision,short_cell_collision
+Motility.options,MotilityOptions,Motility.enabled + planar + chemotaxis + advanced_chemotaxis,lower to existing owner,short_cell_collision,short_cell_collision
+MotilityOptions.enabled,bool,Motility.enabled,lower to existing owner,short_cell_collision,short_cell_collision
+MotilityOptions.use_2D,bool,Motility.planar,lower to existing owner,short_cell_collision,short_cell_collision
+MotilityOptions.chemotaxis,Chemotaxis,Motility.chemotaxis,lower to existing owner,short_glioblastoma,short_glioblastoma
+MotilityOptions.advanced_chemotaxis,AdvancedChemotaxis,Motility.advanced_chemotaxis,lower to existing owner,short_tumor_immune,short_tumor_immune
+NamedValue.value,double,NamedValue.value,retain,short_glioblastoma,short_glioblastoma
+NamedValue.name,string,NamedValue.name,preserve identity and order,short_glioblastoma,short_glioblastoma
+NumberEntry.key,string,NumberEntry.key,preserve identity and order,limited,limited
+NumberEntry.value,double,NumberEntry.value,retain,limited,limited
+NumberMap.entries,[NumberEntry],NumberMap.entries,retain,empirical,empirical
+Options.legacy_random_points_on_sphere_in_divide,bool,reject true; omit false,legacy validation,short_glioblastoma,short_glioblastoma
+Options.disable_automated_spring_adhesions,bool,Options.automated_spring_adhesions,invert explicit value,short_cell_collision,short_cell_collision
+Options.virtual_wall_at_domain_edge,bool,Options.virtual_wall_at_domain_edge,retain,short_cell_collision,short_cell_collision
+Options.gpu_mechanics_bin_width,long,Options.gpu_mechanics_bin_width,retain,scheduled,scheduled
+Options.gpu_spring_degree,long,Options.gpu_spring_degree,retain,scheduled,scheduled
+Options.gpu_mechanics_work,string,Options.gpu_mechanics_work,retain,scheduled,scheduled
+Options.random_seed,string,Options.seed or Options.clock_seed,apply user seed precedence,short_cell_collision,short_cell_collision
+Options.legacy_cell_defaults_copy,bool,materialize effective traits,preserve legacy copy policy,copy,copy
+OriginLicensing.free_helicase,string,OriginLicensing.free_helicase,retain,forks,forks
+OriginLicensing.loaded_helicase,string,OriginLicensing.loaded_helicase,retain,forks,forks
+OriginLicensing.helicases_per_origin,long,OriginLicensing.helicases_per_origin,retain,forks,forks
+OriginLicensing.minimum_loaded_origins,long,OriginLicensing.minimum_loaded_origins,retain,forks,forks
+OriginLicensing.limit_loading,bool,OriginLicensing.limit_loading,retain,licensing,licensing
+Overall.max_time,double,Overall.max_time,retain,short_cell_collision,short_cell_collision
+Overall.dt_diffusion,double,Overall.dt_diffusion,retain,short_cell_collision,short_cell_collision
+Overall.dt_mechanics,double,Overall.dt_mechanics,retain,short_cell_collision,short_cell_collision
+Overall.dt_phenotype,double,Overall.dt_phenotype,retain,short_cell_collision,short_cell_collision
+Overall.time_units,string,Overall.time_units,retain,short_cell_collision,short_cell_collision
+Overall.space_units,string,Overall.space_units,retain,short_cell_collision,short_cell_collision
+Oxidation.substrate,string,Oxidation.substrate,retain,oxidation,oxidation
+Oxidation.oxygen,string,Oxidation.oxygen,retain,oxidation,oxidation
+Oxidation.product,string,Oxidation.product,retain,oxidation,oxidation
+Oxidation.oxygen_per_substrate,double,Oxidation.oxygen_per_substrate,retain,oxidation,oxidation
+Oxidation.product_per_substrate,double,Oxidation.product_per_substrate,retain,oxidation,oxidation
+ParameterDistributions.enabled,bool,CellTraits.distributions,resolve enabled flag,short_tumor_immune,short_tumor_immune
+ParameterDistributions.distributions,[Distribution],CellTraits.distributions,resolve enabled flag,normal,normal
+PerfusedVessels.geometry,string,PerfusedVessels.geometry,retain,short_tumor_biology,short_tumor_biology
+PerfusedVessels.exchange,[VesselExchange],PerfusedVessels.exchange,retain,short_tumor_biology,short_tumor_biology
+PhaseDuration.value,double,PhaseDuration.duration,lower to existing owner,short_glioblastoma,short_glioblastoma
+PhaseDuration.index,long,PhaseDuration.phase,lower to existing owner,short_glioblastoma,short_glioblastoma
+PhaseDuration.erlang_stages,long,PhaseDuration.erlang_stages,retain,cycle,cycle
+PhaseDuration.fixed_duration,bool,PhaseDuration.fixed_duration,retain,short_glioblastoma,short_glioblastoma
+PhaseTransition.value,double,PhaseTransition.rate,lower to existing owner,short_cell_collision,short_cell_collision
+PhaseTransition.start_index,long,PhaseTransition.start,lower to existing owner,short_cell_collision,short_cell_collision
+PhaseTransition.end_index,long,PhaseTransition.end,lower to existing owner,short_cell_collision,short_cell_collision
+PhaseTransition.fixed_duration,bool,PhaseTransition.fixed_duration,retain,short_cell_collision,short_cell_collision
+Phenotype.intracellular_chemistry,IntracellularChemistry,CellTraits.intracellular_chemistry,lower to existing owner,limited,limited
+Phenotype.metabolism,Metabolism,CellTraits.metabolism,lower to existing owner,short_metabolism,short_metabolism
+Phenotype.protein_synthesis,ProteinSynthesis,CellTraits.protein_synthesis,lower to existing owner,translation,translation
+Phenotype.volume,CellVolume,CellTraits.volume,lower to existing owner,short_cell_collision,short_cell_collision
+Phenotype.cycle,Cycle,CellTraits.cycle,lower to existing owner,short_cell_collision,short_cell_collision
+Phenotype.death,[Death],CellTraits.death,lower to existing owner,short_cell_collision,short_cell_collision
+Phenotype.secretion,[Secretion],CellTraits.secretion,ordered map,short_glioblastoma,short_glioblastoma
+Phenotype.motility,Motility,CellTraits.motility,lower to existing owner,short_cell_collision,short_cell_collision
+Phenotype.mechanics,Mechanics,CellTraits.mechanics,lower to existing owner,short_cell_collision,short_cell_collision
+Phenotype.cell_interactions,CellInteractions,CellTraits.interactions,lower to existing owner,short_glioblastoma,short_glioblastoma
+Phenotype.cell_transformations,CellTransformations,CellTraits.transformations,ordered map,short_tumor_immune,short_tumor_immune
+Phenotype.cell_integrity,CellIntegrity,CellTraits.integrity,lower to existing owner,short_immune_heterogeneity,short_immune_heterogeneity
+Phenotype.plate_attachment,PlateAttachment,CellTraits.plate_attachment,lower to existing owner,plate,plate
+Phenotype.spreading,CellSpreading,CellTraits.spreading,lower to existing owner,plate,plate
+Phenotype.growth,GrowthControl,CellTraits.growth,lower to existing owner,short_tumor_biology,short_tumor_biology
+Phenotype.adaptation,HypoxiaResponse,CellTraits.adaptation,lower to existing owner,short_tumor_biology,short_tumor_biology
+Phenotype.matrix_response,ContactGuidance,CellTraits.matrix_response,lower to existing owner,short_tumor_biology,short_tumor_biology
+Physical.diffusion_coefficient,double,Substrate.diffusion_coefficient,lower to existing owner,short_cell_collision,short_cell_collision
+Physical.decay_rate,double,Substrate.decay_rate,lower to existing owner,short_cell_collision,short_cell_collision
+Plate.defaults,PlateDefaults,Plate.defaults,retain,test_python_parity[Study],test_python_parity[Study]
+Plate.cells,[PlateCell],Plate.cells,retain,test_python_parity[Study],test_python_parity[Study]
+PlateAttachment.initial_gap_um,double,PlateAttachment.initial_gap_um,retain,plate,plate
+PlateAttachment.initially_attached,bool,PlateAttachment.initially_attached,retain,plate,plate
+PlateAttachment.settling_um_per_min,double,PlateAttachment.settling_um_per_min,retain,plate,plate
+PlateAttachment.attachment_per_min,double,PlateAttachment.attachment_per_min,retain,plate,plate
+PlateAttachment.detachment_per_min,double,PlateAttachment.detachment_per_min,retain,plate,plate
+PlateAttachment.division,string,PlateAttachment.division,retain,plate,plate
+PlateAttachment.death,string,PlateAttachment.death,retain,plate,plate
+PlateAttachment.vertical_mobility,double,PlateAttachment.vertical_mobility,retain,extrusion,extrusion
+PlateAttachment.extrusion,LiveExtrusion,PlateAttachment.extrusion,retain,extrusion,extrusion
+PlateCell.position_um,[double],PlateCell.position_um,retain,short_cell_collision,short_cell_collision
+PlateCell.cell_type,string,PlateCell.cell_type,preserve identity and order,lifecycle,lifecycle
+PlateCell.phase_index,double,PlateCell.phase_index,retain,measured,measured
+PlateCell.phase_elapsed_min,double,PlateCell.phase_elapsed_min,retain,scheduled,scheduled
+PlateCell.volume_um3,double,PlateCell.volume_um3,retain,scheduled,scheduled
+PlateCell.motility_angle_rad,double,PlateCell.motility_angle_rad,retain,advanced,advanced
+PlateCell.plate_area_um2,double,PlateCell.plate_area_um2,retain,plate,plate
+PlateCell.plate_traction_pN,double,PlateCell.plate_traction_pn,lower to existing owner,plate,plate
+PlateCell.plate_gap_um,double,PlateCell.plate_gap_um,retain,plate,plate
+PlateCell.plate_attached,double,PlateCell.plate_attached,retain,plate,plate
+PlateCell.replication_fraction,double,PlateCell.replication_fraction,retain,measured,measured
+PlateCell.dna_lesions,double,PlateCell.dna_lesions,retain,damage,damage
+PlateCell.chromosome_units,double,PlateCell.chromosome_units,retain,mitosis,mitosis
+PlateCell.unattached_units,double,PlateCell.unattached_units,retain,mitosis,mitosis
+PlateCell.merotelic_units,double,PlateCell.merotelic_units,retain,mitosis,mitosis
+PlateCell.dna_nucleotide_fmol,double,PlateCell.dna_nucleotide_fmol,retain,measured,measured
+PlateCell.dna_analog_fmol,double,PlateCell.dna_analog_fmol,retain,measured,measured
+PlateCell.pools_fmol,[NumberEntry],PlateCell.pools_fmol,retain,measured,measured
+PlateCell.lesions_by_class,[NumberEntry],PlateCell.lesions_by_class,retain,measured,measured
+PlateCell.behaviors,[NumberEntry],PlateCell.behaviors,retain,scheduled,scheduled
+PlateDefaults.cell_type,string,PlateDefaults.cell_type,preserve identity and order,short_cell_collision,short_cell_collision
+PlateEntry.key,string,PlateEntry.key,preserve identity and order,test_python_parity[Study],test_python_parity[Study]
+PlateEntry.value,Plate,PlateEntry.value,retain,test_python_parity[Study],test_python_parity[Study]
+PlateSurface.stiffness_kPa,double,PlateSurface.stiffness_kpa,lower to existing owner,plate,plate
+PlateSurface.ligand_sites_per_um2,double,PlateSurface.ligand_sites_per_um2,retain,plate,plate
+PlateSurface.coating_disk,CoatingDisk,PlateSurface.coating_disk,retain,sheet,sheet
+PlateWash.time,double,PlateWash.time,retain,circulation,circulation
+PlateWash.remove_suspended,double,PlateWash.remove_suspended,retain,circulation,circulation
+PlateWash.remove_unbound,double,PlateWash.remove_unbound,retain,circulation,circulation
+PlateWash.remove_attached,double,PlateWash.remove_attached,retain,circulation,circulation
+Positions.plate,string,Positions.plate,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.filename,string,Positions.filename,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.csv_data,string,Positions.csv_data,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.cells,[PlateCell],Positions.cells,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.defaults,PlateDefaults,Positions.defaults,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.distribution,string,Positions.distribution,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.cell_type,string,Positions.cell_type,preserve identity and order,test_python_parity[Study],test_python_parity[Study]
+Positions.seed,ulong,Positions.seed,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.g1_min,double,Positions.g1_min,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.s_min,double,Positions.s_min,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.reserve_min,double,Positions.reserve_min,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.edge_margin_um,double,Positions.edge_margin_um,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.mesh_multipliers,[long],Positions.mesh_multipliers,retain,test_python_parity[Study],test_python_parity[Study]
+Positions.lognormal_pools,[FounderFieldEntry],Positions.lognormal_pools,retain,test_python_parity[Study],test_python_parity[Study]
+ProteinProduction.name,string,ProteinProduction.name,preserve identity and order,translation,translation
+ProteinProduction.synthesis_fmol_per_min,double,ProteinProduction.synthesis_fmol_per_min,retain,translation,translation
+ProteinProduction.residues_per_protein,long,ProteinProduction.residues_per_protein,retain,translation,translation
+ProteinProduction.energy_per_protein,double,ProteinProduction.energy_per_protein,retain,translation,translation
+ProteinProduction.half_life_min,double,ProteinProduction.half_life_min,retain,counted,counted
+ProteinProduction.recycling_fraction,double,ProteinProduction.recycling_fraction,retain,counted,counted
+ProteinProduction.priority,long,ProteinProduction.priority,retain,counted,counted
+ProteinProduction.regulators,[ReactionRegulator],ProteinProduction.regulators,retain,counted,counted
+ProteinProduction.phase,long,ProteinProduction.phase,retain,counted,counted
+ProteinProduction.generation,long,ProteinProduction.generation,retain,counted,counted
+ProteinProduction.turnover_regulators,[ReactionRegulator],ProteinProduction.turnover_regulators,retain,counted,counted
+ProteinProduction.immature_pool,string,ProteinProduction.immature_pool,retain,maturation,maturation
+ProteinProduction.maturation_per_min,double,ProteinProduction.maturation_per_min,retain,maturation,maturation
+ProteinProduction.degradation_reactions,[string],ProteinProduction.degradation_reactions,retain,turnover,turnover
+ProteinProduction.translation_activity,TranslationActivity,ProteinProduction.translation_activity,retain,counted,counted
+ProteinProduction.counting,CountedProtein,ProteinProduction.counting,retain,counted,counted
+ProteinSynthesis.reference_volume_um3,double,ProteinSynthesis.reference_volume_um3,retain,translation,translation
+ProteinSynthesis.capacity_fmol_residues_per_min,double,ProteinSynthesis.capacity_fmol_residues_per_min,retain,translation,translation
+ProteinSynthesis.amino_acid_pool,string,ProteinSynthesis.amino_acid_pool,retain,translation,translation
+ProteinSynthesis.energy_pool,string,ProteinSynthesis.energy_pool,retain,translation,translation
+ProteinSynthesis.spent_energy_pool,string,ProteinSynthesis.spent_energy_pool,retain,translation,translation
+ProteinSynthesis.proteins,[ProteinProduction],ProteinSynthesis.proteins,ordered map,translation,translation
+ProteinSynthesis.size_basis,string,ProteinSynthesis.size_basis,retain,translation,translation
+ProteinSynthesis.capacity_regulators,[ReactionRegulator],ProteinSynthesis.capacity_regulators,retain,counted,counted
+ProteinSynthesis.solid_growth,SolidGrowth,ProteinSynthesis.solid_growth,retain,maturation,maturation
+ProteinSynthesis.expression_capacities,[ExpressionCapacity],ProteinSynthesis.expression_capacities,ordered map,maturation,maturation
+Protocol.reference,string,Protocol.reference,retain,test_python_parity[Study],test_python_parity[Study]
+Protocol.positions,Positions,Protocol.positions,retain,test_python_parity[Study],test_python_parity[Study]
+Protocol.plated_cells,long,Protocol.plated_cells,retain,test_python_parity[Study],test_python_parity[Study]
+Protocol.replicate_inputs,[ReplicateInputEntry],Protocol.replicate_inputs,retain,test_python_parity[Study],test_python_parity[Study]
+ReactionRegulator.source,string,ReactionRegulator.source,retain,lifecycle,lifecycle
+ReactionRegulator.name,string,ReactionRegulator.name,preserve identity and order,lifecycle,lifecycle
+ReactionRegulator.effect,string,ReactionRegulator.effect,retain,lifecycle,lifecycle
+ReactionRegulator.half,double,ReactionRegulator.half,retain,lifecycle,lifecycle
+ReactionRegulator.units,string,ReactionRegulator.units,retain,lifecycle,lifecycle
+ReactionRegulator.hill,double,ReactionRegulator.hill,retain,lifecycle,lifecycle
+ReplicateInput.positions,Positions,ReplicateInput.positions,retain,test_python_parity[Study],test_python_parity[Study]
+ReplicateInputEntry.key,string,ReplicateInputEntry.key,preserve identity and order,test_python_parity[Study],test_python_parity[Study]
+ReplicateInputEntry.value,ReplicateInput,ReplicateInputEntry.value,retain,test_python_parity[Study],test_python_parity[Study]
+Replication.phase,long,Replication.phase,retain,forks,forks
+Replication.exit_phase,long,Replication.exit_phase,retain,forks,forks
+Replication.nucleotide,string,Replication.nucleotide,retain,forks,forks
+Replication.target_fmol,double,Replication.target_fmol,retain,replication,replication
+Replication.rate_fmol_per_min,double,Replication.rate_fmol_per_min,retain,replication,replication
+Replication.forks,ReplicationForks,Replication.forks,retain,forks,forks
+Replication.analog,string,Replication.analog,retain,responses,responses
+Replication.analog_weight,double,Replication.analog_weight,retain,responses,responses
+Replication.stress_per_fmol,double,Replication.stress_per_fmol,retain,forks,forks
+Replication.shortage_stress_per_fmol,double,Replication.shortage_stress_per_fmol,retain,forks,forks
+Replication.repair_per_min,double,Replication.repair_per_min,retain,forks,forks
+Replication.arrest_threshold,double,Replication.arrest_threshold,retain,forks,forks
+Replication.recovery_threshold,double,Replication.recovery_threshold,retain,forks,forks
+Replication.death_rate_per_stress,double,Replication.death_rate_per_stress,retain,responses,responses
+Replication.initial_progress,double,Replication.initial_progress,retain,forks,forks
+Replication.initial_stress,double,Replication.initial_stress,retain,forks,forks
+ReplicationForks.entry_phase,long,ReplicationForks.entry_phase,retain,forks,forks
+ReplicationForks.licensed_origins,long,ReplicationForks.licensed_origins,retain,forks,forks
+ReplicationForks.template_bp,double,ReplicationForks.template_bp,retain,forks,forks
+ReplicationForks.nucleotides_per_bp,double,ReplicationForks.nucleotides_per_bp,retain,forks,forks
+ReplicationForks.speed_bp_per_min,double,ReplicationForks.speed_bp_per_min,retain,forks,forks
+ReplicationForks.stall_per_min,double,ReplicationForks.stall_per_min,retain,forks,forks
+ReplicationForks.restart_per_min,double,ReplicationForks.restart_per_min,retain,forks,forks
+ReplicationForks.initial_fired_origins,long,ReplicationForks.initial_fired_origins,retain,forks,forks
+ReplicationForks.licensing_kinase,string,ReplicationForks.licensing_kinase,retain,responses,responses
+ReplicationForks.early_kinase,string,ReplicationForks.early_kinase,retain,responses,responses
+ReplicationForks.late_kinase,string,ReplicationForks.late_kinase,retain,forks,forks
+ReplicationForks.phosphorylation_per_mM_min,double,ReplicationForks.phosphorylation_per_mm_min,lower to existing owner,responses,responses
+ReplicationForks.dephosphorylation_per_min,double,ReplicationForks.dephosphorylation_per_min,retain,responses,responses
+ReplicationForks.initial_phosphorylated,double,ReplicationForks.initial_phosphorylated,retain,responses,responses
+ReplicationForks.early_firing_per_mM_min,double,ReplicationForks.early_firing_per_mm_min,lower to existing owner,responses,responses
+ReplicationForks.late_firing_per_mM_min,double,ReplicationForks.late_firing_per_mm_min,lower to existing owner,forks,forks
+ReplicationForks.stall_per_analog,double,ReplicationForks.stall_per_analog,retain,responses,responses
+ReplicationForks.collapse_per_min,double,ReplicationForks.collapse_per_min,retain,responses,responses
+ReplicationForks.bp_per_collapse,double,ReplicationForks.bp_per_collapse,retain,responses,responses
+ReplicationForks.gap_fill_bp_per_min,double,ReplicationForks.gap_fill_bp_per_min,retain,responses,responses
+ReplicationForks.daughter_fraction,double,ReplicationForks.daughter_fraction,retain,responses,responses
+ReplicationForks.origin_licensing,OriginLicensing,ReplicationForks.origin_licensing,retain,forks,forks
+ReplicationForks.firing_regulators,[ReactionRegulator],ReplicationForks.firing_regulators,retain,responses,responses
+ReplicationForks.max_concurrent_forks,long,ReplicationForks.max_concurrent_forks,retain,responses,responses
+ReplicationForks.additional_nucleotides_per_bp,[NumberEntry],ReplicationForks.additional_nucleotides_per_bp,retain,responses,responses
+ReplicationForks.restart_regulators,[ReactionRegulator],ReplicationForks.restart_regulators,retain,responses,responses
+ReplicationForks.collapse_regulators,[ReactionRegulator],ReplicationForks.collapse_regulators,retain,responses,responses
+ReplicationForks.recovery,ForkRecovery,ReplicationForks.recovery,retain,responses,responses
+ReplicationForks.dormant_origins,DormantOrigins,ReplicationForks.dormant_origins,retain,responses,responses
+ReplicationForks.label_at_min,double,ReplicationForks.label_at_min,retain,responses,responses
+ReplicationForks.polymerase,ForkPolymerase,ReplicationForks.polymerase,retain,responses,responses
+ReplicationForks.tolerance,ForkTolerance,ReplicationForks.tolerance,retain,responses,responses
+ReplicationForks.repriming,ForkRepriming,ReplicationForks.repriming,retain,responses,responses
+ReplicationForks.remodeling,ForkRemodeling,ReplicationForks.remodeling,retain,responses,responses
+ReplicationForks.cleavage,ForkCleavage,ReplicationForks.cleavage,retain,responses,responses
+ReplicationForks.termination,ForkTermination,ReplicationForks.termination,retain,responses,responses
+ResponseCurve.half_response,double,ResponseCurve.half_response,retain,short_tumor_biology,short_tumor_biology
+ResponseCurve.power,double,ResponseCurve.power,retain,short_tumor_biology,short_tumor_biology
+ReversibleCarrier.capacity_fmol_per_min,double,ReversibleCarrier.capacity_fmol_per_min,retain,carrier,carrier
+ReversibleCarrier.half_mM,double,ReversibleCarrier.half_mm,lower to existing owner,carrier,carrier
+ReversibleCarrier.competitor,string,ReversibleCarrier.competitor,retain,named_carrier,named_carrier
+ReversibleCarrier.competitor_half_mM,double,ReversibleCarrier.competitor_half_mm,lower to existing owner,named_carrier,named_carrier
+ReversibleCarrierEntry.key,string,ReversibleCarrierEntry.key,preserve identity and order,carrier,carrier
+ReversibleCarrierEntry.value,ReversibleCarrier,ReversibleCarrierEntry.value,retain,carrier,carrier
+Ruleset.version,double,Ruleset.version,preserve CSV compilation,short_glioblastoma,short_glioblastoma
+Ruleset.protocol,string,Ruleset.protocol,preserve CSV compilation,short_glioblastoma,short_glioblastoma
+Ruleset.format,string,Ruleset.format,preserve CSV compilation,short_glioblastoma,short_glioblastoma
+Ruleset.folder,string,Ruleset.filename,resolve relative path,short_tumor_immune,short_tumor_immune
+Ruleset.filename,string,Ruleset.filename,preserve CSV compilation,short_tumor_immune,short_tumor_immune
+Ruleset.csv_data,string,Ruleset.csv_data,preserve CSV compilation,short_glioblastoma,short_glioblastoma
+Ruleset.enabled,bool,Ruleset.enabled,preserve CSV compilation,short_glioblastoma,short_glioblastoma
+Save.folder,string,Save.folder,retain,short_glioblastoma,short_glioblastoma
+Save.full_data,FullData,Save.full_data,retain,short_cell_collision,short_cell_collision
+Save.SVG,YamlValue,Save.svg,lower to existing owner,scheduled,scheduled
+Save.legacy_data,YamlValue,Save.legacy_data,retain,scheduled,scheduled
+Secretion.secretion_rate,double,Secretion.rate,lower to existing owner,short_glioblastoma,short_glioblastoma
+Secretion.secretion_target,double,Secretion.target,lower to existing owner,short_glioblastoma,short_glioblastoma
+Secretion.uptake_rate,double,Secretion.uptake,lower to existing owner,short_glioblastoma,short_glioblastoma
+Secretion.net_export_rate,double,Secretion.export_rate,lower to existing owner,short_glioblastoma,short_glioblastoma
+Secretion.name,string,Secretion.name,preserve identity and order,short_glioblastoma,short_glioblastoma
+Sensitivity.value,double,Sensitivity.value,retain,short_tumor_immune,short_tumor_immune
+Sensitivity.substrate,string,Sensitivity.substrate,retain,short_tumor_immune,short_tumor_immune
+SheetAnchorage.half_area_um2,double,SheetAnchorage.half_area_um2,retain,sheet,sheet
+SheetAnchorage.area_hill,double,SheetAnchorage.area_hill,retain,sheet,sheet
+SheetAnchorage.crowded_drag_ratio,double,SheetAnchorage.crowded_drag_ratio,retain,sheet,sheet
+SheetAnchorage.edge_drag_ratio,double,SheetAnchorage.edge_drag_ratio,retain,sheet,sheet
+SolidGrowth.proteins,[string],SolidGrowth.proteins,retain,maturation,maturation
+SolidGrowth.solid_um3_per_fmol_residue,double,SolidGrowth.solid_um3_per_fmol_residue,retain,maturation,maturation
+SolidGrowth.nuclear_fraction,double,SolidGrowth.nuclear_fraction,retain,maturation,maturation
+StringEntry.key,string,StringEntry.key,retain,responses,responses
+StringEntry.value,string,StringEntry.value,retain,responses,responses
+Study.profiles,[YamlValue],Study.profiles,retain,test_python_parity[Study],test_python_parity[Study]
+Study.plates,[PlateEntry],Study.plates,retain,test_python_parity[Study],test_python_parity[Study]
+Study.records,[StudyRecordEntry],Study.records,retain,test_python_parity[Study],test_python_parity[Study]
+Study.protocol,Protocol,Study.protocol,retain,test_python_parity[Study],test_python_parity[Study]
+Study.common,StudyArm,Study.common,retain,test_python_parity[Study],test_python_parity[Study]
+Study.arms,[StudyArmEntry],Study.arms,retain,test_python_parity[Study],test_python_parity[Study]
+Study.initial_conditions,InitialConditions,Study.initial,flatten population source,test_python_parity[Study],test_python_parity[Study]
+StudyArm.protocol,Protocol,StudyArm.protocol,retain,test_python_parity[Study],test_python_parity[Study]
+StudyArmEntry.key,string,StudyArmEntry.key,preserve identity and order,test_python_parity[Study],test_python_parity[Study]
+StudyArmEntry.value,StudyArm,StudyArmEntry.value,retain,test_python_parity[Study],test_python_parity[Study]
+StudyRecord.protocol,Protocol,StudyRecord.protocol,retain,test_python_parity[Study],test_python_parity[Study]
+StudyRecord.common,StudyArm,StudyRecord.common,retain,test_python_parity[Study],test_python_parity[Study]
+StudyRecord.arms,[StudyArmEntry],StudyRecord.arms,retain,test_python_parity[Study],test_python_parity[Study]
+StudyRecord.initial_conditions,InitialConditions,StudyRecord.initial,flatten population source,test_python_parity[Study],test_python_parity[Study]
+StudyRecordEntry.key,string,StudyRecordEntry.key,preserve identity and order,test_python_parity[Study],test_python_parity[Study]
+StudyRecordEntry.value,StudyRecord,StudyRecordEntry.value,retain,test_python_parity[Study],test_python_parity[Study]
+Substrate.name,string,Substrate.name,preserve identity and order,short_cell_collision,short_cell_collision
+Substrate.units,string,Substrate.units,retain,short_cell_collision,short_cell_collision
+Substrate.ID,long,declaration order,preserve index,short_glioblastoma,short_glioblastoma
+Substrate.initial_condition,double,Substrate.initial_condition,retain,short_cell_collision,short_cell_collision
+Substrate.physical_parameter_set,Physical,Substrate.diffusion_coefficient + decay_rate,lower to existing owner,short_cell_collision,short_cell_collision
+Substrate.Dirichlet_boundary_condition,FixedBoundary,Substrate.boundary,lower to existing owner,short_glioblastoma,short_glioblastoma
+Substrate.Dirichlet_options,[FixedBoundary],Substrate.faces,ordered map,short_tumor_biology,short_tumor_biology
+SubstrateCoefficient.substrate,string,SubstrateCoefficient.substrate,retain,carbon,carbon
+SubstrateCoefficient.coefficient,double,SubstrateCoefficient.coefficient,retain,carbon,carbon
+SurfaceBinding.name,string,SurfaceBinding.name,preserve identity and order,well,well
+SurfaceBinding.solute,string,SurfaceBinding.solute,retain,well,well
+SurfaceBinding.initial_occupancy,double,SurfaceBinding.initial_occupancy,retain,well,well
+SurfaceBinding.association_per_mM_min,double,SurfaceBinding.association_per_mm_min,lower to existing owner,well,well
+SurfaceBinding.dissociation_per_min,double,SurfaceBinding.dissociation_per_min,retain,well,well
+SurfaceBinding.loss_per_min,double,SurfaceBinding.loss_per_min,retain,well,well
+SurfaceBinding.capacity_fmol,double,SurfaceBinding.capacity_fmol,retain,well,well
+SurfaceBinding.capacity_fmol_per_um2,double,SurfaceBinding.capacity_fmol_per_um2,retain,circulation,circulation
+SurfaceBinding.site_weights,[double],SurfaceBinding.site_weights,retain,circulation,circulation
+SurfaceGas.substrate,string,SurfaceGas.substrate,retain,circulation,circulation
+SurfaceGas.equilibrium_mM,double,SurfaceGas.equilibrium_mm,lower to existing owner,circulation,circulation
+SurfaceGas.velocity_um_per_min,double,SurfaceGas.velocity_um_per_min,retain,circulation,circulation
+TranslationActivity.on_rate_per_min,double,TranslationActivity.on_rate_per_min,retain,counted,counted
+TranslationActivity.off_rate_per_min,double,TranslationActivity.off_rate_per_min,retain,counted,counted
+TranslationActivity.initial,string,TranslationActivity.initial,retain,counted,counted
+TranslationActivity.daughter,string,TranslationActivity.daughter,retain,counted,counted
+UniformInteger.min,long,UniformInteger.min,retain,short_glioblastoma,short_glioblastoma
+UniformInteger.max,long,UniformInteger.max,retain,short_glioblastoma,short_glioblastoma
+UserParameter.type,string,typed Parameter or seed or random_per_type,resolve legacy parameter,short_cell_collision,short_cell_collision
+UserParameter.units,string,Parameter.units,lower to existing owner,short_tumor_immune,short_tumor_immune
+UserParameter.value,string,typed Parameter or seed or random_per_type,resolve legacy parameter,short_cell_collision,short_cell_collision
+UserParameterEntry.key,string,ParameterEntry.key,preserve identity and order,short_cell_collision,short_cell_collision
+UserParameterEntry.value,UserParameter,ParameterEntry.value,typed value,short_cell_collision,short_cell_collision
+VesselExchange.substrate,string,VesselExchange.substrate,retain,short_tumor_biology,short_tumor_biology
+VesselExchange.blood_concentration,double,VesselExchange.blood_concentration,retain,short_tumor_biology,short_tumor_biology
+VesselExchange.permeability,double,VesselExchange.permeability,retain,short_tumor_biology,short_tumor_biology
+WellFluid.initial_ml,double,WellFluid.initial_ml,retain,well,well
+WellFluid.events,[LiquidEvent],WellFluid.events,retain,well,well
+WellFluid.layers,long,WellFluid.layers,retain,disk,disk
+WellFluid.surface_gases,[SurfaceGas],WellFluid.surface_gases,retain,circulation,circulation
+WellFluid.circulation,[LiquidFlow],WellFluid.circulation,retain,circulation,circulation
+WellFluid.geometry,WellGeometry,WellFluid.geometry,retain,well,well
+WellFluid.chemistry,ExtracellularChemistry,WellFluid.chemistry,retain,well,well
+WellGeometry.shape,string,WellGeometry.shape,retain,well,well
+WellGeometry.center_um,[double],WellGeometry.center_um,retain,disk,disk
+WellGeometry.radius_um,double,WellGeometry.radius_um,retain,disk,disk
+WellGeometry.depths_um,[double],WellGeometry.depths_um,retain,well,well
+YamlEntry.key,string,YamlEntry.key,retain,scheduled,scheduled
+YamlEntry.value,YamlValue,YamlEntry.value,retain,scheduled,scheduled
+YamlValue.scalar,string,YamlValue.scalar,retain,scheduled,scheduled
+YamlValue.sequence,[YamlValue],YamlValue.sequence,retain,scheduled,scheduled
+YamlValue.mapping,[YamlEntry],YamlValue.mapping,retain,scheduled,scheduled

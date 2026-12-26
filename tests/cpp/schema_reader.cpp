@@ -12,7 +12,7 @@ namespace
 void write_model(const physicell_api::ModelT& model, const char* path)
 {
     flatbuffers::FlatBufferBuilder builder;
-    builder.Finish(physicell_api::Model::Pack(builder, &model));
+    physicell_api::FinishModelBuffer(builder, physicell_api::Model::Pack(builder, &model));
     std::ofstream output;
     output.exceptions(std::ios::badbit | std::ios::failbit);
     output.open(path, std::ios::binary);
