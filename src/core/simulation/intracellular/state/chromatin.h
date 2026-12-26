@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/intracellular/snapshots.h"
+
 #include "simulation/cell/expression/chromatin.h"
 #include "simulation/cell/types.h"
 #include "simulation/intracellular/chromatin_program.h"
@@ -13,7 +15,7 @@ struct resident_chromatin
 {
     static constexpr bool changes_type = true;
     static constexpr bool retains_genome = true;
-    using snapshot_type = std::vector<chromatin_state>;
+    using snapshot_type = resident_chromatin_snapshot;
     using parameters_type = chromatin_parameters;
   private:
     const chromatin_parameters* loci{};
@@ -22,14 +24,6 @@ struct resident_chromatin
 
   public:
     resident_chromatin() = default;
-
-    // Initial output borrows host parameters and seeds directly into the snapshot.
-    resident_chromatin(const chromatin_program& program, std::vector<chromatin_state>& captured, std::size_t slots)
-        : loci(program.loci.data()), width(program.width())
-    {
-        captured.resize(slots * width);
-        states = captured.data();
-    }
 
     PC_HOST_DEVICE bool enabled() const { return width != 0; }
     PC_HOST_DEVICE const chromatin_parameters* parameters() const { return loci; }
@@ -49,12 +43,7 @@ struct resident_chromatin
 
     PC_HOST_DEVICE void seed(std::size_t slot, const chemical_profile& profile) const
     {
-        for (unsigned int col = 0; col < width; ++col) row(slot)[col] = {};
-        for (auto i = profile.locus_first; i < profile.locus_end; ++i)
-        {
-            const auto& p = loci[i];
-            row(slot)[p.column] = {p.reversible, p.persistent};
-        }
+        seed_chromatin(row(slot), width, loci, profile);
     }
 
     // Retain shared names, clear retired loci and initialize newly expressed loci.
@@ -108,9 +97,10 @@ struct resident_chromatin
         archive.template expect<std::uint32_t>(width, "chromatin columns");
     }
 
-    template<class Values, class Download>
-    void capture(Values& values, cell_slot count, Download download) const
+    template<class Download>
+    void capture(snapshot_type& snapshot, cell_slot count, Download download) const
     {
+        auto& values = snapshot.values;
         values.resize(static_cast<std::size_t>(count) * width);
         if (!values.empty()) download(values.data(), states, values.size() * sizeof(chromatin_state));
     }

@@ -361,6 +361,50 @@ def test_ingestion_is_delegated_once_inside_absorption(tmp_path):
         assert bool(issues) == (function != "resident_absorb" or body != call)
 
 
+@pytest.mark.parametrize(("function", "operation"), [
+    ("checkpoint", "replication.checkpoint_error(stream, count)"),
+    ("enter_phase", "mitosis.enter(slot, entry)"),
+    ("record_removal", "removal_ledger.inventory(slot, type)"),
+    ("stop_cycle", "checkpoints.stop(slot)"),
+])
+def test_chemistry_operations_are_scoped(function, operation):
+    path = "src/core/simulation/intracellular/state/resident.h"
+    source = f"void {function}() {{ persistent.{operation}; }}"
+    assert not list(violations(path, source))
+    assert any("PC402" in issue for issue in violations(path, source.replace(function, "wrong", 1)))
+
+
+def test_untagged_rows_still_require_archive_payload(tmp_path):
+    root = tmp_path / "src/core/simulation"
+    files = {
+        "intracellular/state/owners.h": """
+            struct resident_mark {
+                static constexpr bool changes_type = false;
+                static constexpr bool retains_genome = false;
+                static constexpr bool tagged_format = false;
+            };
+            struct chemistry_state { resident_mark mark; };
+            using chemistry_owners = state_members<chemistry_state, &chemistry_state::mark>;""",
+        "intracellular/state/resident.h": "\n".join(
+            f"void {op}() const {{ persistent.mark.{op}(); }}" for op in ("seed", "divide", "relocate", "checkpoint")),
+        "population/output/capture/snapshot.cpp": "void capture_resident_cells(){chemistry.persistent.mark.capture();}",
+        "population/storage/column_setup.h": """
+            void prepare_columns(){
+                static_assert(ColumnBinding<mark_binding, column_storage, cell_slot>);
+                view.chemistry.persistent.mark = mark_binding::bind(required, columns, slots);
+            }""",
+    }
+    for name, source in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+    assert not list(check_state.check_wiring(tmp_path))
+    resident = root / "intracellular/state/resident.h"
+    resident.write_text(resident.read_text().replace("persistent.mark.checkpoint();", ""))
+    issue, = check_state.check_wiring(tmp_path)
+    assert "mark.checkpoint" in issue
+
+
 @pytest.mark.parametrize("path", ["output/restart/checkpoint.cpp", "output/capture/snapshot.cpp",
                                   "lifecycle/division/daughter.h"])
 def test_checkpoint_columns_are_distinct_from_indexed_domain_reads(path):

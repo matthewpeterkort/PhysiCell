@@ -34,12 +34,12 @@ struct chromatin_observations
     template<class Visit> static void describe(const Snapshot_Schema& schema, Visit visit)
     {
         const auto& snapshot = schema.snapshot;
-        const auto width = snapshot.locus_names.size();
+        const auto width = snapshot.chromatin.names.size();
         for (std::size_t i = 0; i < width; ++i)
         {
             const auto observe = [&](const char* prefix, auto read) {
-                scalar(visit, [&](const auto&) { return prefix + snapshot.locus_names[i]; }, "none",
-                      [&](std::size_t slot) { return read(snapshot.chromatin[slot * width + i]); });
+                scalar(visit, [&](const auto&) { return prefix + snapshot.chromatin.names[i]; }, "none",
+                      [&](std::size_t slot) { return read(snapshot.chromatin.values[slot * width + i]); });
             };
             observe("chromatin_accessible_", [](const auto& state) { return state.accessible(); });
             observe("chromatin_reversible_", [](const auto& state) { return state.reversible; });

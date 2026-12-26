@@ -99,7 +99,6 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const Snapshot_Observations observations{frame};
 	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype.secretion, bool(initial_phenotype)};
-	const auto& projection = frame.flux;
 	const auto& volume = phenotype.volume;
 	const auto& motility = phenotype.motility;
 	const auto& mechanics = phenotype.mechanics;
@@ -234,69 +233,10 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(row.phenotype.repair_rate);
 	observations.visit<observation_group::metabolism>(emit);
 	observations.visit<observation_group::concentrations>(emit);
-	const auto pool_width = snapshot.chemical_pool_names.size();
-	for (std::size_t i = 0; i < pool_width; ++i)
-		value(snapshot.chemical_amounts[slot * pool_width + i]);
-	const auto flux_width = snapshot.chemical_flux_names.size();
-	if (projection.selected)
-	{
-		for (const auto& column : projection.columns)
-		{
-			const auto& flux = snapshot.chemical_fluxes[slot * flux_width + column.index];
-			value(column.rate ? flux.rate : flux.extent);
-		}
-	}
-	else
-	{
-		for (std::size_t i = 0; i < flux_width; ++i)
-		{
-			const auto& flux = snapshot.chemical_fluxes[slot * flux_width + i];
-			value(flux.rate);
-			value(flux.extent);
-		}
-	}
-	for (std::size_t i = 0; i < snapshot.lesion_columns.size(); ++i)
-		value(snapshot.lesion_counts[slot * snapshot.lesion_columns.size() + i].count);
+	const auto pool_width = snapshot.pools.names.size();
+	observations.visit<observation_group::chemicals>(emit);
 	observations.visit<observation_group::expression>(emit);
-	for (std::size_t i = 0; i < snapshot.production_variation_targets.size(); ++i)
-	{
-		const auto& state = snapshot.production_variation[slot * snapshot.production_variation_targets.size() + i];
-		value(state.initialized ? real(state.activity.total_active_min) : real(0));
-		value(state.initialized ? real(state.requested_fmol) : real(0));
-		const auto column = snapshot.production_variation_targets[i].transcript_column;
-		if (column == no_chemical_index)
-			value(state.initialized ? state.capacity.multiplier : real(1));
-		else
-		{
-			value(state.initialized && state.activity.active);
-			value(state.initialized ? std::round(snapshot.chemical_amounts[slot * pool_width + column] * molecules_per_fmol) : 0);
-		}
-	}
-	if (snapshot.tracks_replication)
-	{
-		const auto& state = snapshot.replication[slot];
-		value(state.progress);
-		value(state.incorporated);
-		value(state.analog_incorporated);
-		value(state.stress);
-		value(state.arrested);
-	}
-	if (snapshot.tracks_mitosis)
-	{
-		const auto& m = snapshot.mitosis[slot];
-		const auto& profile = snapshot.fork_profiles[snapshot.cell(slot).type];
-		value(m.units);
-		value(m.unattached);
-		value(m.merotelic);
-		value(m.errors);
-		value(m.imbalance(profile.mitosis));
-		value(static_cast<unsigned int>(m.outcome));
-		value(m.target(profile.mitosis, profile.replication.target));
-	}
-	if (snapshot.tracks_damage)
-		value(snapshot.dna_damage[slot].lesions);
-	if (snapshot.gates_entry)
-		value(snapshot.checkpoints[slot].quiescent);
+	observations.visit<observation_group::genome>(emit);
 	if (snapshot.tracks_forks)
 	{
 		const auto& sites = snapshot.forks[slot];
@@ -309,8 +249,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(sites.restarted);
 		value(sites.collapsed);
 		value(sites.completed);
-		const auto target = snapshot.tracks_mitosis ?
-			snapshot.mitosis[slot].target(profile.mitosis, profile.replication.target) : profile.replication.target;
+		const auto target = snapshot.mitosis.enabled ?
+			snapshot.mitosis.values[slot].target(profile.mitosis, profile.replication.target) : profile.replication.target;
 		value(p.enabled() ? (target - snapshot.replication[slot].progress) / p.fmol_per_bp : 0);
 		value(sites.unresolved_bp);
 		value(sites.inherited_bp);
@@ -386,15 +326,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(p.free_column == no_chemical_index ? -1.0 : p.free_column + (p.membrane_free ? pool_width : 0));
 		value(p.product_column == no_chemical_index ? -1.0 : double(p.product_column));
 	}
-	if (snapshot.tracks_apoptosis)
-	{
-		const auto& state = snapshot.apoptosis[slot];
-		value(state.cleaved_fraction());
-		value(state.commitment_time);
-		value(state.pending());
-	}
-	if (snapshot.tracks_contacts)
-		value(snapshot.membrane_contacts[slot]);
+	observations.visit<observation_group::lifetime>(emit);
 	observations.visit<observation_group::protein>(emit);
 	observations.visit<observation_group::energy>(emit);
 	observations.visit<observation_group::adaptation>(emit);

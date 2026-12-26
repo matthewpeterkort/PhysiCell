@@ -22,6 +22,17 @@ struct chemical_seed
     mitotic_progression* mitosis{};
     unsigned int measured_free = no_chemical_index;
 
+    template<class State>
+    PC_HOST_DEVICE static chemical_seed borrow(const State& state, cell_slot slot, unsigned type, real* membrane)
+    {
+        return {state.reaction_tables.profiles[type], state.reaction_tables.species,
+                state.pools.row(slot), membrane,
+                state.replication.enabled() ? &state.replication.at(slot) : nullptr,
+                state.dna_damage.enabled() ? &state.dna_damage.at(slot) : nullptr,
+                state.lesions.parameters(), state.lesions.row(slot),
+                state.mitosis.enabled() ? &state.mitosis.at(slot) : nullptr};
+    }
+
     PC_HOST_DEVICE void finish(unsigned int phase) const
     {
         const auto& p = profile.mitosis;

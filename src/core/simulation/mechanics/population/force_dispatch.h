@@ -15,7 +15,7 @@ void advance_linked_mechanics(gpu_resident_cells& p, unsigned int blocks, const 
 template<class Launch>
 void with_contact_observation(const resident_view& view, Launch launch)
 {
-    if (view.rule_state.observes_contacts() || view.chemistry.membrane_contacts)
+    if (view.rule_state.observes_contacts() || view.chemistry.persistent.membrane_contacts.enabled())
         launch(std::true_type{});
     else
         launch(std::false_type{});
