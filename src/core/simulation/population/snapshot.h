@@ -11,8 +11,7 @@
 #include "simulation/rule_program.h"
 #include "simulation/cell/expression/chromatin.h"
 #include "simulation/cell/fate/mitosis/progression.h"
-#include "simulation/mechanics/plate/extrusion.h"
-#include "simulation/mechanics/plate/footprint.h"
+#include "simulation/mechanics/plate/records.h"
 #include "simulation/field/host/well_fluid.h"
 #include "simulation/cell/replication/repair/damage.h"
 #include "simulation/cell/fate/checkpoints/entry.h"
@@ -109,18 +108,12 @@ struct resident_snapshot
     std::vector<real> biosynthesis_rates;
     bool tracks_hypoxia = false, tracks_lineage = false;
     std::vector<real> hypoxia_memory;
-    bool tracks_plate{}, tracks_vertical{}, tracks_extrusion{};
-    std::vector<live_extrusion> extrusion;
-    bool tracks_spreading{};
-    coating_disk coating{};
-    bool tracks_sheet{};
-    bool tracks_basal_fibers{};
-    bool tracks_anchorage{};
-    std::vector<voronoi::observation> sheet;
+    attachment_snapshot plate;
+    extrusion_snapshot extrusion;
+    footprint_snapshot footprints;
+    sheet_snapshot sheet;
     void measure_sheet(const voronoi::parameters& law, const gpu_motion_grid& grid,
                        std::span<const resident_type> types, std::span<const real> affinities);
-    std::vector<cell_footprint> footprints;
-    std::vector<plate_attachment> plate;
     std::vector<lineage_entry> ancestry;
     std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
     std::shared_ptr<const std::vector<real>> affinity_profiles;
@@ -128,7 +121,7 @@ struct resident_snapshot
 
     bool imports_share_type_defaults() const
     {
-        return !imports.empty() && !tracks_sheet && !tracks_plate && custom_values.empty() && rule_rates.values.empty() &&
+        return !imports.empty() && !sheet.tracked && !plate.tracked && custom_values.empty() && rule_rates.values.empty() &&
             chemical_pool_names.empty() && chemical_flux_names.empty() && !tracks_replication &&
             lesion_columns.empty() &&
             locus_names.empty() &&

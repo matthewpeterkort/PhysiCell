@@ -66,6 +66,7 @@ $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $
 
 $(BUILD)/test_matlab: $(BUILD)/$(CORE)/simulation/field/host/matlab.o
 $(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/$(CORE)/io/snapshot/snapshot_ids.o \
+    $(BUILD)/$(CORE)/simulation/population/setup/initial_snapshot.o $(BUILD)/$(CORE)/simulation/population/setup/sheet_observations.o \
     $(BUILD)/$(CORE)/io/snapshot/snapshot_projection.o $(BUILD)/$(CORE)/simulation/cell/model/custom.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 

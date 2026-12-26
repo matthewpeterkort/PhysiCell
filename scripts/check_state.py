@@ -207,7 +207,7 @@ def sites(path, source, groups_expected=None):
                         end += 1
                     yield site(i, "PC402", " ".join(t[start:end]))
             shared = name == "simulation/intracellular/state/resident.h" or name.startswith(("simulation/population/output/", "simulation/population/lifecycle/"))
-            if shared and t[i + 1] == "(" and (word == "download_bytes" or (word == "column" and t[i - 1] in {".", "->"})):
+            if shared and t[i + 1] == "(" and (word == "download_bytes" or (word in {"column", "tagged_column"} and t[i - 1] in {".", "->"})):
                 yield site(i, "PC402", " ".join(t[i:spans.get(i + 1, i + 1) + 1]))
         elif name != "io/snapshot/observations.h":
             if word == "labels" and t[i + 1] == "." and t[i + 2] in {"push_back", "emplace_back", "insert"}:
@@ -398,7 +398,7 @@ def bodies(source):
 def check_wiring(root, owners=(), discovered=None):
     """Check binding and each transition in its own function, including failed division."""
     path = Path("src/core/simulation")
-    records, _, chemistry = discovered or discover(root)
+    records, members, chemistry = discovered or discover(root)
     setup = root / path / "population/storage/column_setup.h"
     source = code(setup.read_text()) if setup.exists() else ""
     setup_body = "\n".join(source[start:end] for fn, start, end in bodies(source) if fn == "prepare_columns")
@@ -427,16 +427,59 @@ def check_wiring(root, owners=(), discovered=None):
         if re.search(rf"static_assert\s*\(\s*ParameterBinding\s*<\s*{member}_binding\b", source):
             yield from delegations(root, member, {"population/storage/column_setup.h": ("bind",)})
             continue
-        yield from delegations(root, member, {
+        calls = {
             "population/storage/column_setup.h": ("allocate",),
-            "population/storage/columns.h": ("seed",),
-            "population/lifecycle/seeding/initialize.cpp": ("seed",),
             "population/lifecycle/division/daughter.h": ("divide|inherit",),
             "population/lifecycle/removal/relocate.h": ("relocate",),
             "population/phenotype/cycle/type_change.h": ("change_type",),
             "population/output/restart/checkpoint.cpp": ("checkpoint",),
             "population/output/capture/snapshot.cpp": ("capture",),
-        })
+        }
+        omitted = set()
+        body = records.get(members.get(member), "")
+        stage = re.search(r"\binitialization\s*=\s*plate_initialization\s*::\s*(base|attachment|placement)\s*;", body)
+        if stage:
+            if not re.search(rf"static_assert\s*\(\s*ColumnBinding\s*<\s*{member}_binding\b", setup_body):
+                yield diagnostic(setup.relative_to(root), 1, "PC402", f"verify column binding for {member}")
+            calls["population/storage/column_setup.h"] = ("bind",)
+            if not re.search(r"\bchanges_type\s*=\s*(true|false)\s*;", body):
+                yield diagnostic(path / "population/state.h", 1, "PC402", f"declare {member}.changes_type")
+            if re.search(r"\bchanges_type\s*=\s*false\s*;", body):
+                omitted.add("change_type")
+            elif stage[1] == "placement":
+                calls["population/phenotype/cycle/type_change.h"] = ("adjust",)
+            yield from plate_stages(root, member, stage[1])
+        else:
+            calls["population/storage/columns.h"] = ("seed",)
+            calls["population/lifecycle/seeding/initialize.cpp"] = ("seed",)
+        yield from delegations(root, member, calls, omitted=omitted)
+
+
+def plate_stages(root, member, stage):
+    """Check each distinct position producer and the subsequent sparse override pass."""
+    path = Path("src/core/simulation/population/lifecycle/seeding/initialize.cpp")
+    source = code((root / path).read_text()) if (root / path).exists() else ""
+    regions = list(bodies(source))
+    expected = {
+        "seed": [] if stage == "placement" else ["seed_resident_row"],
+        "place": ["resident_load_cells", "resident_generate_cells", "seed_insertions"] if stage == "placement" else [],
+        "measure": [] if stage == "base" else ["apply_measurements"],
+    }
+    for operation, functions in expected.items():
+        matches = re.finditer(rf"(?:\.|->)\s*{member}\s*\.\s*{operation}\s*\(", source)
+        actual = [next((fn for fn, start, end in regions if start <= m.start() < end), "") for m in matches]
+        if Counter(actual) != Counter(functions):
+            yield diagnostic(path, 1, "PC402", f"expected {member}.{operation} in {functions}, found {actual}")
+    yield from delegations(root, member, {"population/storage/columns.h": ("seed",)}, omitted={"seed"})
+
+
+def observed_workspaces(records):
+    """Only separately defined, reservable scratch with a typed capture can own derived output."""
+    for kind, member in re.findall(r"\b(\w+_workspace)\s+(\w+)\s*[;={]", records.get("gpu_resident_cells", "")):
+        body = records.get(kind, "")
+        if (kind == member + "_workspace" and list(captures(records, {member: kind}))
+                and all(re.search(rf"\bvoid\s+{op}\s*\(", body) for op in ("reserve", "apply"))):
+            yield member, kind
 
 
 def delegations(root, member, calls, persistent=False, omitted=()):
@@ -463,7 +506,7 @@ def delegations(root, member, calls, persistent=False, omitted=()):
                                  f"found {len(matches)} ({len(misplaced)} misplaced)")
 
 
-def violations(path, source, remaining=None, owners=None, groups=None, snapshots=()):
+def violations(path, source, remaining=None, owners=None, groups=None, snapshots=(), workspaces=()):
     if remaining is None:
         remaining = ledger(json.loads((ROOT / BASELINE).read_text()))
     for line, rule, scope, key in sites(path, source, groups):
@@ -475,6 +518,8 @@ def violations(path, source, remaining=None, owners=None, groups=None, snapshots
             owners.append((line, *key.split()))
             continue
         if owners is not None and scope.endswith(" BioFVM::gpu_resident_cells"):
+            if key in workspaces:
+                continue
             storage = re.fullmatch(r"(\w+_storage)(?: < >)? (\w+)", key)
             if storage:
                 owners.append((line, *storage.groups()))
@@ -540,10 +585,12 @@ def main():
     groups = observation_groups(ROOT)
     inventory = discover(ROOT)
     records, members, chemistry = inventory
-    snapshots = set(captures(records, members)) | set(captures(records, chemistry))
+    scratch = dict(observed_workspaces(records))
+    workspaces = {f"{kind} {member}" for member, kind in scratch.items()}
+    snapshots = set(captures(records, members)) | set(captures(records, chemistry)) | set(captures(records, scratch))
     for path in sorted((ROOT / "src/core").rglob("*")):
         if path.suffix in SUFFIXES:
-            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups, snapshots))
+            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups, snapshots, workspaces))
     issues.extend(snapshot_errors(records, snapshots))
     issues.extend(owner_headers(ROOT, owners, members, snapshots))
     issues.extend(check_wiring(ROOT, [member for _, kind, member in owners if kind.startswith("resident_")], inventory))

@@ -67,7 +67,7 @@ static void try_stage_motion(gpu_resident_cells& p)
 {
     if constexpr (sizeof(real) != 4)
         return;
-    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.enabled())
+    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.law.enabled())
         return;
 
     if (p.view.capacity <= p.columns.free_after_growth() / (2 * sizeof(resident_velocity)))
@@ -101,12 +101,9 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p)
             p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
         }
     }
-    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.enabled())
+    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.law.enabled())
         p.velocities.reserve(capacity, occupied);
-    if (p.sheet.enabled())
-        p.sheet_shapes.reserve(capacity, occupied);
-    if (p.sheet.normal_drag_pN_min_per_um > 0)
-        p.sheet_dissipation.reserve(capacity);
+    p.sheet.reserve(capacity, occupied);
     if (p.implicit_mechanics_bins && p.types_count == 1)
         p.radii = p.columns.allocate<single_type_radius>(capacity);
     else

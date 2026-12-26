@@ -47,7 +47,7 @@ static KOKKOS_FUNCTION void prepare_spatial_drive(const resident_view& view, cel
     std::uint64_t epoch, real alignment_per_min)
 {
     resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
-    if (alignment_per_min > 0 && view.cells[row].death < 0 && (!view.plate || view.plate[row].attached))
+    if (alignment_per_min > 0 && view.cells[row].death < 0 && view.plate.attached(row))
         if (auto* direction = view.motility_at(row))
             voronoi::align(direction->axes, velocities[row].axes, dt * alignment_per_min);
 }

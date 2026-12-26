@@ -27,11 +27,10 @@
 #include "simulation/intracellular/state/membrane.h"
 #include "simulation/population/storage/profiles/rate_writer.h"
 #include "simulation/intracellular/state/resident.h"
-#include "simulation/mechanics/plate/extrusion.h"
+#include "simulation/mechanics/state/plate.h"
+#include "simulation/mechanics/storage/plate_environment.h"
 #include "simulation/mechanics/contact/axial_extent.h"
-#include "simulation/mechanics/plate/footprint.h"
-#include "simulation/mechanics/voronoi/parameters.h"
-#include "simulation/mechanics/voronoi/dissipation.h"
+#include "simulation/mechanics/voronoi/workspace.h"
 #include "simulation/population/storage/volume.h"
 
 #include <algorithm>
@@ -85,7 +84,6 @@ struct resident_view
     }
     gpu_cell_location* locations;
     position_frame frame;
-    coating_disk coating;
     cell_slot* heads;
     cell_slot* tails;
     mechanics_membership_link* members;
@@ -114,14 +112,11 @@ struct resident_view
     resident_oxidation_view oxidation;
     resident_carbon_entry_view carbon_entry;
     hypoxia_memory hypoxia;
-    well_boundary well{};
-    real axial_depth{};
-    plate_attachment* plate{};
-    live_extrusion* extrusion{};
-    cell_footprint* footprints{};
-    const plate_parameters* plate_types{};
+    resident_plate_environment environment{};
+    resident_plate_attachment plate{};
+    resident_extrusion extrusion{};
+    resident_footprints footprints{};
     resident_lineage lineage;
-    const fiber_direction* fibers;
     KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
     {
         return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
@@ -173,23 +168,18 @@ struct resident_view
     KOKKOS_FUNCTION axial_extent axial(cell_slot slot) const
     {
         const auto& cell = cells[slot];
-        return axial_extent::from_plate(plate[slot].gap_um, cell.total_volume, cell.radius,
-                                        footprints ? footprints[slot].area : real(0));
+        return axial_extent::from_plate(plate.at(slot).gap_um, cell.total_volume, cell.radius,
+                                        footprints.area(slot));
     }
 
     KOKKOS_FUNCTION real mechanical_radius(cell_slot slot) const
     {
-        return footprints ? footprints[slot].radius() : cells[slot].radius;
+        return footprints.radius(slot, cells[slot].radius);
     }
 
     KOKKOS_FUNCTION void adjust_footprint(cell_slot slot) const
     {
-        if (footprints)
-        {
-            const auto& cell = cells[slot];
-            footprints[slot].adjust(plate_types[cell.type].spreading, cell.total_volume, cell.radius,
-                                    plate[slot].attached && cell.death < 0);
-        }
+        footprints.adjust(slot, cells[slot], environment.types, plate.attached(slot));
     }
 
     KOKKOS_FUNCTION real rule_value(cell_slot slot, resident_behavior behavior, unsigned int index, real base) const
@@ -275,8 +265,7 @@ struct gpu_resident_cells
     host_volumes volume_staging;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
-    device_buffer<plate_parameters> plate_types;
-    coating_disk coating{};
+    environment_storage environment;
     device_buffer<resident_volume_profile> volume_profiles;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;
@@ -346,9 +335,7 @@ struct gpu_resident_cells
     device_buffer<unsigned char> spatial_scratch;
     spatial_xyz* sorted_positions = nullptr;
     device_buffer<resident_velocity> velocities;
-    voronoi::parameters sheet{};
-    device_buffer<voronoi::shape> sheet_shapes;
-    voronoi::dissipation_system sheet_dissipation;
+    sheet_workspace sheet;
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
     real* contact_reach = nullptr;

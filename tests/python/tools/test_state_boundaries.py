@@ -39,6 +39,7 @@ STEPS = "advance_plate(p); advance_transport(p); advance_intracellular_chemistry
     ("PC402", POP + "lifecycle/division/daughter.h", "view.chemistry.chromatin.states[to * width] = x;"),
     ("PC402", POP + "phenotype/cycle/type_change.h", "view.chemistry.persistent.chromatin.row(i)[j] = x;"),
     ("PC402", POP + "output/restart/checkpoint.cpp", "stream.column(view.new_memory, n);"),
+    ("PC402", POP + "output/restart/checkpoint.cpp", "stream.tagged_column(tag, label, view.memory, n);"),
     ("PC402", POP + "output/capture/snapshot.cpp", "download_bytes(dest, owner.raw, bytes);"),
     ("PC403", WRITER + "snapshot.cpp", 'add("hypoxia_memory", "none", 1);'),
     ("PC403", WRITER + "snapshot.cpp", "add(prefix + dynamic(i), units, 1);"),
@@ -268,3 +269,32 @@ def test_only_the_registered_writer_can_forward_snapshot_columns(statement):
     source = "void write_cell_snapshot_column(){\n" + statement + "}"
     issues = list(violations(WRITER + "snapshot_cells.cpp", source))
     assert any("snapshot_cells.cpp:2: PC403" in issue for issue in issues)
+
+
+@pytest.mark.parametrize(("stage", "calls"), [
+    ("base", {"seed_resident_row": "seed"}),
+    ("attachment", {"seed_resident_row": "seed", "apply_measurements": "measure"}),
+    ("placement", {"resident_load_cells": "place", "resident_generate_cells": "place",
+                   "seed_insertions": "place", "apply_measurements": "measure"}),
+])
+def test_placement_calls_are_checked_in_each_producer(tmp_path, stage, calls):
+    path = tmp_path / POP / "lifecycle/seeding/initialize.cpp"
+    path.parent.mkdir(parents=True)
+    source = "".join(f"void {fn}() {{ view.feature.{op}(); }}\n" for fn, op in calls.items())
+    path.write_text(source)
+    assert not list(check_state.plate_stages(tmp_path, "feature", stage))
+    for fn, op in calls.items():
+        for broken in (source.replace(fn, "wrong"), source + f"void {fn}() {{ view.feature.{op}(); }}"):
+            path.write_text(broken)
+            assert any(f"feature.{op}" in issue for issue in check_state.plate_stages(tmp_path, "feature", stage))
+
+
+def test_observed_workspace_requires_matching_name_reservation_and_capture():
+    records = {"gpu_resident_cells": "surface_workspace surface;",
+               "surface_workspace": "using snapshot_type = observation; void reserve(); void apply();"}
+    assert dict(check_state.observed_workspaces(records)) == {"surface": "surface_workspace"}
+    for change in ({"gpu_resident_cells": "surface_workspace data;"},
+                   {"surface_workspace": "void reserve(); void apply();"},
+                   {"surface_workspace": "using snapshot_type = observation; void reserve();"},
+                   {"surface_workspace": "using snapshot_type = observation;"}):
+        assert not dict(check_state.observed_workspaces(records | change))

@@ -69,8 +69,6 @@
 #include "io/snapshot/observations/sinks.h"
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
-#include "simulation/mechanics/contact/axial_extent.h"
-#include "simulation/mechanics/plate/coating.h"
 #include "io/snapshot/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -123,18 +121,11 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		return context.resolve(behavior, target, rate);
 	};
 
-	const auto axial = snapshot.tracks_vertical ?
-		axial_extent::from_plate(snapshot.plate[slot].gap_um, total, row.radius,
-		                         snapshot.tracks_spreading ? snapshot.footprints[slot].area : real(0)) :
-		axial_extent{};
-
-	// Cell identity, geometry, and state
+	const Row_Sink emit{context, value};
 	if (snapshot.profile_indices.empty())
 	{
 		value(snapshot_id_matrix_value(snapshot.id(slot)));
-		for (int axis = 0; axis < 3; ++axis)
-			value(axis == 2 && snapshot.tracks_vertical ? axial.center :
-			      snapshot.frame.world(snapshot.locations[slot].position[axis], axis));
+		observations.visit<observation_group::position>(emit);
 	}
 	else
 	{
@@ -150,7 +141,6 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(!initial_phenotype ? total - nuclear : volume.cytoplasmic);
 	value(!initial_phenotype ? row.phenotype.fluid / (total + 1e-16) : volume.fluid_fraction);
 	value(row.phenotype.calcified);
-	const Row_Sink emit{context, value};
 	observations.visit<observation_group::orientation>(emit);
 	value(types[row.geometry_type].polarity);
 	value.legacy_array(zeros, 3);
@@ -448,56 +438,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 			value(snapshot.biosynthesis_rates.empty() ? 0 :
 				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
 	observations.visit<observation_group::adaptation>(emit);
-	if (snapshot.tracks_plate)
-	{
-		const auto& pose = snapshot.plate[slot];
-		value(pose.gap_um);
-		value(pose.attached);
-		value(pose.gap_um == 0);
-		if (snapshot.tracks_vertical) value(axial.half_height);
-		if (snapshot.tracks_extrusion) value(snapshot.extrusion[slot].remaining_um);
-	}
-	if (snapshot.tracks_spreading)
-	{
-		const auto& footprint = snapshot.footprints[slot];
-		value(footprint.area);
-		value(footprint.area > 0 ? total / footprint.area : 0);
-		value(footprint.radius());
-		value(footprint.traction);
-		if (snapshot.coating.radius_um > 0)
-			value(coated_fraction(snapshot.coating, snapshot.frame, snapshot.locations[slot].position, footprint.radius()));
-	}
-	if (snapshot.tracks_sheet)
-	{
-		const auto& cell = snapshot.sheet[slot];
-		value(cell.boundary.area);
-		value(cell.boundary.perimeter);
-		value(cell.boundary.free_length);
-		value(cell.boundary.contacts);
-		value(cell.elastic_pN.x);
-		value(cell.elastic_pN.y);
-		value(cell.propulsion_pN.x);
-		value(cell.propulsion_pN.y);
-		value(row.previous_velocity[0]);
-		value(row.previous_velocity[1]);
-		if (snapshot.tracks_basal_fibers)
-		{
-			value(cell.fibers.recruitment);
-			value(cell.fibers.edge_load_pN);
-			value(cell.fibers.crawl_pN.x);
-			value(cell.fibers.crawl_pN.y);
-			value(cell.fibers.aligned_pN);
-			value(cell.fibers.isotropic_pN);
-			value(cell.substrate_reaction_pN.x);
-			value(cell.substrate_reaction_pN.y);
-		}
-		if (snapshot.tracks_anchorage)
-		{
-			value(cell.local_area_um2);
-			value(cell.drag_pN_min_per_um);
-		}
-	}
-
+	observations.visit<observation_group::plate>(emit);
+	observations.visit<observation_group::sheet>(emit);
 	observations.visit<observation_group::custom>(emit);
 	return index;
 }

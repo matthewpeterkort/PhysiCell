@@ -116,8 +116,8 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
         update_cell_volume(view, slot, 0);
     view.lineage.record_fate(cell.id, lineage_event_kind::death_onset, model);
     cell.death = model;
-    if (view.plate) view.plate[slot].on_death(view.plate_types[cell.type]);
-    if (view.extrusion) view.extrusion[slot] = {};
+    view.plate.on_death(slot, view.environment.types, cell.type);
+    view.extrusion.on_death(slot);
     view.adjust_footprint(slot);
     view.chemistry.stop_cycle(slot);
     cell.phase = type.deaths[model].first_phase;

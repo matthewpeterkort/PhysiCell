@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/intracellular/storage/protein_synthesis.h"
+#include "simulation/mechanics/storage/plate.h"
 
 #include "simulation/population/state.h"
 #include "simulation/population/setup_data.h"
@@ -31,7 +32,8 @@ struct column_requirements
     std::array<bool, resident_death_models> can_die{};
     bool speed{}, geometry{}, nuclei{}, bias{}, motility{}, damage{}, pressure{}, calcified{}, rupture{};
 
-    bool nuclear_target{}, cytoplasmic_target{}, extrusion{};
+    bool nuclear_target{}, cytoplasmic_target{};
+    plate_requirements plate;
 
     static bool same_bits(real left, real right)
     {
@@ -139,9 +141,8 @@ struct column_requirements
         }
         pressure |= std::any_of(initial.types.begin(), initial.types.end(),
             [](const auto& type) { return type.growth.crowding.half > 0; });
-        extrusion = std::any_of(initial.plate.begin(), initial.plate.end(),
-            [](const auto& p) { return p.extrusion.initiation_per_min > 0; });
-        pressure |= extrusion;
+        plate = plate_requirements::resolve(initial.plate);
+        pressure |= plate.extrusion;
         pressure |= initial.chemistry.needs_pressure;
         for (const auto& profile : initial.chemistry.profiles)
         {
@@ -200,16 +201,17 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     auto& columns = p.columns;
     if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
         view.hypoxia = {columns.allocate<real>(slots)};
-    if (!initial.plate.empty())
-    {
-        view.plate_types = p.plate_types.upload(initial.plate);
-        view.plate = columns.allocate<plate_attachment>(slots);
-        if (needs.extrusion) view.extrusion = columns.allocate<live_extrusion>(slots);
-        if (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& p) { return p.spreading.target_area > 0; }))
-            view.footprints = columns.allocate<cell_footprint>(slots);
-    }
+    static_assert(ParameterBinding<environment_binding>);
+    view.environment = environment_binding::bind(
+        {initial.plate, initial.coating, p.field.mesh.boundary(), p.field.fibers.data()}, p.environment);
+    static_assert(ColumnBinding<plate_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<extrusion_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<footprints_binding, column_storage, cell_slot>);
+    view.plate = plate_binding::bind(needs.plate, columns, slots);
+    view.extrusion = extrusion_binding::bind(needs.plate, columns, slots);
+    view.footprints = footprints_binding::bind(needs.plate, columns, slots);
     if (initial.track_lineage)
-        view.lineage = p.lineage.allocate(columns, slots, needs.extrusion);
+        view.lineage = p.lineage.allocate(columns, slots, needs.plate.extrusion);
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
     if (!initial.metabolism.membrane.empty())
@@ -224,7 +226,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.membrane_layout = initial.metabolism.membrane;
     }
     const auto& chemistry = initial.chemistry;
-    p.diffusion_emits_events = needs.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
+    p.diffusion_emits_events = needs.plate.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
     if (!chemistry.profiles.empty())
     {
         p.chemical_pool_names = chemistry.pool_names;
@@ -312,7 +314,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
                       << " batches_at_capacity " << 1 + (slots - 1) / batch << '\n';
         }
     }
-    else if (view.plate && view.intracellular)
+    else if (view.plate.enabled() && view.intracellular)
     {
         view.chemistry.membrane_width = view.intracellular.width;
         view.chemistry.distributed = view.distributed;

@@ -44,11 +44,9 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(slot)[s] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
-    if (view.plate) view.plate[slot].divide(view.plate[daughter_slot], view.plate_types[parent.type]);
-    if (view.extrusion) view.extrusion[daughter_slot] = view.extrusion[slot];
-    if (view.footprints)
-        view.footprints[slot].divide(view.footprints[daughter_slot], view.plate_types[parent.type].spreading,
-                                    parent.total_volume, parent.radius, view.plate[slot].attached);
+    view.plate.divide(slot, daughter_slot, view.environment.types, parent.type);
+    view.extrusion.inherit(slot, daughter_slot);
+    view.footprints.divide(slot, daughter_slot, parent, view.environment.types, view.plate.attached(slot));
     view.intracellular.divide(slot, daughter_slot);
     view.chemistry.divide(slot, daughter_slot, parent.type, view.seed, daughter_id);
     view.lineage.divide(slot, daughter_slot, parent.id, daughter_id);
@@ -135,10 +133,10 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
         move_coordinate(daughter_location.position[axis], split.displacement[axis]);
         move_coordinate(parent_location.position[axis], -real(0.5) * split.displacement[axis]);
     }
-    if (view.well.grid)
+    if (view.environment.well.grid)
     {
-        if (!view.well.permits_move(view.frame, original.position, daughter_location.position)) daughter_location = original;
-        if (!view.well.permits_move(view.frame, original.position, parent_location.position)) parent_location = original;
+        if (!view.environment.well.permits_move(view.frame, original.position, daughter_location.position)) daughter_location = original;
+        if (!view.environment.well.permits_move(view.frame, original.position, parent_location.position)) parent_location = original;
     }
     resident_rebin(view, daughter_location, daughter, grids);
     resident_rebin(view, parent_location, parent, grids);
