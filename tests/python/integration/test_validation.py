@@ -678,6 +678,29 @@ def test_unsupported_distribution_is_rejected_with_no_initial_cells(tmp_path):
     assert "Unsupported per-cell override for resident CUDA: cycle entry" in result.stderr
 
 
+@pytest.mark.parametrize(("type_id", "message"), [
+    ("0.5", "Invalid initial cell CSV typeID"),
+    ("2147483648", "Invalid initial cell CSV typeID"),
+    ("-2147483649", "Invalid initial cell CSV typeID"),
+    ("1e100", "Invalid initial cell CSV typeID"),
+    (None, "Cannot read initial cell CSV"),
+])
+def test_invalid_initial_csv_is_not_silently_accepted(tmp_path, type_id, message):
+    model = model_with_cell_count(tmp_path, 0)
+    config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
+    cells = tmp_path / "cells.csv"
+    if type_id is None:
+        cells.mkdir()  # On Linux opening a directory succeeds, then the first read fails.
+    else:
+        cells.write_text(f"30,30,0,{type_id}\n")
+    config["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(tmp_path), filename="cells.csv"
+    )
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+    result = validate("--validate", model)
+    assert result.returncode != 0 and message in result.stderr
+
+
 def test_unknown_initial_cell_column_remains_ignored(tmp_path):
     model = model_with_cell_count(tmp_path, 0)
     config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)

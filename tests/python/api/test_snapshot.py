@@ -75,6 +75,36 @@ class TestSnapshot:
         path.write_text(json.dumps(self.meta))
         return Snapshot(path)
 
+    @pytest.mark.parametrize("version", [True, 3.0])
+    def test_version_requires_an_integer(self, version):
+        self.meta["schema_version"] = version
+        with pytest.raises(ValueError, match="schema version"):
+            self.snapshot()
+
+    @pytest.mark.parametrize(("key", "value"), [("count", False), ("count", -1), ("width", 6.0), ("width", 2**31)])
+    def test_invalid_dimensions_rejected_before_mapping(self, key, value):
+        self.meta["cells"][key] = value
+        with pytest.raises(ValueError, match="cell dimensions"):
+            self.snapshot()
+
+    def test_exact_ids_are_scalar_even_on_empty_frames(self):
+        self.meta["cells"]["count"] = 0
+        self.meta["cells"]["columns"][0]["size"] = 2
+        write_mat(self.root / "cells.mat", self.cells[:0])
+        with pytest.raises(ValueError, match="invalid cell column"):
+            self.snapshot().cell_column("ID")
+
+    @pytest.mark.parametrize(("layout", "key", "value", "error"), [
+        ("profiles", "columns", [True], "shared cell columns"),
+        ("profiles", "count", True, "profile count"),
+        ("type_defaults", "rows_per_batch", 1.0, "batch size"),
+    ])
+    def test_shared_layout_requires_integer_indices_and_counts(self, layout, key, value, error):
+        self.meta["cells"][layout] = {"file": "shared", "columns": [5], key: value}
+        write_mat(self.root / "cells.mat", self.cells[:, :5])
+        with pytest.raises(ValueError, match=error):
+            self.snapshot().cell_column("dead")
+
     def test_mechanism_sentinels_follow_time_and_identity(self):
         self.meta["schema_version"] = 1
         self.meta["cells"]["columns"][-1].update(name="hypoxia_memory", units="none")
@@ -177,6 +207,10 @@ class TestSnapshot:
         assert np.isnan(snapshot.cells()[1:, 0]).all()
         assert np.isnan(snapshot.cells()[0, 1])
         assert snapshot.cells()[1, 1] == -1
+        for name, count in [("ID", 3.0), ("attack_target", True)]:
+            snapshot.metadata["cells"]["exact_ids"][name]["count"] = count
+            with pytest.raises(ValueError, match="payload does not match"):
+                snapshot.cell_column(name)
 
     def test_legacy_ids_above_float_exact_range_are_rejected(self):
         self.cells[0, 0] = float(2**54)

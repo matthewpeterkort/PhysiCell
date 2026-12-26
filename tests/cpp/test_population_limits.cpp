@@ -17,6 +17,20 @@
 #include <limits>
 #include <vector>
 
+TEST(Population, FailedPrimaryFencePreservesOriginalError)
+{
+    struct Allocation
+    {
+        ~Allocation() { BioFVM::cleanup_device(0, [] { throw std::runtime_error("failed fence"); }); }
+    };
+    EXPECT_THROW(
+        {
+            Allocation allocation;
+            throw std::logic_error("launch failed");
+        },
+        std::logic_error);
+}
+
 TEST(Population, CleanupReachesPrimaryAfterPeerFailure)
 {
     struct Device { int ordinal; };

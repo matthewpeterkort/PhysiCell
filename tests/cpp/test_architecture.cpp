@@ -482,6 +482,15 @@ TEST_F(Repository, RetiredLedger)
         EXPECT_TRUE(found(check(), name + ":1: PC601"));
     }
 }
+TEST_F(Repository, MixedCaseMarkdownAndClosingHashes)
+{
+    std::ofstream(root / "Guide.Md") << "# Results ###\n# C#\n[broken](missing.md)\n";
+    std::ofstream(root / "README.md") << "[results](Guide.Md#results) [language](Guide.Md#c) [bad](Guide.Md#missing)\n";
+    Report report;
+    links_check(report, root, {"README.md", "Guide.Md"});
+    EXPECT_EQ(report.errors, (Words{"Guide.Md:3 missing target missing.md", "README.md:1 missing heading Guide.Md#missing"}));
+}
+
 TEST_F(Repository, LinksAndCitations)
 {
     string data = "docs/benchmarks/run/runs.csv", guide = "docs/user guide.md";

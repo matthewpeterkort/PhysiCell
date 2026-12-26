@@ -6,6 +6,7 @@ import subprocess
 from itertools import count
 
 import flatbuffers
+import numpy as np
 import physicell_api as api
 import pytest
 import yaml
@@ -57,6 +58,23 @@ def check_metadata(contract, metadata):
     }
     if metadata != dict(FIELDS=fields, CHOICES=choices, REQUIRED=required):
         fail(f"{PYTHON}/_contract.py:1", "unexpected Python contract entries", "Run make flatbuffers.")
+
+
+@pytest.mark.parametrize("values", [np.array([1, 2], dtype=np.int32), np.array([[1]]), np.array(1)])
+def test_generated_vectors_require_wire_shape_and_dtype(values):
+    positions = api.Positions(meshMultipliers=values)
+    with pytest.raises(ValueError, match="mesh_multipliers"):
+        messages.validate(positions)
+    positions.meshMultipliers = np.array([1, 2], dtype=np.int64)
+    messages.validate(positions)
+
+
+def test_generated_double_vector_rejects_integer_bytes():
+    cell = api.PlateCell(positionUm=np.array([1, 2, 3], dtype=np.int64))
+    with pytest.raises(ValueError, match="position_um"):
+        messages.validate(cell)
+    cell.positionUm = cell.positionUm.astype(np.float64)
+    messages.validate(cell)
 
 
 def test_python_metadata():

@@ -33,7 +33,7 @@ struct Markdown
         static const std::regex fence(R"(^ {0,3}(`{3,}|~{3,}))"), heading(R"(^ {0,3}#{1,6}\s+(.+))"),
             anchor(R"re(<(?:a|h[1-6])\b[^>]*?(?:id|name)=["']([^"']+)["'])re"), label(R"(\[([^\]]*)\]\([^)]*\))"),
             code(R"((`+).*?\1)"), link(R"(\]\(\s*(?:<([^>]+)>|((?:[^\s()]|\([^()]*\))+)))"),
-            definition(R"(^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+))");
+            closing_hashes(R"(\s+#+\s*$)"), definition(R"(^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+))");
         std::istringstream stream(source);
         string line, marker;
         int number = 0;
@@ -61,7 +61,8 @@ struct Markdown
                 headings.insert((*it)[1]);
             if (std::regex_search(line, m, heading))
             {
-                auto title = std::regex_replace(m[1].str(), label, "$1");
+                auto title = std::regex_replace(m[1].str(), closing_hashes, "");
+                title = std::regex_replace(title, label, "$1");
                 title.erase(title.find_last_not_of(" \t\r") + 1);
                 string stem;
                 for (unsigned char c : title)
@@ -87,7 +88,7 @@ inline void links_check(Report& r, const fs::path& root, const Names& tracked)
     Names uncited;
     for (auto& file : tracked)
     {
-        if (one(fs::path(file).extension().string(), {".md", ".MD"}) && fs::is_regular_file(root / file))
+        if (one(fs::path(file).extension().string(), {".md", ".MD", ".Md", ".mD"}) && fs::is_regular_file(root / file))
             pages.try_emplace(file, read(root / file));
         else if (file.starts_with("docs/benchmarks/"))
             uncited.insert(file);
@@ -108,7 +109,7 @@ inline void links_check(Report& r, const fs::path& root, const Names& tracked)
             auto location = page + ":" + to_string(line);
             if (path.empty() || path == ".." || path.starts_with("../") || !fs::exists(root / path))
                 r.errors.push_back(location + " missing target " + url);
-            else if (!anchor.empty() && one(fs::path(path).extension().string(), {".md", ".MD"}))
+            else if (!anchor.empty() && one(fs::path(path).extension().string(), {".md", ".MD", ".Md", ".mD"}))
             {
                 if (!pages.contains(path))
                     pages.try_emplace(path, read(root / path));
