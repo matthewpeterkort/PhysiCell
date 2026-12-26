@@ -32,7 +32,7 @@ struct resident_chemistry
             accumulate(dest.totals + persistent.pools.columns() + substrate, double(amount), dest.distributed);
     }
 
-    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const intracellular_pools& membrane,
+    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const resident_intracellular_pools& membrane,
                                         removal_destination destination) const
     {
         persistent.removal_ledger.inventory(slot, type, membrane, persistent.pools, persistent.fluxes,
@@ -42,7 +42,7 @@ struct resident_chemistry
             });
     }
 
-    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const intracellular_pools& membrane) const
+    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const resident_intracellular_pools& membrane) const
     {
         record_removal(slot, type, membrane, persistent.removal_ledger.cumulative());
     }

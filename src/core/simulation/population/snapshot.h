@@ -9,7 +9,7 @@
 #include "simulation/intracellular/protein_synthesis_program.h"
 
 #include "simulation/population_records.h"
-#include "simulation/metabolic_columns.h"
+#include "simulation/population/metabolic_snapshot.h"
 #include "simulation/rule_program.h"
 #include "simulation/mechanics/plate/extrusion.h"
 #include "simulation/mechanics/plate/footprint.h"
@@ -57,11 +57,11 @@ struct resident_snapshot
     std::vector<unsigned int> spring_offsets, springs;
     std::vector<resident_attack_state> attacks;
     resident_custom_data_snapshot custom_data;
-    std::vector<real> internalized_substrates;
-    std::vector<std::vector<real>> secretion_rates;
-    std::vector<metabolic_column> metabolic_columns;
-    std::vector<real> metabolic_rates;
-    std::vector<real> intracellular_substrates;
+    internalized_snapshot internalized;
+    secretion_snapshot secretion;
+    substrate_snapshot substrates;
+    metabolism_snapshot metabolism;
+    membrane_snapshot intracellular;
     resident_pools_snapshot pools;
     resident_fluxes_snapshot fluxes;
     resident_lesions_snapshot lesions;
@@ -81,16 +81,10 @@ struct resident_snapshot
     resident_dormant_origins_snapshot dormant_origins;
     resident_fork_recovery_snapshot fork_recovery;
     resident_protein_synthesis_snapshot protein_synthesis;
-    std::vector<real> membrane_release;
-    std::vector<real> membrane_transfer;
-    bool tracks_atp = false;
-    std::vector<real> atp_rates;
-    bool tracks_buffer = false;
-    std::vector<real> buffer_ph;
-    bool tracks_biosynthesis = false;
-    std::vector<real> biosynthesis_rates;
-    bool tracks_hypoxia = false;
-    std::vector<real> hypoxia_memory;
+    atp_snapshot atp_rates;
+    buffer_snapshot buffer;
+    biosynthesis_snapshot biosynthesis;
+    hypoxia_snapshot hypoxia;
     bool tracks_plate{}, tracks_vertical{}, tracks_extrusion{};
     std::vector<live_extrusion> extrusion;
     bool tracks_spreading{};
@@ -104,7 +98,6 @@ struct resident_snapshot
     std::vector<cell_footprint> footprints;
     std::vector<plate_attachment> plate;
     resident_lineage_snapshot lineage;
-    std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
     std::shared_ptr<const std::vector<real>> affinity_profiles;
     snapshot_rule_rates rule_state;
 

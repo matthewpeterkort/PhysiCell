@@ -98,11 +98,10 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	const auto& definition = definitions.ordered[row.type];
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const Snapshot_Observations observations{frame};
-	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype};
+	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype.secretion, bool(initial_phenotype)};
 	const auto& volume = phenotype.volume;
 	const auto& motility = phenotype.motility;
 	const auto& mechanics = phenotype.mechanics;
-	const auto& secretion = phenotype.secretion;
 	const auto& interactions = phenotype.cell_interactions;
 	const auto dead = row.death >= 0;
 	const auto death_index = dead ? row.death : phenotype.death.current_death_model_index;
@@ -204,42 +203,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(motility.chemotaxis_direction);
 	for (int s = 0; s < substrates; ++s)
 		value(rule_rate(resident_behavior::chemotaxis, s, motility.chemotactic_sensitivities[s]));
-	for (int s = 0; s < substrates; ++s)
-	{
-		const auto base = real(secretion.secretion_rates[s]);
-		const bool dynamic = !snapshot.secretion_rates.empty() && !snapshot.secretion_rates[s].empty();
-		value(dynamic ? snapshot.secretion_rates[s][slot] : dead ? real(0) : base);
-	}
-	const auto* exchange = !initial_phenotype && row.substrate_profile ?
-	    snapshot.substrate_profiles->data() + static_cast<std::size_t>(row.substrate_profile - 1) * substrates : nullptr;
-	for (int s = 0; s < substrates; ++s)
-	{
-		const double uptake = exchange ? double(exchange[s].uptake) : secretion.uptake_rates[s];
-		value(rule_rate(resident_behavior::uptake, s, dead ? uptake * 0.10 : uptake));
-	}
-	for (int s = 0; s < substrates; ++s)
-		value(rule_rate(resident_behavior::secretion_target, s,
-		    exchange ? double(exchange[s].saturation) : secretion.saturation_densities[s]));
-	for (int s = 0; s < substrates; ++s)
-		value(rule_rate(resident_behavior::export_rate, s,
-		    dead ? 0.0 : exchange ? double(exchange[s].export_rate) : secretion.net_export_rates[s]));
-	if (snapshot.internalized_substrates.empty())
-		for (int s = 0; s < substrates; ++s)
-			value(0.0);
-	else
-		value.legacy_array(snapshot.internalized_substrates.data() + slot * substrates, substrates);
-	for (int s = 0; s < substrates; ++s)
-	{
-		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
-		value(index < snapshot.membrane_release.size() ? snapshot.membrane_release[index] : 0.0);
-	}
-	for (int s = 0; s < substrates; ++s)
-	{
-		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
-		value(index < snapshot.membrane_transfer.size() ? snapshot.membrane_transfer[index] : 0.0);
-	}
+	observations.visit<observation_group::exchange>(emit);
 
-	// Interactions, transitions, and integrity
 	value(rule_rate(resident_behavior::dead_phagocytosis, 0, interactions.apoptotic_phagocytosis_rate));
 	value(rule_rate(resident_behavior::dead_phagocytosis, 1, interactions.necrotic_phagocytosis_rate));
 	value(rule_rate(resident_behavior::dead_phagocytosis, 2, interactions.other_dead_phagocytosis_rate));
@@ -267,29 +232,14 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(row.phenotype.damage_rate);
 	value(row.phenotype.repair_rate);
 	observations.visit<observation_group::metabolism>(emit);
-	if (!snapshot.intracellular_substrates.empty())
-		for (const auto& column : snapshot.metabolic_columns)
-			if (column.direction == metabolic_direction::consumption)
-			{
-				const auto amount = snapshot.intracellular_substrates[
-					slot * static_cast<std::size_t>(substrates) + column.substrate];
-				value(total > 0 ? amount / (total * 1e-3) : 0);
-			}
+	observations.visit<observation_group::concentrations>(emit);
 	observations.visit<observation_group::chemicals>(emit);
 	observations.visit<observation_group::expression>(emit);
 	observations.visit<observation_group::genome>(emit);
 	observations.visit<observation_group::forks>(emit);
 	observations.visit<observation_group::lifetime>(emit);
 	observations.visit<observation_group::protein>(emit);
-	if (snapshot.tracks_atp)
-		for (unsigned int i = 0; i < resident_atp_columns; ++i)
-			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);
-	if (snapshot.tracks_buffer)
-		value(snapshot.buffer_ph.empty() ? 0 : snapshot.buffer_ph[slot]);
-	if (snapshot.tracks_biosynthesis)
-		for (unsigned int i = 0; i < resident_biosynthesis_columns; ++i)
-			value(snapshot.biosynthesis_rates.empty() ? 0 :
-				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
+	observations.visit<observation_group::energy>(emit);
 	observations.visit<observation_group::adaptation>(emit);
 	if (snapshot.tracks_plate)
 	{

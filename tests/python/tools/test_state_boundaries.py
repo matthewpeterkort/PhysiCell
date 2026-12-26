@@ -406,3 +406,47 @@ def test_untagged_rows_still_require_archive_payload(tmp_path):
     resident.write_text(resident.read_text().replace("persistent.mark.checkpoint();", ""))
     issue, = check_state.check_wiring(tmp_path)
     assert "mark.checkpoint" in issue
+
+
+@pytest.mark.parametrize("path", ["output/restart/checkpoint.cpp", "output/capture/snapshot.cpp",
+                                  "lifecycle/division/daughter.h"])
+def test_checkpoint_columns_are_distinct_from_indexed_domain_reads(path):
+    for expression in ("view.rates.column(s)", "view.secretion.column(s)", "table->column(index(x, y))"):
+        assert not list(violations(POP + path, f"void read(){{auto value = {expression};}}"))
+    for statement in ("stream.column(view.raw);", "archive->column(rows, count);", "writer.column(view.raw, n);"):
+        assert "PC402" in next(violations(POP + path, f"void save(){{{statement}}}"))
+
+
+def test_typed_transfer_is_limited_to_checked_span_extents():
+    source = """
+        template<class T> void download_span(std::span<T> destination, std::span<const T> source) {
+            if (destination.size() != source.size()) throw std::length_error("mismatch");
+            if (!destination.empty()) download_bytes(destination.data(), source.data(), destination.size_bytes());
+        }
+    """
+    path = POP + "output/capture/projection.h"
+    assert not list(violations(path, source))
+    for invalid in (source.replace("source.data()", "view.raw"),
+                    source.replace("destination.size_bytes()", "bytes"),
+                    source.replace("!=", "=="),
+                    source.replace("span<const T>", "span<const double>"),
+                    source.replace("if (!destination.empty())", "if (view.enabled())"),
+                    source + "void save(){download_bytes(dst, src, bytes);}"):
+        assert "PC402" in next(violations(path, invalid))
+    assert "PC402" in next(violations(POP + "lifecycle/removal/wash.cpp", source))
+
+
+def test_optional_table_requirements_do_not_authorize_raw_allocations(tmp_path):
+    setup = tmp_path / POP / "storage/column_setup.h"
+    setup.parent.mkdir(parents=True)
+    setup.write_text("""void prepare_columns(){
+        static_assert(PersistentBinding<exchange_binding<>, column_storage, cell_slot>);
+        view.exchange = exchange_binding<>::bind(input, storage, columns, slots);
+    }""")
+    records = {"resident_exchange": "void capture();", "exchange_binding": "using view_type = resident_exchange;"}
+    methods = check_state.verified_methods(tmp_path, records, {"exchange": "resident_exchange"})
+    statement = "if (input.enabled()) view.rows = columns.allocate<real>(slots);"
+    binder = "struct exchange_binding {void bind(){" + statement + "}};"
+    assert not list(violations(POP + "storage/exchange.h", binder, methods=methods))
+    for source in (binder.replace("exchange_binding", "other_binding"), binder.replace("bind()", "allocate_extra()")):
+        assert "PC401" in next(violations(POP + "storage/exchange.h", source, methods=methods))

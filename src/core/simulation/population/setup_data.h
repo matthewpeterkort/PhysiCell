@@ -35,6 +35,7 @@ struct metabolic_program
     bool hybrid_metabolism = false;
     bool support_footprint = false;
 
+    bool uses_hybrid_workspace() const { return hybrid_metabolism && !membrane.empty(); }
     unsigned int column_index(metabolic_direction direction, unsigned int substrate) const;
 };
 
@@ -57,6 +58,7 @@ struct Population_Setup
     std::vector<plate_parameters> plate;
     coating_disk coating{};
     voronoi::parameters sheet{};
+    std::vector<unsigned int> substrate_indices;
     std::vector<resident_substrate> substrates;
     metabolic_program metabolism;
     chemistry_program chemistry;

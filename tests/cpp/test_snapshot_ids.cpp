@@ -339,13 +339,68 @@ TEST(SnapshotObservations, SelectedFluxesUseSourceOrderAndLeaveTotalsIntact)
 }
 
 
+template<> struct Sentinels<exchange_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
+    {
+        snapshot.cells[0].death = -1;
+        snapshot.cells[1].type = 1;
+        snapshot.secretion.columns = {{}, {7, 8}, {}};
+        snapshot.internalized.amounts = {13, 14, 15, 16, 17, 18};
+        snapshot.intracellular.release = {19, 20, 21, 22, 23, 24};
+        snapshot.intracellular.transfer = {25, 26, 27, 28, 29, 30};
+        snapshot.intracellular.amounts.resize(6);
+        snapshot.substrates.indices = {0, 1};
+        snapshot.substrates.profiles = std::make_shared<std::vector<resident_substrate>>(
+            std::initializer_list<resident_substrate>{{140, 31, 5}, {150, 32, 6}, {160, 33, 7}});
+        return {{"secretion_rates", "1/min", {1, 7, 3}, {0, 8, 0}, Sharing::projected},
+                {"uptake_rates", "1/min", {4, 5, 6}, {14, 15, 16}, Sharing::projected},
+                {"saturation_densities", "stuff/cubic micron", {7, 8, 9}, {31, 32, 33}, Sharing::shareable},
+                {"net_export_rates", "stuff/min", {10, 11, 12}, {0, 0, 0}, Sharing::projected},
+                {"internalized_total_substrates", "stuff", {13, 14, 15}, {16, 17, 18}, Sharing::shareable},
+                {"fraction_released_at_death", "none", {19, 20, 21}, {22, 23, 24}, Sharing::shareable},
+                {"fraction_transferred_when_ingested", "none", {25, 26, 27}, {28, 29, 30}, Sharing::shareable}};
+    }
+};
+
+template<> struct Sentinels<concentrations_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
+    {
+        snapshot.metabolism.columns = {{2, 1, metabolic_direction::consumption}, {0, 1, metabolic_direction::uptake}};
+        snapshot.intracellular.release.resize(3);
+        snapshot.intracellular.transfer.resize(3);
+        snapshot.intracellular.amounts = {10, 11, 12, 13, 14, 15};
+        snapshot.cells[0].phenotype.total = 2000;
+        snapshot.cells[1].phenotype.total = 1000;
+        return {{"intracellular_C", "mM", 6, 15}};
+    }
+};
+
+template<> struct Sentinels<energy_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
+    {
+        snapshot.atp_rates.enabled = snapshot.buffer.enabled = snapshot.biosynthesis.enabled = true;
+        snapshot.atp_rates.values = {1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16};
+        snapshot.buffer.values = {7, 17};
+        snapshot.biosynthesis.values = {8, 9, 10, 18, 19, 20};
+        return {{"atp_oxidative", "fmol/min", 1, 11}, {"atp_glycolytic", "fmol/min", 2, 12},
+                {"atp_total", "fmol/min", 3, 13}, {"oxygen_atp_linked", "fmol/min", 4, 14},
+                {"oxygen_leak", "fmol/min", 5, 15}, {"oxygen_unassigned", "fmol/min", 6, 16},
+                {"extracellular_ph", "none", 7, 17}, {"biomass_produced", "fmol/min", 8, 18},
+                {"biomass_maintenance_satisfied", "none", 9, 19},
+                {"biomass_maintenance_shortfall", "fmol/min", 10, 20}};
+    }
+};
+
 template<> struct Sentinels<PhysiCell::metabolic_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
-        snapshot.metabolic_columns = {{1, 1, metabolic_direction::release}, {0, 1, metabolic_direction::uptake},
+        snapshot.metabolism.columns = {{1, 1, metabolic_direction::release}, {0, 1, metabolic_direction::uptake},
                                       {2, 1, metabolic_direction::consumption}};
-        snapshot.metabolic_rates = {1, 2, 3, 4, 5, 6};
+        snapshot.metabolism.values = {1, 2, 3, 4, 5, 6};
         return {{"metabolic_release_B", "fmol/min", 1, 4}, {"metabolic_uptake_A", "fmol/min", 2, 5},
                 {"metabolic_consumption_C", "fmol/min", 3, 6}};
     }
@@ -367,8 +422,8 @@ template<> struct Sentinels<PhysiCell::hypoxia_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
-        snapshot.tracks_hypoxia = true;
-        snapshot.hypoxia_memory = {.25, .75};
+        snapshot.hypoxia.enabled = true;
+        snapshot.hypoxia.values = {.25, .75};
         return {{"hypoxia_memory", "none", .25, .75}};
     }
 };
@@ -402,6 +457,33 @@ template<> struct Sentinels<custom_observations>
     }
 };
 
+TEST(SnapshotObservations, MembraneMetadataSurvivesEmptyFramesAndRequiresCompleteRows)
+{
+    resident_snapshot snapshot;
+    snapshot.metabolism.columns = {{0, 1, metabolic_direction::consumption}};
+    snapshot.intracellular.release = {0};
+    snapshot.intracellular.transfer = {0};
+    Custom_Cell_Data custom;
+    const Flux_Projection flux({}, {});
+    const std::vector<std::string> fields{"A"};
+    const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux};
+    unsigned labels = 0;
+    Snapshot_Observations{empty}.visit<observation_group::concentrations>(
+        [&](auto name, auto units, auto width, auto, auto) {
+            ++labels;
+            EXPECT_EQ(name(fields), "intracellular_A");
+            EXPECT_EQ(units, "mM");
+            EXPECT_EQ(width, 1u);
+        });
+    EXPECT_EQ(labels, 1u);
+    snapshot.cells.resize(1);
+    EXPECT_THROW((void)(Snapshot_Schema{snapshot, custom, fields, Snapshot_Format::compact, flux}), std::logic_error);
+    snapshot.intracellular.amounts = {1};
+    const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
+    Snapshot_Observations{frame}.visit<observation_group::concentrations>(
+        Row_Sink{Snapshot_Row{frame, 0, custom}, [](real value) { EXPECT_EQ(value, 0); }});
+}
+
 template<observation_group Group> void check_columns()
 {
     resident_snapshot snapshot{};
@@ -411,7 +493,7 @@ template<observation_group Group> void check_columns()
     const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux};
     unsigned mandatory = 0;
     Snapshot_Observations{empty}.visit<Group>([&](auto...) { ++mandatory; });
-    EXPECT_EQ(mandatory, Group == observation_group::orientation ? 1u : 0u);
+    EXPECT_EQ(mandatory, Group == observation_group::orientation ? 1u : Group == observation_group::exchange ? 7u : 0u);
     snapshot.cells.resize(2);
     std::vector<ExpectedColumn> expected;
     Snapshot_Observations::each<Group>([&]<class Family> {
@@ -420,6 +502,7 @@ template<observation_group Group> void check_columns()
         expected.insert(expected.end(), columns.begin(), columns.end());
     });
     ASSERT_FALSE(expected.empty());
+    const Secretion secretion{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}, {10, 11, 12}};
     const auto check = [&] {
         const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
         const Snapshot_Observations observations{frame};
@@ -440,7 +523,7 @@ template<observation_group Group> void check_columns()
                 const auto& components = record ? column.second : column.first;
                 wanted.insert(wanted.end(), components.begin(), components.end());
             }
-            observations.visit<Group>(Row_Sink{Snapshot_Row{frame, record, custom},
+            observations.visit<Group>(Row_Sink{Snapshot_Row{frame, record, custom, &secretion},
                 [&](real component) { actual.push_back(component); }});
             EXPECT_EQ(actual, wanted);
         }
@@ -453,12 +536,14 @@ template<observation_group Group> void check_columns()
     snapshot.profile_indices.clear();
     snapshot.imports.types = {1, 0};
     snapshot.imports.orientations = {{{1, 2, 3}}, {{4, 5, 6}}};
-    snapshot.seed_types.resize(2);
-    if constexpr (Group == observation_group::forks) snapshot.seed_types[0].type = 1;
+    snapshot.seed_types = {snapshot.cells[1], snapshot.cells[0]};
     check();
-    if constexpr (Group == observation_group::metabolism)
+    if constexpr (Group == observation_group::metabolism || Group == observation_group::energy)
     {
-        snapshot.metabolic_rates.clear();
+        snapshot.metabolism.values.clear();
+        snapshot.atp_rates.values.clear();
+        snapshot.buffer.values.clear();
+        snapshot.biosynthesis.values.clear();
         const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
         Snapshot_Observations{frame}.visit<Group>(Row_Sink{Snapshot_Row{frame, 1, custom},
             [](real component) { EXPECT_EQ(component, 0); }});

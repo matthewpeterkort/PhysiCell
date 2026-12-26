@@ -75,8 +75,8 @@ struct local_environment
     unsigned int voxels;
     const real* pressure;
     volume_column volumes;
-    atp_fluxes atp;
-    metabolic_fluxes fluxes;
+    resident_atp_fluxes atp;
+    resident_metabolic_fluxes fluxes;
     const cell_footprint* footprints;
 
     KOKKOS_FUNCTION reaction_inputs sample(cell_slot slot, unsigned int phase, real volume) const
@@ -89,7 +89,7 @@ struct local_environment
 
 template<bool large>
 void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin, cell_slot rows,
-                  resident_chemistry chemistry, intracellular_pools pools, const resident_cell_state* cells,
+                  resident_chemistry chemistry, resident_intracellular_pools pools, const resident_cell_state* cells,
                   resident_control* control, bool distributed, local_environment environment, real dt,
                   resident_lineage lineage, double time, unsigned int seed, std::uint64_t event,
                   real* scratch, std::size_t stride)
@@ -120,7 +120,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         std::array<real, large ? 0 : chemical_workspace::local_values> local;
         const auto workspace = chemical_workspace::row(large ? scratch + flat * stride : local.data(),
                                                         profile.species_count, profile.reaction_count, profile.synthesis.counted);
-        const auto membrane = pools.width ? pools.row(slot) : intracellular_pool_row{nullptr};
+        const auto membrane = pools.enabled() ? pools.row(slot) : intracellular_pool_row{nullptr};
         const auto substep = dt / profile.substeps;
         auto inputs = environment.sample(slot, cell.phase, cell.total_volume);
         if (profile.local_volumes)

@@ -35,8 +35,8 @@ static void distribute_population(gpu_resident_cells& p)
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
     spread(p.spring_counts, p.spring_targets, p.spring_owners, p.detachments, p.attacks, p.attack_index, p.interaction_events,
         p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
-    spread(p.hybrid_group_rows, p.hybrid_group_x, p.hybrid_group_slope,
-        p.hybrid_metabolism_stats, p.buffer_shared_stats);
+    p.transport_workspace.distribute(spread);
+    p.diagnostics.distribute(spread);
     spread(p.contact_locations, p.contact_members, p.contact_heads);
     for (auto* index : {&p.diffusion_index, &p.mechanics_index})
         spread(index->offsets, index->masks, index->prefixes);
@@ -194,7 +194,6 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .attacks = {p.attacks.data(), p.attack_index.data()},
         .spring_degree = plan.spring_degree,
         .types = p.types.upload(types),
-        .substrates = p.substrates.upload(initial.substrates),
         .interaction_rates = initial.interactions_enabled ? p.interaction_rates.upload(initial.interaction_rates) : nullptr,
         .types_count = p.types_count,
         .chemotaxis = p.chemotaxis.upload(initial.chemotaxis),
@@ -203,7 +202,6 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
             p.asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
         .phases = p.phases.upload(initial.phases),
         .links = p.links.upload(initial.links),
-        .substrates_count = p.field.p.ns,
         .capacity = plan.capacity,
         .seed = initial.seed,
         .distributed = p.field.devices.multiple()
@@ -214,30 +212,10 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
 
 static void reserve_hybrid_scratch(gpu_resident_cells& p, const Population_Setup& initial)
 {
-    const bool metabolism = initial.metabolism.hybrid_metabolism && !initial.metabolism.membrane.empty();
-    const bool buffer = p.field.buffer.active && p.field.buffer.share_voxel_response;
-    if (!metabolism && !buffer)
-        return;
-    const auto capacity = static_cast<std::size_t>(p.view.capacity);
-    if (metabolism)
-    {
-        p.hybrid_group_rows.reserve(capacity);
-        p.hybrid_group_x.reserve(capacity);
-        p.hybrid_group_slope.reserve(capacity);
-    }
-    if (p.report_shared_counters)
-    {
-        if (metabolism)
-        {
-            p.hybrid_metabolism_stats.reserve(1);
-            fill_bytes(p.hybrid_metabolism_stats.data(), 0, sizeof(hybrid_metabolism_diagnostics));
-        }
-        if (buffer)
-        {
-            p.buffer_shared_stats.reserve(1);
-            fill_bytes(p.buffer_shared_stats.data(), 0, sizeof(buffer_shared_diagnostics));
-        }
-    }
+    const bool metabolism = initial.metabolism.uses_hybrid_workspace();
+    const bool buffer = p.field.buffer.shared_response();
+    p.transport_workspace.reserve(metabolism ? p.view.capacity : 0, p.support_footprint ? p.field.p.nv : 0);
+    if (p.report_shared_counters) p.diagnostics.reserve(metabolism, buffer);
 }
 
 static bool attack_only_interactions(const Population_Setup& initial)

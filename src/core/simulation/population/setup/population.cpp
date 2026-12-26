@@ -619,7 +619,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				const auto profile = initial.substrates.size() / substrates;
 				if (profile >= std::numeric_limits<unsigned int>::max())
 					throw std::length_error("Too many per-cell substrate profiles");
-				updated.substrate_profile = static_cast<unsigned int>(profile + 1);
+				if (initial.substrate_indices.empty()) initial.substrate_indices.resize(initial.cells.size());
+				initial.substrate_indices[slot] = static_cast<unsigned int>(profile + 1);
 				for (unsigned int s = 0; s < substrates; ++s)
 					initial.substrates.push_back({real(exchange.uptake_rates[s]), real(exchange.saturation_densities[s]),
 					                              real(exchange.net_export_rates[s]), real(exchange.secretion_rates[s])});
@@ -686,7 +687,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		{
 			resident_snapshot snapshot;
 			snapshot.frame = initial.motion.diffusion_grid.frame;
-			snapshot.metabolic_columns = initial.metabolism.columns;
+			snapshot.metabolism.columns = initial.metabolism.columns;
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_data.values.swap(initial.custom_values);

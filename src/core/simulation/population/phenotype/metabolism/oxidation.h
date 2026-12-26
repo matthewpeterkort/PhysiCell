@@ -26,6 +26,6 @@ struct resident_oxidation_view
     }
 
     PC_HOST_DEVICE inline void commit(cell_slot slot, unsigned int type,
-                               const oxidation_step_values& values, metabolic_fluxes fluxes) const;
+                               const oxidation_step_values& values, resident_metabolic_fluxes fluxes) const;
 };
 } // namespace BioFVM
