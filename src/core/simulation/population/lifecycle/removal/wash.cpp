@@ -148,7 +148,7 @@ wash_receipt wash_plate(gpu_resident_cells& p, plate_wash wash, std::span<const 
         p.execution.schedule(count - removed, view.runtime.capacity);
     }
     p.keys.reset();
-    p.projected_count = 0;
+    p.projection.invalidate();
     return receipt;
 }
 }

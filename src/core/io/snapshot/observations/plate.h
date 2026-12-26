@@ -12,9 +12,9 @@ struct position_observations
         visit([](auto) { return "position"; }, "microns", 3, Sharing::dense,
               [&](const Snapshot_Row& row, std::size_t axis) {
                   const auto& frame = schema.snapshot;
-                  if (row.representative) return decltype(frame.frame.world(0, 0)){};
+                  if (row.representative) return decltype(frame.records.frame.world(0, 0)){};
                   return axis == 2 && frame.plate.vertical ? row.axial.center :
-                      frame.frame.world(frame.locations[row.record].position[axis], axis);
+                      frame.records.frame.world(frame.records.locations[row.record].position[axis], axis);
               });
     }
 };
@@ -51,8 +51,8 @@ struct plate_observations
         scalar("plate_traction_pN", "pN", [&](const auto& r) { return disks[r.record].traction; });
         if (frame.footprints.coating.radius_um > 0)
             scalar("plate_coated_fraction", "none", [&](const auto& r) {
-                return BioFVM::coated_fraction(frame.footprints.coating, frame.frame,
-                                               frame.locations[r.record].position, disks[r.record].radius());
+                return BioFVM::coated_fraction(frame.footprints.coating, frame.records.frame,
+                                               frame.records.locations[r.record].position, disks[r.record].radius());
             });
     }
 };

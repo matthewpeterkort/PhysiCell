@@ -208,18 +208,19 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const Label_Buffer add{labels, width};
     const Schema_Sink label{frame, add};
     observations.visit(label);
+    validate_dense_layout(frame, labels);
 
     const auto cell_path = snapshot_paths::path(base, snapshot_paths::File::cells);
     const auto field_path = snapshot_paths::path(base, compact ? snapshot_paths::File::concentrations : snapshot_paths::File::legacy_field);
     const auto policy = snapshot.size() >= 65536 ? std::launch::async : std::launch::deferred;
     auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
     const auto& plan = field.options.fluid;
-    const auto liquid = snapshot.fluid.volume_ml ? snapshot.fluid : fluid_snapshot{plan.initial_ml, plan.area_um2, 0};
+    const auto liquid = snapshot.field.fluid.volume_ml ? snapshot.field.fluid : fluid_snapshot{plan.initial_ml, plan.area_um2, 0};
     const auto cell_columns = snapshot_paths::path(base, snapshot_paths::File::well_columns);
     if (plan.floor.wet_columns) write_wet_columns(cell_columns, snapshot, plan.column_fraction);
     const auto bath = snapshot_paths::path(base, snapshot_paths::File::extracellular);
     if (plan.chemistry.enabled())
-        write_extracellular(bath, plan.chemistry, snapshot.extracellular, field.mesh.voxel_count(), plan.layers);
+        write_extracellular(bath, plan.chemistry, snapshot.field.extracellular, field.mesh.voxel_count(), plan.layers);
     std::optional<Cartesian_Mesh> captured_mesh;
     if (liquid.volume_ml) captured_mesh.emplace(liquid_mesh(field.mesh, liquid));
     if (captured_mesh && plan.floor.wet_columns) captured_mesh->uniform_mesh = false;
@@ -234,7 +235,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             if (column.shared_by_type)
                 for (int index = column.index; index < column.index + column.size; ++index)
                     shared_columns.push_back(index);
-    const bool profiles = !snapshot.profile_indices.empty();
+    const bool profiles = !snapshot.projection.profile_indices.empty();
     const auto shared_path = snapshot_paths::path(base, profiles ? snapshot_paths::File::profiles : snapshot_paths::File::defaults);
     const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
         n, snapshot, types, definitions, initial_phenotype, frame);
@@ -345,14 +346,14 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             {
                 if (i) output << ", ";
                 string(field.density_names[plan.gases[i].substrate]);
-                output << ": " << (snapshot.gas_net_fmol.empty() ? 0 : snapshot.gas_net_fmol.at(i));
+                output << ": " << (snapshot.field.gas_net_fmol.empty() ? 0 : snapshot.field.gas_net_fmol.at(i));
             }
             output << '}';
         }
         output << "},\n";
     }
-    if (snapshot.medium_changes_applied)
-        output << "  \"medium_changes_applied\": " << snapshot.medium_changes_applied << ",\n";
+    if (snapshot.field.medium_changes_applied)
+        output << "  \"medium_changes_applied\": " << snapshot.field.medium_changes_applied << ",\n";
     if (projection.selected)
     {
         struct Total { double rate{}, extent{}; };
@@ -420,7 +421,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         filename(shared_path);
         if (profiles)
         {
-            output << ", \"count\": " << snapshot.cells.size() << ", \"layout\": ";
+            output << ", \"count\": " << snapshot.records.cells.size() << ", \"layout\": ";
             string(sizeof(real) == 4 ? "rows-f32-le-then-indices-u32-le"
                                      : "rows-f64-le-then-indices-u32-le");
         }
@@ -489,8 +490,8 @@ resident_snapshot Async_Snapshot_Writer::begin_capture()
     if (pending.valid())
         throw std::logic_error("Finish the previous snapshot before reusing capture buffers");
     resident_snapshot snapshot;
-    snapshot.projected = std::move(available.rows);
-    snapshot.volumes = std::move(available.volumes);
+    snapshot.projection.rows = std::move(available.rows);
+    snapshot.projection.volumes = std::move(available.volumes);
     snapshot.history.targets = std::move(available.contacts);
     return snapshot;
 }
@@ -503,7 +504,7 @@ void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& 
     if (pending.valid())
         throw std::logic_error("Finish the previous snapshot before capturing another");
     std::future<Buffers> preparing;
-    if (format == Snapshot_Format::compact && snapshot.imports.size() >= 65536 && snapshot.imports_share_type_defaults())
+    if (format == Snapshot_Format::compact && snapshot.imported.rows.size() >= 65536 && snapshot.imports_share_type_defaults())
     {
         const auto fields = static_cast<std::size_t>(field.number_of_voxels()) * field.number_of_densities();
         // Imported initial cells are already on the host. Prepare pages for
@@ -528,7 +529,7 @@ void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& 
             save_snapshot(base, mesh_path, field, definitions, time, snapshot, types, format, initial, values, columns);
             if (preparing.valid())
                 return preparing.get();
-            return Buffers{std::move(snapshot.projected), std::move(snapshot.volumes),
+            return Buffers{std::move(snapshot.projection.rows), std::move(snapshot.projection.volumes),
                            std::move(snapshot.history.targets), std::move(values)};
         });
 }

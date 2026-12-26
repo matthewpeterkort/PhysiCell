@@ -36,6 +36,9 @@ inline constexpr std::size_t projection_batch_rows = 131'072;
 static_assert(sizeof(BioFVM::resident_snapshot_row) == sizeof(BioFVM::gpu_cell_id) + 14 * sizeof(BioFVM::real));
 static_assert(sizeof(BioFVM::resident_snapshot_volume) == 3 * sizeof(BioFVM::real));
 
+void write_streamed_batch(Binary_File& file, std::span<BioFVM::gpu_cell_id> ids,
+                          std::span<const BioFVM::resident_snapshot_row> rows,
+                          std::span<const BioFVM::resident_snapshot_volume> volumes);
 void write_projected_rows(Binary_File& file, std::span<const BioFVM::resident_snapshot_row> rows,
                           std::span<const BioFVM::resident_snapshot_volume> volumes);
 } // namespace PhysiCell

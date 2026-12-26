@@ -1,6 +1,4 @@
-"""Regression cases for publication, resident owners and the legacy migration ledger."""
-
-from collections import Counter
+"""Regression cases for publication, resident owners and permanent architecture enforcement."""
 
 import pytest
 
@@ -60,20 +58,20 @@ def test_rejected(rule, path, source):
     (TICK, "void advance_resident_cells(){" + STEPS + "}"),
     (TRANSPORT, "void advance_transport(){ exchange_metabolites(p); update_atp(p); update_biosynthesis(p); update_hypoxia(p); }"),
     (POP + "phases.h", "void advance_transport(gpu_resident_cells&, real, bool);"),
-    (STATE, "struct gpu_resident_cells { cell_slot /* remaining projection */ projected_count{}; };"),
     (OWNERS, "struct chemistry_state { resident_memory memory; }; using chemistry_owners = state_members<chemistry_state, &chemistry_state::memory>;"),
     (POP + "output/restart/checkpoint.cpp", "owner.checkpoint(stream, n);"),
     (WRITER + "observations.h", 'visit("hypoxia_memory", "none", read);'),
     (TRANSPORT, 'profile("hypoxia_memory");'),
 ])
-def test_delegation_and_legacy_sites(path, source):
+def test_delegation(path, source):
     assert not list(violations(path, source))
 
 
-def test_copying_a_legacy_exception_is_not_allowed():
+def test_every_direct_declaration_fails_without_history():
     issues = list(violations(STATE, "struct gpu_resident_cells { cell_slot projected_count;\ncell_slot projected_count; };"))
-    assert len(issues) == 1
-    assert ":2: PC401" in issues[0]
+    assert len(issues) == 2
+    assert ":1: PC401" in issues[0]
+    assert ":2: PC401" in issues[1]
 
 
 def test_archive_is_generic_even_through_indirect_includes():
@@ -84,25 +82,14 @@ def test_archive_is_generic_even_through_indirect_includes():
     assert "\nFix: " in error
 
 
-@pytest.mark.parametrize(("scope", "keys", "reason"), [
-    ("owner", ["old", "old"], "expanded"),
-    ("owner", ["renamed"], "new"),
-    ("owner", ["old"], "unused"),
-    ("*", ["old"], "wildcard"),
-    ("owner", ["*"], "wildcard"),
-])
-def test_legacy_policy(scope, keys, reason):
-    old = check_state.ledger({"PC401": {"owner": ["old"]}})
-    current = {"PC401": {scope: keys}}
-    (error,) = check_state.baseline_errors(current, old if reason == "unused" else Counter(), old)
-    assert error.startswith(f"scripts/architecture_legacy.json:{3 + len(keys)}: PC601 ")
-    assert reason in error
-    assert "\nFix: " in error
-
-
-def test_removing_a_legacy_site_and_exception_together():
-    old = check_state.ledger({"PC403": {"writer": ["add(a)", "add(b)"]}})
-    assert not list(check_state.baseline_errors({"PC403": {"writer": ["add(b)"]}}, Counter(), old))
+@pytest.mark.parametrize("contents", ["", "{}", "invalid", '{"PC401": {}}'])
+def test_retired_ledger_cannot_return(tmp_path, contents):
+    path = tmp_path / "scripts/architecture_legacy.json"
+    path.parent.mkdir()
+    assert not list(check_state.retirement_errors(tmp_path))
+    path.write_text(contents)
+    (issue,) = check_state.retirement_errors(tmp_path)
+    assert issue.startswith("scripts/architecture_legacy.json:1: PC601 ")
 
 
 def test_wiring_follows_registered_owners(tmp_path):
@@ -150,7 +137,7 @@ def test_wiring_follows_registered_owners(tmp_path):
     assert "mark.retain_genome" in issue
 
 
-def test_snapshot_relationships_precede_legacy_exemptions(tmp_path):
+def test_snapshot_relationships_require_defined_records(tmp_path):
     view = tmp_path / STATE
     view.parent.mkdir(parents=True)
     view.write_text("struct resident_view { resident_immune_view immune; };")
@@ -165,9 +152,7 @@ def test_snapshot_relationships_precede_legacy_exemptions(tmp_path):
         using chemistry_owners = state_members<chemistry_state, &chemistry_state::history>;
     """)
     records, members, chemistry = check_state.discover(tmp_path)
-    old = check_state.ledger({"PC401": {"simulation/population/state.h BioFVM::resident_view":
-                                        ["resident_immune_view immune"]}})
-    assert not list(violations(STATE, view.read_text(), old))
+    assert "PC401" in next(violations(STATE, view.read_text()))
     allowed = set(check_state.captures(records, members | chemistry))
     assert allowed == {"immune_record immune", "captured_history history"}
 
@@ -632,3 +617,38 @@ def test_optional_table_requirements_do_not_authorize_raw_allocations(tmp_path):
     assert not list(violations(POP + "storage/exchange.h", binder, methods=methods))
     for source in (binder.replace("exchange_binding", "other_binding"), binder.replace("bind()", "allocate_extra()")):
         assert "PC401" in next(violations(POP + "storage/exchange.h", source, methods=methods))
+
+
+def test_transport_requires_checked_dimensions_and_value_semantics():
+    path = POP + "snapshot_records.h"
+    source = """
+        struct resident_snapshot_volume { real total, nuclear, fluid; };
+        static_assert(SnapshotTransport<resident_snapshot_volume, 3, false>);
+    """
+    assert not list(violations(path, source))
+    for bad in ("fluid[3]", "*fluid", "fluid, memory"):
+        assert "PC401" in next(violations(path, source.replace("fluid", bad)))
+    assert "PC401" in next(violations(path, source.replace("3, false", "4, false")))
+
+
+def test_projection_ownership_requires_expiration_and_bounds():
+    state = "struct gpu_resident_cells { projection_range projection; };"
+    contract = "void publish(size_t); void invalidate(); void validate(size_t, size_t, size_t);"
+    assert not list(violations(STATE, state, records={"projection_range": contract}))
+    for method in ("publish", "invalidate", "validate"):
+        broken = {"projection_range": contract.replace(method, "missing")}
+        assert "PC401" in next(violations(STATE, state, records=broken))
+
+
+def test_host_snapshot_composition_requires_defined_components():
+    records, _, _ = check_state.discover(check_state.ROOT)
+    components = set(check_state.representation_members(records))
+    assert components == {"snapshot_records records", "snapshot_imported imported",
+                          "snapshot_field field", "snapshot_projection projection"}
+    for component in components:
+        kind, member = component.split()
+        incomplete = records | {kind: ""}
+        allowed = set(check_state.representation_members(incomplete))
+        for field in (component, f"{kind} other_{member}"):
+            source = f"struct resident_snapshot {{ {field}; }};"
+            assert "PC401" in next(violations(POP + "snapshot.h", source, owners=[], snapshots=allowed))

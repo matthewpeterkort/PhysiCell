@@ -97,7 +97,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output,
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const Snapshot_Observations observations{frame};
 	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype, bool(initial_phenotype),
-                               types, definition->type, !snapshot.profile_indices.empty()};
+                               types, definition->type, !snapshot.projection.profile_indices.empty()};
 	std::size_t index = 0;
 	const Row_Buffer value{output, index};
 	const Row_Sink emit{context, value};
@@ -134,9 +134,9 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     const auto count = snapshot.size();
     const auto shared_width = shared_columns.size();
     const auto dense_width = width - shared_width;
-    const bool projected = !snapshot.profile_indices.empty();
+    const bool projected = !snapshot.projection.profile_indices.empty();
     const bool imported = shared_width && frame.imported;
-    const auto projected_bytes = snapshot.dense_volume ? sizeof(Volume_Row) : sizeof(Projected_Row);
+    const auto projected_bytes = snapshot.projection.dense_volume ? sizeof(Volume_Row) : sizeof(Projected_Row);
     if ((projected && dense_width * sizeof(real) != projected_bytes) ||
         (imported && dense_width != Imported_Row{}.size()))
         throw std::logic_error("Compact cell layout disagrees with the snapshot schema");
@@ -147,18 +147,17 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     std::vector<real> batch((shared_width ? std::min<std::size_t>(batch_rows, 1) : batch_rows) * width);
     if (projected)
     {
-        if (snapshot.profile_indices.size() != count || snapshot.cells.empty())
-            throw std::logic_error("Incomplete compact cell profiles");
+        snapshot.projection.validate(snapshot.records.cells.size());
         Binary_File profiles(shared_path);
-        if (snapshot.streamed_ids.empty())
+        if (snapshot.projection.streamed_ids.empty())
         {
             auto cells = open_matlab_matrix(cell_path, dense_width, count, "cells");
-            write_projected_rows(cells, snapshot.projected, snapshot.volumes);
+            write_projected_rows(cells, snapshot.projection.rows, snapshot.projection.volumes);
             cells.finish();
         }
         std::vector<real> values;
         values.reserve(batch_rows * shared_width);
-        for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
+        for (std::size_t record = 0; record < snapshot.records.cells.size(); ++record)
         {
             const auto written = write_cell_snapshot_column(batch,
                 record, snapshot, types, definitions, initial_phenotype, frame);
@@ -173,7 +172,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             }
         }
         profiles.write(std::span<const real>(values));
-        profiles.write(std::span<const std::uint32_t>(snapshot.profile_indices));
+        profiles.write(std::span<const std::uint32_t>(snapshot.projection.profile_indices));
         profiles.finish();
         return rows_per_batch;
     }
