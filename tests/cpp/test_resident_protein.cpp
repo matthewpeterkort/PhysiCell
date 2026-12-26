@@ -5,6 +5,7 @@
 #include "simulation/population/phenotype/phenotype.h"
 #include "simulation/mechanics/population/contacts/interactions.h"
 
+#include "simulation/population/lifecycle/seeding/position.h"
 #include "simulation/population/transport/membrane/hybrid.h"
 #include "population_rows.h"
 
@@ -15,6 +16,224 @@
 namespace
 {
 using namespace BioFVM;
+
+struct HostVolumes
+{
+    struct Tail
+    {
+        std::vector<volume_components> rows;
+        volume_components* allocate(cell_slot n) { rows.resize(n); return rows.data(); }
+    } staging;
+};
+
+struct MotionTables
+{
+    HostBuffer<real> chemotaxis;
+};
+
+struct PlacedColumns : PopulationRows
+{
+    std::vector<bool> host;
+    template<class T> T* allocate(cell_slot count, bool pinned = false)
+    {
+        host.push_back(pinned);
+        return PopulationRows::allocate<T>(count);
+    }
+};
+
+struct ArchiveRows
+{
+    std::vector<std::byte> bytes;
+    std::vector<std::size_t> sizes;
+    std::size_t cursor{};
+    bool restoring{};
+
+    template<class T> void column(T* rows, cell_slot count)
+    {
+        const auto n = sizeof(T) * count;
+        if (restoring)
+        {
+            ASSERT_LE(cursor + n, bytes.size());
+            if (n) std::memcpy(rows, bytes.data() + cursor, n);
+            cursor += n;
+            return;
+        }
+        sizes.push_back(n);
+        const auto* first = reinterpret_cast<const std::byte*>(rows);
+        if (n) bytes.insert(bytes.end(), first, first + n);
+    }
+};
+
+TEST(ResidentGeometry, SplitPlacementLifecycleAndSegments)
+{
+    HostVolumes storage;
+    PopulationRows rows;
+    EXPECT_THROW(volume_binding::bind({.host_slots = 4}, storage, rows, 3), std::invalid_argument);
+    EXPECT_TRUE(rows.columns.empty());
+    auto v = volume_binding::bind({1, true, true, true, true, true, true}, storage, rows, 3);
+    EXPECT_EQ(v.split(), 2u);
+    volume_state parent{1, 20};
+    volume_seed seed{{4, 2, 3, 15}, 6, 12, .25, 80, 7, 2};
+    seed.resize(parent, 40);
+    v.seed(0, {});
+    v.seed(1, seed);
+    v.scale_targets(1, 2);
+    v.partition(1, parent);
+    v.inherit(1, 2);
+    v.finish_division(1, 2, resident_mitosis{}, static_cast<const chemical_profile*>(nullptr), 0);
+    EXPECT_EQ(parent.total_volume, 20);
+    EXPECT_NEAR(parent.radius, std::cbrt(15 / std::acos(-1.0)), 1e-6);
+    EXPECT_EQ(&v(2), storage.staging.rows.data());
+    EXPECT_EQ(v(1).nuclear, 4);
+    EXPECT_EQ(v(2).cytoplasmic_solid, 15);
+    EXPECT_EQ(v.nuclear(2, 0), 12);
+    EXPECT_EQ(v.capture(2, parent, 0, {}).cytoplasmic_target, 24);
+    EXPECT_EQ(v.rupture(2), 80);
+    EXPECT_EQ(v.capture(1, parent, 0, {}).nuclei, 2u);
+    EXPECT_EQ(v.capture(2, parent, 0, {}).nuclei, 1u);
+    v.change_type(2, 99);
+    v.relocate(2, 0);
+    EXPECT_EQ(v.nuclear(0, 0), 99);
+    EXPECT_EQ(v.geometry(0, 0), 7u);
+    EXPECT_EQ(v.fraction(0), .25);
+    EXPECT_TRUE(v.matches(0, 2));
+    ArchiveRows archive;
+    const auto transfer = [&] {
+        v.checkpoint_components(archive, 3);
+        v.checkpoint_targets(archive, 3);
+        v.checkpoint_geometry(archive, 3);
+    };
+    transfer();
+    EXPECT_EQ(archive.sizes, (std::vector<std::size_t>{2 * sizeof(volume_components), sizeof(volume_components),
+        3 * sizeof(real), 3 * sizeof(real), 3 * sizeof(real), 3 * sizeof(real), 3 * sizeof(unsigned), 3 * sizeof(unsigned)}));
+    v.seed(2, {});
+    v.death(0, 3);
+    EXPECT_EQ(v.nuclear(0, 1), 0);
+    archive.restoring = true;
+    transfer();
+    EXPECT_EQ(archive.cursor, archive.bytes.size());
+    EXPECT_EQ(v.nuclear(0, 0), 99);
+    EXPECT_EQ(v(2).nuclear_solid, 3);
+    EXPECT_TRUE(v.matches(0, 2));
+    v.absorb(0, 2, true, 40, parent);
+    EXPECT_EQ(v.capture(0, parent, 0, {}).nuclei, 2u);
+    EXPECT_EQ(v(0).nuclear_solid, 6);
+    EXPECT_EQ(v.nuclear(0, 0), 198);
+    v.absorb(0, 1, false, 60, parent);
+    EXPECT_EQ(v(0).nuclear_solid, 6);
+    EXPECT_EQ(v(0).cytoplasmic_solid, 48);
+    for (cell_slot count = 0; count <= 3; ++count)
+    {
+        ArchiveRows range;
+        v.checkpoint_components(range, count);
+        EXPECT_EQ(range.bytes.size(), count * sizeof(volume_components));
+        EXPECT_EQ(range.sizes[0], std::min<cell_slot>(count, 2) * sizeof(volume_components));
+    }
+}
+
+TEST(ResidentKinematics, PlacementDefaultsDrawsMotionAndRestart)
+{
+    MotionTables tables;
+    PlacedColumns rows;
+    auto off = kinematics_binding::bind({}, tables, rows, 3);
+    EXPECT_FALSE(off.enabled());
+    EXPECT_TRUE(rows.columns.empty());
+    gpu_motility_input base{};
+    base.speed = 7;
+    base.bias_direction[2] = 9;
+    EXPECT_EQ(off.capture(0, {}, base).speed, 7);
+    EXPECT_EQ(off.capture(0, {}, base).bias_direction[2], 9);
+    EXPECT_EQ(off.pressure(0), 0);
+    auto k = kinematics_binding::bind({{}, {}, true, true, true, true, true, true, true}, tables, rows, 3);
+    EXPECT_EQ(rows.host, (std::vector<bool>{false, false, true, true, false}));
+    std::array<resident_direction, 3> directions{{{{1, 2, 3}}, {}, {}}};
+    EXPECT_THROW(k.import(directions, 2, std::memcpy), std::invalid_argument);
+    k.import(directions, 3, std::memcpy);
+    k.seed(0, {8, 12, {}, {{2, 3, 4}}, {{4, 5, 6}}});
+    EXPECT_EQ(k.orientation(0).axes[2], 3);
+    k.inherit(0, 2);
+    EXPECT_EQ(k.pressure(2), 0);
+    EXPECT_EQ(k.pressure(0), 8);
+    EXPECT_EQ(k.motility(2).axes[1], 5);
+    kinematics_state state{{2, 4, 6}};
+    k.birth(2, state, 17, 9, 42, false);
+    resident_direction expected{};
+    random_unit_direction(cell_random(17, 9, 42, 12, 0), cell_random(17, 9, 42, 12, 1), false, expected.axes);
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_EQ(state.previous_velocity[i], 0);
+        EXPECT_EQ(k.orientation(2).axes[i], expected.axes[i]);
+    }
+    k.generate(1, 17, 52, true);
+    random_unit_direction(cell_random(17, 0, 52, 15, 3), cell_random(17, 0, 52, 15, 4), true, expected.axes);
+    EXPECT_EQ(k.orientation(1).axes[0], expected.axes[0]);
+    EXPECT_EQ(k.orientation(1).axes[2], 0);
+    gpu_cell_location locations[3]{};
+    gpu_motion_step step{};
+    step.current_scale = 1.5;
+    step.previous_scale = -.5;
+    state = {{2, 4, 6}};
+    const real force[]{2, 1, 3};
+    ASSERT_TRUE(k.integrate(2, state, locations[2], force, step, false, spatial_dimension::plane_xy, well_boundary{}));
+    EXPECT_EQ(local_um(locations[2].position[0]), 8);
+    EXPECT_EQ(local_um(locations[2].position[1]), 7);
+    EXPECT_EQ(state.previous_velocity[1], 6);
+    EXPECT_EQ(state.previous_velocity[2], 0);
+    gpu_cell_location parent{}, daughter{};
+    k.separate(parent, daughter, {{2, 0, 0}}, well_boundary{});
+    EXPECT_EQ(local_um(parent.position[0]), -1);
+    EXPECT_EQ(local_um(daughter.position[0]), 2);
+    k.merge(parent, daughter, 2, 1, 3, well_boundary{});
+    EXPECT_EQ(local_um(parent.position[0]), 0);
+    k.record_pressure(2, 13);
+    k.relocate(2, 1, locations);
+    EXPECT_EQ(local_um(locations[1].position[0]), 8);
+    EXPECT_EQ(k.pressure(1), 13);
+    k.change_type(1, base);
+    EXPECT_EQ(k.motility(1).axes[0], 0);
+    EXPECT_EQ(k.capture(1, state, {}).speed, 7);
+    EXPECT_EQ(k.capture(1, state, {}).bias_direction[2], 9);
+    ArchiveRows archive;
+    const auto transfer = [&] {
+        k.checkpoint_locations(archive, 3, locations);
+        k.checkpoint_motion(archive, 3);
+        k.checkpoint_speed(archive, 3);
+    };
+    transfer();
+    k.seed(1, {});
+    archive.restoring = true;
+    transfer();
+    EXPECT_EQ(archive.cursor, archive.bytes.size());
+    EXPECT_EQ(k.pressure(1), 13);
+    EXPECT_EQ(k.capture(1, state, {}).speed, 7);
+}
+
+TEST(ResidentKinematics, CoordinatePrecisionAndInsertion)
+{
+    gpu_motion_grid bounds{};
+    bounds.dimension = spatial_dimension::plane_xy;
+    for (int i = 0; i < 3; ++i)
+    {
+        bounds.minimum[i] = -10;
+        bounds.maximum[i] = 10;
+        bounds.first_tick[i] = -1000000;
+        bounds.last_tick[i] = 1000000;
+    }
+    const auto point = generated_location(bounds, {}, {}, 17, 52);
+    for (int i = 0; i < 2; ++i)
+    {
+#if PHYSICELL_FP32
+        const auto draw = cell_random_bits(17, 0, 52, 15, i) >> 32;
+        EXPECT_EQ(point.position[i].ticks(), std::lround(2000000.0 * draw / 4294967296.0) - 1000000);
+#else
+        EXPECT_EQ(point.position[i], -10 + 20 * cell_random(17, 0, 52, 15, i));
+#endif
+    }
+    EXPECT_EQ(local_um(point.position[2]), 0);
+    const coordinate input[]{1.23456, -2.12345, 3.45678};
+    const auto inserted = inserted_location(input);
+    for (int i = 0; i < 3; ++i) EXPECT_EQ(local_um(input[i]), local_um(inserted.position[i]));
+}
 
 TEST(ResidentExchange, SharedFieldLimitsTwoMembraneRowsWithAndWithoutGrouping)
 {
@@ -30,7 +249,7 @@ TEST(ResidentExchange, SharedFieldLimitsTwoMembraneRowsWithAndWithoutGrouping)
         for (cell_slot slot = 0; slot < 2; ++slot)
         {
             cells[slot].death = -1;
-            cells[slot].total_volume = 1000;
+            cells[slot].volume.total_volume = 1000;
             pools.seed(slot, 0, 1000);
             stock.seed(slot);
         }
@@ -97,11 +316,11 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     resident_phenotype_profile phenotype{};
     view.cells = cells.data();
     view.locations = locations.data();
-    view.volumes.tail = volumes.data();
+    view.volume = resident_volume({nullptr, volumes.data(), 0});
     view.types = types.data();
     view.phases = &phase;
     view.slot_profiles = ids.data();
-    view.volume_profiles = &volume;
+    view.volume.bind_profiles(&volume, nullptr);
     view.phenotype_profiles = &phenotype;
     PopulationRows rows;
     view.chemistry.persistent.replication = replication_binding::bind({true, false}, rows, 3);
@@ -117,6 +336,11 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     ProteinColumns columns;
     auto& protein = view.chemistry.persistent.protein_synthesis;
     protein = protein_synthesis_binding::bind(protein_synthesis_requirements::resolve(profiles), columns, 3);
+    view.adhesion = resident_adhesion(rows.allocate<unsigned int>(3));
+    view.attachment_limits = attachment_limits_binding::bind(true, rows, 3);
+    view.cell_damage = cell_damage_binding::bind(true, rows, 3);
+    types[1].attachment_limit = 12;
+    types[1].damage = 4;
     types[0].hypoxia.initial = real(.25);
     types[1].hypoxia.initial = real(.75);
     view.hypoxia = hypoxia_binding::bind(true, rows, 3);
@@ -134,9 +358,13 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
         cells[slot] = {};
         cells[slot].death = -1;
         cells[slot].id = id;
-        cells[slot].total_volume = 20;
-        volumes[slot] = {4, 0, 4, 16};
-        resident_seed_columns(view, slot, {}, custom_seed::defaults);
+        cells[slot].volume.total_volume = 20;
+
+        resident_seed seed{};
+        seed.volume.components = {4, 0, 4, 16};
+        seed.adhesion = {3, 5};
+        seed.cell_damage = {2};
+        resident_seed_columns(view, slot, seed, custom_seed::defaults);
     };
     const auto check = [&](gpu_cell_id id, real pending, real history) {
         resident_protein_synthesis_snapshot captured;
@@ -153,7 +381,13 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     ASSERT_TRUE(protein.advance(1, program, 4, {.paid = 1, .unmet = 3}, std::log(real(2))));
     view.chemistry.retain_genome(1, 0, 0, 41, 1);
     check(41, 8, .375);
+    EXPECT_EQ(view.adhesion.profile(1), 3u);
+    EXPECT_EQ(view.attachment_limit(1), 5u);
+    EXPECT_EQ(view.cell_damage.value(1), 2);
     resident_change_type(view, 1, 1);
+    EXPECT_EQ(view.adhesion.profile(1), 0u);
+    EXPECT_EQ(view.attachment_limit(1), 12u);
+    EXPECT_EQ(view.cell_damage.value(1), 4);
     check(41, 8, .375);
     resident_change_type(view, 1, 0);
     gpu_motion_grid grid{};
@@ -191,6 +425,11 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     check(53, 4, .375);
     resident_move_tail(view, 2, 0);
     insert(2, 99);
+    EXPECT_EQ(view.attachment_limit(0), 12u);
+    EXPECT_EQ(view.cell_damage.value(0), 4);
+    EXPECT_EQ(view.adhesion.profile(2), 3u);
+    EXPECT_EQ(view.attachment_limit(2), 5u);
+    EXPECT_EQ(view.cell_damage.value(2), 2);
     EXPECT_EQ(view.internalized.read(0, 0), 9);
     EXPECT_EQ(view.internalized.read(2, 0), 0);
     EXPECT_EQ(view.hypoxia.value(0), .75);
@@ -209,10 +448,10 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     update_cell_volume(view, 1, 0);
     update_cell_volume(view, 1, 0);
     check(41, 0, .375);
-    EXPECT_EQ(cells[1].total_volume, 14);
-    resident_start_death(view, 0, types[1], 0, nullptr);
+    EXPECT_EQ(cells[1].volume.total_volume, 14);
+    resident_start_death(view, 0, types[1], 0);
     check(53, 0, .375);
-    EXPECT_EQ(cells[0].total_volume, 14);
+    EXPECT_EQ(cells[0].volume.total_volume, 14);
     EXPECT_EQ(volumes[0].nuclear_solid, 3);
     EXPECT_EQ(volumes[0].cytoplasmic_solid, 11);
     ASSERT_TRUE(resident_absorb(view, 1, 0, false));
@@ -261,13 +500,14 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     state.apoptosis.at(0).commitment_time = 13;
     ASSERT_TRUE(state.fluxes.record_extent(0, 0, 6, 2));
     state.mitosis.at(0).failure = 1;
-    unsigned nuclei[3]{1};
+    HostVolumes storage;
+    auto volume = volume_binding::bind({.nuclei = true}, storage, columns, 3);
     gpu_lifecycle_result decision{};
     decision.divide = true;
     const auto lineage = columns.bind_lineage();
-    ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, nuclei, 0, 0, 41, 17, 2, decision));
+    ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, volume, 0, 0, 41, 17, 2, decision));
     EXPECT_FALSE(decision.divide);
-    EXPECT_EQ(nuclei[0], 2u);
+    EXPECT_EQ(volume.capture(0, {}, 0, {}).nuclei, 2u);
     EXPECT_EQ(state.mitosis.at(0).units, 4u);
     const auto events = columns.events.drain();
     ASSERT_EQ(events.size(), 1u);
@@ -281,7 +521,7 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     state.mitosis.at(0).failure = 0;
     state.mitosis.at(0).merotelic = 2;
     decision.divide = true;
-    ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, nuclei, 0, 0, 41, 17, 3, decision));
+    ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, volume, 0, 0, 41, 17, 3, decision));
     ASSERT_TRUE(decision.divide);
     chemistry.divide(0, 1, 0, 17, 42);
     EXPECT_EQ(state.dna_damage.at(1).lesions, forks[1].inherited_bp);
@@ -303,5 +543,109 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     chemistry.record_removal(2, 0, membrane);
     chemistry.record_removal(0, 0, membrane);
     EXPECT_EQ(ledger.totals.rows, (std::vector<double>{10, 8, 12, 4, 6}));
+}
+}
+
+namespace
+{
+using namespace BioFVM;
+
+struct RemovalRows
+{
+    resident_view view{};
+    resident_control control{.count = 5};
+    std::array<resident_cell_state, 5> cells{};
+    std::array<gpu_cell_location, 5> locations{};
+    std::array<volume_components, 5> volumes{};
+    std::array<cell_slot, 5> slots{}, indices{};
+    resident_removals pending{slots.data(), indices.data()};
+    PopulationRows columns;
+
+    RemovalRows()
+    {
+        view.cells = cells.data();
+        view.control = &control;
+        view.locations = locations.data();
+        view.volume = resident_volume({nullptr, volumes.data(), 0});
+        view.attachment_limits = attachment_limits_binding::bind(true, columns, 5);
+        view.cell_damage = cell_damage_binding::bind(true, columns, 5);
+        for (cell_slot slot = 0; slot < 5; ++slot)
+        {
+            cells[slot].id = 101 + slot;
+            view.cell_damage.seed(slot, {real(11 + slot)});
+            view.attachment_limits.seed(slot, 21 + slot);
+        }
+    }
+};
+
+TEST(ResidentRemoval, LinkedTailIsBothAttackerAndTarget)
+{
+    RemovalRows rows;
+    auto& view = rows.view;
+    std::array<unsigned int, 5> counts{};
+    std::array<cell_slot, 15> targets{};
+    std::array<unsigned char, 15> masks{};
+    std::array<resident_attack_state, 5> records{};
+    std::array<attack_links, 5> links{};
+    std::array<mechanics_membership_link, 5> members{};
+    cell_slot head = gpu_no_contact, tail = gpu_no_contact;
+    view.members = members.data();
+    view.heads = &head;
+    view.tails = &tail;
+    view.attacks = {records.data(), links.data()};
+    view.springs = {counts.data(), targets.data(), masks.data(), 3};
+    for (cell_slot i = 0; i < 5; ++i)
+    {
+        view.attacks.seed(i);
+        resident_append_to_bin(view, i, 0);
+    }
+    const auto attack = [&](cell_slot source, cell_slot target) {
+        view.attacks.start(source, target);
+        ASSERT_TRUE(view.springs.attach(source, target, spring_owner::attack));
+    };
+    attack(0, 1);
+    attack(1, 4);
+    attack(4, 2);
+    attack(3, 4);
+    ASSERT_TRUE(view.springs.attach(3, 4, spring_owner::adhesion));
+    resident_remove_linked(view, rows.pending, 1);
+    EXPECT_EQ(rows.control.count, 4u);
+    EXPECT_EQ(view.cells[1].id, 105u);
+    EXPECT_EQ(view.cell_damage.value(1), 15);
+    EXPECT_EQ(view.attachment_limits.base(1, 0), 25u);
+    EXPECT_EQ(view.attacks.target(0), gpu_no_contact);
+    EXPECT_EQ(view.cells[view.attacks.target(1)].id, 103u);
+    EXPECT_EQ(view.cells[view.attacks.target(3)].id, 105u);
+    EXPECT_EQ(view.springs.count(0), 0u);
+    EXPECT_EQ(view.springs.count(1), 2u);
+    EXPECT_EQ(view.springs.neighbors(3)[0], 1u);
+    EXPECT_EQ(view.springs.neighbors(2)[0], 1u);
+    EXPECT_TRUE(view.springs.owned_by(3, 0, spring_owner::adhesion));
+    EXPECT_EQ(members[head].next, 1u);
+    EXPECT_EQ(members[2].previous, 1u);
+    resident_remove_linked(view, rows.pending, 1);
+    EXPECT_EQ(view.cells[1].id, 104u);
+    EXPECT_EQ(view.attacks.target(1), gpu_no_contact);
+    EXPECT_EQ(view.springs.count(1), 0u);
+    EXPECT_EQ(view.springs.count(2), 0u);
+}
+
+TEST(ResidentRemoval, IndependentVacanciesFollowRemovedTailWithoutMechanics)
+{
+    RemovalRows rows;
+    auto& view = rows.view;
+    ASSERT_FALSE(view.members || view.attacks || view.springs.enabled());
+    rows.control.count = 3;
+    rows.slots[0] = 1;
+    rows.slots[1] = 4;
+    rows.indices[4] = 1;
+    rows.cells[1].remove = rows.cells[4].remove = true;
+    resident_fill_vacancy(view, rows.pending, 2, 0);
+    resident_fill_vacancy(view, rows.pending, 2, 1);
+    EXPECT_EQ(rows.cells[0].id, 101u);
+    EXPECT_EQ(rows.cells[1].id, 104u);
+    EXPECT_EQ(rows.cells[2].id, 103u);
+    EXPECT_EQ(view.cell_damage.value(1), 14);
+    EXPECT_EQ(view.attachment_limits.base(1, 0), 24u);
 }
 }

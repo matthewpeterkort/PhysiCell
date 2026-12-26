@@ -32,7 +32,7 @@ struct resident_contact_event
     KOKKOS_FUNCTION void operator()(cell_slot target_slot, unsigned int draw)
     {
         const auto& target = view.cells[target_slot];
-        if (target.total_volume < real(1e-15))
+        if (target.volume.total_volume < real(1e-15))
             blocked = true;
         if (blocked || actor.death >= 0)
             return;
@@ -68,41 +68,13 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
         return false;
     auto& absorbed = view.cells[target];
     auto& absorber = view.cells[source];
-    auto& volume = view.volumes[source];
-    auto& other = view.volumes[target];
-    if (absorbed.total_volume < real(1e-15))
+    if (absorbed.volume.total_volume < real(1e-15))
         return false;
-    const auto total = absorber.total_volume + absorbed.total_volume;
+    const auto total = absorber.volume.total_volume + absorbed.volume.total_volume;
     if (fuse)
-    {
-        const auto original = view.locations[source];
-        auto& point = view.locations[source].position;
-        const auto& other_point = view.locations[target].position;
-        const auto inverse = real(1) / total;
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            merge_coordinate(point[axis], other_point[axis], absorber.total_volume,
-                             absorbed.total_volume, inverse);
-        }
-        if (view.well.grid && !view.well.permits_move(view.frame, original.position, point))
-            view.locations[source] = original;
-        if (view.nuclei)
-            view.nuclei[source] += view.nuclei[target];
-        volume.nuclear += other.nuclear;
-        volume.nuclear_solid += other.nuclear_solid;
-        volume.cytoplasmic_solid += other.cytoplasmic_solid;
-        view.nuclear_target[source] += view.nuclear_target[target];
-        if (view.cytoplasmic_target)
-            view.cytoplasmic_target[source] += view.cytoplasmic_target[target];
-    }
-    else
-    {
-        volume.cytoplasmic_solid += other.cytoplasmic_solid;
-        volume.cytoplasmic_solid += other.nuclear_solid;
-    }
-    volume.fluid += other.fluid;
-    absorber.total_volume = total;
-    absorber.radius = pow(total / real(4.188790204786391), real(0.333333333333333333333));
+        view.kinematics.merge(view.locations[source], view.locations[target], absorber.volume.total_volume,
+                              absorbed.volume.total_volume, total, view.environment.well);
+    view.volume.absorb(source, target, fuse, total, absorber.volume);
     view.adjust_footprint(source);
     if (!fuse) view.custom_data.ingest(source, target);
     // Stock PhysiCell transfers the full amount on ingestion and fusion.
@@ -111,7 +83,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
     resident_disconnect(view, target);
     absorbed.active = false;
     absorbed.movable = false;
-    absorbed.total_volume = 0.0;
+    view.volume.consume(absorbed.volume);
     return true;
 }
 
@@ -127,7 +99,7 @@ static KOKKOS_FUNCTION void resident_combine(const resident_view& view, cell_slo
 
 static KOKKOS_FUNCTION bool live_attack_target(const resident_view& view, cell_slot slot)
 {
-    return slot != gpu_no_contact && view.cells[slot].death < 0 && view.cells[slot].total_volume >= real(1e-15);
+    return slot != gpu_no_contact && view.cells[slot].death < 0 && view.cells[slot].volume.total_volume >= real(1e-15);
 }
 
 static KOKKOS_FUNCTION bool attack_expires(const resident_view& view, cell_slot actor, real dt, std::uint64_t epoch)
@@ -155,25 +127,25 @@ static void resident_apply_interactions(resident_view view, const gpu_cell_id* o
         {
             const auto slot = ordered_slots[i];
             const auto& cell = view.cells[slot];
-            if (cell.death >= 0 || cell.total_volume < real(1e-15))
+            if (cell.death >= 0 || cell.volume.total_volume < real(1e-15))
                 continue;
             auto event = events[slot];
             filter_interaction_claims(event, cell.id, claims);
             resident_combine(view, slot, event.ingest, false, removals);
-            if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
+            if (view.attacks && event.attack != gpu_no_contact && view.attacks.target(slot) == gpu_no_contact)
                 resident_start_attack(view, slot, event.attack);
             resident_combine(view, slot, event.fuse, true, removals);
-            if (!view.attacks || view.attacks[slot].target == gpu_no_contact)
+            if (!view.attacks || view.attacks.target(slot) == gpu_no_contact)
                 continue;
-            auto& attack = view.attacks[slot];
+            const auto target = view.attacks.target(slot);
             const auto& type = view.types[cell.type];
-            const bool target_live = live_attack_target(view, attack.target);
+            const bool target_live = live_attack_target(view, target);
             if (target_live)
             {
                 const auto damage = view.rule_value(slot, resident_behavior::attack_damage, 0, type.attack_damage) * dt;
-                view.damage[attack.target] += damage;
-                view.attacks[attack.target].time += dt;
-                attack.delivered += damage;
+                view.cell_damage.receive(target, damage);
+                view.attacks.set_time(target, view.attacks.time(target) + dt);
+                view.attacks.deliver(slot, damage);
             }
             if (!target_live || attack_expires(view, slot, dt, epoch))
                 resident_stop_attack(view, slot);
@@ -197,7 +169,7 @@ static void resident_apply_independent_interactions(std::size_t work_items, resi
 
         const auto slot = ordered_slots[rank];
         const auto& cell = view.cells[slot];
-        if (cell.death >= 0 || cell.total_volume < real(1e-15))
+        if (cell.death >= 0 || cell.volume.total_volume < real(1e-15))
             return;
         auto event = events[slot];
         filter_interaction_claims(event, cell.id, claims);
@@ -218,7 +190,7 @@ static void select_interaction_removals(gpu_resident_cells& population)
     const auto capacity = static_cast<std::size_t>(population.view.capacity);
     if (capacity > std::numeric_limits<std::size_t>::max() / 2)
         throw std::length_error("Interaction targets exceed size_t");
-    const auto* targets = reinterpret_cast<const cell_slot*>(population.interaction_keys.data());
+    const auto* targets = population.arbitration.pending_slots();
     select_rows(targets,
         population.moved_slots, population.moved_count.data(),
         capacity * 2, resident_has_target{});

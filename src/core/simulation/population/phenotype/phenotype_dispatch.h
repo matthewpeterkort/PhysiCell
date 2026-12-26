@@ -12,7 +12,7 @@ namespace BioFVM
 static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells& p, real dt, real time,
                                 cell_slot first, cell_slot end)
 {
-    auto& pipeline = p.volume_staging.local_pipeline(owner);
+    auto& pipeline = p.volume.staging.local_pipeline(owner);
     pipeline.ready.record(pipeline.owner);
     std::size_t submitted = 0;
     while (first < end)
@@ -22,13 +22,13 @@ static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells&
         const auto& space = pipeline.spaces[index];
         if (submitted < pipeline.spaces.size())
             pipeline.ready.wait(space);
-        auto* host = p.view.volumes.tail + (first - p.view.volumes.first_host);
+        auto* host = p.view.volume.host_tail() + (first - p.view.volume.split());
         auto* device = pipeline.buffers[index].data();
         Kokkos::View<volume_components*, Kokkos::SharedHostPinnedSpace, Kokkos::MemoryUnmanaged> source(host, rows);
         Kokkos::View<volume_components*, DeviceSpace, Kokkos::MemoryUnmanaged> staging(device, rows);
         Kokkos::deep_copy(space, staging, source);
         auto view = p.view;
-        view.volumes = {.tail = device, .first_host = first};
+        view.volume.stage(device, first);
         resident_phenotype(space, rows,
             0, view, p.field.concentrations.data(), p.field.p.nv, dt, p.phenotype_epoch, first, rows,
             p.field.p.nx, p.field.p.ny, p.field.p.nz, p.spacing, time);
@@ -48,10 +48,10 @@ static void update_phenotype_rows(gpu_resident_cells& p, real dt, real time)
 {
     auto& field = p.field;
     auto& group = field.devices;
-    const auto split = p.view.volumes.first_host;
+    const auto split = p.view.volume.split();
     // Directly mapped access is sufficient for small tails. Avoid a count
     // read and skip allocating copy queues until enough rows are active.
-    const bool stage = p.view.volumes.tail && p.work_rows > split &&
+    const bool stage = p.view.volume.host_tail() && p.work_rows > split &&
         p.work_rows - split > static_cast<cell_slot>(group.size()) * volume_pipeline::batch_size;
     const auto active = stage ? resident_cell_count(p) : p.work_rows;
     const auto prefix = stage ? std::min(split, active) : active;

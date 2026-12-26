@@ -10,7 +10,7 @@ bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
 {
     p.projected_count = 0;
     if (p.field.column.layered()) p.spacing.dz = real(p.field.liquid.capture().depth_um() / p.field.p.nz);
-    if (p.view.plate) advance_plate(p, diffusion_dt, time);
+    if (p.view.plate.enabled()) advance_plate(p, diffusion_dt, time);
     advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
     advance_intracellular_chemistry(p, diffusion_dt, time);
     ++p.diffusion_epoch;

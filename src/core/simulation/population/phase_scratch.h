@@ -15,7 +15,7 @@ static_assert(sizeof(secretion_input) == (sizeof(real) == 4 ? 8 : 16));
 
 static KOKKOS_FUNCTION secretion_input secretion_state(const resident_cell_state& cell)
 {
-    return {cell.total_volume, cell.type, cell.death < 0};
+    return {cell.volume.total_volume, cell.type, cell.death < 0};
 }
 
 template<class T>
@@ -33,7 +33,7 @@ inline secretion_input* transport_secretion_scratch(gpu_resident_cells& p)
     static_assert(alignof(secretion_input) <= alignof(resident_velocity));
     if (!p.field.devices.multiple() && !p.implicit_mechanics_bins)
         return nullptr;
-    return reinterpret_cast<secretion_input*>(p.velocities.data());
+    return reinterpret_cast<secretion_input*>(p.kinematics.velocities.data());
 }
 
 // Mechanics stages positions before velocity output becomes live.
@@ -41,7 +41,7 @@ inline spatial_xyz* mechanics_position_staging(gpu_resident_cells& population)
 {
     static_assert(sizeof(spatial_xyz) == sizeof(resident_velocity));
     static_assert(alignof(spatial_xyz) <= alignof(resident_velocity));
-    return reinterpret_cast<spatial_xyz*>(population.velocities.data());
+    return reinterpret_cast<spatial_xyz*>(population.kinematics.velocities.data());
 }
 
 // Row staging occupies the sorted geometry before mechanics packs its pairs.

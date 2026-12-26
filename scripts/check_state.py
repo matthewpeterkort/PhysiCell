@@ -73,8 +73,6 @@ def chemistry_operation(name, function, member, operation):
     if operation in {"enabled", "columns"}:
         return function in {"round_parameters", "reset_checkpoint", "record_membrane_loss",
                             "capture_cargo", "prepare_columns", "chemistry"}
-    if name == "simulation/population/lifecycle/division/daughter.h":
-        return (function, member, operation) == ("resident_divide_cell", "mitosis", "update_nuclei")
     if name != "simulation/intracellular/state/resident.h":
         return False
     if (member, operation) == ("removal_ledger", "cumulative"):
@@ -129,7 +127,7 @@ def verified_methods(root, records, members):
     source = code(setup.read_text())
     body = "\n".join(source[a:b] for fn, a, b in bodies(source) if fn == "prepare_columns")
     methods = set()
-    for binding in re.findall(r"static_assert\s*\(\s*(?:Persistent|Column)Binding\s*<\s*(\w+_binding)\b", body):
+    for binding in re.findall(r"static_assert\s*\(\s*(?:Persistent|Column|Relationship|Placement)Binding\s*<\s*(\w+_binding)\b", body):
         member = binding.removesuffix("_binding")
         kind = members.get(member)
         if (kind in records and re.search(rf"using\s+view_type\s*=\s*{kind}\s*;", records.get(binding, ""))
@@ -137,6 +135,10 @@ def verified_methods(root, records, members):
             methods.update(((binding, "bind"), (kind, "checkpoint"), (kind, "capture")))
             if re.search(r"\bview\.allocate\s*\(", records[binding]):
                 methods.add((kind, "allocate"))
+    if (re.search(r"static_assert\s*\(\s*HistoryBinding\s*<\s*history_binding\b", body)
+            and re.search(r"history_binding<>\s*::\s*bind\s*\([^;]*p\.history\s*,", body)
+            and re.search(r"using\s+storage_type\s*=\s*history_storage<Buffer>\s*;", records.get("history_binding", ""))):
+        methods.update({("history_binding", "bind"), ("history_storage", "checkpoint")})
     for concept, kind in re.findall(r"static_assert\s*\(\s*(HostQueue|HostWorkspace)\s*<\s*(\w+_storage)\b", body):
         lifetime, end = ("population_queue", "drain") if concept == "HostQueue" else ("population_workspace", "reset")
         record = records.get(kind, "")
@@ -152,10 +154,7 @@ def core_layout(name, function, statement, records):
         target, capacity, record = r"auto \* (\w+)", r"plan \. capacity", "resident_view"
     elif name == "simulation/population/storage/profiles/setup.h" and function == "bind_profiles":
         target, capacity, record = r"p \. view \. (\w+)", r"p \. view \. capacity", "resident_view"
-    elif (name, function) in {
-        ("simulation/population/setup.cpp", "reserve_relationships"),
-        ("simulation/mechanics/population/mechanics_setup.h", "reserve_mechanics_scratch"),
-    }:
+    elif (name, function) == ("simulation/mechanics/population/mechanics_setup.h", "reserve_mechanics_scratch"):
         target, capacity, record = r"p \. (\w+)", r"capacity(?: , initial \. host_columns)?", "gpu_resident_cells"
     else:
         return False
@@ -241,6 +240,8 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
     t += [""] * 6
     stack = []
     classes = []
+    setup_inputs = []
+    local_positions = []
     groups = []
     label_sink = False
     cell_writer = name == "io/snapshot/snapshot_cells.cpp"
@@ -256,7 +257,7 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
     shared = name == "simulation/intracellular/state/resident.h" or name.startswith(
         ("simulation/population/output/", "simulation/population/lifecycle/"))
     lifecycle = name.endswith(("/cycle/type_change.h", "/division/daughter.h", "/removal/relocate.h",
-                               "/seeding/initialize.cpp", "/storage/columns.h"))
+                               "/seeding/initialize.cpp", "/seeding/position.h", "/storage/columns.h"))
     scheduler = shared or lifecycle or name.endswith(("/timestep.cpp", "/contacts/interactions.h", "/setup.cpp"))
     if scheduler:
         private, queues = private_members(records if records is not None else repository_records())
@@ -304,11 +305,21 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
             while t[j] in {"const", "noexcept", "override"}:
                 j -= 1
             fn = t[spans[j] - 1] if t[j] == ")" and j in spans else ""
+            # Population_Setup inputs can share names with resident owners.
+            parameters = t[spans[j] + 1:j] if scheduler and fn else []
+            setup_inputs.append({parameters[k + 2] for k in range(len(parameters) - 2)
+                                 if parameters[k:k + 2] == ["Population_Setup", "&"]})
+            local_positions.append(set())
             classes.append(declaring_type(t, spans, i))
             stack.append("" if fn in {"if", "for", "while", "switch", "]", "KOKKOS_LAMBDA"} else fn)
         elif word == "}" and stack:
             stack.pop()
             classes.pop()
+            setup_inputs.pop()
+            local_positions.pop()
+        if (lifecycle and local_positions and word == "gpu_cell_location" and t[i + 1].isidentifier()
+                and t[i + 2:i + 5] == ["{", "}", ";"] and t[i - 1] in {"{", ";", "}"}):
+            local_positions[-1].add(t[i + 1])
 
         if name.startswith("simulation/") and word == "allocate" and t[i + 1] == "<":
             function = next(filter(None, reversed(stack)), "")
@@ -354,13 +365,18 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
                 if t[end] in {"*", "/", "+", "-"}:
                     end += 1
                 if t[end] == "=" and (chemistry or t[i - 2] in {".", "->"}):
+                    # Value-initialized local coordinates have no resident backing.
+                    if (t[i - 2:i] == [".", "position"] and t[i - 4] not in {".", "->"}
+                            and any(t[i - 3] in names for names in local_positions)):
+                        continue
                     start = i - 1
                     while t[start - 1] in {".", "->"}:
                         start -= 2
                     while t[end] not in {";", ""}:
                         end += 1
                     yield site(i, "PC402", " ".join(t[start:end]))
-            if scheduler and word in private:
+            if scheduler and word in private and not (
+                    t[i - 1] == "." and any(t[i - 2] in inputs for inputs in setup_inputs)):
                 if t[i + 1] in {".", "->"}:
                     method = t[i + 2]
                     end = spans.get(i + 3, i + 3) + 1
@@ -372,14 +388,14 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
                     yield site(i, "PC402", f"direct access to {word}")
             if scheduler and word in {"events", "ancestry"} and t[i - 1] in {".", "->"} and t[i + 1] == "[":
                 yield site(i, "PC402", f"direct access to {word}")
-            transfer = word == "download_bytes" or (word == "column" and archive_column(t, spans, i))
+            transfer = word == "download_bytes" or (word in {"column", "tagged_column"} and archive_column(t, spans, i))
             if transfer and t[i + 1] == "(" and (shared or "advance_resident_cells" in stack or "drain_lineage_events" in stack):
                 kind = next(filter(None, reversed(classes)), "")
                 function = next(filter(None, reversed(stack)), "")
                 if (word == "download_bytes" and name.startswith("simulation/population/output/")
                         and bounded_transfer(t, spans, i)):
                     continue
-                allowed = {"checkpoint"} if word == "column" else {"capture", "drain"}
+                allowed = {"checkpoint"} if word in {"column", "tagged_column"} else {"capture", "drain"}
                 if function not in allowed or (kind, function) not in methods:
                     yield site(i, "PC402", " ".join(t[i:spans.get(i + 1, i + 1) + 1]))
         elif name != "io/snapshot/observations.h":
@@ -610,8 +626,17 @@ def check_wiring(root, owners=(), discovered=None):
         if transitions:
             yield from delegations(root, member, {"intracellular/state/resident.h": transitions}, persistent=True)
         if kind == "resident_mitosis":
-            yield from delegations(root, member, {"population/lifecycle/division/daughter.h": ("update_nuclei",)}, persistent=True)
+            yield from delegations(root, "volume", {"population/lifecycle/division/daughter.h": ("finish_division",)})
     verified = verified_methods(root, records, members)
+    if "history_storage" in records:
+        if ("history_binding", "bind") not in verified:
+            yield diagnostic(setup.relative_to(root), 1, "PC401", "verify contact history binding")
+        yield from delegations(root, "history", {
+            "mechanics/population/advance.cpp": ("begin",),
+            "population/output/restart/checkpoint.cpp": ("checkpoint_rows", "checkpoint"),
+            "population/output/capture/snapshot.cpp": ("capture",),
+        }, functions={**FUNCTIONS, "mechanics/population/advance.cpp": "advance_mechanics",
+                      "population/output/restart/checkpoint.cpp": "checkpoint_resident_cells"})
     for member in owners:
         if members.get(member) == "resident_chemistry":
             if not chemistry or not re.search(r"\bchemistry_state\s+persistent\b", records.get("resident_chemistry", "")):
@@ -632,19 +657,152 @@ def check_wiring(root, owners=(), discovered=None):
         binding = f"{member}_binding"
         if binding in records and (binding, "bind") not in verified:
             yield diagnostic(setup.relative_to(root), 1, "PC401", f"verify binding for {member}")
-        yield from delegations(root, member, {
+        calls = {
             "population/storage/column_setup.h": ("bind" if binding in records else "allocate",),
-            "population/storage/columns.h": ("seed",),
-            "population/lifecycle/seeding/initialize.cpp": ("seed",),
             "population/lifecycle/division/daughter.h": ("divide|inherit",),
             "population/lifecycle/removal/relocate.h": ("relocate",),
             "population/phenotype/cycle/type_change.h": ("change_type",),
             "population/output/restart/checkpoint.cpp": ("checkpoint",),
             "population/output/capture/snapshot.cpp": ("capture",),
-        }, omitted=omitted)
+        }
+        if re.search(rf"static_assert\s*\(\s*RelationshipBinding\s*<\s*{binding}\b", setup_body):
+            yield from relationship_calls(root, member, body)
+            del calls["population/lifecycle/removal/relocate.h"]
+            omitted.add("change_type")
+        if member in {"attachment_limits", "cell_damage"}:
+            # Both values are captured in the packed phenotype/cell record.
+            del calls["population/output/capture/snapshot.cpp"]
+            name, function, method = (
+                ("population/state.h", "attachment_limit", "base") if member == "attachment_limits" else
+                ("population/phenotype/input.h", "resident_phenotype_input", "value"))
+            yield from delegations(root, member, {name: (method,)}, functions={name: function})
+        stage = re.search(r"\binitialization\s*=\s*plate_initialization\s*::\s*(base|attachment|placement)\s*;", body)
+        if stage:
+            if not re.search(rf"static_assert\s*\(\s*ColumnBinding\s*<\s*{member}_binding\b", setup_body):
+                yield diagnostic(setup.relative_to(root), 1, "PC402", f"verify column binding for {member}")
+            calls["population/storage/column_setup.h"] = ("bind",)
+            if not re.search(r"\bchanges_type\s*=\s*(true|false)\s*;", body):
+                yield diagnostic(path / "population/state.h", 1, "PC402", f"declare {member}.changes_type")
+            if stage[1] == "placement" and "change_type" not in omitted:
+                calls["population/phenotype/cycle/type_change.h"] = ("adjust",)
+            yield from plate_stages(root, member, stage[1])
+        else:
+            calls["population/storage/columns.h"] = ("seed",)
+            calls["population/lifecycle/seeding/initialize.cpp"] = ("seed",)
+        functions = FUNCTIONS
+        if member in {"volume", "kinematics"}:
+            contract = "PlacementBinding" if member == "volume" else "PersistentBinding"
+            if (not re.search(rf"static_assert\s*\(\s*{contract}\s*<\s*{binding}\b", setup_body)
+                    or (binding, "bind") not in verified):
+                yield diagnostic(setup.relative_to(root), 1, "PC401", f"verify {contract} for {member}")
+            functions = {**FUNCTIONS, "population/output/capture/snapshot.cpp": "resident_read_cells"}
+            calls["population/output/restart/checkpoint.cpp"] = tuple(
+                op for owner, op in CHECKPOINT_SEGMENTS if owner == member)
+            division = "population/lifecycle/division/daughter.h"
+            if member == "volume":
+                calls[division] = ("partition", "inherit")
+                yield from checkpoint_order(root)
+            else:
+                calls[division] = ("inherit", "birth", "separate")
+        yield from delegations(root, member, calls, omitted=omitted, functions=functions)
 
 
-def delegations(root, member, calls, persistent=False, omitted=()):
+# Archive order includes the two intervening segments owned by other systems.
+CHECKPOINT_SEGMENTS = (
+    ("kinematics", "checkpoint_locations"), ("volume", "checkpoint_components"),
+    ("slot_profiles", "column"), ("kinematics", "checkpoint_motion"),
+    ("cell_damage", "checkpoint"), ("volume", "checkpoint_targets"),
+    ("kinematics", "checkpoint_speed"), ("volume", "checkpoint_geometry"),
+)
+
+
+def checkpoint_order(root):
+    path = Path("src/core/simulation/population/output/restart/checkpoint.cpp")
+    source = code((root / path).read_text()) if (root / path).exists() else ""
+    body = "".join(source[a:b] for name, a, b in bodies(source) if name == "checkpoint_columns")
+    calls = re.findall(r"\b(\w+)\s*\.\s*(checkpoint\w*)\s*\(|\.\s*column\s*\(\s*\w+\s*\.\s*(slot_profiles)\b", body)
+    ordered = tuple((owner, op) if owner else (column, "column") for owner, op, column in calls
+                    if owner in {"volume", "kinematics", "cell_damage"} or column)
+    if ordered != CHECKPOINT_SEGMENTS:
+        yield diagnostic(path, 1, "PC402", "missing, duplicate or reordered checkpoint segment")
+
+
+def relationship_calls(root, member, body):
+    links = "mechanics/population/springs/links.h"
+    restart = "population/output/restart/checkpoint.cpp"
+    yield from delegations(root, member, {links: ("disconnect",)}, functions={links: "resident_disconnect"})
+    yield from delegations(root, member, {links: ("relocate",)}, functions={links: "resident_relocate_edges"})
+    for path in ("population/lifecycle/commit.cpp", "population/lifecycle/removal/relocate.h"):
+        yield from delegations(root, member, {path: ("disconnect", "relocate")}, omitted={"disconnect", "relocate"})
+    if re.search(r"\brebuild_index\s*=\s*true\s*;", body):
+        yield from delegations(root, member, {restart: ("clear_index",)},
+                               functions={restart: "checkpoint_resident_cells"})
+        path = Path("src/core/simulation") / restart
+        source = code((root / path).read_text()) if (root / path).exists() else ""
+        for function, pattern in (
+            ("rebuild_attack_index", r"\bgraph\s*\.\s*reconstruct\s*\("),
+            ("checkpoint_resident_cells", r"\brebuild_attack_index\s*\("),
+        ):
+            found = sum(len(re.findall(pattern, source[start:end])) for fn, start, end in bodies(source)
+                        if fn == function)
+            if found != 1:
+                yield diagnostic(path, 1, "PC402", f"expected one reconstruction in {function}, found {found}")
+    elif not re.search(r"\brebuild_index\s*=\s*false\s*;", body):
+        yield diagnostic(Path("src/core/simulation") / links, 1, "PC402", f"declare {member}.rebuild_index")
+
+
+def removal_order(root):
+    lifecycle = Path("src/core/simulation/population/lifecycle")
+    stages = {
+        "commit.cpp": {
+            "resident_commit_population": ("resident_remove_linked",),
+            "resident_fill_vacancies": ("resident_fill_vacancy",),
+        },
+        "removal/relocate.h": {
+            "resident_remove_linked": ("resident_disconnect", "resident_remove_from_bin", "resident_relocate_edges",
+                                       "resident_move_tail", "resident_relocate_bin"),
+            "resident_fill_vacancy": ("resident_move_tail",),
+        },
+    }
+    tracked = {call for functions in stages.values() for calls in functions.values() for call in calls}
+    for filename, functions in stages.items():
+        path = lifecycle / filename
+        source = code((root / path).read_text())
+        for name, expected in functions.items():
+            calls = tuple(call for fn, start, end in bodies(source) if fn == name
+                          for call in re.findall(r"\b(resident_\w+)\s*\(", source[start:end]) if call in tracked)
+            if calls != expected:
+                yield diagnostic(path, 1, "PC402", f"expected {expected} in {name}, found {calls}")
+
+
+def plate_stages(root, member, stage):
+    """Check each distinct position producer and the subsequent sparse override pass."""
+    path = Path("src/core/simulation/population/lifecycle/seeding/initialize.cpp")
+    source = code((root / path).read_text()) if (root / path).exists() else ""
+    regions = list(bodies(source))
+    expected = {
+        "seed": [] if stage == "placement" else ["seed_resident_row"],
+        "place": ["resident_load_cells", "resident_generate_cells", "seed_insertions"] if stage == "placement" else [],
+        "measure": [] if stage == "base" else ["apply_measurements"],
+    }
+    for operation, functions in expected.items():
+        matches = re.finditer(rf"(?:\.|->)\s*{member}\s*\.\s*{operation}\s*\(", source)
+        actual = [next((fn for fn, start, end in regions if start <= m.start() < end), "") for m in matches]
+        if Counter(actual) != Counter(functions):
+            yield diagnostic(path, 1, "PC402", f"expected {member}.{operation} in {functions}, found {actual}")
+    yield from delegations(root, member, {"population/storage/columns.h": ("seed",)}, omitted={"seed"})
+
+
+def observed_workspaces(records):
+    """Only separately defined, reservable scratch with a typed capture can own derived output."""
+    for kind, member in re.findall(r"\b(\w+_workspace)\s+(\w+)\s*[;={]", records.get("gpu_resident_cells", "")):
+        body = records.get(kind, "")
+        if (kind == member + "_workspace" and list(captures(records, {member: kind}))
+                and all(re.search(rf"\bvoid\s+{op}\s*\(", body) for op in ("reserve", "apply"))):
+            yield member, kind
+
+
+def delegations(root, member, calls, persistent=False, omitted=(), functions=None):
     prefix = r"\bpersistent\s*\.\s*" if persistent else r"(?:\.|->)\s*"
     for name, operations in calls.items():
         path = Path("src/core/simulation") / name
@@ -652,7 +810,7 @@ def delegations(root, member, calls, persistent=False, omitted=()):
         regions = list(bodies(source))
         for operation in operations:
             expected = int(operation not in omitted and not name.endswith("/seeding/initialize.cpp"))
-            function = "chemistry" if operation == "check_format" else FUNCTIONS.get(name, operation)
+            function = "chemistry" if operation == "check_format" else (functions or FUNCTIONS).get(name, operation)
             if persistent:
                 function = CHEMISTRY_OPERATIONS.get((member, operation), function)
             target = rf"{prefix}{member}\s*"
@@ -670,7 +828,7 @@ def delegations(root, member, calls, persistent=False, omitted=()):
                                  f"found {len(matches)} ({len(misplaced)} misplaced)")
 
 
-def violations(path, source, remaining=None, owners=None, groups=None, snapshots=(), methods=(), records=None):
+def violations(path, source, remaining=None, owners=None, groups=None, snapshots=(), methods=(), records=None, workspaces=()):
     if remaining is None:
         remaining = ledger(json.loads((ROOT / BASELINE).read_text()))
     for line, rule, scope, key in sites(path, source, groups, methods, records):
@@ -682,10 +840,21 @@ def violations(path, source, remaining=None, owners=None, groups=None, snapshots
             owners.append((line, *key.split()))
             continue
         if owners is not None and scope.endswith(" BioFVM::gpu_resident_cells"):
+            if key in workspaces:
+                continue
             storage = re.fullmatch(r"(\w+_storage)(?: < >)? (\w+)", key)
             if storage:
                 owners.append((line, *storage.groups()))
                 continue
+        role = {"resident_seed": "seed_type", "resident_cell_state": "packed_type",
+                "resident_cell": "(?:seed|capture)_type"}.get(scope.split("::")[-1])
+        if records and role:
+            seed = re.fullmatch(r"(\w+) (\w+)", key)
+            if seed and seed[1] in records:
+                owner = re.search(rf"\b(resident_\w+)\s+{seed[2]}\s*;", records.get("resident_view", ""))
+                if (owner and (f"{seed[2]}_binding", "bind") in methods
+                        and re.search(rf"using\s+{role}\s*=\s*{seed[1]}\s*;", records.get(owner[1], ""))):
+                    continue
         # A captured owner may supply one typed output record under the same name.
         if (owners is not None and scope.endswith(" BioFVM::resident_snapshot")
                 and key in snapshots):
@@ -724,7 +893,8 @@ def owner_headers(root, owners, discovered=None, snapshots=(), methods=()):
     members.update(member for _, kind, member in owners if kind.startswith("resident_"))
     members.update(re.findall(r"&\s*chemistry_state\s*::\s*(\w+)", declared))
     for line, kind, member in owners:
-        host = (kind, "drain") in methods or (kind, "reset") in methods
+        host = ((kind, "drain") in methods or (kind, "reset") in methods
+                or (kind == "history_storage" and member == "history" and (kind, "checkpoint") in methods))
         if kind.endswith("_storage") and member not in members and not host:
             yield diagnostic(view.relative_to(root), line, "PC401", f"{kind} needs a matching resident member {member}")
         if kind not in definitions and kind != (discovered or {}).get(member):
@@ -748,11 +918,15 @@ def main():
     groups = observation_groups(ROOT)
     inventory = discover(ROOT)
     records, members, chemistry = inventory
-    snapshots = set(captures(records, members)) | set(captures(records, chemistry))
+    scratch = dict(observed_workspaces(records))
+    workspaces = {f"{kind} {member}" for member, kind in scratch.items()}
+    snapshots = set(captures(records, members)) | set(captures(records, chemistry)) | set(captures(records, scratch))
+    snapshots.update(captures(records, {"history": "history_storage"}))
+    issues.extend(removal_order(ROOT))
     methods = verified_methods(ROOT, records, members | chemistry)
     for path in sorted((ROOT / "src/core").rglob("*")):
         if path.suffix in SUFFIXES:
-            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups, snapshots, methods, records))
+            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups, snapshots, methods, records, workspaces))
     issues.extend(snapshot_errors(records, snapshots))
     issues.extend(owner_headers(ROOT, owners, members, snapshots, methods))
     issues.extend(check_wiring(ROOT, [member for _, kind, member in owners if kind.startswith("resident_")], inventory))

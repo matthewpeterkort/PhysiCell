@@ -34,8 +34,7 @@ static void spatial_forces(const ExecutionSpace& space, std::size_t work_items, 
         gpu_pair_result result{};
         visit_pairs<false, true, dynamic_parameters>(pairs, rank, result, nullptr, observe);
         velocities[row] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
-        if (view.pressure)
-            view.pressure[row] = result.pressure;
+        view.kinematics.record_pressure(row, result.pressure);
         if (contact_counts)
             contact_counts[row] = result.contacts;
     });
@@ -47,9 +46,8 @@ static KOKKOS_FUNCTION void prepare_spatial_drive(const resident_view& view, cel
     std::uint64_t epoch, real alignment_per_min)
 {
     resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
-    if (alignment_per_min > 0 && view.cells[row].death < 0 && (!view.plate || view.plate[row].attached))
-        if (auto* direction = view.motility_at(row))
-            voronoi::align(direction->axes, velocities[row].axes, dt * alignment_per_min);
+    if (alignment_per_min > 0 && view.cells[row].death < 0 && view.plate.attached(row))
+        view.kinematics.align(row, [&](auto& axes) { voronoi::align(axes, velocities[row].axes, dt * alignment_per_min); });
 }
 
 template <spatial_dimension dimension>

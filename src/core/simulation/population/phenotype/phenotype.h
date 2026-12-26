@@ -24,15 +24,12 @@ static KOKKOS_FUNCTION real inactive_rupture_volume(real total)
 }
 
 static KOKKOS_FUNCTION void resident_enter(const resident_view& view, cell_slot slot, const resident_type& type,
-                                      resident_entry entry, real* cytoplasmic_target)
+                                      resident_entry entry)
 {
     auto& cell = view.cells[slot];
     if (entry == resident_entry::double_volume_targets)
     {
-        if (view.nuclear_target)
-            view.nuclear_target[slot] *= real(2);
-        if (cytoplasmic_target)
-            *cytoplasmic_target *= real(2);
+        view.volume.scale_targets(slot, 2);
         return;
     }
     if (entry == resident_entry::none)
@@ -42,15 +39,10 @@ static KOKKOS_FUNCTION void resident_enter(const resident_view& view, cell_slot 
     if (view.slot_profiles)
     {
         auto& ids = view.slot_profiles[slot];
-        ids = death_profiles(entry, death, view.target_transitions[ids.phenotype]);
+        ids = death_profiles(entry, death, view.volume.targets(ids.phenotype));
     }
-    if (view.nuclear_target)
-        view.nuclear_target[slot] = 0.0;
-    if (cytoplasmic_target)
-        *cytoplasmic_target = 0.0;
-    if (view.rupture_volume)
-        view.rupture_volume[slot] = lysis ? inactive_rupture_volume(cell.total_volume)
-                                          : cell.total_volume * death.relative_rupture;
+    const auto total = cell.volume.total_volume;
+    view.volume.death(slot, lysis ? inactive_rupture_volume(total) : total * death.relative_rupture);
 }
 
 static KOKKOS_FUNCTION void stop_secretion(const resident_view& view, cell_slot slot)
@@ -84,36 +76,28 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
     }
     const auto rate = cell.death < 0 ? view.biosynthesis.volume_rate(slot, cell.type) : real(0);
     const auto updated = update_phenotype_values(input, dt, rate);
-    cell.total_volume = updated.total;
-    view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
-    if (view.calcified)
-        view.calcified[slot] = updated.calcified;
-    if (view.damage)
-        view.damage[slot] = updated.damage;
-    if (view.cytoplasmic_target)
-        view.cytoplasmic_target[slot] = updated.target_cytoplasmic;
-    cell.radius = updated.radius;
+    view.volume.update(slot, cell.volume, updated);
+    view.cell_damage.update(slot, updated.damage);
     view.adjust_footprint(slot);
 }
 
 static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell_slot slot, const resident_type& type,
-                                            int model, real* cytoplasmic_target)
+                                            int model)
 {
     auto& cell = view.cells[slot];
     if (view.chemistry.persistent.protein_synthesis.has_pending(slot))
         update_cell_volume(view, slot, 0);
     view.lineage.record_fate(cell.id, lineage_event_kind::death_onset, model);
     cell.death = model;
-    if (view.plate) view.plate[slot].on_death(view.plate_types[cell.type]);
-    if (view.extrusion) view.extrusion[slot] = {};
+    view.plate.on_death(slot, view.environment.types, cell.type);
+    view.extrusion.on_death(slot);
     view.adjust_footprint(slot);
     view.chemistry.stop_cycle(slot);
     cell.phase = type.deaths[model].first_phase;
     cell.elapsed = 0;
-    if (auto* direction = view.motility_at(slot))
-        *direction = {};
+    view.kinematics.stop(slot);
     stop_secretion(view, slot);
-    resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
+    resident_enter(view, slot, type, view.phases[cell.phase].entry);
 }
 
 static void resident_phenotype(const ExecutionSpace& space, std::size_t work_items, cell_slot first, resident_view view,
@@ -143,8 +127,8 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 resident_change_type(view, slot, target);
                 if (view.attacks)
                 {
-                    stop_attack = view.attacks[slot].target != gpu_no_contact;
-                    view.attacks[slot].delivered = 0.0;
+                    stop_attack = view.attacks.target(slot) != gpu_no_contact;
+                    view.attacks.reset_delivery(slot);
                 }
             }
         }
@@ -161,7 +145,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 continue;
             switch (rule.target.behavior)
             {
-            case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
+            case resident_behavior::migration_speed: view.kinematics.set_speed(slot, result); break;
             case resident_behavior::death_rate: view.rates.set_death(slot, rule.target.index, result); break;
             case resident_behavior::secretion: view.secretion.set_secretion(slot, rule.target.index, result); break;
             case resident_behavior::custom_scalar: view.custom_data.apply_rule(slot, rule.target.index, result); break;
@@ -218,13 +202,13 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 cycle_entry_rate *= growth.nutrient.activation(supply);
             }
             if (growth.crowding.half)
-                cycle_entry_rate *= real(1) - growth.crowding.activation(view.pressure[slot]);
+                cycle_entry_rate *= real(1) - growth.crowding.activation(view.kinematics.pressure(slot));
             if (growth.biomass.half)
                 cycle_entry_rate *= growth.biomass.activation(view.biosynthesis.read_biomass(slot));
         }
 
         update_cell_volume(view, slot, dt);
-        auto* cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target + slot : nullptr;
+
         auto phase = view.phases[cell.phase].cycle;
         phase.elapsed = cell.elapsed;
         gpu_death_choice choices[resident_death_models];
@@ -233,21 +217,21 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             const auto& death = type.deaths[i];
             choices[i] = {resident_death_rate(view, slot, i), death.relative_rupture, view.phases[death.first_phase].cycle};
         }
-        const real rupture = view.rupture_volume ? view.rupture_volume[slot] : real(0);
-        const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
+        const real rupture = view.volume.rupture(slot);
+        const gpu_lifecycle_cell input{cell.volume.total_volume, rupture, phase, cell.id,
             0, cell.death < 0 ? resident_death_models : 0};
         const auto control = cell.death < 0 ?
-            molecular_cycle_control(view.chemistry, slot, cell.type, cell.phase, cell.total_volume, view.volumes[slot].nuclear) : live_cycle_control{};
+            molecular_cycle_control(view.chemistry, slot, cell.type, cell.phase, cell.volume.total_volume, view.volume(slot).nuclear) : live_cycle_control{};
         auto result = evaluate_lifecycle(input, view.links, choices, dt, view.seed, epoch,
             cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate, control);
         if (result.death_model >= 0)
         {
-            resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
+            resident_start_death(view, slot, type, result.death_model);
             if (view.attacks)
-                stop_attack = view.attacks[slot].target != gpu_no_contact;
+                stop_attack = view.attacks.target(slot) != gpu_no_contact;
         }
         if (result.divide && view.chemistry.persistent.mitosis.enabled() &&
-            !resolve_mitotic_exit(view.chemistry, view.lineage, view.nuclei, slot, cell.type, cell.id, view.seed, epoch, result))
+            !resolve_mitotic_exit(view.chemistry, view.lineage, view.volume, slot, cell.type, cell.id, view.seed, epoch, result))
         {
             resident_set_bits(&view.control->exhausted, invalid_chemistry_amount, view.distributed);
             return;
@@ -259,11 +243,11 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             const auto destination = first + result.destination;
             if (cell.death < 0 && destination != cell.phase)
             {
-                view.chemistry.enter_phase(slot, cell.type, destination, cell.total_volume, view.volumes[slot].nuclear);
+                view.chemistry.enter_phase(slot, cell.type, destination, cell.volume.total_volume, view.volume(slot).nuclear);
                 view.lineage.record_fate(cell.id, lineage_event_kind::phase_change, result.destination);
             }
             cell.phase = destination;
-            resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
+            resident_enter(view, slot, type, view.phases[cell.phase].entry);
         }
         cell.divide = result.divide;
         cell.remove = result.remove;

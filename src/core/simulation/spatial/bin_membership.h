@@ -14,10 +14,10 @@ static KOKKOS_FUNCTION void resident_rebin(const resident_view& view, gpu_cell_l
             exchange_slot(&view.control->position_error, 1u, view.distributed);
         }
     location.mechanics_voxel = motion_voxel(grids.mechanics_grid, location.position);
-    if (view.well.grid)
+    if (view.environment.well.grid)
     {
         const auto& frame = grids.diffusion_grid.frame;
-        location.diffusion_voxel = view.well.wet_column(frame.world(location.position[0], 0),
+        location.diffusion_voxel = view.environment.well.wet_column(frame.world(location.position[0], 0),
                                                         frame.world(location.position[1], 1));
         if (location.diffusion_voxel < 0)
             exchange_slot(&view.control->position_error, 1u, view.distributed);
@@ -42,6 +42,14 @@ static KOKKOS_FUNCTION void resident_replace_bin_slot(const resident_view& view,
         view.tails[link.voxel] = slot;
     else
         view.members[link.next].previous = slot;
+}
+
+KOKKOS_INLINE_FUNCTION void resident_relocate_bin(const resident_view& view, cell_slot tail, cell_slot slot)
+{
+    if (!view.members) return;
+    const auto member = view.members[tail];
+    view.members[slot] = member;
+    resident_replace_bin_slot(view, slot, member);
 }
 
 static KOKKOS_FUNCTION void resident_remove_from_bin(const resident_view& view, cell_slot slot)

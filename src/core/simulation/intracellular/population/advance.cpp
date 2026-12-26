@@ -74,10 +74,10 @@ struct local_environment
     const real* concentrations;
     unsigned int voxels;
     const real* pressure;
-    volume_column volumes;
+    volume_input volumes;
     resident_atp_fluxes atp;
     resident_metabolic_fluxes fluxes;
-    const cell_footprint* footprints;
+    resident_footprints footprints;
 
     KOKKOS_FUNCTION reaction_inputs sample(cell_slot slot, unsigned int phase, real volume) const
     {
@@ -101,7 +101,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         const auto& state = chemistry.persistent;
         state.fluxes.clear_rates(slot);
         const auto& cell = cells[slot];
-        if (cell.death >= 0 || cell.outside || !(cell.total_volume > 0))
+        if (cell.death >= 0 || cell.outside || !(cell.volume.total_volume > 0))
             return;
         const auto& profile = chemistry.profiles()[cell.type];
         if (!profile.species_count)
@@ -109,7 +109,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         const auto& program = profile.synthesis;
         if (program.enabled() && !cell.active)
             return;
-        reaction_environment env{cell.total_volume, 0};
+        reaction_environment env{cell.volume.total_volume, 0};
         if (program.solid_basis)
         {
             const auto& volume = environment.volumes[slot];
@@ -122,21 +122,21 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
                                                         profile.species_count, profile.reaction_count, profile.synthesis.counted);
         const auto membrane = pools.enabled() ? pools.row(slot) : intracellular_pool_row{nullptr};
         const auto substep = dt / profile.substeps;
-        auto inputs = environment.sample(slot, cell.phase, cell.total_volume);
+        auto inputs = environment.sample(slot, cell.phase, cell.volume.total_volume);
         if (profile.local_volumes)
         {
             const real nuclear = environment.volumes[slot].nuclear;
-            if (!(nuclear > 0 && nuclear < cell.total_volume))
+            if (!(nuclear > 0 && nuclear < cell.volume.total_volume))
             {
                 resident_set_bits(&control->exhausted, invalid_chemistry_amount, distributed);
                 return;
             }
             inputs.nuclear_scale = real(1e3) / nuclear;
-            inputs.cytoplasmic_scale = real(1e3) / (cell.total_volume - nuclear);
+            inputs.cytoplasmic_scale = real(1e3) / (cell.volume.total_volume - nuclear);
         }
         if (lineage.enabled())
             inputs.generation = lineage.generation(slot);
-        inputs.traction = environment.footprints ? environment.footprints[slot].traction : 0;
+        inputs.traction = environment.footprints.traction(slot);
         inputs.membrane_contacts = state.membrane_contacts.enabled() ? state.membrane_contacts.at(slot) : 0;
         inputs.quiescent = state.checkpoints.enabled() && state.checkpoints.at(slot).quiescent;
         auto* residual = !profile.forks.enabled() &&
@@ -172,7 +172,7 @@ void advance_intracellular_chemistry(gpu_resident_cells& p, real dt, double time
     const auto stride = p.chemistry_workspace.width();
     const auto batch = p.chemistry_workspace.batch(rows);
     const local_environment environment{view.locations, p.field.concentrations.data(), p.field.p.nv,
-                                        view.pressure, view.volumes, view.atp_rates, view.metabolism, view.footprints};
+                                        view.kinematics.pressure_values(), view.volume.layout(), view.atp_rates, view.metabolism, view.footprints};
     for (std::size_t base = 0; base < rows; base += batch)
     {
         const auto count = std::min(rows - base, batch);

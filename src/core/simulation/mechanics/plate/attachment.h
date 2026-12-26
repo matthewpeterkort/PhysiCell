@@ -17,6 +17,12 @@ struct plate_attachment
         return {p.initial_gap_um, p.initially_attached};
     }
 
+    PC_HOST_DEVICE void measure(real gap, real attachment)
+    {
+        if (gap >= 0) gap_um = gap;
+        if (attachment >= 0) attached = attachment != 0;
+    }
+
     PC_HOST_DEVICE void divide(plate_attachment& daughter, const plate_parameters& p)
     {
         if (p.release_at_division) attached = false;

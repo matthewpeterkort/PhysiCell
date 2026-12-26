@@ -22,8 +22,8 @@ struct resident_signal_reader
         {
         case gpu_rule_input::substrate:
             return density[static_cast<std::size_t>(input.index) * voxels + voxel];
-        case gpu_rule_input::pressure: return view.pressure[slot];
-        case gpu_rule_input::damage: return view.damage[slot];
+        case gpu_rule_input::pressure: return view.kinematics.pressure(slot);
+        case gpu_rule_input::damage: return view.cell_damage.value(slot);
         case gpu_rule_input::dead: return view.cells[slot].death >= 0 ? real(1) : real(0);
         case gpu_rule_input::constant_zero: return 0;
         case gpu_rule_input::internalized:
@@ -31,7 +31,7 @@ struct resident_signal_reader
         case gpu_rule_input::metabolic_flux:
             return view.metabolism.row(slot)[input.index];
         case gpu_rule_input::intracellular:
-            return view.intracellular.concentration(slot, input.index, view.cells[slot].total_volume);
+            return view.intracellular.concentration(slot, input.index, view.cells[slot].volume.total_volume);
         case gpu_rule_input::hypoxia_memory:
             return view.hypoxia.value(slot);
         case gpu_rule_input::atp_flux:
@@ -47,12 +47,12 @@ struct resident_signal_reader
             sample_gradient(density, nx, ny, nz, voxels, voxel, input.index, spacing, gradient);
             return sqrt(gradient[0] * gradient[0] + gradient[1] * gradient[1] + gradient[2] * gradient[2]);
         }
-        case gpu_rule_input::volume: return view.cells[slot].total_volume;
+        case gpu_rule_input::volume: return view.cells[slot].volume.total_volume;
         case gpu_rule_input::custom_scalar: return view.custom_data.read(slot, input.index);
         case gpu_rule_input::time: return time;
-        case gpu_rule_input::attacking: return view.attacks && view.attacks[slot].target != gpu_no_contact ? real(1) : real(0);
-        case gpu_rule_input::damage_delivered: return view.attacks ? view.attacks[slot].delivered : real(0);
-        case gpu_rule_input::total_attack_time: return view.attacks ? view.attacks[slot].time : real(0);
+        case gpu_rule_input::attacking: return view.attacks && view.attacks.target(slot) != gpu_no_contact ? real(1) : real(0);
+        case gpu_rule_input::damage_delivered: return view.attacks ? view.attacks.delivered(slot) : real(0);
+        case gpu_rule_input::total_attack_time: return view.attacks ? view.attacks.time(slot) : real(0);
         case gpu_rule_input::apoptotic:
         case gpu_rule_input::necrotic:
         {

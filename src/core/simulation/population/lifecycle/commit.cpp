@@ -70,21 +70,7 @@ void resident_fill_vacancies(std::size_t work_items, resident_view view, residen
         const auto removed = *selected_count;
         if (view.control->exhausted || rank >= removed)
             return;
-        const auto slot = pending.slots[rank];
-        const auto keep = view.control->count;
-        if (slot >= keep)
-            return;
-
-        // Only the retained prefix is written. Each missing slot follows a
-        // disjoint chain through the immutable tail until it finds a survivor.
-        // This produces the same permutation as sequential swap removal.
-        // The old tail stays mapped until every vacancy is filled. The new
-        // count bounds destinations only. The old count bounds every source.
-        const auto last = keep + removed - 1;
-        auto source = last - rank;
-        while (view.cells[source].remove)
-            source = last - pending.indices[source];
-        resident_move_tail(view, source, slot);
+        resident_fill_vacancy(view, pending, removed, rank);
     });
 }
 
@@ -139,31 +125,7 @@ void resident_commit_population(resident_view view, gpu_motion_step grids, std::
         }
 
         for (cell_slot i = 0; i < removal_count; ++i)
-        {
-            const auto slot = removals[i];
-            view.lineage.record_loss(view.cells[slot].id);
-            view.chemistry.record_removal(slot, view.cells[slot].type, view.intracellular);
-            resident_disconnect(view, slot);
-            resident_remove_from_bin(view, slot);
-            const auto tail = --control.count;
-            if (slot != tail)
-            {
-                if (view.cells[tail].remove)
-                {
-                    const auto tail_removal = pending.indices[tail];
-                    removals[tail_removal] = slot;
-                    pending.indices[slot] = tail_removal;
-                }
-                resident_relocate_edges(view, tail, slot);
-                resident_move_tail(view, tail, slot);
-                if (view.members)
-                {
-                    const auto member = view.members[tail];
-                    view.members[slot] = member;
-                    resident_replace_bin_slot(view, slot, member);
-                }
-            }
-        }
+            resident_remove_linked(view, pending, removals[i]);
     });
 }
 } // namespace BioFVM

@@ -14,7 +14,7 @@ Imported_Row imported_row(const BioFVM::resident_snapshot& snapshot, std::size_t
     const auto* direction = snapshot.orientation(slot);
     return {snapshot_id_matrix_value(snapshot.id(slot)), static_cast<real>(snapshot.frame.world(position[0], 0)),
             static_cast<real>(snapshot.frame.world(position[1], 1)), static_cast<real>(snapshot.frame.world(position[2], 2)),
-            static_cast<real>(type), direction[0], direction[1], direction[2], snapshot.cell(slot).radius};
+            static_cast<real>(type), direction[0], direction[1], direction[2], snapshot.cell(slot).volume.radius};
 }
 
 // Keep the original host math for radii and surface area. Device pow() can

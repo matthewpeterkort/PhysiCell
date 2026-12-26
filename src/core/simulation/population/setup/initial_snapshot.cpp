@@ -5,6 +5,7 @@
 #include "simulation/population/lifecycle/seeding/chemical_seed.h"
 #include "simulation/population/snapshot.h"
 #include "simulation/mechanics/plate/coating.h"
+#include "simulation/population/lifecycle/seeding/plate_seed.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -15,46 +16,39 @@ namespace PhysiCell
 {
 using namespace BioFVM;
 
+static void project_initial_plate(resident_snapshot& snapshot, const Population_Setup& initial)
+{
+    const auto needs = plate_requirements::resolve(initial.plate);
+    snapshot.plate.tracked = needs.attachment;
+    snapshot.plate.vertical = needs.vertical;
+    snapshot.footprints.coating = initial.coating;
+    snapshot.footprints.tracked = needs.spreading;
+    snapshot.extrusion.tracked = needs.extrusion;
+    snapshot.extrusion.rows.assign(needs.extrusion ? snapshot.size() : 0, {});
+    snapshot.plate.rows.resize(needs.attachment ? snapshot.size() : 0);
+    snapshot.footprints.rows.resize(needs.spreading ? snapshot.size() : 0);
+    auto next = initial.measurements.begin();
+    for (std::size_t row = 0; row < snapshot.plate.rows.size(); ++row)
+    {
+        const auto& cell = snapshot.cell(row);
+        const auto& parameters = initial.plate[cell.type];
+        auto& pose = snapshot.plate.rows[row];
+        pose = plate_attachment::seed(parameters);
+        plate_seed measured;
+        while (next != initial.measurements.end() && next->row == row)
+            measured.assign(*next++);
+        pose.measure(measured.gap, measured.attached);
+        if (needs.spreading)
+            snapshot.footprints.rows[row] = seed_cell_footprint(parameters.spreading, cell.phenotype.total,
+                cell.volume.radius, pose.attached, measured.area, initial.coating, snapshot.frame,
+                snapshot.locations[row].position, measured.traction);
+    }
+}
+
 void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_Setup& initial)
 {
     snapshot.lineage.enabled = initial.track_lineage;
-    snapshot.tracks_plate = !initial.plate.empty();
-    snapshot.coating = initial.coating;
-    snapshot.tracks_vertical = snapshot.tracks_plate && initial.plate.front().vertical;
-    snapshot.tracks_extrusion = std::any_of(initial.plate.begin(), initial.plate.end(),
-        [](const auto& p) { return p.extrusion.initiation_per_min > 0; });
-    if (snapshot.tracks_extrusion) snapshot.extrusion.resize(snapshot.size());
-    if (snapshot.tracks_plate)
-    {
-        snapshot.plate.reserve(snapshot.size());
-        for (std::size_t row = 0; row < snapshot.size(); ++row)
-            snapshot.plate.push_back(plate_attachment::seed(initial.plate[snapshot.cell(row).type]));
-        for (const auto& value : initial.measurements)
-        {
-            if (value.quantity == measured_quantity::plate_gap) snapshot.plate[value.row].gap_um = value.value;
-            if (value.quantity == measured_quantity::plate_attached) snapshot.plate[value.row].attached = value.value != 0;
-        }
-    }
-    snapshot.tracks_spreading = std::any_of(initial.plate.begin(), initial.plate.end(),
-                                             [](const auto& p) { return p.spreading.target_area > 0; });
-    if (snapshot.tracks_spreading)
-    {
-        snapshot.footprints.resize(snapshot.size());
-        for (const auto& value : initial.measurements)
-            if (value.quantity == measured_quantity::plate_area)
-                snapshot.footprints[value.row].area = value.value;
-        for (std::size_t row = 0; row < snapshot.size(); ++row)
-        {
-            const auto& cell = snapshot.cell(row);
-            auto& footprint = snapshot.footprints[row];
-            footprint = seed_cell_footprint(initial.plate[cell.type].spreading, cell.phenotype.total, cell.radius,
-                snapshot.plate[row].attached, footprint.area, snapshot.coating, snapshot.frame,
-                snapshot.locations[row].position);
-        }
-        for (const auto& value : initial.measurements)
-            if (value.quantity == measured_quantity::plate_traction)
-                snapshot.footprints[value.row].traction = value.value;
-    }
+    project_initial_plate(snapshot, initial);
     snapshot.hypoxia.enabled = std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.hypoxia.threshold > 0; });
     if (!initial.metabolism.membrane.empty() && !initial.types.empty())
@@ -75,7 +69,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             }
         }
     }
-    if (snapshot.tracks_plate && !initial.metabolism.membrane.empty())
+    if (snapshot.plate.tracked && !initial.metabolism.membrane.empty())
         snapshot.removal_ledger.values.resize(initial.metabolism.membrane.size() / initial.types.size());
     const auto& chemistry = initial.chemistry;
     if (!chemistry.profiles.empty())

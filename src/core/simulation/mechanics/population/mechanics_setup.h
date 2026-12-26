@@ -13,8 +13,7 @@ namespace BioFVM
 {
 static void prepare_force_strengths(gpu_resident_cells& p, const Population_Setup& initial)
 {
-    p.affinities.upload(initial.affinities);
-    if (p.view.affinity_profiles || p.view.rule_program.changes_pair_strengths ||
+    if (p.view.adhesion.overrides() || p.view.rule_program.changes_pair_strengths ||
         !p.implicit_mechanics_bins)
         return;
     std::vector<type_pair_strength> table(initial.affinities.size());
@@ -32,7 +31,7 @@ static void prepare_force_strengths(gpu_resident_cells& p, const Population_Setu
                 return;
             table[row] = {std::sqrt(repulsion), std::sqrt(adhesion)};
         }
-    p.type_pair_strengths.upload(table);
+    p.adhesion.cache(table);
 }
 
 static void prepare_interaction_reach(gpu_resident_cells& p, const Population_Setup& initial)
@@ -42,7 +41,6 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const Population_Se
     {
         const auto blocks = resident_blocks(capacity);
         p.block_reach.reserve(blocks);
-        p.compact_maximum_extent.reserve(1);
     }
     else
     {
@@ -51,7 +49,6 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const Population_Se
             fill_bytes(p.voxel_reach.data(), 0, p.mechanics_voxels * sizeof(real));
         else
             p.voxel_reach.upload(initial.voxel_reach);
-        p.maximum_extent.reserve(1);
         const auto stencil_size = initial.stencil_size;
         p.centers.reserve(p.mechanics_voxels);
         p.neighbor_offsets.reserve(static_cast<std::size_t>(p.mechanics_voxels) + 1);
@@ -67,14 +64,14 @@ static void try_stage_motion(gpu_resident_cells& p)
 {
     if constexpr (sizeof(real) != 4)
         return;
-    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.enabled())
+    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.law.enabled())
         return;
 
     if (p.view.capacity <= p.columns.free_after_growth() / (2 * sizeof(resident_velocity)))
     {
         try
         {
-            p.velocities.reserve(p.view.capacity);
+            p.kinematics.velocities.reserve(p.view.capacity);
             return;
         }
         catch (const std::bad_alloc&) {}
@@ -91,28 +88,25 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p)
     if (p.implicit_mechanics_bins)
     {
         // Contact capture keeps the previous geometry alive across compaction.
-        if (p.capture_contacts && p.columns.paged())
+        if (p.history.enabled() && p.columns.paged())
             p.sorted_positions = p.columns.allocate<spatial_xyz>(capacity);
         else
         {
-            const auto stride = !p.capture_contacts && !p.field.devices.multiple()
+            const auto stride = !p.history.enabled() && !p.field.devices.multiple()
                                   ? std::max(sizeof(spatial_xyz), 2 * sizeof(cell_slot)) : sizeof(spatial_xyz);
             p.spatial_scratch.reserve(capacity * stride, occupied * stride);
             p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
         }
     }
-    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.enabled())
-        p.velocities.reserve(capacity, occupied);
-    if (p.sheet.enabled())
-        p.sheet_shapes.reserve(capacity, occupied);
-    if (p.sheet.normal_drag_pN_min_per_um > 0)
-        p.sheet_dissipation.reserve(capacity);
+    if (!p.implicit_mechanics_bins || p.field.devices.multiple() || p.sheet.law.enabled())
+        p.kinematics.velocities.reserve(capacity, occupied);
+    p.sheet.reserve(capacity, occupied);
     if (p.implicit_mechanics_bins && p.types_count == 1)
         p.radii = p.columns.allocate<single_type_radius>(capacity);
     else
         p.pairs.reserve(capacity, occupied);
 
-    if (p.implicit_mechanics_bins && !p.capture_contacts && !p.field.devices.multiple())
+    if (p.implicit_mechanics_bins && !p.history.enabled() && !p.field.devices.multiple())
     {
         // On one GPU the sort finishes before positions replace both key arrays.
         p.moved_slots = reinterpret_cast<cell_slot*>(p.spatial_scratch.data());

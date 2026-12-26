@@ -3,6 +3,11 @@
 #include "simulation/population/api.h"
 #include "simulation/population/storage/control.h"
 #include "simulation/mechanics/population/attacks/graph.h"
+#include "simulation/mechanics/population/contacts/interaction_mode.h"
+#include "simulation/mechanics/population/springs/graph.h"
+#include "simulation/mechanics/population/contacts/history.h"
+#include "population_rows.h"
+#include <utility>
 
 #include <array>
 #include <gtest/gtest.h>
@@ -46,15 +51,15 @@ TEST(Population, AttacksFollowRelocatedCells)
     graph.start(3, 5);
     graph.disconnect(1);
     graph.relocate(5, 1);
-    EXPECT_TRUE(graph[3].target == 1 && graph[1].target == 4);
+    EXPECT_TRUE(graph.target(3) == 1 && graph.target(1) == 4);
     graph.seed(5);
     graph.relocate(4, 5);
-    EXPECT_TRUE(graph[0].target == 5 && graph[1].target == 5 && graph[2].target == 5);
+    EXPECT_TRUE(graph.target(0) == 5 && graph.target(1) == 5 && graph.target(2) == 5);
     const auto previous_target = graph.stop(1);
-    EXPECT_TRUE(previous_target == 5 && graph[1].target == gpu_no_contact);
+    EXPECT_TRUE(previous_target == 5 && graph.target(1) == gpu_no_contact);
     graph.disconnect(5);
-    EXPECT_TRUE(graph[0].target == gpu_no_contact && graph[2].target == gpu_no_contact);
-    EXPECT_TRUE(graph[3].target == 1 && graph[5].target == gpu_no_contact);
+    EXPECT_TRUE(graph.target(0) == gpu_no_contact && graph.target(2) == gpu_no_contact);
+    EXPECT_TRUE(graph.target(3) == 1 && graph.target(5) == gpu_no_contact);
 }
 TEST(Population, SlotAndIdLimitsAreIndependent)
 {
@@ -121,4 +126,243 @@ TEST(Population, SlotAndIdLimitsAreIndependent)
     resident_control too_many{.count = 0, .next_id = gpu_no_cell - 1};
     EXPECT_TRUE(!too_many.reserve_daughters(2, 2));
     EXPECT_TRUE(too_many.ids_exhausted && too_many.count == 0 && too_many.next_id == gpu_no_cell - 1);
+}
+
+namespace
+{
+using namespace BioFVM;
+
+// Same archive operations as resident restart, with host-resident columns.
+struct RelationshipArchive
+{
+    std::vector<std::byte> bytes;
+    std::size_t cursor{};
+    bool restore{};
+    bool loading() const { return restore; }
+
+    void transfer(std::span<std::byte> block)
+    {
+        if (!restore) bytes.insert(bytes.end(), block.begin(), block.end());
+        else
+        {
+            ASSERT_LE(cursor + block.size(), bytes.size());
+            std::copy_n(bytes.begin() + cursor, block.size(), block.begin());
+            cursor += block.size();
+        }
+    }
+    template<class T> void value(T& v) { transfer(std::as_writable_bytes(std::span(&v, 1))); }
+    template<class T> void expect(T expected, const char*)
+    {
+        auto actual = expected;
+        value(actual);
+        EXPECT_EQ(actual, expected);
+    }
+    template<class T> void column(T* data, std::size_t count)
+    {
+        if (data) transfer(std::as_writable_bytes(std::span(data, count)));
+    }
+    template<class T> void range(const T* source, T* destination, std::size_t count)
+    {
+        if (restore) column(destination, count);
+        else
+        {
+            const auto block = std::as_bytes(std::span(source, count));
+            bytes.insert(bytes.end(), block.begin(), block.end());
+        }
+    }
+};
+
+TEST(Population, ActiveSpringMasksAndReconstructedIncomingAttacks)
+{
+    std::array<unsigned int, 5> counts{};
+    std::array<cell_slot, 15> targets{};
+    std::array<unsigned char, 15> masks{};
+    std::array<resident_attack_state, 5> records{};
+    std::array<attack_links, 5> links{};
+    const resident_attack_graph attacks{records.data(), links.data()};
+    const resident_spring_graph springs{counts.data(), targets.data(), masks.data(), 3};
+    for (cell_slot i = 0; i < 5; ++i) attacks.seed(i);
+    attacks.start(0, 4);
+    attacks.start(2, 4);
+    attacks.start(4, 3);
+    attacks.deliver(4, 7);
+    attacks.set_time(4, 11);
+    ASSERT_TRUE(springs.attach(0, 4, spring_owner::attack));
+    ASSERT_TRUE(springs.attach(2, 4, spring_owner::attack));
+    ASSERT_TRUE(springs.attach(4, 3, spring_owner::attack));
+    ASSERT_TRUE(springs.attach(4, 0, spring_owner::adhesion));
+    ASSERT_TRUE(springs.attach(1, 2, spring_owner::adhesion));
+    attacks.disconnect(1);
+    springs.disconnect(1);
+    springs.relocate(4, 1);
+    attacks.relocate(4, 1);
+    spring_snapshot snapshot;
+    springs.capture(snapshot, 4, std::memcpy);
+    EXPECT_EQ(snapshot.offsets, (std::vector<unsigned int>{0, 1, 4, 5, 6}));
+    EXPECT_EQ(snapshot.targets, (std::vector<unsigned int>{1, 0, 2, 3, 1, 1}));
+
+    RelationshipArchive file;
+    attacks.checkpoint(file, 4);
+    springs.checkpoint(file, file, 4, std::memcpy, std::memcpy);
+    EXPECT_EQ(file.bytes.size(), 4 * sizeof(resident_attack_state) + 4 * sizeof(unsigned int) +
+                                6 * sizeof(cell_slot) + sizeof(std::uint32_t) + 6);
+    counts.fill(0);
+    masks.fill(0);
+    targets.fill(0);
+    records.fill({});
+    file.restore = true;
+    attacks.checkpoint(file, 4);
+    springs.checkpoint(file, file, 4, std::memcpy, std::memcpy);
+    EXPECT_EQ(file.cursor, file.bytes.size());
+    attacks.clear_index(4, std::memset);
+    for (cell_slot slot = 0; slot < 4; ++slot)
+        ASSERT_TRUE(attacks.reconstruct(slot, 4, [](auto* head, auto source) { return std::exchange(*head, source); }));
+    EXPECT_EQ(attacks.time(1), 11);
+    EXPECT_EQ(attacks.delivered(1), 7);
+    EXPECT_EQ(attacks.target(1), 3u);
+    EXPECT_EQ(targets[1], gpu_no_contact);
+    EXPECT_EQ(masks[1], 0);
+    EXPECT_EQ(masks[0], 3);
+    EXPECT_EQ(masks[3], 3);
+    springs.detach(0, 1, spring_owner::attack);
+    EXPECT_EQ(springs.count(0), 1u);
+    EXPECT_TRUE(springs.owned_by(1, 0, spring_owner::adhesion));
+    EXPECT_FALSE(springs.owned_by(1, 0, spring_owner::attack));
+    attacks.disconnect(1);
+    springs.disconnect(1);
+    EXPECT_EQ(attacks.target(0), gpu_no_contact);
+    EXPECT_EQ(attacks.target(2), gpu_no_contact);
+    EXPECT_EQ(links[3].first_attacker, gpu_no_contact);
+    for (cell_slot i = 0; i < 4; ++i) EXPECT_EQ(springs.count(i), 0u);
+    file.bytes.back() = std::byte{4};
+    file.cursor = 0;
+    attacks.checkpoint(file, 4);
+    EXPECT_THROW(springs.checkpoint(file, file, 4, std::memcpy, std::memcpy), std::runtime_error);
+}
+
+template<class T> struct HistoryBuffer
+{
+    std::unique_ptr<T[]> rows;
+    void reserve(std::size_t n) { rows = std::make_unique<T[]>(n); }
+    T* data() const { return rows.get(); }
+};
+
+struct HistoryIndex
+{
+    enum class Layout { occupied, offsets } layout = Layout::occupied;
+    std::array<cell_slot, 4> sorted{}, ranges_buffer{};
+    std::array<cell_slot*, 2> slots{sorted.data(), ranges_buffer.data()};
+    std::vector<cell_slot> offsets;
+    std::vector<unsigned int> masks{5}, prefixes{0};
+    const cell_slot* sorted_slots = sorted.data();
+    const cell_slot* ranges = ranges_buffer.data();
+};
+
+TEST(Population, PreviousMechanicsPopulationSurvivesCompactionAndRestart)
+{
+    for (bool linked : {true, false})
+    {
+        using Binding = history_binding<HistoryBuffer>;
+        static_assert(HistoryBinding<Binding, PopulationRows, cell_slot>);
+        PopulationRows columns;
+        Binding::storage_type history;
+        Binding::bind({true, false, !linked, linked, true, true, 3}, history, columns, 4);
+        auto saved = history.begin(4);
+        *saved.population = 3;
+        std::array<resident_pair_cell, 3> pairs{};
+        HistoryIndex index;
+        index.sorted = {2, 0, 1};
+        index.ranges_buffer = {0, 1, 3};
+        for (unsigned int i = 0; i < 3; ++i)
+        {
+            history.counts()[i] = 2;
+            saved.ids[i] = 50 + i;
+            saved.axial[i] = {real(12 + i), 4};
+            saved.reach[i] = 7 + i;
+            pairs[i].radius = 5 + i;
+            if (linked)
+            {
+                saved.locations[i].mechanics_voxel = 2 - i;
+                saved.heads[i] = 2 - i;
+                saved.members[i] = {gpu_no_contact, gpu_no_contact, int(2 - i)};
+            }
+        }
+        RelationshipArchive file;
+        const auto checkpoint = [&] {
+            history.checkpoint_rows(file);
+            history.checkpoint(file, file, 1, 4, {pairs.data(), nullptr, nullptr}, index, std::memcpy, std::memcpy);
+        };
+        const auto capture = [&] {
+            contact_snapshot snapshot;
+            std::array<unsigned int, 5> offsets{};
+            std::array<unsigned int, 4> targets{};
+            history.capture(snapshot, 2, 1, 4, offsets.data(), targets.data(), std::memcpy, std::memcpy,
+                [&](auto old, unsigned int count, auto* starts, auto* output, auto first, auto end) {
+                    EXPECT_EQ(count, 3u);
+                    EXPECT_EQ(old.axial[2].center, 14);
+                    EXPECT_EQ(old.reach[2], 9);
+                    EXPECT_EQ(pairs[2].radius, 7);
+                    if (linked)
+                    {
+                        EXPECT_EQ(old.locations[2].mechanics_voxel, 0);
+                        EXPECT_EQ(old.heads[0], 2u);
+                        EXPECT_EQ(old.members[0].voxel, 2);
+                    }
+                    else
+                    {
+                        EXPECT_EQ(index.sorted_slots[0], 2u);
+                        EXPECT_EQ(index.ranges[2], 3u);
+                    }
+                    for (auto row = first; row < end; ++row)
+                        for (unsigned j = 0; j < 2; ++j)
+                            output[starts[row] - starts[first] + j] = (row + j + 1) % count;
+                });
+            EXPECT_EQ(snapshot.ids, (std::vector<gpu_cell_id>{50, 51, 52}));
+            EXPECT_EQ(snapshot.offsets, (std::vector<unsigned int>{0, 2, 4, 6}));
+            EXPECT_EQ(snapshot.targets, (std::vector<unsigned int>{1, 2, 2, 0, 0, 1}));
+        };
+        capture();
+        checkpoint();
+        history.begin(2);
+        *saved.population = 2;
+        saved.ids[2] = 0;
+        saved.axial[2] = {};
+        saved.reach[2] = 0;
+        pairs[2] = {};
+        if (linked)
+        {
+            saved.locations[2].mechanics_voxel = 1;
+            saved.heads[0] = 1;
+            saved.members[0] = {};
+        }
+        index.sorted.fill(0);
+        index.ranges_buffer.fill(0);
+        file.restore = true;
+        checkpoint();
+        EXPECT_EQ(history.rows(), 4u);
+        EXPECT_EQ(file.cursor, file.bytes.size());
+        capture();
+        file.cursor = 0;
+        history.checkpoint_rows(file);
+        EXPECT_THROW(history.checkpoint(file, file, 1, 2, {}, index, std::memcpy, std::memcpy), std::runtime_error);
+    }
+}
+}
+
+TEST(Population, ArbitrationRequiresDisjointActorsAndTargets)
+{
+    using namespace BioFVM;
+    std::array<resident_type, 2> types{};
+    std::array<gpu_interaction_rates, 4> rates{};
+    interaction_requirements plan{types, rates, 0, false, false};
+    rates[1].fusion = 1;
+    EXPECT_EQ(classify_interactions(plan), interaction_mode::independent);
+    rates[2].phagocytosis = 1;
+    EXPECT_EQ(classify_interactions(plan), interaction_mode::ordered);
+    rates = {};
+    plan.attacks_enabled = true;
+    plan.spring_degree = 4;
+    EXPECT_EQ(classify_interactions(plan), interaction_mode::batched_attacks);
+    plan.changes_consumption = true;
+    EXPECT_EQ(classify_interactions(plan), interaction_mode::ordered);
 }

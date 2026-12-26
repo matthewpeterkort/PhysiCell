@@ -61,3 +61,36 @@ def test_pair_area_contact_length_and_motion(tmp_path):
     np.testing.assert_allclose(pos.sum(axis=0), 0, atol=1e-4)
     assert np.max(by_id(final, "sheet_area_um2")) < area
     np.testing.assert_allclose(by_id(final, "total_volume"), by_id(initial, "total_volume"))
+
+
+@pytest.mark.gpu
+def test_generated_plate_uses_final_position_for_equilibrium_traction(tmp_path):
+    data = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    data["domain"].update(use_2D=True, z_min=-5, z_max=5, dz=10)
+    data["overall"].update(max_time=0.125)
+    data.pop("initial_conditions")
+    data["user_parameters"]["number_of_cells"]["value"] = "64"
+    data["plate_surface"] = dict(stiffness_kPa=5, ligand_sites_per_um2=100,
+                                 coating_disk=dict(center_x_um=0, center_y_um=0, radius_um=80, exterior_fraction=0.25))
+    cell = data["cell_definitions"][0]["phenotype"]
+    cell["volume"].update(total=1000, nuclear=200)
+    cell["plate_attachment"] = dict(initial_gap_um=0, initially_attached=True, settling_um_per_min=0,
+                                    attachment_per_min=0, detachment_per_min=0, division="inherit", death="release")
+    cell["spreading"] = dict(initial_area_um2=200, target_area_um2=200, relaxation_min=1,
+                             minimum_height_um=5, maximum_height_um=5, division="split", detachment="round",
+                             traction=dict(initial_pN="equilibrium", cell_modulus_kPa=5, contractile_strain=0.04,
+                                           ligand_half_per_um2=100, relaxation_min=2))
+    path, output = tmp_path / "generated.yaml", tmp_path / "generated"
+    write_model(data, path)
+    result = launch(ROOT / "project_gpu", path, "--run-dir", output, "--snapshots", "on")
+    assert result.returncode == 0, result.stderr + result.stdout
+    initial = Snapshot(output / "initial.json")
+    distance = np.linalg.norm(by_id(initial, "position")[:, :2], axis=1)
+    radius = math.sqrt(200 / math.pi)
+    fraction = by_id(initial, "plate_coated_fraction")
+    inside, outside = distance < 80 - radius, distance > 80 + radius
+    assert inside.any() and outside.any()
+    np.testing.assert_array_equal(fraction[inside], 1)
+    np.testing.assert_array_equal(fraction[outside], 0.25)
+    # Two equal 5 kPa moduli in series, 4% strain and half ligand occupancy.
+    np.testing.assert_allclose(by_id(initial, "plate_traction_pN"), 50 * 200 * fraction, rtol=1e-5)
