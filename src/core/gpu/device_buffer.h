@@ -104,6 +104,11 @@ public:
         allocated = count;
     }
 
+    void zero_bytes() const
+    {
+        if (capacity()) fill_bytes(data(), 0, capacity() * sizeof(T));
+    }
+
     const T* upload(std::span<const T> values)
     {
         reserve(values.size());

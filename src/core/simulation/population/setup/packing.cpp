@@ -171,10 +171,10 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		    death.find_death_model_index(standard_models().necrosis.code) < 0)
 			throw std::invalid_argument("Unsupported resident CUDA cell definition " + definition->name);
 		std::vector<unsigned char> conserved;
-		pack_custom_cell_data(definition->custom_data, initial.custom_defaults, conserved);
+		pack_custom_cell_data(definition->custom_data, initial.custom_data.defaults, conserved);
 		if (initial.types.empty())
-			initial.conserved_custom = conserved;
-		else if (conserved != initial.conserved_custom)
+			initial.custom_data.conserved = conserved;
+		else if (conserved != initial.custom_data.conserved)
 			throw std::invalid_argument("Resident CUDA custom cells require a common data layout");
 		if (mechanics.cell_adhesion_affinities.size() != types ||
 		    secretion.secretion_rates.size() != substrates || secretion.uptake_rates.size() != substrates ||
@@ -302,7 +302,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 	program.rates.offsets.push_back(program.rates.bindings.size());
 	if (program.contacts.width && program.contacts.by_type.empty())
 		program.contacts.by_type.resize(types, no_rule_column);
-	packed.store_custom = std::any_of(initial.conserved_custom.begin(), initial.conserved_custom.end(),
+	packed.store_custom = std::any_of(initial.custom_data.conserved.begin(), initial.custom_data.conserved.end(),
 	    [](unsigned char conserved) { return conserved != 0; }) ||
 	    std::any_of(program.signals.begin(), program.signals.end(),
 	        [](const auto& signal) { return signal.source == gpu_rule_input::custom_scalar; }) ||

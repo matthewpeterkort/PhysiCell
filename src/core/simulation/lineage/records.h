@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace BioFVM
 {
@@ -16,5 +17,10 @@ struct lineage_event
 struct lineage_entry
 {
     std::uint64_t founder, parent, generation;
+};
+struct resident_lineage_snapshot
+{
+    bool enabled{};
+    std::vector<lineage_entry> ancestry;
 };
 }
