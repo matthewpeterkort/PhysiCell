@@ -22,9 +22,9 @@ KOKKOS_INLINE_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.atp_rates.relocate(tail, slot);
     view.buffer.relocate(tail, slot);
     view.biosynthesis.relocate(tail, slot);
-    if (view.plate) view.plate[slot] = view.plate[tail];
-    if (view.extrusion) view.extrusion[slot] = view.extrusion[tail];
-    if (view.footprints) view.footprints[slot] = view.footprints[tail];
+    view.plate.relocate(tail, slot);
+    view.extrusion.relocate(tail, slot);
+    view.footprints.relocate(tail, slot);
     view.intracellular.relocate(tail, slot);
     view.chemistry.relocate(tail, slot);
     view.lineage.relocate(tail, slot);

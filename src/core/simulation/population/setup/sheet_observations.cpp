@@ -32,7 +32,7 @@ struct captured_sheet
 
     bool included(std::size_t i) const
     {
-        return cells.locations[i].diffusion_voxel >= 0 && (!cells.tracks_plate || cells.plate[i].attached);
+        return cells.locations[i].diffusion_voxel >= 0 && (!cells.plate.tracked || cells.plate.rows[i].attached);
     }
 
     captured_sheet(const resident_snapshot& snapshot, real reach) : cells(snapshot), adjacent(snapshot.size())
@@ -102,7 +102,7 @@ struct captured_pair_system
         for (std::size_t i = 0; i < frame.size(); ++i)
         {
             const auto& cell = frame.cell(i);
-            const auto radius = frame.tracks_spreading ? frame.footprints[i].radius() : cell.radius;
+            const auto radius = frame.footprints.tracked ? frame.footprints.rows[i].radius() : cell.radius;
             cells[i] = {radius, cell.type, cell.movable && !cell.outside, types[cell.type].wall};
             affinity_overrides[i] = cell.affinity_profile;
             if (cell.outside) continue;
@@ -202,13 +202,13 @@ struct host_rows
 void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_motion_grid& grid,
                                       std::span<const resident_type> types, std::span<const real> affinities)
 {
-    tracks_sheet = law.enabled();
-    tracks_basal_fibers = law.basal_fibers.half_area_um2 > 0;
-    tracks_anchorage = law.anchorage.half_area_um2 > 0;
-    sheet.clear();
-    if (!tracks_sheet) return;
+    sheet.tracked = law.enabled();
+    sheet.basal_fibers = law.basal_fibers.half_area_um2 > 0;
+    sheet.anchorage = law.anchorage.half_area_um2 > 0;
+    sheet.rows.clear();
+    if (!sheet.tracked) return;
     const captured_sheet captured(*this, 2 * law.radius_um);
-    sheet.resize(size());
+    sheet.rows.resize(size());
     std::vector<voronoi::shape> shapes(size());
     for (std::size_t i = 0; i < size(); ++i)
     {
@@ -220,24 +220,24 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_
     for (std::size_t i = 0; i < size(); ++i)
         if (captured.included(i))
         {
-            const auto load = tracks_spreading && cell(i).death < 0 ? footprints[i].traction : real(0);
+            const auto load = footprints.tracked && cell(i).death < 0 ? footprints.rows[i].traction : real(0);
             const auto budget = voronoi::basal_force_budget::recruit(shapes[i], load, law);
-            sheet[i] = {shapes[i], voronoi::elastic_force(captured, i, shapes, law),
-                        voronoi::edge_propulsion(shapes[i], budget.recruited_pN, law)};
-            if (tracks_basal_fibers)
+            sheet.rows[i] = {shapes[i], voronoi::elastic_force(captured, i, shapes, law),
+                             voronoi::edge_propulsion(shapes[i], budget.recruited_pN, law)};
+            if (sheet.basal_fibers)
             {
                 const auto* direction = cell(i).motility;
-                sheet[i].fibers = budget.allocate({direction[0], direction[1]}, law);
+                sheet.rows[i].fibers = budget.allocate({direction[0], direction[1]}, law);
             }
-            if (tracks_anchorage)
+            if (sheet.anchorage)
             {
                 const auto contact = voronoi::basal_anchorage::measure(captured, i, shapes, law);
-                sheet[i].local_area_um2 = contact.mean_area_um2;
-                sheet[i].drag_pN_min_per_um = real(law.drag_pN_min_per_um * contact.drag_ratio);
+                sheet.rows[i].local_area_um2 = contact.mean_area_um2;
+                sheet.rows[i].drag_pN_min_per_um = real(law.drag_pN_min_per_um * contact.drag_ratio);
             }
         }
 
-    if (!tracks_basal_fibers) return;
+    if (!sheet.basal_fibers) return;
     const captured_pair_system pairs(*this, grid, types, affinities);
     const auto pair_geometry = pairs.geometry();
     std::vector<voronoi::dissipation_row> rows(law.normal_drag_pN_min_per_um > 0 ? size() : 0);
@@ -252,19 +252,19 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_
 
         gpu_pair_result pair{};
         visit_pairs<false, true, true>(pair_geometry, static_cast<cell_slot>(i), pair, nullptr);
-        const auto& observation = sheet[i];
+        const auto& observation = sheet.rows[i];
         const voronoi::vector passive{
             observation.elastic_pN.x + law.drag_pN_min_per_um * pair.velocity[0],
             observation.elastic_pN.y + law.drag_pN_min_per_um * pair.velocity[1]};
         const auto active = observation.propulsion_pN + observation.fibers.crawl_pN;
         if (law.normal_drag_pN_min_per_um == 0)
         {
-            sheet[i].substrate_reaction_pN = passive;
+            sheet.rows[i].substrate_reaction_pN = passive;
             continue;
         }
 
         auto& row = rows[i];
-        row.relative_drag = tracks_anchorage ? observation.drag_pN_min_per_um / law.drag_pN_min_per_um : 1;
+        row.relative_drag = sheet.anchorage ? observation.drag_pN_min_per_um / law.drag_pN_min_per_um : 1;
         row.drive = {(passive.x + active.x) / law.drag_pN_min_per_um,
                      (passive.y + active.y) / law.drag_pN_min_per_um};
         row.begin = links.size();
@@ -281,8 +281,8 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_
     {
         if (!captured.included(i) || !cell(i).movable || cell(i).outside) continue;
         const auto& row = rows[i];
-        const auto& active = sheet[i].propulsion_pN + sheet[i].fibers.crawl_pN;
-        sheet[i].substrate_reaction_pN = {
+        const auto& active = sheet.rows[i].propulsion_pN + sheet.rows[i].fibers.crawl_pN;
+        sheet.rows[i].substrate_reaction_pN = {
             real(law.drag_pN_min_per_um * row.relative_drag * row.velocity.x - active.x),
             real(law.drag_pN_min_per_um * row.relative_drag * row.velocity.y - active.y)};
     }

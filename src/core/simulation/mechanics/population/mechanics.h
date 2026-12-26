@@ -177,19 +177,19 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
     }
     if (is_planar(dimension))
         cell.previous_velocity[2] = 0;
-    if (view.well.grid && !view.well.permits_move(view.frame, original.position, location.position))
+    if (view.environment.well.grid && !view.environment.well.permits_move(view.frame, original.position, location.position))
     {
         location = original;
         for (auto& rate : cell.previous_velocity) rate = 0;
         return;
     }
     resident_rebin(view, location, cell, motion);
-    if (view.axial_depth)
+    if (view.environment.axial_depth)
     {
         const auto voxel = location.diffusion_voxel;
-        const auto scale = voxel < 0 ? real(1) : view.well.section.height_scale(voxel);
-        view.plate[row].move(view.plate_types[cell.type], force[2], motion.current_scale + motion.previous_scale,
-                             view.axial_depth * scale, view.axial(row).half_height);
+        const auto scale = voxel < 0 ? real(1) : view.environment.well.section.height_scale(voxel);
+        view.plate.move(row, view.environment.types[cell.type], force[2], motion.current_scale + motion.previous_scale,
+                        view.environment.axial_depth * scale, view.axial(row).half_height);
     }
 }
 
@@ -235,7 +235,7 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         if (motility.redrawn)
         {
             if (type.matrix_guidance > 0)
-                guide_along_fibers(motility.velocity, view.fibers[voxel], type.matrix_guidance, input.draw.restrict_to_2D);
+                guide_along_fibers(motility.velocity, view.environment.fibers[voxel], type.matrix_guidance, input.draw.restrict_to_2D);
             auto& direction = *view.motility_at(row);
             for (int axis = 0; axis < 3; ++axis)
             {

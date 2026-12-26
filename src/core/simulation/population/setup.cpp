@@ -52,8 +52,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     if (count > capacity || capacity == 0)
         throw std::invalid_argument("Invalid resident population capacity");
     p.motion = initial.motion;
-    p.sheet = initial.sheet;
-    p.coating = initial.coating;
+    p.sheet.law = initial.sheet;
     p.spacing = initial.spacing;
     p.spacing.section = p.field.mesh.section();
     p.voxel_volume = initial.voxel_volume;
@@ -193,7 +192,6 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .volumes = volumes,
         .locations = locations,
         .frame = initial.motion.diffusion_grid.frame,
-        .coating = initial.coating,
         .heads = p.heads.data(),
         .tails = p.tails.data(),
         .members = p.members.data(),
@@ -347,8 +345,6 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
     p.view = initialize_columns(p, initial, plan, types, needs);
-    p.view.well = p.field.mesh.boundary();
-    p.view.fibers = p.field.fibers.data();
     p.rule_driven_attacks = initial.rule_program.changes_attack_rates;
     if (initial.rule_program.rate_width && initial.observation.snapshots)
         p.snapshot_rule_layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);

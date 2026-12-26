@@ -84,7 +84,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
             merge_coordinate(point[axis], other_point[axis], absorber.total_volume,
                              absorbed.total_volume, inverse);
         }
-        if (view.well.grid && !view.well.permits_move(view.frame, original.position, point))
+        if (view.environment.well.grid && !view.environment.well.permits_move(view.frame, original.position, point))
             view.locations[source] = original;
         if (view.nuclei)
             view.nuclei[source] += view.nuclei[target];
