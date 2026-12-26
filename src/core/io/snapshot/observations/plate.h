@@ -1,6 +1,6 @@
 #pragma once
 
-#include "io/snapshot/observations/context.h"
+#include "io/snapshot/observations/scalars.h"
 #include "simulation/mechanics/plate/coating.h"
 
 namespace PhysiCell
@@ -30,25 +30,26 @@ struct plate_observations
         };
         if (frame.plate.tracked)
         {
-            const auto& poses = frame.plate.rows;
-            scalar("plate_gap_um", "micron", [&](const auto& r) { return poses[r.record].gap_um; });
-            scalar("plate_attached", "none", [&](const auto& r) { return poses[r.record].attached; });
-            scalar("plate_floor_contact", "none", [&](const auto& r) { return poses[r.record].gap_um == 0; });
+            const auto pose = member_scalars(visit, frame.plate.rows);
+            pose("plate_gap_um", "micron", &BioFVM::plate_attachment::gap_um);
+            pose("plate_attached", "none", &BioFVM::plate_attachment::attached);
+            scalar("plate_floor_contact", "none", [&](const auto& r) { return frame.plate.rows[r.record].gap_um == 0; });
             if (frame.plate.vertical)
                 scalar("plate_half_height_um", "micron", [](const auto& r) { return r.axial.half_height; });
             if (frame.extrusion.tracked)
-                scalar("extrusion_remaining_um", "micron",
-                       [&](const auto& r) { return frame.extrusion.rows[r.record].remaining_um; });
+                member_scalars(visit, frame.extrusion.rows)("extrusion_remaining_um", "micron",
+                                                             &BioFVM::live_extrusion::remaining_um);
         }
         if (!frame.footprints.tracked) return;
         const auto& disks = frame.footprints.rows;
-        scalar("plate_area_um2", "micron^2", [&](const auto& r) { return disks[r.record].area; });
+        const auto disk = member_scalars(visit, disks);
+        disk("plate_area_um2", "micron^2", &BioFVM::cell_footprint::area);
         scalar("plate_height_um", "micron", [&](const auto& r) {
             const auto area = disks[r.record].area;
             return area > 0 ? double(frame.cell(r.record).phenotype.total) / area : 0;
         });
         scalar("mechanical_radius_um", "micron", [&](const auto& r) { return disks[r.record].radius(); });
-        scalar("plate_traction_pN", "pN", [&](const auto& r) { return disks[r.record].traction; });
+        disk("plate_traction_pN", "pN", &BioFVM::cell_footprint::traction);
         if (frame.footprints.coating.radius_um > 0)
             scalar("plate_coated_fraction", "none", [&](const auto& r) {
                 return BioFVM::coated_fraction(frame.footprints.coating, frame.records.frame,
@@ -63,10 +64,7 @@ struct sheet_observations
     {
         const auto& sheet = schema.snapshot.sheet;
         if (!sheet.tracked) return;
-        const auto scalar = [&](const char* name, const char* units, auto read) {
-            visit([name](auto) { return name; }, units, 1, Sharing::projected,
-                  [&, read](const Snapshot_Row& row, std::size_t) { return read(sheet.rows[row.record]); });
-        };
+        const auto scalar = member_scalars(visit, sheet.rows);
         const auto force = [&](const char* name, auto read) {
             visit([name](auto) { return name; }, "pN", 2, Sharing::projected,
                   [&, read](const Snapshot_Row& row, std::size_t axis) {

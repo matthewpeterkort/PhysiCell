@@ -1,4 +1,4 @@
-#include "simulation/cell/metabolism/setup/producers.h"
+#include "simulation/cell/metabolism/model/producers.h"
 #include "simulation/cell/metabolism/setup/pack.h"
 #include "simulation/population/setup_data.h"
 #include "simulation/contracts/binding.h"

@@ -81,16 +81,13 @@ struct genome_observations
         const auto& snapshot = schema.snapshot;
         if (snapshot.replication.enabled)
         {
-            const auto observe = [&](const char* name, const char* units, auto member) {
-                scalar(visit, [=](const auto&) { return name; }, units,
-                       [&](std::size_t slot) { return snapshot.replication[slot].*member; });
-            };
             using State = BioFVM::replication_state;
-            observe("replication_progress", "fmol", &State::progress);
-            observe("dna_nucleotide", "fmol", &State::incorporated);
-            observe("dna_analog", "fmol", &State::analog_incorporated);
-            observe("replication_stress", "none", &State::stress);
-            observe("replication_arrested", "none", &State::arrested);
+            const auto field = member_scalars(visit, snapshot.replication);
+            field("replication_progress", "fmol", &State::progress);
+            field("dna_nucleotide", "fmol", &State::incorporated);
+            field("dna_analog", "fmol", &State::analog_incorporated);
+            field("replication_stress", "none", &State::stress);
+            field("replication_arrested", "none", &State::arrested);
         }
         if (snapshot.mitosis.enabled)
         {

@@ -1,4 +1,4 @@
-#include "simulation/cell/metabolism/setup/producers.h"
+#include "simulation/cell/metabolism/model/producers.h"
 /*
 ###############################################################################
 # If you use PhysiCell in your project, please cite PhysiCell and the version #

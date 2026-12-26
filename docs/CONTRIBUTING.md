@@ -13,8 +13,10 @@ make check-analysis
 python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
 make tidy-unused
 ruff check src/python scripts tests examples
-python scripts/check_links.py
+make check-boundaries lint
 ```
+
+Make builds the [architecture checker](../tools/architecture) with the host C++20 compiler. Run `make check-state` for resident ownership, phase order, snapshot writers and device portability. Use `make check-includes BACKEND=sycl` or `BACKEND=cuda` for include paths, schema reachability and source registration. Run `make check-links` for tracked Markdown links and benchmark citations. The checker needs no Clang development libraries. The combined targets also run Python API checks, schema round trips and pytest collection.
 
 After editing the [configuration schemas](../src/schema/README.md), run `make flatbuffers`. [The installer](../scripts/install_flatc.sh) finds or installs the [pinned `flatc`](../third_party/flatbuffers/VERSION) for [the generator](../scripts/generate_flatbuffers.py). When `flatc` is available, `make lint` checks for stale generated files.
 
@@ -28,7 +30,7 @@ The native tests use [GoogleTest 1.17.0](https://github.com/google/googletest/re
 build/fp32/test_metabolism --gtest_filter='Metabolism.Biosynthesis*'
 ```
 
-- [`tests/cpp/`](../tests/cpp) contains GoogleTest cases for native engine code, plus the native test utilities. Run the host suite with `make check`.
+- [`tests/cpp/`](../tests/cpp) contains [architecture regressions](../tests/cpp/test_architecture.cpp), [compile-time checks](../tests/cpp/test_contracts.cpp), GoogleTest cases for native engine code, plus the native test utilities. Run the host suite with `make check`.
 - [`tests/python/api/`](../tests/python/api) covers the Python package, including bindings, model and YAML round-trips, and snapshot readers. Run it with `python -m pytest tests/python/api`.
 - [`tests/python/integration/`](../tests/python/integration) drives the compiled simulator through its public entry points.
 - [`tests/python/tools/`](../tests/python/tools) covers repository scripts, examples and source checks.

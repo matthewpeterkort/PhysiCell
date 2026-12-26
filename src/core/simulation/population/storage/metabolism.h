@@ -49,7 +49,7 @@ class metabolism_storage
     std::vector<metabolic_column> columns;
 
   public:
-    const auto& layout() const { return columns; }
+    constexpr const auto& layout() const noexcept { return columns; }
     const auto* demands() const { return kinetics.data(); }
     const auto* products() const { return yields.data(); }
 };
@@ -62,7 +62,7 @@ struct metabolism_binding
     using view_type = resident_metabolic_fluxes;
 
     template<class Columns>
-    static view_type bind(const program_type& input, storage_type& storage, Columns& columns, cell_slot slots)
+    [[nodiscard]] static view_type bind(const program_type& input, storage_type& storage, Columns& columns, cell_slot slots)
     {
         if (!input.enabled()) return {};
         const auto width = checked_range(0, input.columns.size()).count;
@@ -73,16 +73,14 @@ struct metabolism_binding
     }
 };
 
-struct hypoxia_binding
+using hypoxia_binding = column_binding<resident_hypoxia_memory>;
+
+// A disabled type table must not allocate a dependent per-cell column.
+template<class Program, class Storage>
+[[nodiscard]] auto bind_metabolic_parameters(const Program& input, Storage& storage)
 {
-    using requirements_type = bool;
-    using view_type = resident_hypoxia_memory;
-    template<class Columns>
-    static view_type bind(const bool& enabled, Columns& columns, cell_slot slots)
-    {
-        return {enabled ? columns.template allocate<real>(slots) : nullptr};
-    }
-};
+    return input.enabled() ? upload_table(storage.parameters, input.parameters) : nullptr;
+}
 
 struct atp_program
 {
@@ -112,10 +110,10 @@ struct atp_rates_binding
     using storage_type = atp_rates_storage<Buffer>;
     using view_type = resident_atp_fluxes;
     template<class Columns>
-    static view_type bind(const program_type& input, storage_type& storage, Columns& columns, cell_slot slots)
+    [[nodiscard]] static view_type bind(const program_type& input, storage_type& storage, Columns& columns, cell_slot slots)
     {
-        if (!input.enabled()) return {};
-        return {upload_table(storage.parameters, input.parameters), columns.template allocate<std::uint8_t>(slots)};
+        const auto* parameters = bind_metabolic_parameters(input, storage);
+        return {parameters, parameters ? columns.template allocate<std::uint8_t>(slots) : nullptr};
     }
 };
 
@@ -151,7 +149,7 @@ struct biosynthesis_binding
     using storage_type = biosynthesis_storage<Buffer>;
     using view_type = resident_biosynthesis_view;
     template<class Columns>
-    static view_type bind(const program_type& input, storage_type& storage, Columns& columns, cell_slot slots)
+    [[nodiscard]] static view_type bind(const program_type& input, storage_type& storage, Columns& columns, cell_slot slots)
     {
         if (!input.enabled()) return {};
         return {upload_table(storage.types, input.types), upload_table(storage.terms, input.terms),
@@ -188,10 +186,9 @@ struct oxidation_binding
     using program_type = oxidation_program;
     using storage_type = oxidation_storage<Buffer>;
     using view_type = resident_oxidation_view;
-    static view_type bind(const program_type& input, storage_type& storage)
+    [[nodiscard]] static view_type bind(const program_type& input, storage_type& storage)
     {
-        if (!input.enabled()) return {};
-        return {upload_table(storage.parameters, input.parameters)};
+        return {bind_metabolic_parameters(input, storage)};
     }
 };
 
@@ -221,7 +218,7 @@ struct buffer_binding
     using storage_type = buffer_storage<Buffer>;
     using view_type = resident_buffer_readout;
     template<class Columns>
-    static view_type bind(const program_type& program, storage_type& storage, Columns& columns, cell_slot slots)
+    [[nodiscard]] static view_type bind(const program_type& program, storage_type& storage, Columns& columns, cell_slot slots)
     {
         if (!program.enabled()) return {};
         return {program.input, upload_table(storage.components, program.input.components),

@@ -7,7 +7,7 @@
 
 namespace BioFVM
 {
-KOKKOS_INLINE_FUNCTION bool advance_repair(const resident_chemistry& chemistry, const chemical_profile& profile,
+KOKKOS_INLINE_FUNCTION bool advance_repair(resident_chemistry& chemistry, const chemical_profile& profile,
                                             cell_slot slot, const reaction_inputs& inputs, replication_increment dna, real dt)
 {
     const auto& tables = chemistry.persistent.reaction_tables;

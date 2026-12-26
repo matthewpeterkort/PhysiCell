@@ -27,8 +27,20 @@ class lineage_event_storage
 
   public:
     using host_lifetime = population_queue;
+    lineage_event_storage() = default;
+    lineage_event_storage(const lineage_event_storage&) = delete;
+    lineage_event_storage& operator=(const lineage_event_storage&) = delete;
+    lineage_event_storage(lineage_event_storage&&) = default;
+    lineage_event_storage& operator=(lineage_event_storage&&) = default;
 
-    lineage_writer reserve(cell_slot slots, bool extrusion)
+    // Only the binder may replace buffers while constructing a new borrowed writer.
+    class reservation
+    {
+        template<template<class> class> friend struct lineage_binding;
+        reservation() {}
+    };
+
+    lineage_writer reserve(reservation, cell_slot slots, bool extrusion)
     {
         // Live phase changes and death onset can share a step with division and losses.
         const auto per_slot = 5u + unsigned(extrusion);
@@ -75,7 +87,7 @@ struct lineage_binding
     {
         view_type view;
         if (!program.enabled()) return view;
-        view.writer = queue.reserve(slots, program.extrusion);
+        view.writer = queue.reserve({}, slots, program.extrusion);
         view.ancestry = columns.template allocate<lineage_entry>(slots);
         return view;
     }

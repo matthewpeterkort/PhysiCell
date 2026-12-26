@@ -8,7 +8,7 @@
 namespace BioFVM
 {
 static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
-    const resident_chemistry& chemistry, cell_slot slot, unsigned int type, unsigned int phase, real volume, real nuclear)
+    resident_chemistry chemistry, cell_slot slot, unsigned int type, unsigned int phase, real volume, real nuclear)
 {
     live_cycle_control control;
     if (chemistry.persistent.checkpoints.enabled())
@@ -71,7 +71,7 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
 }
 
 static KOKKOS_FUNCTION bool resolve_mitotic_exit(
-    const resident_chemistry& chemistry, const resident_lineage& lineage, const resident_volume& volume,
+    resident_chemistry chemistry, const resident_lineage& lineage, const resident_volume& volume,
     cell_slot slot, unsigned int type, gpu_cell_id id, unsigned int seed, std::uint64_t epoch,
     gpu_lifecycle_result& decision)
 {

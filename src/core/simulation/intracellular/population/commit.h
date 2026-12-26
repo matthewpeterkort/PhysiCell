@@ -11,7 +11,7 @@ struct reaction_environment
     real volume, atp_rate;
 };
 
-KOKKOS_INLINE_FUNCTION bool react(const resident_chemistry& chemistry, const chemical_profile& profile,
+KOKKOS_INLINE_FUNCTION bool react(resident_chemistry& chemistry, const chemical_profile& profile,
                            cell_slot slot, const intracellular_pool_row& membrane, const reaction_inputs& inputs,
                            real dt, real inverse_step, chemical_workspace w, reaction_environment environment,
                            unsigned int seed, std::uint64_t event, gpu_cell_id cell)

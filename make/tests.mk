@@ -9,7 +9,7 @@ PEERS ?= 2
 
 HOST := $(BUILD)/tests/cpp/components/components_host.o
 REGULATION_TEST := primitives/regulation/test_regulation
-CHECKS := test_flatbuffers test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
+CHECKS := test_architecture test_flatbuffers test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 GTEST_SRC ?= build/googletest-src
 GTEST_SOURCE := $(GTEST_SRC)/googletest
@@ -79,6 +79,22 @@ $(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST) $(HOST_LINK_STAMP)
 $(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/$(CORE)/simulation/field/host/liquid_delivery.o $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
 
+AUDIT := $(BUILD)/architecture
+AUDIT_HEADERS := $(wildcard tools/architecture/*.h)
+$(AUDIT): tools/architecture/check.cpp $(AUDIT_HEADERS) $(HOST_STAMP) $(TEST_RULES)
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(HOST_WARNINGS) $< $(LDFLAGS) -o $@
+
+$(BUILD)/test_architecture: $(BUILD)/tests/cpp/test_architecture.o $(BUILD)/tests/cpp/test_contracts.o $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
+
+$(BUILD)/tests/cpp/test_architecture.o: CPPFLAGS += -I.
+$(BUILD)/tests/cpp/test_contracts.o: tests/cpp/test_contracts.cpp $(HOST_STAMP) $(TEST_RULES)
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
+
+-include $(BUILD)/tests/cpp/test_contracts.d
+
 check: $(BUILD)/schema_reader $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test" --gtest_fail_if_no_test_linked; done
 
@@ -87,36 +103,41 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 
 .PHONY: lint check-includes check-boundaries check-architecture check-native-contracts check-native-with-bindings
 .PHONY: check-schema
-check-schema:
-	$(PYTHON) -m scripts.check_schema
+check-schema: $(AUDIT)
+	$(AUDIT) schema
 	$(MAKE) $(BUILD)/schema_reader
 	PHYSICELL_SCHEMA_READER="$(abspath $(BUILD)/schema_reader)" $(PYTEST) tests/python/api/test_schema_contract.py tests/python/api/test_composition.py
 	@if [ -n "$(FLATC)" ] || [ -x "$(LOCAL_FLATC)" ] || command -v flatc >/dev/null; then \
 	    $(PYTHON) scripts/generate_flatbuffers.py --check; \
 	else echo "Skipping FlatBuffers check (flatc unavailable)"; fi
 
-lint: check-architecture
-	$(PYTHON) scripts/check_links.py
+.PHONY: check-links check-state
+check-links: $(AUDIT)
+	git ls-files -z | $(AUDIT) links
+
+check-state: $(AUDIT)
+	$(AUDIT) state
+
+lint: check-architecture check-links
 	$(PYTHON) -m ruff check src/python scripts tests examples
 
-check-includes:
-	@$(PYTHON) scripts/check_boundaries.py --backend $(BACKEND) \
+check-includes: $(AUDIT)
+	@$(AUDIT) includes $(BACKEND) \
 		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) $(CORE)/python_module.cpp \
 		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
 
-check-architecture: check-includes check-schema
-	$(PYTHON) -m scripts.check_simulation
-	$(PYTHON) -m scripts.check_state
+check-architecture: check-includes check-state check-schema
 	$(PYTHON) -m scripts.check_python_api
 	$(PYTEST) -q --collect-only --native-contracts -m 'native and not gpu' $(CONTRACT_SUITES)
 
 CONTRACT_SUITES := tests/python
 
-check-boundaries: check-architecture
+check-boundaries: check-architecture $(BUILD)/test_architecture
+	$(BUILD)/test_architecture --gtest_fail_if_no_test_linked
 	@set -e; for header in $$(find $(CORE)/simulation/primitives $(CORE)/simulation/contracts -name '*.h'); do \
 		for fp32 in 0 1; do printf '#include "%s"\n' "$$header" | \
 			$(CXX) $(CPPFLAGS) -std=c++20 -I$(CORE) -DPHYSICELL_FP32=$$fp32 -x c++ -fsyntax-only -; done; done
-	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test*boundaries.py tests/python/tools/test_simulation_lint.py
+	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test*boundaries.py
 
 check-analysis:
 	$(PYTEST) tests/python/api/test_snapshot.py tests/python/tools/test_lattice.py tests/python/tools/test_converter.py
@@ -170,7 +191,7 @@ check-precision check-precision-gpu:
 	$(MAKE) PRECISION=fp32 $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 	$(PYTHON) tests/python/tools/compare_precision.py $(BUILD_ROOT)/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
-TIDY_SOURCES := $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) $(CORE)/python_module.cpp
+TIDY_SOURCES := $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) $(CORE)/python_module.cpp tools/architecture/check.cpp tests/cpp/test_contracts.cpp
 TIDY_TARGETS := $(addprefix tidy/,$(TIDY_SOURCES))
 
 .PHONY: $(TIDY_TARGETS)
@@ -181,7 +202,7 @@ $(NATIVE_TEST_TIDY): | $(GTEST_HEADER)
 $(NATIVE_TEST_TIDY): TIDY_TEST_FLAGS = $(GTEST_FLAGS)
 $(TIDY_TARGETS): tidy/%: %
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-*,clang-analyzer-deadcode.DeadStores,bugprone-use-after-move,misc-unused-alias-decls,misc-unused-using-decls' \
-	    --warnings-as-errors='*' --header-filter='(^|/)$(CORE)/' $< \
+	    --warnings-as-errors='*' --header-filter='(^|/)($(CORE)|tools/architecture)/' $< \
 	    -- -std=c++20 -Wunused-function -Wunused-but-set-variable -Wunused-private-field \
 	    -I$(CORE) -I. -I$(BUILD) $(FLATBUFFERS_FLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS) $(TIDY_TEST_FLAGS)
 

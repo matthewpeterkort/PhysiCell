@@ -2,7 +2,7 @@
 
 #include "simulation/primitives/reactions/kinetics.h"
 
-#include "simulation/intracellular/device/reaction.h"
+#include "simulation/intracellular/records/reaction.h"
 #include "simulation/cell/replication/repair/parameters.h"
 #include "simulation/cell/expression/chromatin.h"
 #include "gpu/host_device.h"

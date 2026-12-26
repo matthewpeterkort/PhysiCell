@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 
 #include "simulation/cell/replication/repair/damage.h"
 #include "simulation/population/lifecycle/seeding/initial_measurement.h"
@@ -23,7 +23,7 @@ struct chemical_seed
     unsigned int measured_free = no_chemical_index;
 
     template<class State>
-    PC_HOST_DEVICE static chemical_seed borrow(const State& state, cell_slot slot, unsigned type, real* membrane)
+    PC_HOST_DEVICE static chemical_seed borrow(State state, cell_slot slot, unsigned type, real* membrane)
     {
         return {state.reaction_tables.profiles[type], state.reaction_tables.species,
                 state.pools.row(slot), membrane,

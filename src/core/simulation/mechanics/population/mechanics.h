@@ -39,7 +39,7 @@ struct pack_mechanics_row
     {
         const auto active = view.runtime.control->count;
         const auto voxel = row >= active ? -1 :
-            (view.spatial.members ? view.spatial.members[row].voxel : view.locations[row].mechanics_voxel);
+            (view.spatial.members ? view.spatial.members[row].voxel : view.kinematics.location(row).mechanics_voxel);
         if (keys && row < view.runtime.capacity)
         {
             keys[row] = voxel < 0 ? contacts.voxels : static_cast<unsigned int>(voxel);
@@ -48,7 +48,7 @@ struct pack_mechanics_row
             if (masks && voxel >= 0)
             {
                 const auto bin = static_cast<unsigned int>(voxel);
-                resident_set_bits(masks + bin / 32, 1u << (bin % 32), view.runtime.distributed);
+                set_bits(masks + bin / 32, 1u << (bin % 32), view.runtime.distributed);
             }
         }
         if (contacts.population)
@@ -63,7 +63,7 @@ struct pack_mechanics_row
             {
                 contacts.ids[row] = view.cells[row].id;
                 if (contacts.locations)
-                    contacts.locations[row] = view.locations[row];
+                    contacts.locations[row] = view.kinematics.location(row);
                 if (contacts.members)
                     contacts.members[row] = view.spatial.members[row];
             }
@@ -137,7 +137,7 @@ static void resident_pack_sorted_geometry(const ExecutionSpace& space, std::size
         if (rank >= view.runtime.control->count)
             return;
         const auto row = rows[rank];
-        const auto& xyz = view.locations[row].position;
+        const auto& xyz = view.kinematics.location(row).position;
         positions[rank] = {{xyz[0], xyz[1], xyz[2]}};
         auto& pair = pairs[rank];
         if constexpr (std::is_same_v<Cell, single_type_radius>)
@@ -153,7 +153,7 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
     auto& cell = view.cells[row];
     if (cell.outside || !cell.movable)
         return;
-    auto& location = view.locations[row];
+    auto& location = view.kinematics.location(row);
     if (!view.kinematics.integrate(row, cell.kinematics, location, force, motion, includes_motility,
                                    dimension, view.environment.well))
         return;
@@ -188,7 +188,7 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
 {
     const auto& cell = view.cells[row];
     const auto& type = view.cycle.types[cell.type];
-    const auto voxel = view.locations[row].diffusion_voxel;
+    const auto voxel = view.kinematics.location(row).diffusion_voxel;
     if (type.motile && cell.death < 0 && voxel >= 0)
     {
         auto input = type.motility;

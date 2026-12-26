@@ -68,7 +68,7 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
             const auto symmetric = view.rule_value(slot, resident_behavior::asymmetric_division, parent.type,
                                                    probabilities[parent.type]);
             if (symmetric_adjustment > symmetric + real(8) * std::numeric_limits<real>::epsilon())
-                resident_set_bits(&view.runtime.control->exhausted, invalid_division_probabilities, view.runtime.distributed);
+                set_bits(&view.runtime.control->exhausted, invalid_division_probabilities, view.runtime.distributed);
         }
         for (unsigned int type = 0; type < view.cycle.types_count; ++type)
         {
@@ -87,8 +87,8 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
         }
     }
     view.kinematics.birth(daughter_slot, daughter.kinematics, view.runtime.seed, epoch, daughter.id, is_planar(dimension));
-    auto& parent_location = view.locations[slot];
-    auto& daughter_location = view.locations[daughter_slot];
+    auto& parent_location = view.kinematics.location(slot);
+    auto& daughter_location = view.kinematics.location(daughter_slot);
     view.kinematics.separate(parent_location, daughter_location, split, view.environment.well);
     resident_rebin(view, daughter_location, daughter, grids);
     resident_rebin(view, parent_location, parent, grids);

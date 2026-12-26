@@ -16,7 +16,7 @@ SCHEMAS = sorted((ROOT / "src/schema").glob("*.fbs"))
 SCALARS = {"bool", "long", "double", "uint", "ulong"}
 
 
-def read_contract(sources=None, *, locations=None, wire=None):
+def read_contract(sources=None, *, locations=None):
     """Read field types and native input attributes in declaration order."""
     tables, labels, choices, required, plate = {}, {}, {}, [], {}
     presence = {}
@@ -40,8 +40,6 @@ def read_contract(sources=None, *, locations=None, wire=None):
                 tables[name] = {}
                 if locations is not None:
                     locations[name] = location
-                if wire is not None:
-                    wire[name] = []
                 continue
             match = re.fullmatch(r"(\w+):([\w\[\]]+)( = null)?(?: \((.*)\))?;", line)
             if not match or not name:
@@ -57,10 +55,6 @@ def read_contract(sources=None, *, locations=None, wire=None):
                 raise ValueError(f"{location}: PC002 {name}.{key} loses presence. Fix: Use {key}:{kind} = null;")
             if locations is not None:
                 locations[name, key] = location
-            if wire is not None:
-                presence_flags = [flag for flag in ("required", "mandatory", "preserve_empty", "deprecated")
-                                  if flag in flags]
-                wire[name].append(":".join([key, kind, *presence_flags]))
             tables[name][key] = kind
             if attrs:
                 if "preserve_empty" in flags:

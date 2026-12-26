@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/intracellular/device/index.h"
+#include "simulation/intracellular/records/index.h"
 #include "simulation/primitives/inheritance/partition.h"
 #include "simulation/primitives/identity/indices.h"
 

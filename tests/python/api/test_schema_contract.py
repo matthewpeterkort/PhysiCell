@@ -1,5 +1,6 @@
 """Exercise representation independently of biological preparation."""
 
+import ast
 import os
 import subprocess
 from itertools import count
@@ -12,13 +13,71 @@ from mechanism_cases import schema_witnesses
 from physicell import Model, messages
 from physicell_api._contract import CHOICES, FIELDS, REQUIRED
 
-from scripts.check_schema import ROOT, check, check_witnesses, fail, reachable
-from scripts.generate_flatbuffers import SCALARS, read_contract
+from scripts.generate_flatbuffers import PYTHON, ROOT, SCALARS, read_contract
 
 LOCATIONS = {}
-_, _, _, _, _, PRESENCE, _ = read_contract(locations=LOCATIONS)
+CONTRACT = read_contract(locations=LOCATIONS)
+PRESENCE = CONTRACT[5]
 
 MODES = ["full", "zero", "omitted", "empty", "nested-empty", "nested-omitted"]
+
+
+def fail(location, reason, fix):
+    raise ValueError(f"{location}: PC002 {reason}\nFix: {fix}")
+
+
+def reachable(tables, root):
+    pending = [root]
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name in seen or name not in tables:
+            continue
+        seen.add(name)
+        pending.extend(kind.strip("[]") for kind in tables[name].values())
+    return seen
+
+
+def check_witnesses(tables, baseline, locations, covered):
+    for name in sorted(reachable(tables, "Model")):
+        for key in list(tables[name])[len(baseline.get(name, ())) :]:
+            if (name, key) not in covered:
+                fail(
+                    locations[name, key],
+                    f"{name}.{key} has no native preparation case",
+                    "Add a valid model using this field in tests/fixtures/schema/*.yaml.",
+                )
+
+
+def check_metadata(contract, metadata):
+    tables, _, choices, required, _, _, legacy = contract
+    fields = {
+        name: {key: kind for key, kind in table.items() if (name, key) not in legacy}
+        for name, table in tables.items()
+    }
+    if metadata != dict(FIELDS=fields, CHOICES=choices, REQUIRED=required):
+        fail(f"{PYTHON}/_contract.py:1", "unexpected Python contract entries", "Run make flatbuffers.")
+
+
+def test_python_metadata():
+    tree = ast.parse((ROOT / PYTHON / "_contract.py").read_text())
+    metadata = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body}
+    check_metadata(CONTRACT, metadata)
+
+
+def test_schema_mutations():
+    source = "table Model {\n  enabled:bool = null;\n  values:[double] (preserve_empty);\n}"
+    locations = {}
+    contract = read_contract({"model.fbs": source}, locations=locations)
+    for fields, required in [({"Model": {}}, []), (contract[0], [("Model", "enabled")])]:
+        with pytest.raises(ValueError, match="PC002"):
+            check_metadata(contract, dict(FIELDS=fields, CHOICES={}, REQUIRED=required))
+    with pytest.raises(ValueError, match="PC002 .*loses presence"):
+        read_contract({"model.fbs": source.replace(" = null", "")})
+    extra = read_contract({"model.fbs": source.replace("}", "  extra:string;\n}")}, locations=locations)
+    with pytest.raises(ValueError, match=r"model.fbs:4: PC002 Model.extra"):
+        check_witnesses(extra[0], contract[0], locations, set())
+    check_witnesses(extra[0], contract[0], locations, {("Model", "extra")})
 
 
 def authored(root, mode):
@@ -213,8 +272,9 @@ def witnessed(obj, table="Model", *, empty=False):
 
 
 def test_schema_coverage():
-    contract, locations, baseline = check()
-    tables = contract[0]
+    inventory = (ROOT / "src/schema/wire-baseline.txt").read_text()
+    baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
+    tables, locations = CONTRACT[0], LOCATIONS
     model = reachable(FIELDS, "Model")
     for name in tables.keys() - model - reachable(FIELDS, "Study"):
         fail(locations[name], f"{name} has no reader", "Connect the table to Model or Study.")

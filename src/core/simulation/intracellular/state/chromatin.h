@@ -5,7 +5,7 @@
 #include "simulation/cell/expression/chromatin.h"
 #include "simulation/cell/types.h"
 #include "simulation/intracellular/chromatin_program.h"
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 
 namespace BioFVM
 {

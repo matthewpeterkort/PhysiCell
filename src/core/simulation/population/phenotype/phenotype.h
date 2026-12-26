@@ -65,7 +65,7 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
             if (!view.chemistry.persistent.protein_synthesis.apply(
                     slot, input.nuclear_solid, input.cytoplasmic_solid, program.nuclear_fraction))
             {
-                resident_set_bits(&view.runtime.control->exhausted, invalid_chemistry_amount, view.runtime.distributed);
+                set_bits(&view.runtime.control->exhausted, invalid_chemistry_amount, view.runtime.distributed);
                 return;
             }
         }
@@ -128,7 +128,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             }
         }
         const auto& type = view.cycle.types[cell.type];
-        const auto voxel = view.locations[slot].diffusion_voxel;
+        const auto voxel = view.kinematics.location(slot).diffusion_voxel;
         real cycle_entry_rate = no_rule_result;
         for (auto i = type.first_rule; voxel >= 0 && i < type.last_rule; ++i)
         {
@@ -227,7 +227,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         if (result.divide && view.chemistry.persistent.mitosis.enabled() &&
             !resolve_mitotic_exit(view.chemistry, view.lineage, view.volume, slot, cell.type, cell.id, view.runtime.seed, epoch, result))
         {
-            resident_set_bits(&view.runtime.control->exhausted, invalid_chemistry_amount, view.runtime.distributed);
+            set_bits(&view.runtime.control->exhausted, invalid_chemistry_amount, view.runtime.distributed);
             return;
         }
         cell.elapsed = result.elapsed;
@@ -249,7 +249,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         const auto events = (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u) |
                             (stop_attack ? stop_attack_event : 0u);
         if (events)
-            resident_set_bits(&view.runtime.control->population_events, events, view.runtime.distributed);
+            set_bits(&view.runtime.control->population_events, events, view.runtime.distributed);
     });
 }
 } // namespace BioFVM

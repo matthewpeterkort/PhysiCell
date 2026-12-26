@@ -1,16 +1,18 @@
 #pragma once
 
+#include "simulation/intracellular/state/column.h"
 #include "simulation/intracellular/snapshots.h"
 #include "simulation/cell/types.h"
 #include "simulation/primitives/inheritance/partition.h"
 
 namespace BioFVM
 {
-class resident_fluxes
+class resident_fluxes final : public column_matrix<chemical_flux, resident_fluxes_snapshot>
 {
-    friend struct fluxes_binding;
-    chemical_flux* rows{};
-    unsigned int width{};
+    PC_HOST_DEVICE constexpr chemical_flux& writable_flux(cell_slot slot, unsigned column) const noexcept
+    {
+        return write_row(slot)[column];
+    }
 
   public:
     static constexpr bool changes_type = false;
@@ -18,60 +20,35 @@ class resident_fluxes
     static constexpr bool tagged_format = false;
     using snapshot_type = resident_fluxes_snapshot;
 
-    PC_HOST_DEVICE bool enabled() const { return rows != nullptr; }
-    PC_HOST_DEVICE unsigned columns() const { return width; }
-    PC_HOST_DEVICE chemical_flux* row(cell_slot slot) const
-    {
-        return width ? rows + static_cast<std::size_t>(slot) * width : nullptr;
-    }
-
     PC_HOST_DEVICE bool record_extent(cell_slot slot, unsigned int column, real amount, real inverse_step) const
     {
-        auto& value = flux(slot, column);
+        auto& value = writable_flux(slot, column);
         value.rate += amount * inverse_step;
         value.extent += amount;
         return std::isfinite(value.rate) && std::isfinite(value.extent);
     }
 
-    PC_HOST_DEVICE chemical_flux& flux(cell_slot slot, unsigned column) const { return row(slot)[column]; }
+    PC_HOST_DEVICE constexpr const chemical_flux& flux(cell_slot slot, unsigned column) const noexcept { return row(slot)[column]; }
 
     PC_HOST_DEVICE void clear_rates(cell_slot slot) const
     {
-        for (unsigned int i = 0; i < width; ++i)
-            flux(slot, i).rate = 0;
+        for (unsigned int i = 0; i < columns(); ++i)
+            writable_flux(slot, i).rate = 0;
     }
 
     PC_HOST_DEVICE void seed(cell_slot slot) const
     {
-        for (unsigned int col = 0; col < width; ++col)
-            flux(slot, col) = {};
+        for (unsigned int col = 0; col < columns(); ++col)
+            writable_flux(slot, col) = {};
     }
 
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const
     {
-        for (unsigned int col = 0; col < width; ++col)
+        for (unsigned int col = 0; col < columns(); ++col)
         {
-            auto& original = flux(from, col);
-            flux(to, col) = {0, primitives::split_equally(original.extent)};
+            auto& original = writable_flux(from, col);
+            writable_flux(to, col) = {0, primitives::split_equally(original.extent)};
         }
-    }
-
-    PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const
-    {
-        for (unsigned i = 0; i < width; ++i)
-            row(to)[i] = row(from)[i];
-    }
-
-    template<class Stream> void checkpoint(Stream& stream, cell_slot count) const
-    {
-        if (rows) stream.column(rows, static_cast<std::size_t>(count) * width);
-    }
-
-    template<class Download> void capture(snapshot_type& snapshot, cell_slot count, Download download) const
-    {
-        auto& values = snapshot.values;
-        values.resize(enabled() ? static_cast<std::size_t>(count) * width : 0);
-        if (!values.empty()) download(values.data(), rows, values.size() * sizeof(chemical_flux));
     }
 };
 }

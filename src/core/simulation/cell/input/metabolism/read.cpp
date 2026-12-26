@@ -1,4 +1,4 @@
-#include "simulation/cell/metabolism/setup/producers.h"
+#include "simulation/cell/metabolism/model/producers.h"
 #include "io/input/model_fields.h"
 #include "physicell_api/metabolism_generated.h"
 #include "simulation/cell/input/cell_config.h"

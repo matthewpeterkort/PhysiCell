@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 
 #include <span>
 #include <vector>

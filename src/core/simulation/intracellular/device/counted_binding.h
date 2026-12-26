@@ -2,7 +2,7 @@
 
 #include "simulation/cell/types.h"
 
-#include "simulation/intracellular/device/reaction.h"
+#include "simulation/intracellular/records/reaction.h"
 
 #include "simulation/primitives/stochastic/molecule_events.h"
 

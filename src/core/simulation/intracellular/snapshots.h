@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 #include "simulation/cell/replication/forks/progress.h"
 
@@ -10,7 +11,7 @@
 #include "simulation/cell/fate/checkpoints/entry.h"
 #include "simulation/cell/fate/apoptosis/intrinsic.h"
 #include "simulation/cell/expression/variation.h"
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 #include "simulation/cell/replication/state.h"
 
 namespace BioFVM
@@ -46,7 +47,7 @@ struct resident_replication_snapshot
     const replication_state& operator[](std::size_t slot) const { return values[slot]; }
 };
 
-template<class Row> struct fork_snapshot
+template<class Row> struct column_snapshot
 {
     using row_type = Row;
     bool enabled{};
@@ -59,47 +60,55 @@ template<class Row> struct fork_snapshot
     }
 };
 
-struct resident_replication_forks_snapshot : fork_snapshot<replication_forks>
+struct resident_replication_forks_snapshot : column_snapshot<replication_forks>
 {
     // Mitosis also uses these targets when no fork columns are allocated.
     std::vector<chemical_profile> profiles;
 };
 
-struct resident_fork_labels_snapshot : fork_snapshot<fork_label> {};
-struct resident_fork_response_snapshot : fork_snapshot<fork_response_state> {};
-struct resident_fork_handoff_snapshot : fork_snapshot<fork_handoff_state> {};
-struct resident_dormant_origins_snapshot : fork_snapshot<real> {};
-struct resident_fork_recovery_snapshot : fork_snapshot<fork_recovery_state> {};
-
-struct resident_mitosis_snapshot
+struct resident_fork_labels_snapshot : column_snapshot<fork_label>
 {
-    bool enabled{};
-    std::vector<mitotic_progression> values;
+    static constexpr std::uint32_t format = 0x4c424c31;
+    static constexpr const char* label = "labels format";
 };
 
-struct resident_dna_damage_snapshot
+struct resident_fork_response_snapshot : column_snapshot<fork_response_state>
 {
-    bool enabled{};
-    std::vector<dna_damage_state> values;
+    static constexpr std::uint32_t format = 0x46525303;
+    static constexpr const char* label = "response format";
 };
 
-struct resident_checkpoints_snapshot
+struct resident_fork_handoff_snapshot : column_snapshot<fork_handoff_state>
 {
-    bool enabled{};
-    std::vector<molecular_checkpoint> values;
+    static constexpr std::uint32_t format = 0x484f4601;
+    static constexpr const char* label = "fork handoff format";
 };
 
-struct resident_apoptosis_snapshot
+struct resident_dormant_origins_snapshot : column_snapshot<real>
 {
-    bool enabled{};
-    std::vector<intrinsic_apoptosis> values;
+    static constexpr std::uint32_t format = 0x444f5231;
+    static constexpr const char* label = "dormant origin format";
 };
 
-struct resident_membrane_contacts_snapshot
+struct resident_fork_recovery_snapshot : column_snapshot<fork_recovery_state>
 {
-    bool enabled{};
-    std::vector<unsigned int> values;
+    static constexpr std::uint32_t format = 0x46524b32;
+    static constexpr const char* label = "fork recovery format";
 };
+
+struct resident_mitosis_snapshot : column_snapshot<mitotic_progression>
+{
+    static constexpr std::uint32_t format = 0x4d495401;
+    static constexpr const char* label = "mitotic progression format";
+};
+
+struct resident_dna_damage_snapshot : column_snapshot<dna_damage_state> {};
+
+struct resident_checkpoints_snapshot : column_snapshot<molecular_checkpoint> {};
+
+struct resident_apoptosis_snapshot : column_snapshot<intrinsic_apoptosis> {};
+
+struct resident_membrane_contacts_snapshot : column_snapshot<unsigned int> {};
 
 struct resident_chromatin_snapshot
 {

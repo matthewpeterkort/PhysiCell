@@ -32,7 +32,7 @@ KOKKOS_INLINE_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.lineage.relocate(tail, slot);
     view.rule_state.relocate(tail, slot);
     view.volume.relocate(tail, slot);
-    view.kinematics.relocate(tail, slot, view.locations);
+    view.kinematics.relocate(tail, slot);
 }
 
 KOKKOS_INLINE_FUNCTION void resident_fill_vacancy(const resident_view& view, resident_removals pending,

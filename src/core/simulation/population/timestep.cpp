@@ -3,6 +3,7 @@
 #include "state.h"
 
 #include <stdexcept>
+#include <utility>
 
 namespace BioFVM
 {
@@ -11,8 +12,8 @@ bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
     p.projection.invalidate();
     if (p.execution.field.column.layered()) p.execution.spacing.dz = real(p.execution.field.liquid.capture().depth_um() / p.execution.field.p.nz);
     if (p.view.plate.enabled()) advance_plate(p, diffusion_dt, time);
-    advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
-    advance_intracellular_chemistry(p, diffusion_dt, time);
+    auto transported = advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
+    advance_intracellular_chemistry(std::move(transported), time);
     ++p.clocks.diffusion_epoch;
     if (phenotype_dt > 0.0)
         advance_phenotype(p, phenotype_dt, time);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/intracellular/device/reaction_inputs.h"
+#include "simulation/intracellular/records/reaction_inputs.h"
 #include "simulation/cell/metabolism/budget.h"
 #include "simulation/primitives/stochastic/molecule_events.h"
 

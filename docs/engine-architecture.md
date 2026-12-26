@@ -185,7 +185,7 @@ The table below connects each configuration reader and packing step to its cell-
 
 ## Kokkos source layout
 
-[Simulation code](../src/core/simulation) owns cell behavior, field calculations and the order of a timestep. Device passes call Kokkos directly. Make assigns host model preparation and device passes to separate source lists. [GPU infrastructure](../src/core/gpu) owns execution spaces, transfers and peer coordination. Code in `src/core/gpu` must compile without simulation headers. The [boundary tests](../tests/python/tools/test_gpu_boundaries.py) check includes and vendor-specific operations in CI.
+[Simulation code](../src/core/simulation) owns cell behavior, field calculations and the order of a timestep. Device passes call Kokkos directly. Make assigns host model preparation and device passes to separate source lists. [GPU infrastructure](../src/core/gpu) owns execution spaces, transfers and peer coordination. Code in `src/core/gpu` must compile without simulation headers. The [native boundary checks](../tools/architecture/boundaries.h) check includes and vendor-specific operations in CI.
 
 - [Spatial algorithms](../src/core/simulation/spatial) choose the voxel partitions and which cell properties to send to each GPU. [Row exchange](../src/core/simulation/spatial/row_exchange.h) packs those properties. [Device dispatch](../src/core/gpu/multi_gpu/device_group.h) only needs the work range and participating devices.
 - The [build](../Makefile) selects one native backend, [CUDA](../src/core/gpu/cuda) or [SYCL](../src/core/gpu/sycl). Both compile the same simulation sources. Each implements its own queue events, stable sorting, system-scope atomics and virtual memory operations.
@@ -304,6 +304,8 @@ This changes earlier mixed runs where enabling synthesis or counting redistribut
 
 ### Extending the contracts
 
+The [native checker](../tools/architecture/check.cpp) reads source tokens and include paths without expanding macros or loading a GPU SDK. It checks local alias chains and named call sites. It cannot infer arbitrary pointer provenance across functions. Keep write access private and use the [C++20 contracts](../src/core/simulation/contracts) for type, layout and ownership guarantees. Only `prepared_columns` can assign the complete resident view after binding and importing locations. The compiler rejects duplicate chemistry members and duplicate observation families.
+
 Run `make check-boundaries` when adding a system. It checks the package structure, runs both schema readers and verifies that pytest collects both paths for model validation. Run `make check-native-contracts` with the native toolchain to execute those validation cases. CI also checks source registration with `make check-includes BACKEND=sycl`.
 
 | Rule | What to do |
@@ -348,6 +350,19 @@ Host ownership describes who manages the lifetime. A queue or workspace can own 
 
 When the parameters already live in a profile, use [column binding](../src/core/simulation/intracellular/storage/protein_synthesis.h). Resolve allocation requirements in a role-neutral domain header shared by initial capture and live setup. Assert `ColumnBinding<B, column_storage, cell_slot>` at setup. The binder borrows only the requested columns. The existing profile supplies the coefficients for each cell.
 
+For intracellular state, choose by row shape and lifecycle. Keep the owner name, flags and snapshot type in the feature header so the setup and lifecycle checks can follow each member.
+
+| Shape | Shared implementation | What the owner still decides |
+| --- | --- | --- |
+| One optional record per slot | [`optional_column`](../src/core/simulation/intracellular/state/column.h) and [`column_binding<View>`](../src/core/simulation/contracts/slot_column.h) | Mitosis, DNA damage, checkpoints, apoptosis, membrane contacts and the fork owners define renewal, splitting and retention. Replication forks also validate and retain profiles. |
+| Runtime number of elements per slot | `column_matrix` and [`named_columns_binding`](../src/core/simulation/intracellular/storage/chemistry.h) for named pools and fluxes | Pools partition amounts in fmol. Fluxes split extent in fmol and clear daughter rates in fmol/min. Production variation uses the matrix with its own target metadata and archive width. |
+| Multiple buffers, parameters or separate address spaces | A dedicated view and binder | Examples include replication roundoff, protein growth and maintenance, lesion routes, chromatin loci, packed cycle profiles and staged volumes. |
+| Relationships, events and scratch memory | Relationship, history, queue and workspace contracts | Graphs repair neighbors, contact history rotates, lineage emits events and Voronoi geometry expires after measurement. |
+
+A single column contributes a format tag only when its snapshot declares `format` and `label`. Relocation copies the full row. Always define division on the named owner, including when it clears a transient value. For example, rule inheritance clears daughter contacts while relocation preserves them.
+
+Use [`member_scalars`](../src/core/io/snapshot/observations/scalars.h) for projected scalar fields with literal labels and units. Keep computed values, dynamic names, imported defaults, dense vectors and plate or sheet measurements in their observation families. The observation plan fixes their order.
+
 [Volume](../src/core/simulation/population/storage/volume.h) uses `PlacementBinding` to split components at the first pinned host slot. A staged batch changes the borrowed component view while preserving global slots. Division partitions volume and targets before the daughter changes type. The nucleus count follows mitosis after genome partitioning. [Kinematics](../src/core/simulation/population/storage/kinematics.h) keeps previous velocity in the packed cell and binds optional columns separately. Imported orientations, generated orientations and daughter draws have distinct sources.
 
 Both owners declare their seed, packed and captured record types. Their captures run in `resident_read_cells` so representative records use the selected population slot. Their checkpoint segments interleave with profile and damage columns. Keep the segment order in `checkpoint_columns` synchronized with `CHECKPOINT_SEGMENTS` in the state checker.
@@ -391,7 +406,7 @@ The reaction tables use `ParameterBinding`. The removal ledger uses `AccountingB
 
 At division, partition pools before computing the lesion carrier shares. Pass the mitotic partition to replication and use the same orientation draw for DNA damage, forks and lesions. Genome retention after failed division resets replication progress and roundoff while preserving the current lifetime. Replication roundoff precedes pool amounts in the archive.
 
-Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/setup/producers.h). PC203 checks only the shared scheduler order. Exercise allocation and release amounts in mechanism tests.
+Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/model/producers.h). Transport returns a move-only result carrying the population and timestep into chemistry. PC203 also checks the number, location and order of calls in each shared scheduler. Exercise allocation and release amounts in mechanism tests.
 
 The state checker evaluates every occurrence directly from the working tree. PC601 rejects the retired exception file regardless of its contents or Git history.
 
