@@ -297,7 +297,7 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
                 p.view.attacks, count, p.view.runtime.control, p.view.runtime.distributed);
         }
         p.keys.reset();
-        p.projected_count = 0;
+        p.projection.invalidate();
     }
 }
 } // namespace BioFVM

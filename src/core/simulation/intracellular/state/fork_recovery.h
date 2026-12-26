@@ -1,35 +1,10 @@
 #pragma once
 
+#include "simulation/intracellular/state/column.h"
 #include "simulation/intracellular/state/pools.h"
 
 namespace BioFVM
 {
-// All optional fork columns relocate and serialize whole rows. Only their
-// division and failed-division policies differ.
-template<class Snapshot, class Binding> class fork_column
-{
-    friend Binding;
-    using Row = typename Snapshot::row_type;
-    Row* rows{};
-
-  public:
-    PC_HOST_DEVICE bool enabled() const { return rows != nullptr; }
-    PC_HOST_DEVICE Row& at(cell_slot slot) const { return rows[slot]; }
-    PC_HOST_DEVICE void seed(cell_slot slot) const { if (rows) rows[slot] = {}; }
-    PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const { if (rows) rows[to] = rows[from]; }
-
-    template<class Stream> void checkpoint(Stream& stream, cell_slot count) const
-    {
-        if (rows) stream.column(rows, count);
-    }
-
-    template<class Download> void capture(Snapshot& snapshot, cell_slot count, Download download) const
-    {
-        snapshot.resize(enabled(), count);
-        if (!snapshot.values.empty()) download(snapshot.values.data(), rows, count * sizeof(*rows));
-    }
-};
-
 // Fractions are computed after pool partition, including stochastic draws.
 struct fork_partition
 {
@@ -44,7 +19,7 @@ struct fork_partition
     }
 };
 
-class resident_fork_labels final : public fork_column<resident_fork_labels_snapshot, struct fork_labels_binding>
+class resident_fork_labels final : public optional_column<resident_fork_labels_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
@@ -53,14 +28,9 @@ class resident_fork_labels final : public fork_column<resident_fork_labels_snaps
 
     PC_HOST_DEVICE void retain_genome(cell_slot slot) const { seed(slot); }
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const { seed(from); seed(to); }
-
-    template<class Archive> void check_format(Archive& archive) const
-    {
-        if (enabled()) archive.template expect<std::uint32_t>(0x4c424c31, "labels format");
-    }
 };
 
-class resident_fork_response final : public fork_column<resident_fork_response_snapshot, struct fork_response_binding>
+class resident_fork_response final : public optional_column<resident_fork_response_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
@@ -89,14 +59,9 @@ class resident_fork_response final : public fork_column<resident_fork_response_s
             if (const auto remainder = at(slot).residual[i]; remainder > 0)
                 credit(f.auxiliary[i], remainder);
     }
-
-    template<class Archive> void check_format(Archive& archive) const
-    {
-        if (enabled()) archive.template expect<std::uint32_t>(0x46525303, "response format");
-    }
 };
 
-class resident_fork_handoff final : public fork_column<resident_fork_handoff_snapshot, struct fork_handoff_binding>
+class resident_fork_handoff final : public optional_column<resident_fork_handoff_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
@@ -105,14 +70,9 @@ class resident_fork_handoff final : public fork_column<resident_fork_handoff_sna
 
     PC_HOST_DEVICE void retain_genome(cell_slot slot) const { seed(slot); }
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const { seed(from); seed(to); }
-
-    template<class Archive> void check_format(Archive& archive) const
-    {
-        if (enabled()) archive.template expect<std::uint32_t>(0x484f4601, "fork handoff format");
-    }
 };
 
-class resident_dormant_origins final : public fork_column<resident_dormant_origins_snapshot, struct dormant_origins_binding>
+class resident_dormant_origins final : public optional_column<resident_dormant_origins_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
@@ -121,14 +81,9 @@ class resident_dormant_origins final : public fork_column<resident_dormant_origi
 
     PC_HOST_DEVICE void retain_genome(cell_slot slot) const { seed(slot); }
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const { seed(from); seed(to); }
-
-    template<class Archive> void check_format(Archive& archive) const
-    {
-        if (enabled()) archive.template expect<std::uint32_t>(0x444f5231, "dormant origin format");
-    }
 };
 
-class resident_fork_recovery final : public fork_column<resident_fork_recovery_snapshot, struct fork_recovery_binding>
+class resident_fork_recovery final : public optional_column<resident_fork_recovery_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
@@ -163,11 +118,6 @@ class resident_fork_recovery final : public fork_column<resident_fork_recovery_s
         if (low.product) credit(p.product_column, low.product);
         if (low.incorporated) credit(offset, low.incorporated);
         if (low.analog) credit(offset + 1, low.analog);
-    }
-
-    template<class Archive> void check_format(Archive& archive) const
-    {
-        if (enabled()) archive.template expect<std::uint32_t>(0x46524b32, "fork recovery format");
     }
 };
 }

@@ -40,8 +40,8 @@ static void project_initial_plate(resident_snapshot& snapshot, const Population_
         pose.measure(measured.gap, measured.attached);
         if (needs.spreading)
             snapshot.footprints.rows[row] = seed_cell_footprint(parameters.spreading, cell.phenotype.total,
-                cell.volume.radius, pose.attached, measured.area, initial.coating, snapshot.frame,
-                snapshot.locations[row].position, measured.traction);
+                cell.volume.radius, pose.attached, measured.area, initial.coating, snapshot.records.frame,
+                snapshot.records.locations[row].position, measured.traction);
     }
 }
 
@@ -185,11 +185,11 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
 resident_snapshot take_imported_initial_snapshot(Population_Setup& initial)
 {
     resident_snapshot snapshot;
-    snapshot.frame = initial.motion.diffusion_grid.frame;
-    snapshot.imports = std::move(initial.imports);
+    snapshot.records.frame = initial.motion.diffusion_grid.frame;
+    snapshot.imported.rows = std::move(initial.imports);
     snapshot.metabolism.columns = std::move(initial.metabolism.columns);
-    snapshot.seed_types.swap(initial.seed_types);
-    snapshot.locations.swap(initial.locations);
+    snapshot.imported.seed_types.swap(initial.seed_types);
+    snapshot.records.locations.swap(initial.locations);
     snapshot.custom_data.values.swap(initial.custom_values);
     project_initial_snapshot_readouts(snapshot, initial);
     return snapshot;

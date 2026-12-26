@@ -51,7 +51,7 @@ void write_grid(const std::string& path, std::string_view name, const BioFVM::Ca
 void write_wet_columns(const std::string& path, const BioFVM::resident_snapshot& snapshot,
                        std::span<const double> weights)
 {
-    if (snapshot.locations.size() != snapshot.size() || weights.empty())
+    if (snapshot.records.locations.size() != snapshot.size() || weights.empty())
         throw std::logic_error("Missing captured wet column addresses");
     Binary_File file(path);
     constexpr std::size_t batch = 16384;
@@ -61,7 +61,7 @@ void write_wet_columns(const std::string& path, const BioFVM::resident_snapshot&
         const auto count = std::min(batch, snapshot.size() - first);
         for (std::size_t i = 0; i < count; ++i)
         {
-            const auto voxel = snapshot.locations[first + i].diffusion_voxel;
+            const auto voxel = snapshot.records.locations[first + i].diffusion_voxel;
             if (voxel < 0 || !(weights[voxel % weights.size()] > 0))
                 throw std::logic_error("Captured cell outside wet well geometry");
             columns[i] = static_cast<std::uint32_t>(voxel % weights.size());

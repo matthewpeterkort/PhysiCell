@@ -10,6 +10,16 @@ void scalar(Visit visit, Name name, std::string_view units, Read read, Sharing p
     visit(name, units, 1, policy, [&](const Snapshot_Row& row, std::size_t) { return read(row.record); });
 }
 
+// Bind the shared record once for a family of literal labels and member accessors.
+template<class Visit, class Rows>
+auto member_scalars(Visit visit, const Rows& rows)
+{
+    return [visit, &rows](const char* name, std::string_view units, auto member) {
+        scalar(visit, [name](const auto&) { return name; }, units,
+               [&](std::size_t slot) { return rows[slot].*member; });
+    };
+}
+
 // A label pass invokes only name factories. The row pass invokes only
 // accessors, including for projected rows and imported type defaults.
 struct metabolic_observations

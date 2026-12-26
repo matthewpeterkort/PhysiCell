@@ -1,9 +1,6 @@
-"""Check shared phase order, resident owners, snapshot columns and legacy exceptions."""
+"""Check shared phase order, resident owners, snapshot columns and transport records."""
 
-import json
-import os
 import re
-import subprocess
 import sys
 from collections import Counter
 from functools import cache
@@ -15,13 +12,14 @@ else:
     from cpp_lint import NON_CODE, SUFFIXES, code, pairs
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = Path("scripts/architecture_legacy.json")
+RETIRED_LEDGER = Path("scripts/architecture_legacy.json")
 RECORDS = {
     "simulation/population/storage/cycle.h": {"resident_cell_state", "resident_seed"},
     "simulation/population/state.h": {"resident_cell_state", "resident_seed", "resident_view", "gpu_resident_cells"},
     "simulation/population_records.h": {"resident_cell_attributes", "resident_cell"},
     "simulation/intracellular/state/resident.h": {"resident_chemistry"},
     "simulation/population/snapshot.h": {"resident_snapshot", "resident_snapshot_row", "resident_snapshot_volume"},
+    "simulation/population/snapshot_records.h": {"resident_snapshot_row", "resident_snapshot_volume"},
     "simulation/intracellular/state/owners.h": {"chemistry_state"},
 }
 PHASES = {
@@ -38,7 +36,7 @@ FIX = {
     "PC401": "Group buffers in a *_storage owner. Define a resident_* type in its own simulation header and add it by value to resident_view in population/state.h. Register chemistry members in chemistry_owners.",
     "PC402": "Call the resident owner method once in the indicated lifecycle file. Move column operations into that method.",
     "PC403": "Register the column name, units and value together in src/core/io/snapshot/observations.h and test them in test_snapshot_ids.cpp.",
-    "PC601": "Remove stale or added exceptions from scripts/architecture_legacy.json. Migrate the code to its owner.",
+    "PC601": "Delete scripts/architecture_legacy.json. Architecture exceptions are retired.",
 }
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\w+|::|->|==|!=|<=|>=|\S')
 WRITERS = {"io/snapshot/snapshot.cpp", "io/snapshot/snapshot_cells.cpp"}
@@ -134,11 +132,18 @@ def verified_methods(root, records, members):
     for binding in re.findall(r"static_assert\s*\(\s*(?:Persistent|Column|Relationship|Placement)Binding\s*<\s*(\w+_binding)\b", body):
         member = binding.removesuffix("_binding")
         kind = members.get(member)
-        if (kind in records and re.search(rf"using\s+view_type\s*=\s*{kind}\s*;", records.get(binding, ""))
-                and re.search(rf"\.{member}\s*=\s*{binding}\s*(?:<>)?\s*::\s*bind\s*\(", body)):
-            methods.update(((binding, "bind"), (kind, "checkpoint"), (kind, "capture")))
-            if re.search(r"\bview\.allocate\s*\(", records[binding]):
-                methods.add((kind, "allocate"))
+        if kind not in records or not re.search(rf"\.{member}\s*=\s*{binding}\s*(?:<>)?\s*::\s*bind\s*\(", body):
+            continue
+        declaration = records.get(binding, "")
+        # A checked alias specializes the binder for this exact resident view.
+        alias = re.fullmatch(rf"(\w+_binding)\s*<\s*{kind}\s*(?:,\s*{member}_storage\s*)?>", declaration)
+        if alias and re.search(r"using\s+view_type\s*=\s*View\s*;", records.get(alias[1], "")):
+            methods.add((alias[1], "bind"))
+        elif not re.search(rf"using\s+view_type\s*=\s*{kind}\s*;", declaration):
+            continue
+        methods.update(((binding, "bind"), (kind, "checkpoint"), (kind, "capture")))
+        if re.search(r"\bview\.allocate\s*\(", records[binding]):
+            methods.add((kind, "allocate"))
     if (re.search(r"static_assert\s*\(\s*HistoryBinding\s*<\s*history_binding\b", body)
             and re.search(r"history_binding<>\s*::\s*bind\s*\([^;]*p\.history\s*,", body)
             and re.search(r"using\s+storage_type\s*=\s*history_storage<Buffer>\s*;", records.get("history_binding", ""))):
@@ -174,6 +179,28 @@ def core_layout(name, function, statement, records):
         return ("resident_cell_rows cells" in records.get(record, "")
                 and "resident_cell_state* rows" in records.get("resident_cell_rows", ""))
     return bool(re.search(rf"\b{match[2]}\s*\*\s*{match[1]}\b", records.get(record, "")))
+
+
+def transport_layout(source, record, fields):
+    """Check the entire wire shape so an extra scalar cannot become persistent state."""
+    if record == "resident_snapshot_row":
+        shape = "14,true"
+        dimensions = [1, 3, 1, 3, 1, "resident_death_models", 1, 3]
+    elif record == "resident_snapshot_volume":
+        shape = "3,false"
+        dimensions = [1, 1, 1]
+    else:
+        return False
+    if f"static_assert(SnapshotTransport<{record},{shape}>);" not in "".join(source.split()):
+        return False
+    if len(fields) != len(dimensions):
+        return False
+    for i, ((_, field), width) in enumerate(zip(fields, dimensions, strict=True)):
+        scalar = "gpu_cell_id" if i == 0 and record == "resident_snapshot_row" else "real"
+        extent = "" if width == 1 else rf" \[ {width} \]"
+        if not re.fullmatch(rf"{scalar} \w+{extent}", field):
+            return False
+    return True
 
 
 def packed_member(source, record, field):
@@ -324,7 +351,10 @@ def sites(path, source, require_plan=False, methods=(), records=None):
             j = i + 2
             while t[j] not in {"", ";", "{"}:
                 j += 1
-            for pos, field in declarations(t, spans, j + 1, spans.get(j, j)):
+            fields = list(declarations(t, spans, j + 1, spans.get(j, j)))
+            if transport_layout(clean, record, fields):
+                continue
+            for pos, field in fields:
                 if packed_member(clean, record, field):
                     continue
                 # A host scheduling flag has no per-cell storage or lifecycle.
@@ -479,52 +509,10 @@ def sites(path, source, require_plan=False, methods=(), records=None):
                     yield 1, "PC403", name, "missing observation plan"
 
 
-def ledger(data):
-    return Counter((rule, scope, key) for rule, scopes in data.items()
-                   for scope, keys in scopes.items() for key in keys)
-
-
-def baseline_errors(data, remaining, previous, source=None):
-    entries = ledger(data)
-    # Match serialized entries in order, including identical keys in different scopes.
-    source = source if source is not None else json.dumps(data, indent=2)
-    lines = {}
-    offset = 0
-    for rule, scopes in data.items():
-        for scope, keys in scopes.items():
-            for key in keys:
-                literal = json.dumps(key)
-                start = source.find(literal, offset)
-                lines[rule, scope, key] = source.count("\n", 0, start) + 1
-                offset = start + len(literal)
-    for rule, scope, key in sorted(entries):
-        entry = rule, scope, key
-        line = lines[entry]
-        if rule not in {"PC401", "PC402", "PC403"} or not scope or "*" in scope or key in {"*", ""}:
-            reason = "wildcard or invalid"
-        elif entries[entry] > previous[entry]:
-            reason = "new or expanded"
-        elif remaining[entry]:
-            reason = "unused"
-        else:
-            continue
-        yield diagnostic(BASELINE, line, "PC601", f"{reason} {rule} exception for {scope}: {key}")
-
-
-def previous_ledger(data):
-    # CI checks out full history. Compare the entire PR, including committed changes.
-    base = os.getenv("GITHUB_BASE_REF")
-    revision = "origin/" + base if base else "HEAD"
-    result = subprocess.run(["git", "show", f"{revision}:{BASELINE}"], cwd=ROOT, capture_output=True, text=True)
-    if result.returncode == 0:
-        return ledger(json.loads(result.stdout))
-    # Bootstrap the migration from actual source when the base predates the ledger.
-    previous = Counter()
-    for name in sorted({scope.split()[0] for _, scope, _ in ledger(data) if scope.strip()}):
-        source = subprocess.run(["git", "show", f"{revision}:src/core/{name}"], cwd=ROOT, capture_output=True, text=True)
-        for _, rule, scope, key in sites(name, source.stdout):
-            previous[rule, scope, key] += 1
-    return previous
+def retirement_errors(root):
+    path = root / RETIRED_LEDGER
+    if path.exists() or path.is_symlink():
+        yield diagnostic(RETIRED_LEDGER, 1, "PC601", "retired architecture exception file")
 
 
 def definitions(root):
@@ -534,6 +522,7 @@ def definitions(root):
         if path.suffix not in SUFFIXES - {".cpp", ".cc", ".cu", ".cxx"}:
             continue
         source = code(path.read_text())
+        yield from re.findall(r"\busing\s+(\w+_binding)\s*=\s*(\w+_binding\s*<[^;]+>)\s*;", source)
         for match in re.finditer(r"\b(?:struct|class)\s+(\w+)\s*(?:final\s*)?(?::[^;{]*)?\{", source):
             depth = 1
             for brace in re.finditer(r"[{}]", source[match.end():]):
@@ -544,7 +533,7 @@ def definitions(root):
 
 
 def discover(root):
-    """Collect relationships independently of whether a declaration consumes a legacy site."""
+    """Collect resident and chemistry relationships before validating their consumers."""
     records = dict(definitions(root))
     population = root / "src/core/simulation/population/state.h"
     inventory = root / "src/core/simulation/intracellular/state/owners.h"
@@ -568,6 +557,20 @@ def captures(records, members):
         alias = re.search(r"\busing\s+snapshot_type\s*=\s*(\w+)\s*;", records.get(kind, ""))
         if alias:
             yield f"{alias[1]} {member}"
+
+
+def representation_members(records):
+    """Host representations are composed by value and independent of live column bindings."""
+    contracts = {
+        "records": ("position_frame frame", "vector<resident_cell>", "vector<gpu_cell_location>"),
+        "imported": ("resident_imports rows", "vector<resident_cell>", "cell(", "id("),
+        "projection": ("vector<resident_snapshot_row>", "vector<resident_snapshot_volume>", "validate(", "prepare(", "reset_selection(", "id("),
+        "field": ("fluid_snapshot", "extracellular_snapshot", "capture(gpu_field&"),
+    }
+    for member, requirements in contracts.items():
+        kind = "snapshot_" + member
+        if all(part in records.get(kind, "") for part in requirements):
+            yield f"{kind} {member}"
 
 
 def snapshot_errors(records, relationships):
@@ -898,14 +901,13 @@ def delegations(root, member, calls, persistent=False, omitted=(), functions=Non
                                  f"found {len(matches)} ({len(misplaced)} misplaced)")
 
 
-def violations(path, source, remaining=None, owners=None, require_plan=False, snapshots=(), methods=(), records=None, workspaces=()):
-    if remaining is None:
-        remaining = ledger(json.loads((ROOT / BASELINE).read_text()))
+def violations(path, source, *, owners=None, require_plan=False, snapshots=(), methods=(), records=None, workspaces=()):
     for line, rule, scope, key in sites(path, source, require_plan, methods, records):
-        if remaining[rule, scope, key]:
-            remaining[rule, scope, key] -= 1
-            continue
         if records and scope.endswith(" BioFVM::gpu_resident_cells"):
+            if key == "projection_range projection" and all(
+                part in records.get("projection_range", "") for part in ("void publish(", "void invalidate(", "void validate(")
+            ):
+                continue
             if key == "resident_view view" and "resident_view" in records:
                 continue
             if key == "population_execution execution" and all(
@@ -985,18 +987,7 @@ def owner_headers(root, owners, discovered=None, snapshots=(), methods=()):
 
 
 def main():
-    issues = []
-    try:
-        source = (ROOT / BASELINE).read_text()
-        data = json.loads(source)
-        if not (isinstance(data, dict) and all(
-            isinstance(scopes, dict) and all(isinstance(keys, list) and all(isinstance(k, str) for k in keys)
-                                             for keys in scopes.values()) for scopes in data.values()
-        )):
-            raise ValueError("expected rule, scope and operation lists")
-    except (OSError, ValueError) as error:
-        sys.exit(diagnostic(BASELINE, getattr(error, "lineno", 1), "PC601", str(error)))
-    remaining = ledger(data)
+    issues = list(retirement_errors(ROOT))
     owners = []
     inventory = discover(ROOT)
     records, members, chemistry = inventory
@@ -1004,15 +995,16 @@ def main():
     workspaces = {f"{kind} {member}" for member, kind in scratch.items()}
     snapshots = set(captures(records, members)) | set(captures(records, chemistry)) | set(captures(records, scratch))
     snapshots.update(captures(records, {"history": "history_storage"}))
+    snapshots.update(representation_members(records))
     issues.extend(removal_order(ROOT))
     methods = verified_methods(ROOT, records, members | chemistry)
     for path in sorted((ROOT / "src/core").rglob("*")):
         if path.suffix in SUFFIXES:
-            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, True, snapshots, methods, records, workspaces))
+            issues.extend(violations(path.relative_to(ROOT), path.read_text(), owners=owners, require_plan=True,
+                                     snapshots=snapshots, methods=methods, records=records, workspaces=workspaces))
     issues.extend(snapshot_errors(records, snapshots))
     issues.extend(owner_headers(ROOT, owners, members, snapshots, methods))
     issues.extend(check_wiring(ROOT, [member for _, kind, member in owners if kind.startswith("resident_")], inventory))
-    issues.extend(baseline_errors(data, remaining, previous_ledger(data), source))
     if issues:
         sys.exit("\n".join(issues))
 

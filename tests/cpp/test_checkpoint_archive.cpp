@@ -1547,6 +1547,48 @@ static_assert(!ColumnBinding<WrongColumns, Lifecycle<resident_protein_synthesis>
 struct MissingRetention : resident_protein_synthesis { static constexpr bool retains_genome = true; };
 static_assert(!PersistentChemistryState<MissingRetention>);
 
+TEST(StateOwners, OptionalColumnsPreserveArchiveTagsAndClearDisabledCaptures)
+{
+    static_assert(!TaggedChemistryState<resident_apoptosis>);
+    static_assert(!TaggedChemistryState<resident_dna_damage>);
+    static_assert(!TaggedChemistryState<resident_checkpoints>);
+    static_assert(!TaggedChemistryState<resident_membrane_contacts>);
+    static_assert(!TaggedChemistryState<resident_replication_forks>);
+
+    const Directory dir;
+    const auto file = dir.path / "tags";
+    HostStream writer{{file, Archive::Mode::write}};
+    const auto check = [&]<class Binding>() {
+        PopulationRows rows;
+        const auto off = Binding::bind(false, rows, 2);
+        EXPECT_TRUE(rows.columns.empty());
+        off.check_format(writer.archive);
+        off.checkpoint(writer, 2);
+        off.relocate(0, 1);
+
+        const auto on = Binding::bind(true, rows, 2);
+        on.check_format(writer.archive);
+        typename Binding::view_type::snapshot_type snapshot;
+        on.capture(snapshot, 2, std::memcpy);
+        ASSERT_EQ(snapshot.values.size(), 2u);
+        off.capture(snapshot, 2, [](void*, const void*, std::size_t) { FAIL(); });
+        EXPECT_FALSE(snapshot.enabled);
+        EXPECT_TRUE(snapshot.values.empty());
+    };
+    check.operator()<mitosis_binding>();
+    check.operator()<fork_labels_binding>();
+    check.operator()<fork_response_binding>();
+    check.operator()<fork_handoff_binding>();
+    check.operator()<dormant_origins_binding>();
+    check.operator()<fork_recovery_binding>();
+    writer.archive.finish();
+
+    Archive reader(file, Archive::Mode::read);
+    for (std::uint32_t tag : {0x4d495401, 0x4c424c31, 0x46525303, 0x484f4601, 0x444f5231, 0x46524b32})
+        reader.expect(tag, "historical column tag");
+    reader.finish();
+}
+
 TEST(StateOwners, BindingInheritanceCompactionCaptureAndRestart)
 {
     chemistry_owners::each([]<class Owner> {

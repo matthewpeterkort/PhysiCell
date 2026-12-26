@@ -6,6 +6,7 @@
 #include "simulation/intracellular/storage/replication_forks.h"
 #include "simulation/intracellular/storage/workspace.h"
 #include "simulation/population/storage/execution.h"
+#include "simulation/population/projection_range.h"
 #include "simulation/population/storage/spatial.h"
 
 #include "simulation/population/storage/lineage.h"
@@ -191,7 +192,7 @@ struct gpu_resident_cells
     bool generic_spring_forces = false;
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;
-    cell_slot projected_count = 0;
+    projection_range projection;
     bool report_phase_times = false;
     bool report_shared_counters = false;
     springs_storage springs;

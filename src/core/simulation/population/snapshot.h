@@ -13,7 +13,7 @@
 #include "simulation/population/metabolic_snapshot.h"
 #include "simulation/rule_program.h"
 #include "simulation/mechanics/plate/records.h"
-#include "simulation/field/host/well_fluid.h"
+#include "simulation/population/snapshot_records.h"
 
 #include <memory>
 #include <span>
@@ -22,36 +22,12 @@
 
 namespace BioFVM
 {
-struct resident_snapshot_row
-{
-    gpu_cell_id id;
-    real position[3], type, orientation[3], pressure;
-    real death_rates[resident_death_models], radius, motility[3];
-};
-
-struct resident_snapshot_volume
-{
-    real total, nuclear, fluid;
-};
-
 struct resident_snapshot
 {
-    position_frame frame{};
-    std::size_t medium_changes_applied{};
-    fluid_snapshot fluid;
-    std::vector<double> gas_net_fmol;
-    extracellular_snapshot extracellular;
-    // Projected snapshots store one full record per distinct shared profile.
-    // profile_indices maps every dense row to a record in cells.
-    std::vector<resident_cell> cells;
-    std::vector<resident_snapshot_row> projected;
-    std::vector<resident_snapshot_volume> volumes;
-    std::vector<gpu_cell_id> streamed_ids;
-    bool dense_volume = false;
-    std::vector<std::uint32_t> profile_indices;
-    resident_imports imports;
-    std::vector<resident_cell> seed_types;
-    std::vector<gpu_cell_location> locations;
+    snapshot_records records;
+    snapshot_projection projection;
+    snapshot_imported imported;
+    snapshot_field field;
     contact_snapshot history;
     spring_snapshot springs;
     attack_snapshot attacks;
@@ -96,7 +72,7 @@ struct resident_snapshot
 
     bool imports_share_type_defaults() const
     {
-        return !imports.empty() && !sheet.tracked && !plate.tracked && custom_data.values.empty() && rule_state.values.empty() &&
+        return !imported.rows.empty() && !sheet.tracked && !plate.tracked && custom_data.values.empty() && rule_state.values.empty() &&
             pools.names.empty() && fluxes.names.empty() && !replication.enabled &&
             lesions.names.empty() &&
             chromatin.names.empty() &&
@@ -106,27 +82,25 @@ struct resident_snapshot
     }
     std::size_t size() const
     {
-        if (!streamed_ids.empty())
-            return streamed_ids.size();
-        if (!projected.empty())
-            return projected.size();
-        return imports.empty() ? cells.size() : imports.size();
+        if (projection.size()) return projection.size();
+        return imported.rows.empty() ? records.cells.size() : imported.rows.size();
     }
     gpu_cell_id id(std::size_t slot) const
     {
-        if (!streamed_ids.empty())
-            return streamed_ids[slot];
-        if (!projected.empty())
-            return projected[slot].id;
-        return imports.empty() ? cells[slot].id : slot;
+        if (projection.size()) return projection.id(slot);
+        if (imported.rows.empty()) return records.cells.at(slot).id;
+        return imported.id(slot);
     }
+    // Shared observations address a representative directly. Physical slots
+    // (IDs, locations and graphs) must never be remapped through this accessor.
     const resident_cell& cell(std::size_t record) const
     {
-        return imports.empty() ? cells[record] : seed_types[imports.types[record]];
+        return imported.rows.empty() ? records.cells.at(record) : imported.cell(record);
     }
     const real* orientation(std::size_t record) const
     {
-        return imports.empty() ? cells[record].kinematics.orientation : imports.orientations[record].axes;
+        return imported.rows.empty() ? records.cells.at(record).kinematics.orientation :
+            imported.rows.orientations.at(record).axes;
     }
 };
 } // namespace BioFVM

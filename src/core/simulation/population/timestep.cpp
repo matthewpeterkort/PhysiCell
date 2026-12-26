@@ -8,7 +8,7 @@ namespace BioFVM
 {
 bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double phenotype_dt, double mechanics_dt, double time)
 {
-    p.projected_count = 0;
+    p.projection.invalidate();
     if (p.execution.field.column.layered()) p.execution.spacing.dz = real(p.execution.field.liquid.capture().depth_um() / p.execution.field.p.nz);
     if (p.view.plate.enabled()) advance_plate(p, diffusion_dt, time);
     advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
