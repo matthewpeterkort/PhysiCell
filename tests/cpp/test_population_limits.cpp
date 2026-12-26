@@ -100,14 +100,14 @@ TEST(Population, SlotAndIdLimitsAreIndependent)
 
     BioFVM::resident_snapshot snapshot;
     constexpr auto wide_id = (std::uint64_t{1} << 53) + 1;
-    snapshot.projected.push_back({.id = wide_id});
+    snapshot.projection.rows.push_back({.id = wide_id});
     EXPECT_TRUE(snapshot.id(0) == wide_id);
-    snapshot.projected.clear();
+    snapshot.projection.rows.clear();
     BioFVM::resident_cell row{};
     row.id = wide_id;
-    snapshot.cells.push_back(row);
+    snapshot.records.cells.push_back(row);
     EXPECT_TRUE(snapshot.id(0) == wide_id);
-    snapshot.streamed_ids = {crossing.next_id};
+    snapshot.projection.streamed_ids = {crossing.next_id};
     EXPECT_TRUE(snapshot.id(0) == crossing.next_id);
 
     resident_control reused{.count = 1, .next_id = gpu_no_cell - 2};

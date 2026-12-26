@@ -320,7 +320,7 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC501 | Respect include boundaries. Keep backend operations in GPU code and configuration on the host. |
 | PC502 | Keep file and console I/O out of device code. |
 | PC503 | Use portable device math and `cell_slot` for cell indices. |
-| PC601 | Remove obsolete [legacy exceptions](../scripts/architecture_legacy.json). Never add or copy one. |
+| PC601 | Keep the retired `scripts/architecture_legacy.json` file absent, even when empty. |
 | PC701 | Put each schema directly in `src/schema/` and include it from `model.fbs` or a schema it includes. |
 | PC702 | List each core C++ source once in the right host or device list in [engine.mk](../make/engine.mk). |
 | PC703 | Read source models as YAML and run artifacts as binary `model.bin` files. |
@@ -379,7 +379,7 @@ For independent per-cell history, define a type such as `resident_immune` in a s
 
 The [sheet workspace](../src/core/simulation/mechanics/voronoi/workspace.h) reserves geometry and drag storage and applies the Voronoi law on the mechanics clock. A workspace with derived output declares its own `snapshot_type` and implements `reserve` and `apply`. The snapshot reconstructs geometry at save time because compaction can invalidate the previous step's slots. [Plate and sheet observations](../src/core/io/snapshot/observations/plate.h) use the captured rows. Position Z and half-height share the axial extent computed for each vertical row.
 
-For typed capture, declare `using snapshot_type = immune_record;` on the owner and add `immune_record immune;` to `resident_snapshot`. PC401 discovers owner relationships before consuming legacy entries and checks the record definition and member name.
+For typed capture, declare `using snapshot_type = immune_record;` on the owner and add `immune_record immune;` to `resident_snapshot`. PC401 discovers owner relationships and checks the record definition and member name.
 
 The [observation plan](../src/core/io/snapshot/observations.h) defines the single ordered traversal shared by the bulk and logical row writers. Each descriptor supplies a lazy name, units, width, sharing policy and component accessor. Use `Snapshot_Schema` for frame metadata and `Snapshot_Row` for captured records, type defaults, phenotype and rule resolution. Projected rows index representatives when writing shared values. Dense positions and orientations follow physical slots. Supply independent [sentinels](../tests/cpp/test_snapshot_ids.cpp) for every component in two rows, including mandatory and disabled cases.
 
@@ -393,7 +393,9 @@ At division, partition pools before computing the lesion carrier shares. Pass th
 
 Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/setup/producers.h). PC203 checks only the shared scheduler order. Exercise allocation and release amounts in mechanism tests.
 
-Each legacy exception covers one occurrence in a particular record or function. Delete the matching entry when migrating storage or output. Local checks compare against HEAD and pull requests compare against the target branch.
+The state checker evaluates every occurrence directly from the working tree. PC601 rejects the retired exception file regardless of its contents or Git history.
+
+[Snapshot records](../src/core/simulation/population/snapshot_records.h) separate cell records, imported defaults, projections and field values. A physical slot selects an exact ID and a location. A profile index selects a representative record for shared observations. The projection range expires on advance, wash, scheduled insertion, restore and recapture. It has no checkpoint payload. Device transport records have checked dimensions, alignment and value semantics. Compact writers verify the ordered names and widths of dense observations against the imported, projected or dense-volume layout.
 
 ### Diagnostics
 

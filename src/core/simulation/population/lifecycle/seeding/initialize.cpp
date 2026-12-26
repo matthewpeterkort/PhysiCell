@@ -340,7 +340,7 @@ std::uint64_t insert_resident_cells(gpu_resident_cells& p, std::span<const sched
     if (p.execution.refresh_work_rows)
         p.execution.schedule(next.count, p.view.runtime.capacity);
     p.keys.reset();
-    p.projected_count = 0;
+    p.projection.invalidate();
     if (p.report_phase_times)
         std::clog << "CUDA insertion rows " << batch.size() << " staged_bytes "
                   << staging.capacity() * sizeof(scheduled_cell) << " upload_bytes " << batch.size_bytes()
