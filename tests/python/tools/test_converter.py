@@ -54,7 +54,7 @@ def test_reject_invalid_model(tmp_path, xml):
 
 def test_extended_example_can_start():
     result = subprocess.run(
-        [sys.executable, "-m", "examples.tumor_immune_extended.prepare", "--help"],
+        [sys.executable, "-m", "tools.models.convert_tumor_immune_extended", "--help"],
         capture_output=True,
         text=True,
         check=True,

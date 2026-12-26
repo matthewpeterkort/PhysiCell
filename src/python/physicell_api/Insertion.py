@@ -74,8 +74,19 @@ class Insertion(object):
             return obj
         return None
 
+    # Insertion
+    def Lattice(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.CellLattice import CellLattice
+            obj = CellLattice()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
 def InsertionStart(builder):
-    builder.StartObject(4)
+    builder.StartObject(5)
 
 def Start(builder):
     InsertionStart(builder)
@@ -116,12 +127,19 @@ def InsertionAddDefaults(builder, defaults):
 def AddDefaults(builder, defaults):
     InsertionAddDefaults(builder, defaults)
 
+def InsertionAddLattice(builder, lattice):
+    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(lattice), 0)
+
+def AddLattice(builder, lattice):
+    InsertionAddLattice(builder, lattice)
+
 def InsertionEnd(builder):
     return builder.EndObject()
 
 def End(builder):
     return InsertionEnd(builder)
 
+import physicell_api.CellLattice
 import physicell_api.PlateCell
 import physicell_api.PlateDefaults
 try:
@@ -138,11 +156,13 @@ class InsertionT(object):
         positions = None,
         cells = None,
         defaults = None,
+        lattice = None,
     ):
         self.time = time  # type: Optional[float]
         self.positions = positions  # type: Optional[str]
         self.cells = cells  # type: Optional[List[physicell_api.PlateCell.PlateCellT]]
         self.defaults = defaults  # type: Optional[physicell_api.PlateDefaults.PlateDefaultsT]
+        self.lattice = lattice  # type: Optional[physicell_api.CellLattice.CellLatticeT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -177,6 +197,8 @@ class InsertionT(object):
                     self.cells.append(plateCell_)
         if insertion.Defaults() is not None:
             self.defaults = physicell_api.PlateDefaults.PlateDefaultsT.InitFromObj(insertion.Defaults())
+        if insertion.Lattice() is not None:
+            self.lattice = physicell_api.CellLattice.CellLatticeT.InitFromObj(insertion.Lattice())
 
     # InsertionT
     def Pack(self, builder):
@@ -192,6 +214,8 @@ class InsertionT(object):
             cells = builder.EndVector()
         if self.defaults is not None:
             defaults = self.defaults.Pack(builder)
+        if self.lattice is not None:
+            lattice = self.lattice.Pack(builder)
         InsertionStart(builder)
         InsertionAddTime(builder, self.time)
         if self.positions is not None:
@@ -200,5 +224,7 @@ class InsertionT(object):
             InsertionAddCells(builder, cells)
         if self.defaults is not None:
             InsertionAddDefaults(builder, defaults)
+        if self.lattice is not None:
+            InsertionAddLattice(builder, lattice)
         insertion = InsertionEnd(builder)
         return insertion

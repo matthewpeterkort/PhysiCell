@@ -13,6 +13,7 @@ from tools.models.convert_model_xml import convert, yaml_lines
 
 def prepare(settings: Path, rules: Path, output: Path) -> None:
     model = convert(ET.parse(settings).getroot())
+    model.pop("parallel", None)  # Upstream OpenMP settings are outside the model schema.
     parameters = model["user_parameters"]
     domain = model["domain"]
     if domain["use_2D"].lower() != "true":

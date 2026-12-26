@@ -16,6 +16,7 @@ from .Caspase9Timer import Caspase9TimerT as Caspase9Timer
 from .CellDefinition import CellDefinitionT as CellDefinition
 from .CellIntegrity import CellIntegrityT as CellIntegrity
 from .CellInteractions import CellInteractionsT as CellInteractions
+from .CellLattice import CellLatticeT as CellLattice
 from .CellPositions import CellPositionsT as CellPositions
 from .CellSpreading import CellSpreadingT as CellSpreading
 from .CellTransformations import CellTransformationsT as CellTransformations
@@ -56,6 +57,7 @@ from .ForkTolerance import ForkToleranceT as ForkTolerance
 from .FounderField import FounderFieldT as FounderField
 from .FounderFieldEntry import FounderFieldEntryT as FounderFieldEntry
 from .FullData import FullDataT as FullData
+from .Gaussian import GaussianT as Gaussian
 from .GeneExpression import GeneExpressionT as GeneExpression
 from .Glycolysis import GlycolysisT as Glycolysis
 from .GrowthControl import GrowthControlT as GrowthControl
@@ -67,6 +69,8 @@ from .IntracellularReaction import IntracellularReactionT as IntracellularReacti
 from .IntracellularSpecies import IntracellularSpeciesT as IntracellularSpecies
 from .IntrinsicApoptosis import IntrinsicApoptosisT as IntrinsicApoptosis
 from .InventoryEntry import InventoryEntryT as InventoryEntry
+from .LatticeDatum import LatticeDatumT as LatticeDatum
+from .LatticeGroup import LatticeGroupT as LatticeGroup
 from .LesionClass import LesionClassT as LesionClass
 from .LesionRepair import LesionRepairT as LesionRepair
 from .LiquidEvent import LiquidEventT as LiquidEvent
@@ -137,6 +141,7 @@ from .SubstrateCoefficient import SubstrateCoefficientT as SubstrateCoefficient
 from .SurfaceBinding import SurfaceBindingT as SurfaceBinding
 from .SurfaceGas import SurfaceGasT as SurfaceGas
 from .TranslationActivity import TranslationActivityT as TranslationActivity
+from .UniformInteger import UniformIntegerT as UniformInteger
 from .UserParameter import UserParameterT as UserParameter
 from .UserParameterEntry import UserParameterEntryT as UserParameterEntry
 from .VesselExchange import VesselExchangeT as VesselExchange

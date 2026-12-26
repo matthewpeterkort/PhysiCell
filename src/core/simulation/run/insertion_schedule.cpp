@@ -44,10 +44,12 @@ Insertion_Schedule Insertion_Schedule::load(const Model_List<physicell_api::Inse
         if (at < 0 || !std::isfinite(step) || step > last_step)
             throw std::invalid_argument("Scheduled cell time must be within the simulation horizon");
         const bool from_file = event->has_positions();
-        if (event->has_cells() == from_file)
-            throw std::invalid_argument("A scheduled insertion requires either positions or named cells");
-        if (from_file && event->defaults)
+        if (event->has_cells() + from_file + bool(event->lattice) != 1)
+            throw std::invalid_argument("A scheduled insertion requires exactly one of positions, named cells or a lattice");
+        if (!event->has_cells() && event->defaults)
             throw std::invalid_argument("Scheduled plate defaults require named cells");
+        if (event->lattice && !event->lattice->custom_data.empty())
+            throw std::invalid_argument("Scheduled lattices use cell type defaults for custom data");
         if (inputs && from_file)
             inputs->add(event->positions);
         auto& item = result.batches.emplace_back(Batch{step, {}, {}});
@@ -98,7 +100,8 @@ Insertion_Schedule Insertion_Schedule::load(const Model_List<physicell_api::Inse
             load_scheduled_positions_csv(event->positions, append, measure, [&](std::size_t count) { batch.reserve(count); });
         else
         {
-            const auto cells = read_named_cells(event->cells, event->defaults.get(), "cell_insertions[" + std::to_string(result.batches.size()) + "]");
+            const auto cells = event->lattice ? expand_lattice(*event->lattice, field.options.simulate_2D) :
+                read_named_cells(event->cells, event->defaults.get(), "cell_insertions[" + std::to_string(result.batches.size()) + "]");
             batch.reserve(cells.size());
             for (const auto& cell : cells)
             {

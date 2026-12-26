@@ -69,6 +69,29 @@ Rules run during the phenotype update. A cycle-entry rule applies to the current
 
 To give individual cells of one type different attack strengths, durations or recognition values, use [per-cell inputs](settings-reference.md#individual-attack-and-recognition-settings). The [immune heterogeneity example](../examples/immune_heterogeneity/README.md) uses two cell types and six pairs to show how much damage each target retains.
 
+### Place cells on a lattice
+
+Use a lattice as the sole source in enabled `cell_positions`. Each vector has three entries in x, y, z order. The origin is the first cell center in µm. Positive spacings give center-to-center distances in µm. The x index advances first, then y, then z. For a planar domain, use one layer at z = 0.
+
+```yaml
+initial_conditions:
+  cell_positions:
+    enabled: true
+    lattice:
+      counts: [20, 10, 1]
+      origin_um: [-95, -45, 0]
+      spacing_um: [10, 10, 1]
+      cell_type: cancer cell
+      seed: 17
+      custom_data:
+        - name: oncoprotein
+          gaussian: {mean: 1, sigma: 0.25, floor: 0}
+```
+
+A single `cell_type` fills the grid. To specify a mixture or a subset, replace it with `groups`, a list of mappings such as `{cell_type: cancer cell, count: 50}`. The sum of the positive counts selects that many sites in traversal order. Set `nearest_center: true` to select by increasing physical distance from the grid midpoint, breaking ties by x, y, z. Then `shuffle: true` randomly permutes the selected sites before assignment in group order.
+
+For initial tissue, each `custom_data` entry names a declared scalar and uses its units. Choose a Gaussian with positive sigma and an optional clipping floor, or `uniform_integer: {min: 0, max: 100}` with inclusive bounds. Each cell gets its own draw unless `share_z: true` assigns one draw per x,y column. Sampling and shuffling require a lattice seed. Each lattice uses a separate random stream independent of the simulation seed. Repeatability assumes the same C++ standard library.
+
 ### Schedule cell insertion
 
 To add a cell to the [collision experiment](../examples/cell_collision/model.yaml) after 60 minutes, add this top-level block to the original 120-minute model.
@@ -91,6 +114,8 @@ cell_insertions:
 ```
 
 Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inline batches can include shared `defaults` and per-cell measurements. Entries due at the same boundary execute in YAML order, and IDs follow row order within a batch.
+
+A scheduled event can supply a `lattice` in place of `positions`. Scheduled lattice cells use their type defaults. Omit `custom_data` for these events. See the [glioblastoma model](../examples/glioblastoma/model.yaml) for a shuffled dose at the center of a slab.
 
 The engine inserts a batch before transport, phenotype, and mechanics for that step. The initial snapshot precedes time-zero doses. A scheduled snapshot at the same boundary as a later dose also precedes insertion. Checkpoints record which batches already ran and verify the CSV inputs on restart.
 
@@ -252,10 +277,13 @@ Use the individual column and substrate methods for large runs. Opening a manife
 Install [PyVista](https://docs.pyvista.org/) in the [same virtual environment](#install) as the snapshot reader.
 
 ```sh
-.venv/bin/python -m pip install 'pyvista>=0.46'
+.venv/bin/python -m pip install -e '.[viz]'
+.venv/bin/python -c 'import pyvista as pv; pv.read("examples/glioblastoma/results/pbt025-day21.vtp").plot(scalars="cell_type")'
 ```
 
-Load the saved tumor–immune frame and export the cells and cytokine field for use in other viewers.
+The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) describes the bundled frame.
+
+To inspect your own output, load the saved tumor–immune frame and export the cells and cytokine field for use in other viewers.
 
 ```python
 import pyvista as pv

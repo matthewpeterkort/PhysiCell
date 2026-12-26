@@ -238,4 +238,27 @@ inline void registration(Report& r, const Files& files, const Words& cpu, const 
                   "Correct the " + (device ? "device"s : "host"s) + " list in make/engine.mk.");
     }
 }
+
+inline void examples(Report& r, const fs::path& root)
+{
+    for (const auto& entry : fs::recursive_directory_iterator(root / "examples"))
+    {
+        auto path = entry.path().lexically_relative(root).generic_string();
+        if ((path.ends_with(".py") || path.ends_with(".ipynb")) && !entry.is_directory())
+            r.add(path, 1, "PC703", "Python script or notebook in examples/",
+                  "Keep Python scripts and notebooks outside examples/.");
+    }
+}
+
+inline void test_registration(Report& r, const fs::path& root, const Names& tests)
+{
+    const auto dir = root / "tests/cpp";
+    for (const auto& entry : fs::recursive_directory_iterator(dir))
+    {
+        auto path = entry.path().lexically_relative(dir).generic_string();
+        if (translation_unit(entry.path().extension().string()) && entry.is_regular_file() &&
+            !one(path, {"components/components.cpp", "schema_reader.cpp"}) && !tests.contains(path))
+            r.add("tests/cpp/" + path, 1, "PC704", "unregistered C++ test", "Register the test in make/tests.mk.");
+    }
+}
 } // namespace audit

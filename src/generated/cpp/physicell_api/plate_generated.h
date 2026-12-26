@@ -53,6 +53,26 @@ struct PlateDefaults;
 struct PlateDefaultsBuilder;
 struct PlateDefaultsT;
 
+struct LatticeGroup;
+struct LatticeGroupBuilder;
+struct LatticeGroupT;
+
+struct UniformInteger;
+struct UniformIntegerBuilder;
+struct UniformIntegerT;
+
+struct Gaussian;
+struct GaussianBuilder;
+struct GaussianT;
+
+struct LatticeDatum;
+struct LatticeDatumBuilder;
+struct LatticeDatumT;
+
+struct CellLattice;
+struct CellLatticeBuilder;
+struct CellLatticeT;
+
 struct CellPositions;
 struct CellPositionsBuilder;
 struct CellPositionsT;
@@ -172,6 +192,7 @@ struct InsertionT : public ::flatbuffers::NativeTable {
   std::string positions{};
   std::vector<std::unique_ptr<physicell_api::PlateCellT>> cells{};
   std::unique_ptr<physicell_api::PlateDefaultsT> defaults{};
+  std::unique_ptr<physicell_api::CellLatticeT> lattice{};
   InsertionT() = default;
   InsertionT(const InsertionT &o);
   InsertionT(InsertionT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -190,7 +211,8 @@ struct Insertion FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TIME = 4,
     VT_POSITIONS = 6,
     VT_CELLS = 8,
-    VT_DEFAULTS = 10
+    VT_DEFAULTS = 10,
+    VT_LATTICE = 12
   };
   ::flatbuffers::Optional<double> time() const {
     return GetOptional<double, double>(VT_TIME);
@@ -204,12 +226,16 @@ struct Insertion FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::PlateDefaults *defaults() const {
     return GetPointer<const physicell_api::PlateDefaults *>(VT_DEFAULTS);
   }
+  const physicell_api::CellLattice *lattice() const {
+    return GetPointer<const physicell_api::CellLattice *>(VT_LATTICE);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return time();
     else if constexpr (Index == 1) return positions();
     else if constexpr (Index == 2) return cells();
     else if constexpr (Index == 3) return defaults();
+    else if constexpr (Index == 4) return lattice();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -223,6 +249,8 @@ struct Insertion FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVectorOfTables(cells()) &&
            VerifyOffset(verifier, VT_DEFAULTS) &&
            verifier.VerifyTable(defaults()) &&
+           VerifyOffset(verifier, VT_LATTICE) &&
+           verifier.VerifyTable(lattice()) &&
            verifier.EndTable();
   }
   InsertionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -246,6 +274,9 @@ struct InsertionBuilder {
   void add_defaults(::flatbuffers::Offset<physicell_api::PlateDefaults> defaults) {
     fbb_.AddOffset(Insertion::VT_DEFAULTS, defaults);
   }
+  void add_lattice(::flatbuffers::Offset<physicell_api::CellLattice> lattice) {
+    fbb_.AddOffset(Insertion::VT_LATTICE, lattice);
+  }
   explicit InsertionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -262,9 +293,11 @@ inline ::flatbuffers::Offset<Insertion> CreateInsertion(
     ::flatbuffers::Optional<double> time = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> positions = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::PlateCell>>> cells = 0,
-    ::flatbuffers::Offset<physicell_api::PlateDefaults> defaults = 0) {
+    ::flatbuffers::Offset<physicell_api::PlateDefaults> defaults = 0,
+    ::flatbuffers::Offset<physicell_api::CellLattice> lattice = 0) {
   InsertionBuilder builder_(_fbb);
   if(time) { builder_.add_time(*time); }
+  builder_.add_lattice(lattice);
   builder_.add_defaults(defaults);
   builder_.add_cells(cells);
   builder_.add_positions(positions);
@@ -276,12 +309,13 @@ struct Insertion::Traits {
   static auto constexpr Create = CreateInsertion;
   static constexpr auto name = "Insertion";
   static constexpr auto fully_qualified_name = "physicell_api.Insertion";
-  static constexpr size_t fields_number = 4;
+  static constexpr size_t fields_number = 5;
   static constexpr std::array<const char *, fields_number> field_names = {
     "time",
     "positions",
     "cells",
-    "defaults"
+    "defaults",
+    "lattice"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -292,7 +326,8 @@ inline ::flatbuffers::Offset<Insertion> CreateInsertionDirect(
     ::flatbuffers::Optional<double> time = ::flatbuffers::nullopt,
     const char *positions = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::PlateCell>> *cells = nullptr,
-    ::flatbuffers::Offset<physicell_api::PlateDefaults> defaults = 0) {
+    ::flatbuffers::Offset<physicell_api::PlateDefaults> defaults = 0,
+    ::flatbuffers::Offset<physicell_api::CellLattice> lattice = 0) {
   auto positions__ = positions ? _fbb.CreateString(positions) : 0;
   auto cells__ = cells ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PlateCell>>(*cells) : 0;
   return physicell_api::CreateInsertion(
@@ -300,7 +335,8 @@ inline ::flatbuffers::Offset<Insertion> CreateInsertionDirect(
       time,
       positions__,
       cells__,
-      defaults);
+      defaults,
+      lattice);
 }
 
 ::flatbuffers::Offset<Insertion> CreateInsertion(::flatbuffers::FlatBufferBuilder &_fbb, const InsertionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -1384,6 +1420,637 @@ inline ::flatbuffers::Offset<PlateDefaults> CreatePlateDefaultsDirect(
 
 ::flatbuffers::Offset<PlateDefaults> CreatePlateDefaults(::flatbuffers::FlatBufferBuilder &_fbb, const PlateDefaultsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct LatticeGroupT : public ::flatbuffers::NativeTable {
+  typedef LatticeGroup TableType;
+  std::string cell_type{};
+  ::flatbuffers::Optional<int64_t> count = ::flatbuffers::nullopt;
+};
+
+struct LatticeGroup FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef LatticeGroupT NativeTableType;
+  typedef LatticeGroupBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CELL_TYPE = 4,
+    VT_COUNT = 6
+  };
+  const ::flatbuffers::String *cell_type() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CELL_TYPE);
+  }
+  ::flatbuffers::Optional<int64_t> count() const {
+    return GetOptional<int64_t, int64_t>(VT_COUNT);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return cell_type();
+    else if constexpr (Index == 1) return count();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_CELL_TYPE) &&
+           verifier.VerifyString(cell_type()) &&
+           VerifyField<int64_t>(verifier, VT_COUNT, 8) &&
+           verifier.EndTable();
+  }
+  LatticeGroupT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(LatticeGroupT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<LatticeGroup> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeGroupT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct LatticeGroupBuilder {
+  typedef LatticeGroup Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_cell_type(::flatbuffers::Offset<::flatbuffers::String> cell_type) {
+    fbb_.AddOffset(LatticeGroup::VT_CELL_TYPE, cell_type);
+  }
+  void add_count(int64_t count) {
+    fbb_.AddElement<int64_t>(LatticeGroup::VT_COUNT, count);
+  }
+  explicit LatticeGroupBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<LatticeGroup> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<LatticeGroup>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<LatticeGroup> CreateLatticeGroup(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> cell_type = 0,
+    ::flatbuffers::Optional<int64_t> count = ::flatbuffers::nullopt) {
+  LatticeGroupBuilder builder_(_fbb);
+  if(count) { builder_.add_count(*count); }
+  builder_.add_cell_type(cell_type);
+  return builder_.Finish();
+}
+
+struct LatticeGroup::Traits {
+  using type = LatticeGroup;
+  static auto constexpr Create = CreateLatticeGroup;
+  static constexpr auto name = "LatticeGroup";
+  static constexpr auto fully_qualified_name = "physicell_api.LatticeGroup";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "cell_type",
+    "count"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<LatticeGroup> CreateLatticeGroupDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *cell_type = nullptr,
+    ::flatbuffers::Optional<int64_t> count = ::flatbuffers::nullopt) {
+  auto cell_type__ = cell_type ? _fbb.CreateString(cell_type) : 0;
+  return physicell_api::CreateLatticeGroup(
+      _fbb,
+      cell_type__,
+      count);
+}
+
+::flatbuffers::Offset<LatticeGroup> CreateLatticeGroup(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeGroupT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct UniformIntegerT : public ::flatbuffers::NativeTable {
+  typedef UniformInteger TableType;
+  ::flatbuffers::Optional<int64_t> min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<int64_t> max = ::flatbuffers::nullopt;
+};
+
+struct UniformInteger FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef UniformIntegerT NativeTableType;
+  typedef UniformIntegerBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MIN = 4,
+    VT_MAX = 6
+  };
+  ::flatbuffers::Optional<int64_t> min() const {
+    return GetOptional<int64_t, int64_t>(VT_MIN);
+  }
+  ::flatbuffers::Optional<int64_t> max() const {
+    return GetOptional<int64_t, int64_t>(VT_MAX);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return min();
+    else if constexpr (Index == 1) return max();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int64_t>(verifier, VT_MIN, 8) &&
+           VerifyField<int64_t>(verifier, VT_MAX, 8) &&
+           verifier.EndTable();
+  }
+  UniformIntegerT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(UniformIntegerT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<UniformInteger> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const UniformIntegerT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct UniformIntegerBuilder {
+  typedef UniformInteger Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_min(int64_t min) {
+    fbb_.AddElement<int64_t>(UniformInteger::VT_MIN, min);
+  }
+  void add_max(int64_t max) {
+    fbb_.AddElement<int64_t>(UniformInteger::VT_MAX, max);
+  }
+  explicit UniformIntegerBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<UniformInteger> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<UniformInteger>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<UniformInteger> CreateUniformInteger(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<int64_t> min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> max = ::flatbuffers::nullopt) {
+  UniformIntegerBuilder builder_(_fbb);
+  if(max) { builder_.add_max(*max); }
+  if(min) { builder_.add_min(*min); }
+  return builder_.Finish();
+}
+
+struct UniformInteger::Traits {
+  using type = UniformInteger;
+  static auto constexpr Create = CreateUniformInteger;
+  static constexpr auto name = "UniformInteger";
+  static constexpr auto fully_qualified_name = "physicell_api.UniformInteger";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "min",
+    "max"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<UniformInteger> CreateUniformInteger(::flatbuffers::FlatBufferBuilder &_fbb, const UniformIntegerT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct GaussianT : public ::flatbuffers::NativeTable {
+  typedef Gaussian TableType;
+  ::flatbuffers::Optional<double> mean = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> sigma = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> floor = ::flatbuffers::nullopt;
+};
+
+struct Gaussian FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef GaussianT NativeTableType;
+  typedef GaussianBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MEAN = 4,
+    VT_SIGMA = 6,
+    VT_FLOOR = 8
+  };
+  ::flatbuffers::Optional<double> mean() const {
+    return GetOptional<double, double>(VT_MEAN);
+  }
+  ::flatbuffers::Optional<double> sigma() const {
+    return GetOptional<double, double>(VT_SIGMA);
+  }
+  ::flatbuffers::Optional<double> floor() const {
+    return GetOptional<double, double>(VT_FLOOR);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return mean();
+    else if constexpr (Index == 1) return sigma();
+    else if constexpr (Index == 2) return floor();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<double>(verifier, VT_MEAN, 8) &&
+           VerifyField<double>(verifier, VT_SIGMA, 8) &&
+           VerifyField<double>(verifier, VT_FLOOR, 8) &&
+           verifier.EndTable();
+  }
+  GaussianT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(GaussianT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Gaussian> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const GaussianT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct GaussianBuilder {
+  typedef Gaussian Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_mean(double mean) {
+    fbb_.AddElement<double>(Gaussian::VT_MEAN, mean);
+  }
+  void add_sigma(double sigma) {
+    fbb_.AddElement<double>(Gaussian::VT_SIGMA, sigma);
+  }
+  void add_floor(double floor) {
+    fbb_.AddElement<double>(Gaussian::VT_FLOOR, floor);
+  }
+  explicit GaussianBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Gaussian> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Gaussian>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Gaussian> CreateGaussian(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> mean = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> sigma = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> floor = ::flatbuffers::nullopt) {
+  GaussianBuilder builder_(_fbb);
+  if(floor) { builder_.add_floor(*floor); }
+  if(sigma) { builder_.add_sigma(*sigma); }
+  if(mean) { builder_.add_mean(*mean); }
+  return builder_.Finish();
+}
+
+struct Gaussian::Traits {
+  using type = Gaussian;
+  static auto constexpr Create = CreateGaussian;
+  static constexpr auto name = "Gaussian";
+  static constexpr auto fully_qualified_name = "physicell_api.Gaussian";
+  static constexpr size_t fields_number = 3;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "mean",
+    "sigma",
+    "floor"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<Gaussian> CreateGaussian(::flatbuffers::FlatBufferBuilder &_fbb, const GaussianT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct LatticeDatumT : public ::flatbuffers::NativeTable {
+  typedef LatticeDatum TableType;
+  std::string name{};
+  ::flatbuffers::Optional<bool> share_z = ::flatbuffers::nullopt;
+  std::unique_ptr<physicell_api::UniformIntegerT> uniform_integer{};
+  std::unique_ptr<physicell_api::GaussianT> gaussian{};
+  LatticeDatumT() = default;
+  LatticeDatumT(const LatticeDatumT &o);
+  LatticeDatumT(LatticeDatumT&&) FLATBUFFERS_NOEXCEPT = default;
+  LatticeDatumT &operator=(LatticeDatumT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct LatticeDatum FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef LatticeDatumT NativeTableType;
+  typedef LatticeDatumBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_SHARE_Z = 6,
+    VT_UNIFORM_INTEGER = 8,
+    VT_GAUSSIAN = 10
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  ::flatbuffers::Optional<bool> share_z() const {
+    return GetOptional<uint8_t, bool>(VT_SHARE_Z);
+  }
+  const physicell_api::UniformInteger *uniform_integer() const {
+    return GetPointer<const physicell_api::UniformInteger *>(VT_UNIFORM_INTEGER);
+  }
+  const physicell_api::Gaussian *gaussian() const {
+    return GetPointer<const physicell_api::Gaussian *>(VT_GAUSSIAN);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return name();
+    else if constexpr (Index == 1) return share_z();
+    else if constexpr (Index == 2) return uniform_integer();
+    else if constexpr (Index == 3) return gaussian();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<uint8_t>(verifier, VT_SHARE_Z, 1) &&
+           VerifyOffset(verifier, VT_UNIFORM_INTEGER) &&
+           verifier.VerifyTable(uniform_integer()) &&
+           VerifyOffset(verifier, VT_GAUSSIAN) &&
+           verifier.VerifyTable(gaussian()) &&
+           verifier.EndTable();
+  }
+  LatticeDatumT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(LatticeDatumT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<LatticeDatum> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeDatumT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct LatticeDatumBuilder {
+  typedef LatticeDatum Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(LatticeDatum::VT_NAME, name);
+  }
+  void add_share_z(bool share_z) {
+    fbb_.AddElement<uint8_t>(LatticeDatum::VT_SHARE_Z, static_cast<uint8_t>(share_z));
+  }
+  void add_uniform_integer(::flatbuffers::Offset<physicell_api::UniformInteger> uniform_integer) {
+    fbb_.AddOffset(LatticeDatum::VT_UNIFORM_INTEGER, uniform_integer);
+  }
+  void add_gaussian(::flatbuffers::Offset<physicell_api::Gaussian> gaussian) {
+    fbb_.AddOffset(LatticeDatum::VT_GAUSSIAN, gaussian);
+  }
+  explicit LatticeDatumBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<LatticeDatum> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<LatticeDatum>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<LatticeDatum> CreateLatticeDatum(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    ::flatbuffers::Optional<bool> share_z = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::UniformInteger> uniform_integer = 0,
+    ::flatbuffers::Offset<physicell_api::Gaussian> gaussian = 0) {
+  LatticeDatumBuilder builder_(_fbb);
+  builder_.add_gaussian(gaussian);
+  builder_.add_uniform_integer(uniform_integer);
+  builder_.add_name(name);
+  if(share_z) { builder_.add_share_z(*share_z); }
+  return builder_.Finish();
+}
+
+struct LatticeDatum::Traits {
+  using type = LatticeDatum;
+  static auto constexpr Create = CreateLatticeDatum;
+  static constexpr auto name = "LatticeDatum";
+  static constexpr auto fully_qualified_name = "physicell_api.LatticeDatum";
+  static constexpr size_t fields_number = 4;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "name",
+    "share_z",
+    "uniform_integer",
+    "gaussian"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<LatticeDatum> CreateLatticeDatumDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    ::flatbuffers::Optional<bool> share_z = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::UniformInteger> uniform_integer = 0,
+    ::flatbuffers::Offset<physicell_api::Gaussian> gaussian = 0) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return physicell_api::CreateLatticeDatum(
+      _fbb,
+      name__,
+      share_z,
+      uniform_integer,
+      gaussian);
+}
+
+::flatbuffers::Offset<LatticeDatum> CreateLatticeDatum(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeDatumT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct CellLatticeT : public ::flatbuffers::NativeTable {
+  typedef CellLattice TableType;
+  std::vector<int64_t> counts{};
+  std::vector<double> origin_um{};
+  std::vector<double> spacing_um{};
+  std::string cell_type{};
+  std::vector<std::unique_ptr<physicell_api::LatticeGroupT>> groups{};
+  ::flatbuffers::Optional<bool> nearest_center = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> shuffle = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<int64_t> seed = ::flatbuffers::nullopt;
+  std::vector<std::unique_ptr<physicell_api::LatticeDatumT>> custom_data{};
+  CellLatticeT() = default;
+  CellLatticeT(const CellLatticeT &o);
+  CellLatticeT(CellLatticeT&&) FLATBUFFERS_NOEXCEPT = default;
+  CellLatticeT &operator=(CellLatticeT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct CellLattice FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CellLatticeT NativeTableType;
+  typedef CellLatticeBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_COUNTS = 4,
+    VT_ORIGIN_UM = 6,
+    VT_SPACING_UM = 8,
+    VT_CELL_TYPE = 10,
+    VT_GROUPS = 12,
+    VT_NEAREST_CENTER = 14,
+    VT_SHUFFLE = 16,
+    VT_SEED = 18,
+    VT_CUSTOM_DATA = 20
+  };
+  const ::flatbuffers::Vector<int64_t> *counts() const {
+    return GetPointer<const ::flatbuffers::Vector<int64_t> *>(VT_COUNTS);
+  }
+  const ::flatbuffers::Vector<double> *origin_um() const {
+    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_ORIGIN_UM);
+  }
+  const ::flatbuffers::Vector<double> *spacing_um() const {
+    return GetPointer<const ::flatbuffers::Vector<double> *>(VT_SPACING_UM);
+  }
+  const ::flatbuffers::String *cell_type() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CELL_TYPE);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeGroup>> *groups() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeGroup>> *>(VT_GROUPS);
+  }
+  ::flatbuffers::Optional<bool> nearest_center() const {
+    return GetOptional<uint8_t, bool>(VT_NEAREST_CENTER);
+  }
+  ::flatbuffers::Optional<bool> shuffle() const {
+    return GetOptional<uint8_t, bool>(VT_SHUFFLE);
+  }
+  ::flatbuffers::Optional<int64_t> seed() const {
+    return GetOptional<int64_t, int64_t>(VT_SEED);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeDatum>> *custom_data() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeDatum>> *>(VT_CUSTOM_DATA);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return counts();
+    else if constexpr (Index == 1) return origin_um();
+    else if constexpr (Index == 2) return spacing_um();
+    else if constexpr (Index == 3) return cell_type();
+    else if constexpr (Index == 4) return groups();
+    else if constexpr (Index == 5) return nearest_center();
+    else if constexpr (Index == 6) return shuffle();
+    else if constexpr (Index == 7) return seed();
+    else if constexpr (Index == 8) return custom_data();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_COUNTS) &&
+           verifier.VerifyVector(counts()) &&
+           VerifyOffset(verifier, VT_ORIGIN_UM) &&
+           verifier.VerifyVector(origin_um()) &&
+           VerifyOffset(verifier, VT_SPACING_UM) &&
+           verifier.VerifyVector(spacing_um()) &&
+           VerifyOffset(verifier, VT_CELL_TYPE) &&
+           verifier.VerifyString(cell_type()) &&
+           VerifyOffset(verifier, VT_GROUPS) &&
+           verifier.VerifyVector(groups()) &&
+           verifier.VerifyVectorOfTables(groups()) &&
+           VerifyField<uint8_t>(verifier, VT_NEAREST_CENTER, 1) &&
+           VerifyField<uint8_t>(verifier, VT_SHUFFLE, 1) &&
+           VerifyField<int64_t>(verifier, VT_SEED, 8) &&
+           VerifyOffset(verifier, VT_CUSTOM_DATA) &&
+           verifier.VerifyVector(custom_data()) &&
+           verifier.VerifyVectorOfTables(custom_data()) &&
+           verifier.EndTable();
+  }
+  CellLatticeT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(CellLatticeT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<CellLattice> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CellLatticeT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct CellLatticeBuilder {
+  typedef CellLattice Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_counts(::flatbuffers::Offset<::flatbuffers::Vector<int64_t>> counts) {
+    fbb_.AddOffset(CellLattice::VT_COUNTS, counts);
+  }
+  void add_origin_um(::flatbuffers::Offset<::flatbuffers::Vector<double>> origin_um) {
+    fbb_.AddOffset(CellLattice::VT_ORIGIN_UM, origin_um);
+  }
+  void add_spacing_um(::flatbuffers::Offset<::flatbuffers::Vector<double>> spacing_um) {
+    fbb_.AddOffset(CellLattice::VT_SPACING_UM, spacing_um);
+  }
+  void add_cell_type(::flatbuffers::Offset<::flatbuffers::String> cell_type) {
+    fbb_.AddOffset(CellLattice::VT_CELL_TYPE, cell_type);
+  }
+  void add_groups(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeGroup>>> groups) {
+    fbb_.AddOffset(CellLattice::VT_GROUPS, groups);
+  }
+  void add_nearest_center(bool nearest_center) {
+    fbb_.AddElement<uint8_t>(CellLattice::VT_NEAREST_CENTER, static_cast<uint8_t>(nearest_center));
+  }
+  void add_shuffle(bool shuffle) {
+    fbb_.AddElement<uint8_t>(CellLattice::VT_SHUFFLE, static_cast<uint8_t>(shuffle));
+  }
+  void add_seed(int64_t seed) {
+    fbb_.AddElement<int64_t>(CellLattice::VT_SEED, seed);
+  }
+  void add_custom_data(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeDatum>>> custom_data) {
+    fbb_.AddOffset(CellLattice::VT_CUSTOM_DATA, custom_data);
+  }
+  explicit CellLatticeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<CellLattice> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<CellLattice>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<CellLattice> CreateCellLattice(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<int64_t>> counts = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<double>> origin_um = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<double>> spacing_um = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> cell_type = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeGroup>>> groups = 0,
+    ::flatbuffers::Optional<bool> nearest_center = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> shuffle = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> seed = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::LatticeDatum>>> custom_data = 0) {
+  CellLatticeBuilder builder_(_fbb);
+  if(seed) { builder_.add_seed(*seed); }
+  builder_.add_custom_data(custom_data);
+  builder_.add_groups(groups);
+  builder_.add_cell_type(cell_type);
+  builder_.add_spacing_um(spacing_um);
+  builder_.add_origin_um(origin_um);
+  builder_.add_counts(counts);
+  if(shuffle) { builder_.add_shuffle(*shuffle); }
+  if(nearest_center) { builder_.add_nearest_center(*nearest_center); }
+  return builder_.Finish();
+}
+
+struct CellLattice::Traits {
+  using type = CellLattice;
+  static auto constexpr Create = CreateCellLattice;
+  static constexpr auto name = "CellLattice";
+  static constexpr auto fully_qualified_name = "physicell_api.CellLattice";
+  static constexpr size_t fields_number = 9;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "counts",
+    "origin_um",
+    "spacing_um",
+    "cell_type",
+    "groups",
+    "nearest_center",
+    "shuffle",
+    "seed",
+    "custom_data"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<CellLattice> CreateCellLatticeDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<int64_t> *counts = nullptr,
+    const std::vector<double> *origin_um = nullptr,
+    const std::vector<double> *spacing_um = nullptr,
+    const char *cell_type = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::LatticeGroup>> *groups = nullptr,
+    ::flatbuffers::Optional<bool> nearest_center = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> shuffle = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<int64_t> seed = ::flatbuffers::nullopt,
+    const std::vector<::flatbuffers::Offset<physicell_api::LatticeDatum>> *custom_data = nullptr) {
+  auto counts__ = counts ? _fbb.CreateVector<int64_t>(*counts) : 0;
+  auto origin_um__ = origin_um ? _fbb.CreateVector<double>(*origin_um) : 0;
+  auto spacing_um__ = spacing_um ? _fbb.CreateVector<double>(*spacing_um) : 0;
+  auto cell_type__ = cell_type ? _fbb.CreateString(cell_type) : 0;
+  auto groups__ = groups ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LatticeGroup>>(*groups) : 0;
+  auto custom_data__ = custom_data ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LatticeDatum>>(*custom_data) : 0;
+  return physicell_api::CreateCellLattice(
+      _fbb,
+      counts__,
+      origin_um__,
+      spacing_um__,
+      cell_type__,
+      groups__,
+      nearest_center,
+      shuffle,
+      seed,
+      custom_data__);
+}
+
+::flatbuffers::Offset<CellLattice> CreateCellLattice(::flatbuffers::FlatBufferBuilder &_fbb, const CellLatticeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct CellPositionsT : public ::flatbuffers::NativeTable {
   typedef CellPositions TableType;
   ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
@@ -1393,6 +2060,7 @@ struct CellPositionsT : public ::flatbuffers::NativeTable {
   std::string folder{};
   std::string filename{};
   std::string csv_data{};
+  std::unique_ptr<physicell_api::CellLatticeT> lattice{};
   CellPositionsT() = default;
   CellPositionsT(const CellPositionsT &o);
   CellPositionsT(CellPositionsT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1420,7 +2088,8 @@ struct CellPositions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TYPE = 10,
     VT_FOLDER = 12,
     VT_FILENAME = 14,
-    VT_CSV_DATA = 16
+    VT_CSV_DATA = 16,
+    VT_LATTICE = 18
   };
   ::flatbuffers::Optional<bool> enabled() const {
     return GetOptional<uint8_t, bool>(VT_ENABLED);
@@ -1443,6 +2112,9 @@ struct CellPositions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *csv_data() const {
     return GetPointer<const ::flatbuffers::String *>(VT_CSV_DATA);
   }
+  const physicell_api::CellLattice *lattice() const {
+    return GetPointer<const physicell_api::CellLattice *>(VT_LATTICE);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return enabled();
@@ -1452,6 +2124,7 @@ struct CellPositions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 4) return folder();
     else if constexpr (Index == 5) return filename();
     else if constexpr (Index == 6) return csv_data();
+    else if constexpr (Index == 7) return lattice();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1471,6 +2144,8 @@ struct CellPositions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(filename()) &&
            VerifyOffset(verifier, VT_CSV_DATA) &&
            verifier.VerifyString(csv_data()) &&
+           VerifyOffset(verifier, VT_LATTICE) &&
+           verifier.VerifyTable(lattice()) &&
            verifier.EndTable();
   }
   CellPositionsT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1503,6 +2178,9 @@ struct CellPositionsBuilder {
   void add_csv_data(::flatbuffers::Offset<::flatbuffers::String> csv_data) {
     fbb_.AddOffset(CellPositions::VT_CSV_DATA, csv_data);
   }
+  void add_lattice(::flatbuffers::Offset<physicell_api::CellLattice> lattice) {
+    fbb_.AddOffset(CellPositions::VT_LATTICE, lattice);
+  }
   explicit CellPositionsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1522,8 +2200,10 @@ inline ::flatbuffers::Offset<CellPositions> CreateCellPositions(
     ::flatbuffers::Offset<::flatbuffers::String> type = 0,
     ::flatbuffers::Offset<::flatbuffers::String> folder = 0,
     ::flatbuffers::Offset<::flatbuffers::String> filename = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> csv_data = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> csv_data = 0,
+    ::flatbuffers::Offset<physicell_api::CellLattice> lattice = 0) {
   CellPositionsBuilder builder_(_fbb);
+  builder_.add_lattice(lattice);
   builder_.add_csv_data(csv_data);
   builder_.add_filename(filename);
   builder_.add_folder(folder);
@@ -1539,7 +2219,7 @@ struct CellPositions::Traits {
   static auto constexpr Create = CreateCellPositions;
   static constexpr auto name = "CellPositions";
   static constexpr auto fully_qualified_name = "physicell_api.CellPositions";
-  static constexpr size_t fields_number = 7;
+  static constexpr size_t fields_number = 8;
   static constexpr std::array<const char *, fields_number> field_names = {
     "enabled",
     "defaults",
@@ -1547,7 +2227,8 @@ struct CellPositions::Traits {
     "type",
     "folder",
     "filename",
-    "csv_data"
+    "csv_data",
+    "lattice"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -1561,7 +2242,8 @@ inline ::flatbuffers::Offset<CellPositions> CreateCellPositionsDirect(
     const char *type = nullptr,
     const char *folder = nullptr,
     const char *filename = nullptr,
-    const char *csv_data = nullptr) {
+    const char *csv_data = nullptr,
+    ::flatbuffers::Offset<physicell_api::CellLattice> lattice = 0) {
   auto cells__ = cells ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PlateCell>>(*cells) : 0;
   auto type__ = type ? _fbb.CreateString(type) : 0;
   auto folder__ = folder ? _fbb.CreateString(folder) : 0;
@@ -1575,7 +2257,8 @@ inline ::flatbuffers::Offset<CellPositions> CreateCellPositionsDirect(
       type__,
       folder__,
       filename__,
-      csv_data__);
+      csv_data__,
+      lattice);
 }
 
 ::flatbuffers::Offset<CellPositions> CreateCellPositions(::flatbuffers::FlatBufferBuilder &_fbb, const CellPositionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2692,7 +3375,8 @@ inline ::flatbuffers::Offset<InitialConditions> InitialConditions::Pack(::flatbu
 inline InsertionT::InsertionT(const InsertionT &o)
       : time(o.time),
         positions(o.positions),
-        defaults((o.defaults) ? new physicell_api::PlateDefaultsT(*o.defaults) : nullptr) {
+        defaults((o.defaults) ? new physicell_api::PlateDefaultsT(*o.defaults) : nullptr),
+        lattice((o.lattice) ? new physicell_api::CellLatticeT(*o.lattice) : nullptr) {
   cells_present = o.cells_present;
   positions_present = o.positions_present;
   cells.reserve(o.cells.size());
@@ -2706,6 +3390,7 @@ inline InsertionT &InsertionT::operator=(InsertionT o) FLATBUFFERS_NOEXCEPT {
   std::swap(cells_present, o.cells_present);
   std::swap(cells, o.cells);
   std::swap(defaults, o.defaults);
+  std::swap(lattice, o.lattice);
   return *this;
 }
 
@@ -2724,6 +3409,7 @@ inline void Insertion::UnPackTo(InsertionT *_o, const ::flatbuffers::resolver_fu
   _o->cells_present = cells() != nullptr;
   { auto _e = cells(); if (_e) { _o->cells.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cells[_i]) { _e->Get(_i)->UnPackTo(_o->cells[_i].get(), _resolver); } else { _o->cells[_i] = std::unique_ptr<physicell_api::PlateCellT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cells.resize(0); } }
   { auto _e = defaults(); if (_e) { if(_o->defaults) { _e->UnPackTo(_o->defaults.get(), _resolver); } else { _o->defaults = std::unique_ptr<physicell_api::PlateDefaultsT>(_e->UnPack(_resolver)); } } else if (_o->defaults) { _o->defaults.reset(); } }
+  { auto _e = lattice(); if (_e) { if(_o->lattice) { _e->UnPackTo(_o->lattice.get(), _resolver); } else { _o->lattice = std::unique_ptr<physicell_api::CellLatticeT>(_e->UnPack(_resolver)); } } else if (_o->lattice) { _o->lattice.reset(); } }
 }
 
 inline ::flatbuffers::Offset<Insertion> CreateInsertion(::flatbuffers::FlatBufferBuilder &_fbb, const InsertionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2738,12 +3424,14 @@ inline ::flatbuffers::Offset<Insertion> Insertion::Pack(::flatbuffers::FlatBuffe
   auto _positions = !_o->has_positions() ? 0 : _fbb.CreateString(_o->positions);
   auto _cells = _o->has_cells() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PlateCell>> (_o->cells.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreatePlateCell(*__va->__fbb, __va->__o->cells[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _defaults = _o->defaults ? physicell_api::CreatePlateDefaults(_fbb, _o->defaults.get(), _rehasher) : 0;
+  auto _lattice = _o->lattice ? physicell_api::CreateCellLattice(_fbb, _o->lattice.get(), _rehasher) : 0;
   return physicell_api::CreateInsertion(
       _fbb,
       _time,
       _positions,
       _cells,
-      _defaults);
+      _defaults,
+      _lattice);
 }
 
 inline StudyRecordT::StudyRecordT(const StudyRecordT &o)
@@ -3128,13 +3816,231 @@ inline ::flatbuffers::Offset<PlateDefaults> PlateDefaults::Pack(::flatbuffers::F
       _cell_type);
 }
 
+inline LatticeGroupT *LatticeGroup::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<LatticeGroupT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void LatticeGroup::UnPackTo(LatticeGroupT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = cell_type(); if (_e) _o->cell_type = _e->str(); }
+  { auto _e = count(); _o->count = _e; }
+}
+
+inline ::flatbuffers::Offset<LatticeGroup> CreateLatticeGroup(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeGroupT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return LatticeGroup::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<LatticeGroup> LatticeGroup::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeGroupT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const LatticeGroupT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _cell_type = _o->cell_type.empty() ? 0 : _fbb.CreateString(_o->cell_type);
+  auto _count = _o->count;
+  return physicell_api::CreateLatticeGroup(
+      _fbb,
+      _cell_type,
+      _count);
+}
+
+inline UniformIntegerT *UniformInteger::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<UniformIntegerT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void UniformInteger::UnPackTo(UniformIntegerT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = min(); _o->min = _e; }
+  { auto _e = max(); _o->max = _e; }
+}
+
+inline ::flatbuffers::Offset<UniformInteger> CreateUniformInteger(::flatbuffers::FlatBufferBuilder &_fbb, const UniformIntegerT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return UniformInteger::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<UniformInteger> UniformInteger::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const UniformIntegerT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const UniformIntegerT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _min = _o->min;
+  auto _max = _o->max;
+  return physicell_api::CreateUniformInteger(
+      _fbb,
+      _min,
+      _max);
+}
+
+inline GaussianT *Gaussian::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<GaussianT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Gaussian::UnPackTo(GaussianT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = mean(); _o->mean = _e; }
+  { auto _e = sigma(); _o->sigma = _e; }
+  { auto _e = floor(); _o->floor = _e; }
+}
+
+inline ::flatbuffers::Offset<Gaussian> CreateGaussian(::flatbuffers::FlatBufferBuilder &_fbb, const GaussianT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return Gaussian::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Gaussian> Gaussian::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const GaussianT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const GaussianT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _mean = _o->mean;
+  auto _sigma = _o->sigma;
+  auto _floor = _o->floor;
+  return physicell_api::CreateGaussian(
+      _fbb,
+      _mean,
+      _sigma,
+      _floor);
+}
+
+inline LatticeDatumT::LatticeDatumT(const LatticeDatumT &o)
+      : name(o.name),
+        share_z(o.share_z),
+        uniform_integer((o.uniform_integer) ? new physicell_api::UniformIntegerT(*o.uniform_integer) : nullptr),
+        gaussian((o.gaussian) ? new physicell_api::GaussianT(*o.gaussian) : nullptr) {
+}
+
+inline LatticeDatumT &LatticeDatumT::operator=(LatticeDatumT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(name, o.name);
+  std::swap(share_z, o.share_z);
+  std::swap(uniform_integer, o.uniform_integer);
+  std::swap(gaussian, o.gaussian);
+  return *this;
+}
+
+inline LatticeDatumT *LatticeDatum::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<LatticeDatumT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void LatticeDatum::UnPackTo(LatticeDatumT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = name(); if (_e) _o->name = _e->str(); }
+  { auto _e = share_z(); _o->share_z = _e; }
+  { auto _e = uniform_integer(); if (_e) { if(_o->uniform_integer) { _e->UnPackTo(_o->uniform_integer.get(), _resolver); } else { _o->uniform_integer = std::unique_ptr<physicell_api::UniformIntegerT>(_e->UnPack(_resolver)); } } else if (_o->uniform_integer) { _o->uniform_integer.reset(); } }
+  { auto _e = gaussian(); if (_e) { if(_o->gaussian) { _e->UnPackTo(_o->gaussian.get(), _resolver); } else { _o->gaussian = std::unique_ptr<physicell_api::GaussianT>(_e->UnPack(_resolver)); } } else if (_o->gaussian) { _o->gaussian.reset(); } }
+}
+
+inline ::flatbuffers::Offset<LatticeDatum> CreateLatticeDatum(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeDatumT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return LatticeDatum::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<LatticeDatum> LatticeDatum::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const LatticeDatumT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const LatticeDatumT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
+  auto _share_z = _o->share_z;
+  auto _uniform_integer = _o->uniform_integer ? physicell_api::CreateUniformInteger(_fbb, _o->uniform_integer.get(), _rehasher) : 0;
+  auto _gaussian = _o->gaussian ? physicell_api::CreateGaussian(_fbb, _o->gaussian.get(), _rehasher) : 0;
+  return physicell_api::CreateLatticeDatum(
+      _fbb,
+      _name,
+      _share_z,
+      _uniform_integer,
+      _gaussian);
+}
+
+inline CellLatticeT::CellLatticeT(const CellLatticeT &o)
+      : counts(o.counts),
+        origin_um(o.origin_um),
+        spacing_um(o.spacing_um),
+        cell_type(o.cell_type),
+        nearest_center(o.nearest_center),
+        shuffle(o.shuffle),
+        seed(o.seed) {
+  groups.reserve(o.groups.size());
+  for (const auto &groups_ : o.groups) { groups.emplace_back((groups_) ? new physicell_api::LatticeGroupT(*groups_) : nullptr); }
+  custom_data.reserve(o.custom_data.size());
+  for (const auto &custom_data_ : o.custom_data) { custom_data.emplace_back((custom_data_) ? new physicell_api::LatticeDatumT(*custom_data_) : nullptr); }
+}
+
+inline CellLatticeT &CellLatticeT::operator=(CellLatticeT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(counts, o.counts);
+  std::swap(origin_um, o.origin_um);
+  std::swap(spacing_um, o.spacing_um);
+  std::swap(cell_type, o.cell_type);
+  std::swap(groups, o.groups);
+  std::swap(nearest_center, o.nearest_center);
+  std::swap(shuffle, o.shuffle);
+  std::swap(seed, o.seed);
+  std::swap(custom_data, o.custom_data);
+  return *this;
+}
+
+inline CellLatticeT *CellLattice::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<CellLatticeT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void CellLattice::UnPackTo(CellLatticeT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = counts(); if (_e) { _o->counts.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->counts[_i] = _e->Get(_i); } } else { _o->counts.resize(0); } }
+  { auto _e = origin_um(); if (_e) { _o->origin_um.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->origin_um[_i] = _e->Get(_i); } } else { _o->origin_um.resize(0); } }
+  { auto _e = spacing_um(); if (_e) { _o->spacing_um.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->spacing_um[_i] = _e->Get(_i); } } else { _o->spacing_um.resize(0); } }
+  { auto _e = cell_type(); if (_e) _o->cell_type = _e->str(); }
+  { auto _e = groups(); if (_e) { _o->groups.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->groups[_i]) { _e->Get(_i)->UnPackTo(_o->groups[_i].get(), _resolver); } else { _o->groups[_i] = std::unique_ptr<physicell_api::LatticeGroupT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->groups.resize(0); } }
+  { auto _e = nearest_center(); _o->nearest_center = _e; }
+  { auto _e = shuffle(); _o->shuffle = _e; }
+  { auto _e = seed(); _o->seed = _e; }
+  { auto _e = custom_data(); if (_e) { _o->custom_data.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->custom_data[_i]) { _e->Get(_i)->UnPackTo(_o->custom_data[_i].get(), _resolver); } else { _o->custom_data[_i] = std::unique_ptr<physicell_api::LatticeDatumT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->custom_data.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<CellLattice> CreateCellLattice(::flatbuffers::FlatBufferBuilder &_fbb, const CellLatticeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CellLattice::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<CellLattice> CellLattice::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CellLatticeT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CellLatticeT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _counts = _o->counts.size() ? _fbb.CreateVector(_o->counts) : 0;
+  auto _origin_um = _o->origin_um.size() ? _fbb.CreateVector(_o->origin_um) : 0;
+  auto _spacing_um = _o->spacing_um.size() ? _fbb.CreateVector(_o->spacing_um) : 0;
+  auto _cell_type = _o->cell_type.empty() ? 0 : _fbb.CreateString(_o->cell_type);
+  auto _groups = _o->groups.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LatticeGroup>> (_o->groups.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLatticeGroup(*__va->__fbb, __va->__o->groups[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _nearest_center = _o->nearest_center;
+  auto _shuffle = _o->shuffle;
+  auto _seed = _o->seed;
+  auto _custom_data = _o->custom_data.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LatticeDatum>> (_o->custom_data.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLatticeDatum(*__va->__fbb, __va->__o->custom_data[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return physicell_api::CreateCellLattice(
+      _fbb,
+      _counts,
+      _origin_um,
+      _spacing_um,
+      _cell_type,
+      _groups,
+      _nearest_center,
+      _shuffle,
+      _seed,
+      _custom_data);
+}
+
 inline CellPositionsT::CellPositionsT(const CellPositionsT &o)
       : enabled(o.enabled),
         defaults((o.defaults) ? new physicell_api::PlateDefaultsT(*o.defaults) : nullptr),
         type(o.type),
         folder(o.folder),
         filename(o.filename),
-        csv_data(o.csv_data) {
+        csv_data(o.csv_data),
+        lattice((o.lattice) ? new physicell_api::CellLatticeT(*o.lattice) : nullptr) {
   csv_data_present = o.csv_data_present;
   filename_present = o.filename_present;
   folder_present = o.folder_present;
@@ -3157,6 +4063,7 @@ inline CellPositionsT &CellPositionsT::operator=(CellPositionsT o) FLATBUFFERS_N
   std::swap(filename, o.filename);
   std::swap(csv_data_present, o.csv_data_present);
   std::swap(csv_data, o.csv_data);
+  std::swap(lattice, o.lattice);
   return *this;
 }
 
@@ -3181,6 +4088,7 @@ inline void CellPositions::UnPackTo(CellPositionsT *_o, const ::flatbuffers::res
   { auto _e = filename(); if (_e) _o->filename = _e->str(); }
   _o->csv_data_present = csv_data() != nullptr;
   { auto _e = csv_data(); if (_e) _o->csv_data = _e->str(); }
+  { auto _e = lattice(); if (_e) { if(_o->lattice) { _e->UnPackTo(_o->lattice.get(), _resolver); } else { _o->lattice = std::unique_ptr<physicell_api::CellLatticeT>(_e->UnPack(_resolver)); } } else if (_o->lattice) { _o->lattice.reset(); } }
 }
 
 inline ::flatbuffers::Offset<CellPositions> CreateCellPositions(::flatbuffers::FlatBufferBuilder &_fbb, const CellPositionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3198,6 +4106,7 @@ inline ::flatbuffers::Offset<CellPositions> CellPositions::Pack(::flatbuffers::F
   auto _folder = !_o->has_folder() ? 0 : _fbb.CreateString(_o->folder);
   auto _filename = !_o->has_filename() ? 0 : _fbb.CreateString(_o->filename);
   auto _csv_data = !_o->has_csv_data() ? 0 : _fbb.CreateString(_o->csv_data);
+  auto _lattice = _o->lattice ? physicell_api::CreateCellLattice(_fbb, _o->lattice.get(), _rehasher) : 0;
   return physicell_api::CreateCellPositions(
       _fbb,
       _enabled,
@@ -3206,7 +4115,8 @@ inline ::flatbuffers::Offset<CellPositions> CellPositions::Pack(::flatbuffers::F
       _type,
       _folder,
       _filename,
-      _csv_data);
+      _csv_data,
+      _lattice);
 }
 
 inline ReplicateInputT::ReplicateInputT(const ReplicateInputT &o)

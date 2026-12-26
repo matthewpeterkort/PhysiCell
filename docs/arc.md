@@ -90,7 +90,11 @@ sbatch --time=02:00:00 --mem=32G tools/arc/run.sbatch examples/tumor_immune/mode
 
 ## Run the 21-day glioblastoma example
 
-The [current demo](../examples/glioblastoma/model.yaml) uses built-in rules and requires input CSVs. Prepare the [demo inputs](../examples/glioblastoma/README.md#rerun-the-simulation) before submitting and preserve their paths relative to the checkout. The [archived measurements](glioblastoma-validation.md) used a retired compiled model.
+The [synthetic benchmark](../examples/glioblastoma/README.md#rerun-the-simulation) runs directly from the compact [model.yaml](../examples/glioblastoma/model.yaml). It declares lattices for the initial tissue and scheduled dose and uses built-in attacks and rules. The [archived measurements](glioblastoma-validation.md) used a retired compiled model.
+
+Only the [PBT025 reconstruction](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) requires input preparation. If you generated it elsewhere, copy the model and its input directory to the same relative paths on ARC.
+
+Submit the synthetic run on one A40.
 
 ```sh
 job=$(sbatch --parsable --time=00:20:00 tools/arc/run.sbatch \
@@ -98,6 +102,8 @@ job=$(sbatch --parsable --time=00:20:00 tools/arc/run.sbatch \
 job=${job%%;*}
 echo "${RUN_ROOT:-output}/arc-$job"
 ```
+
+For the reconstructed simultaneous run with seed 17, replace `examples/glioblastoma/model.yaml` with `output/glioblastoma/pbt025/simultaneous-17/model.yaml`. Add `--snapshot-format legacy` for the [day-21 counter](../examples/glioblastoma/README.md#count-marker-positive-cells).
 
 Open the saved frames with the [Python reader](user-guide.md#read-saved-cells-and-fields). The launcher writes to `$RUN_ROOT/arc-$job` or `output/arc-$job` by default.
 

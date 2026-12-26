@@ -8,7 +8,7 @@
 - Install the Python interface and [optional CUDA and XPU backends](user-guide.md#install) separately. When both are installed, `Model.simulate()` prefers CUDA. Set `PHYSICELL_BACKEND=xpu` to require Intel. Source installs now use `PHYSICELL_BACKEND=cuda python -m pip install . ./src/python/native` or the equivalent with `xpu`.
 - [Inspect saved simulations in 3D](user-guide.md#inspect-a-snapshot-in-3d) with optional PyVista support for cells and concentration fields.
 - Run the [3D glioblastoma example](../examples/glioblastoma/README.md) with fixed field boundaries and scheduled cell insertion.
-- The [archived PBT025 comparison](glioblastoma-validation.md) covers two schedules and a spatial control across ten seeds. The current demo uses built-in attacks and rules.
+- [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) from a local copy of Figure 2. The [archived PBT025 comparison](glioblastoma-validation.md) covers two schedules and a spatial control across ten seeds. The current demo uses built-in attacks and rules.
 - Load scalar CSV overrides directly into packed cell data. Cache medium-length FP32 diffusion lines in shared memory and skip distant pairs without changing contact order.
 - [Save and resume a run](user-guide.md#checkpoint-and-restart) from the command line or Python, or step a simulation directly in C++.
 - Use FP32 for pair reach in FP32 builds and skip wall direction calculations outside interaction range.

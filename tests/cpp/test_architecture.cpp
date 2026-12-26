@@ -455,6 +455,36 @@ class Repository : public testing::Test
         fs::remove_all(root);
     }
 };
+TEST_F(Repository, PythonExamples)
+{
+    auto dir = root / "examples/glioblastoma";
+    fs::create_directories(dir);
+    std::ofstream(dir / "model.yaml") << "";
+    Report r;
+    examples(r, root);
+    EXPECT_TRUE(r.errors.empty());
+
+    std::ofstream(dir / "prepare.py") << "";
+    std::ofstream(dir / "glioblastoma.ipynb") << "";
+    std::ofstream(root / "examples/new.py") << "";
+    examples(r, root);
+    EXPECT_EQ(r.errors.size(), 3u);
+    EXPECT_TRUE(found(r, "examples/glioblastoma/prepare.py:1: PC703"));
+    EXPECT_TRUE(found(r, "examples/glioblastoma/glioblastoma.ipynb:1: PC703"));
+    EXPECT_TRUE(found(r, "examples/new.py:1: PC703"));
+}
+TEST_F(Repository, TestRegistration)
+{
+    auto dir = root / "tests/cpp";
+    fs::create_directories(dir / "components");
+    for (auto path : {"components/components.cpp", "schema_reader.cpp", "helper.h", "components/test_one.cpp"})
+        std::ofstream(dir / path) << "";
+    Report r;
+    test_registration(r, root, {"components/test_one.cpp"});
+    EXPECT_TRUE(r.errors.empty());
+    test_registration(r, root, {"test_one.cpp", "components/test_one_extra.cpp"});
+    EXPECT_TRUE(found(r, "tests/cpp/components/test_one.cpp:1: PC704"));
+}
 TEST_F(Repository, RetiredLedger)
 {
     auto path = root / "scripts/architecture_legacy.json";

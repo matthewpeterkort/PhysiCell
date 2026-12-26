@@ -816,6 +816,7 @@ void visit(InsertionT& object, Reader& read)
     object.positions_present = read(keys[1], object.positions);
     object.cells_present = read(keys[2], object.cells);
     read(keys[3], object.defaults);
+    read(keys[4], object.lattice);
 }
 
 template<class Reader>
@@ -852,6 +853,56 @@ void visit(PlateDefaultsT& object, Reader& read)
 }
 
 template<class Reader>
+void visit(LatticeGroupT& object, Reader& read)
+{
+    constexpr auto& keys = LatticeGroup::Traits::field_names;
+    read(keys[0], object.cell_type);
+    read(keys[1], object.count);
+}
+
+template<class Reader>
+void visit(UniformIntegerT& object, Reader& read)
+{
+    constexpr auto& keys = UniformInteger::Traits::field_names;
+    read(keys[0], object.min);
+    read(keys[1], object.max);
+}
+
+template<class Reader>
+void visit(GaussianT& object, Reader& read)
+{
+    constexpr auto& keys = Gaussian::Traits::field_names;
+    read(keys[0], object.mean);
+    read(keys[1], object.sigma);
+    read(keys[2], object.floor);
+}
+
+template<class Reader>
+void visit(LatticeDatumT& object, Reader& read)
+{
+    constexpr auto& keys = LatticeDatum::Traits::field_names;
+    read(keys[0], object.name);
+    read(keys[1], object.share_z);
+    read(keys[2], object.uniform_integer);
+    read(keys[3], object.gaussian);
+}
+
+template<class Reader>
+void visit(CellLatticeT& object, Reader& read)
+{
+    constexpr auto& keys = CellLattice::Traits::field_names;
+    read(keys[0], object.counts);
+    read(keys[1], object.origin_um);
+    read(keys[2], object.spacing_um);
+    read(keys[3], object.cell_type);
+    read(keys[4], object.groups);
+    read(keys[5], object.nearest_center);
+    read(keys[6], object.shuffle);
+    read(keys[7], object.seed);
+    read(keys[8], object.custom_data);
+}
+
+template<class Reader>
 void visit(CellPositionsT& object, Reader& read)
 {
     constexpr auto& keys = CellPositions::Traits::field_names;
@@ -862,6 +913,7 @@ void visit(CellPositionsT& object, Reader& read)
     object.folder_present = read(keys[4], object.folder);
     object.filename_present = read(keys[5], object.filename);
     object.csv_data_present = read(keys[6], object.csv_data);
+    read(keys[7], object.lattice);
 }
 
 template<class Reader>
