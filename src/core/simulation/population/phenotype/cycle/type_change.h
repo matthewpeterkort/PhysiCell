@@ -21,8 +21,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     cell.elapsed = type.default_elapsed;
     if (view.nuclear_target)
         view.nuclear_target[slot] = type.transform_target_nuclear;
-    if (view.damage)
-        view.damage[slot] = type.damage;
+    view.cell_damage.change_type(slot, type.damage);
     view.slot_profiles[slot].phenotype = type.phenotype_profile;
     if (view.migration_speed)
         view.migration_speed[slot] = type.motility.speed;
@@ -34,10 +33,8 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     resident_store_rates(view, slot, index, type.death_rates);
     if (view.substrate_profiles)
         view.substrate_profiles[slot] = 0;
-    if (view.affinity_profiles)
-        view.affinity_profiles[slot] = 0;
-    if (view.attachment_limits)
-        view.attachment_limits[slot] = type.attachment_limit;
+    view.adhesion.change_type(slot);
+    view.attachment_limits.change_type(slot, type.attachment_limit);
     view.rule_state.change_type(slot);
 }
 } // namespace BioFVM

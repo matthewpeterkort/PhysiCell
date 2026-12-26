@@ -35,7 +35,7 @@ void advance_phenotype(gpu_resident_cells& p, real phenotype_dt, real time)
                 // Reserve IDs first. Back every daughter row before the first
                 // write, even when a single step crosses several page batches.
                 reserved = resident_cell_count(p);
-                p.columns.resize(reserved, std::max(p.work_rows, p.contact_rows));
+                p.columns.resize(reserved, std::max(p.work_rows, p.history.rows()));
             }
             resident_apply_births(static_cast<std::size_t>(blocks) * resident_block, p.view, p.motion, p.phenotype_epoch,
                 p.moved_slots, p.moved_count.data());
@@ -51,7 +51,7 @@ void advance_phenotype(gpu_resident_cells& p, real phenotype_dt, real time)
             // stream work. Reuse whichever barrier this model already needs.
             const auto rows = reserve_pages ? reserved : resident_cell_count(p);
             if (!reserve_pages && p.columns.paged())
-                p.columns.resize(rows, p.contact_rows);
+                p.columns.resize(rows, p.history.rows());
             schedule_population(p, rows, p.view.capacity);
         }
     }

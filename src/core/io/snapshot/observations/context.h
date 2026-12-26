@@ -51,6 +51,7 @@ struct Snapshot_Schema
     std::span<const std::string> fields;
     Snapshot_Format format;
     const Flux_Projection& flux;
+    unsigned int type_count{};
     bool imported = snapshot.imports_share_type_defaults();
     bool projected = imported || !snapshot.profile_indices.empty();
     Custom_Layout layout{custom, snapshot};
@@ -77,6 +78,7 @@ struct Snapshot_Row
     std::size_t record;
     const Custom_Cell_Data& defaults;
     const Phenotype* phenotype{};
+    bool initial{};
 
     BioFVM::axial_extent axial = geometry();
 

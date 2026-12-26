@@ -104,7 +104,7 @@ struct captured_pair_system
             const auto& cell = frame.cell(i);
             const auto radius = frame.footprints.tracked ? frame.footprints.rows[i].radius() : cell.radius;
             cells[i] = {radius, cell.type, cell.movable && !cell.outside, types[cell.type].wall};
-            affinity_overrides[i] = cell.affinity_profile;
+            affinity_overrides[i] = cell.adhesion.affinity_profile;
             if (cell.outside) continue;
             const auto& position = frame.locations[i].position;
             const auto voxel = motion_voxel(grid, position);

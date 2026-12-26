@@ -89,8 +89,7 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
     view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
     if (view.calcified)
         view.calcified[slot] = updated.calcified;
-    if (view.damage)
-        view.damage[slot] = updated.damage;
+    view.cell_damage.update(slot, updated.damage);
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] = updated.target_cytoplasmic;
     cell.radius = updated.radius;
@@ -144,8 +143,8 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 resident_change_type(view, slot, target);
                 if (view.attacks)
                 {
-                    stop_attack = view.attacks[slot].target != gpu_no_contact;
-                    view.attacks[slot].delivered = 0.0;
+                    stop_attack = view.attacks.target(slot) != gpu_no_contact;
+                    view.attacks.reset_delivery(slot);
                 }
             }
         }
@@ -245,7 +244,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         {
             resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
             if (view.attacks)
-                stop_attack = view.attacks[slot].target != gpu_no_contact;
+                stop_attack = view.attacks.target(slot) != gpu_no_contact;
         }
         if (result.divide && view.chemistry.mitosis &&
             !resolve_mitotic_exit(view.chemistry, view.lineage, view.nuclei, slot, cell.type, cell.id, view.seed, epoch, result))

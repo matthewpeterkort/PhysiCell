@@ -24,6 +24,13 @@ struct resident_removals
 {
     cell_slot* slots;
     cell_slot* indices;
+
+    KOKKOS_FUNCTION void retarget(cell_slot from, cell_slot to) const
+    {
+        const auto rank = indices[from];
+        slots[rank] = to;
+        indices[to] = rank;
+    }
 };
 
 void resident_reserve_births(resident_view view, const cell_slot* selected_count);

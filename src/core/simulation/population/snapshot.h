@@ -6,7 +6,7 @@
 #include "simulation/population/custom_data_program.h"
 #include "simulation/intracellular/protein_synthesis_program.h"
 
-#include "simulation/population_records.h"
+#include "simulation/mechanics/contact/records.h"
 #include "simulation/production_target.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/rule_program.h"
@@ -57,10 +57,10 @@ struct resident_snapshot
     resident_imports imports;
     std::vector<resident_cell> seed_types;
     std::vector<gpu_cell_location> locations;
-    std::vector<gpu_cell_id> contact_ids;
-    std::vector<unsigned int> contact_offsets, contacts;
-    std::vector<unsigned int> spring_offsets, springs;
-    std::vector<resident_attack_state> attacks;
+    contact_snapshot history;
+    spring_snapshot springs;
+    attack_snapshot attacks;
+    adhesion_snapshot adhesion;
     resident_custom_data_snapshot custom_data;
     std::vector<real> internalized_substrates;
     std::vector<std::vector<real>> secretion_rates;
@@ -117,7 +117,6 @@ struct resident_snapshot
                        std::span<const resident_type> types, std::span<const real> affinities);
     resident_lineage_snapshot lineage;
     std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
-    std::shared_ptr<const std::vector<real>> affinity_profiles;
     snapshot_rule_rates rule_state;
 
     bool imports_share_type_defaults() const

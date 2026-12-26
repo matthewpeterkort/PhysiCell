@@ -29,8 +29,6 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     view.plate.seed(slot, view.environment.types, cell.type);
     view.extrusion.seed(slot);
     resident_seed_columns(view, slot, seed, source);
-    if (view.attacks)
-        view.attacks.seed(slot);
     return cell;
 }
 
@@ -359,8 +357,6 @@ static void seed_insertions(const ExecutionSpace& space, std::size_t work_items,
             random_unit_direction(cell_random(view.seed, 0, cell.id, 15, 3),
                                   cell_random(view.seed, 0, cell.id, 15, 4), is_planar(grids.diffusion_grid.dimension),
                                   view.orientation[slot].axes);
-        if (view.spring_counts)
-            view.spring_counts[slot] = 0;
     });
 }
 
@@ -389,7 +385,7 @@ std::uint64_t insert_resident_cells(gpu_resident_cells& p, std::span<const sched
     if (batch.size() > p.view.capacity || !next.reserve_daughters(p.view.capacity, static_cast<cell_slot>(batch.size())))
         throw std::runtime_error("Scheduled cell batch exceeds available slots or stable IDs");
     if (p.columns.paged())
-        p.columns.resize(next.count, p.contact_rows);
+        p.columns.resize(next.count, p.history.rows());
     device_buffer<scheduled_cell> staging;
     staging.reserve(std::min<std::size_t>(batch.size(), resident_transfer_rows));
     for (std::size_t offset = 0; offset < batch.size();)

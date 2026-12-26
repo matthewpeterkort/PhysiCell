@@ -6,8 +6,8 @@
 #include "gpu/voxel_sort_workspace.h"
 
 #include "simulation/population/storage/lineage.h"
-#include "simulation/mechanics/population/attacks/graph.h"
-#include "simulation/mechanics/population/contacts/interaction_mode.h"
+#include "simulation/mechanics/population/relationships.h"
+#include "simulation/mechanics/population/contacts/history.h"
 #include "simulation/population/phenotype/metabolism/atp.h"
 #include "simulation/population/phenotype/metabolism/biosynthesis.h"
 #include "simulation/population/phenotype/metabolism/buffer.h"
@@ -61,11 +61,13 @@ struct resident_seed
     resident_profile_ids profiles;
     resident_cell_state state;
     volume_components volume;
-    real pressure, nuclear_target, cytoplasmic_target, speed, damage, calcified, rupture_volume;
+    real pressure, nuclear_target, cytoplasmic_target, speed, calcified, rupture_volume;
     resident_direction orientation, bias_direction, motility;
     unsigned int geometry_type, nuclei;
     real death_rates[resident_death_models];
-    unsigned int substrate_profile, affinity_profile, attachment_limit;
+    unsigned int substrate_profile;
+    adhesion_parameters adhesion;
+    damage_seed cell_damage;
 };
 
 static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
@@ -89,17 +91,14 @@ struct resident_view
     cell_slot* tails;
     mechanics_membership_link* members;
     resident_control* control;
-    unsigned int* spring_counts;
-    cell_slot* spring_targets;
-    unsigned char* spring_owners;
+    resident_spring_graph springs;
     resident_attack_graph attacks;
-    unsigned int spring_degree;
     resident_custom_data custom_data;
     const resident_type* types;
     const resident_substrate* substrates;
     unsigned int* substrate_profiles;
-    unsigned int* affinity_profiles;
-    unsigned int* attachment_limits;
+    resident_adhesion adhesion;
+    resident_attachment_limits attachment_limits;
     real* internalized_substrates;
     intracellular_pools intracellular;
     resident_chemistry chemistry;
@@ -119,7 +118,7 @@ struct resident_view
     {
         return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
     }
-    const gpu_interaction_rates* interaction_rates;
+    resident_interaction_rates interaction_rates;
     unsigned int types_count;
     const real* chemotaxis;
     const real* transformations;
@@ -149,7 +148,7 @@ struct resident_view
         return value ? *value : resident_direction{};
     }
 
-    real* damage;
+    resident_cell_damage cell_damage;
     real* calcified;
     real* rupture_volume;
     real* nuclear_target;
@@ -188,7 +187,7 @@ struct resident_view
 
     KOKKOS_FUNCTION unsigned int attachment_limit(cell_slot slot) const
     {
-        const auto base = attachment_limits ? attachment_limits[slot] : types[cells[slot].type].attachment_limit;
+        const auto base = this->attachment_limits.base(slot, types[cells[slot].type].attachment_limit);
         const auto& cache = rule_program.rates;
         return cache.offsets ? cache.resolve(cells[slot].type, {resident_behavior::max_attachments, 0},
                                              rule_state.rates_at(slot), base) : base;
@@ -269,7 +268,6 @@ struct gpu_resident_cells
     device_buffer<resident_target_transitions> target_transitions;
     device_buffer<resident_profile_ids> profiles;
     device_buffer<resident_seed> insertion_seeds;
-    device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
     std::vector<rate_column> secretion_columns;
     device_buffer<rate_column> secretion_table;
@@ -310,18 +308,13 @@ struct gpu_resident_cells
     bool membrane_lysis_release = false;
     lineage_event_storage<> lineage_events;
     std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;
-    std::shared_ptr<const std::vector<real>> snapshot_affinity_profiles;
-    device_buffer<gpu_interaction_rates> interaction_rates;
-    device_buffer<gpu_interaction_result> interaction_events;
-    device_buffer<unsigned long long> interaction_claims;
-    device_buffer<std::uint64_t> interaction_keys, ordered_interaction_keys;
-    interaction_mode interactions = interaction_mode::ordered;
-    device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
-    device_buffer<real> maximum_extent;
-    device_buffer<float> block_reach, compact_maximum_extent;
+    adhesion_storage adhesion;
+    interaction_rates_storage interaction_rates;
+    arbitration_storage arbitration;
+    device_buffer<real> chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
+    device_buffer<float> block_reach;
     rule_program_storage<> rule_program;
     rule_state_storage<> rule_state;
-    bool rule_driven_attacks = false;
     device_buffer<resident_phase> phases;
     device_buffer<gpu_cycle_link> links;
     device_buffer<gpu_pair_voxel_center> centers;
@@ -331,10 +324,7 @@ struct gpu_resident_cells
     spatial_xyz* sorted_positions = nullptr;
     device_buffer<resident_velocity> velocities;
     sheet_workspace sheet;
-    unsigned int* contact_counts = nullptr;
-    gpu_cell_id* contact_ids = nullptr;
-    real* contact_reach = nullptr;
-    axial_extent* contact_axial = nullptr;
+    history_storage<> history;
     device_buffer<unsigned int> neighbor_offsets, neighbors;
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
@@ -349,27 +339,20 @@ struct gpu_resident_cells
     bool sample_clearance = false;
     unsigned int mechanics_voxels = 0, types_count = 0;
     real previous_mechanics_dt = 0;
-    bool capture_contacts = false, generic_spring_forces = false;
+    bool generic_spring_forces = false;
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;
     // The allocation stride never changes. Only a dense prefix is scheduled.
     cell_slot work_rows = 0;
-    cell_slot contact_rows = 0;
     device_scope cell_scope = device_scope::all;
     cell_slot projected_count = 0;
     bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool report_shared_counters = false;
     bool implicit_mechanics_bins = false;
-    device_buffer<unsigned int> spring_counts;
-    device_buffer<cell_slot> spring_targets, detachments;
-    device_buffer<unsigned char> spring_owners;
-    device_buffer<resident_attack_state> attacks;
-    device_buffer<attack_links> attack_index;
+    springs_storage springs;
+    attacks_storage attacks;
     custom_data_storage<> custom_data;
-    device_buffer<gpu_cell_location> contact_locations;
-    device_buffer<mechanics_membership_link> contact_members;
-    device_buffer<cell_slot> contact_heads, contact_population;
 };
 
 static constexpr unsigned int resident_block = resident_threads_per_block;

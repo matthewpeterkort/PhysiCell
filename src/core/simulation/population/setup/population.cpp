@@ -182,7 +182,7 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	row.rupture_volume = phenotype.volume.rupture_volume;
 	row.elapsed = phenotype.cycle.data.elapsed_time_in_phase;
 	row.speed = phenotype.motility.migration_speed;
-	row.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
+	row.adhesion.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
 	row.nuclei = 1;
 	row.cytoplasmic_target = phenotype.volume.target_solid_cytoplasmic;
 	if (initial_targets_doubled(phenotype.cycle, phenotype.cycle.data.current_phase_index))
@@ -632,11 +632,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				const auto profile = initial.affinities.size() / types;
 				if (profile >= std::numeric_limits<unsigned int>::max())
 					throw std::length_error("Too many per-cell adhesion affinity profiles");
-				updated.affinity_profile = static_cast<unsigned int>(profile + 1);
+				updated.adhesion.affinity_profile = static_cast<unsigned int>(profile + 1);
 				initial.affinities.insert(initial.affinities.end(), affinities.begin(), affinities.end());
 			}
 			if (initial.springs_enabled)
-				initial.spring_degree = std::max(initial.spring_degree, updated.attachment_limit);
+				initial.spring_degree = std::max(initial.spring_degree, updated.adhesion.attachment_limit);
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
 		}

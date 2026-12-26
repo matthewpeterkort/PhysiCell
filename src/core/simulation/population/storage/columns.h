@@ -48,11 +48,8 @@ static KOKKOS_FUNCTION void resident_inherited_columns(const resident_view& view
 {
     transfer(view.slot_profiles, &resident_seed::profiles);
     transfer(view.substrate_profiles, &resident_seed::substrate_profile);
-    transfer(view.affinity_profiles, &resident_seed::affinity_profile);
-    transfer(view.attachment_limits, &resident_seed::attachment_limit);
     transfer(view.geometry_type, &resident_seed::geometry_type);
     transfer(view.migration_speed, &resident_seed::speed);
-    transfer(view.damage, &resident_seed::damage);
     transfer(view.calcified, &resident_seed::calcified);
     transfer(view.rupture_volume, &resident_seed::rupture_volume);
     transfer(view.bias_direction, &resident_seed::bias_direction);
@@ -87,6 +84,11 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     view.custom_data.seed(slot, seed.state.type, source);
     view.lineage.seed(slot, view.cells[slot].id);
     view.rule_state.seed(slot);
+    view.adhesion.seed(slot, seed.adhesion);
+    view.attachment_limits.seed(slot, seed.adhesion.limit());
+    view.cell_damage.seed(slot, seed.cell_damage);
+    view.attacks.seed(slot);
+    view.springs.seed(slot);
 }
 
 // These columns follow their owner both on inheritance and on swap removal.

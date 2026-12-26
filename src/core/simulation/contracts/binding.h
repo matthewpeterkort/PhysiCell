@@ -31,6 +31,35 @@ concept BorrowedDeviceView = DeviceRecord<T> && requires(const T& view) {
     { view.enabled() } -> std::same_as<bool>;
 };
 
+template<class B, class Columns, class Slot>
+concept HistoryBinding = requires(const typename B::requirements_type& requirements,
+                                  typename B::storage_type& storage, Columns& columns, Slot slots) {
+    typename B::storage_type::snapshot_type;
+    { B::bind(requirements, storage, columns, slots) } -> std::same_as<void>;
+    { storage.enabled() } -> std::same_as<bool>;
+    { storage.rows() } -> std::same_as<Slot>;
+    { storage.begin(slots) } -> DeviceRecord;
+};
+
+template<class Graph, class Slot>
+concept ReconstructibleIndex = requires(const Graph& graph, Slot row, Slot count,
+                                       Slot (*exchange)(Slot*, Slot)) {
+    { graph.reconstruct(row, count, exchange) } -> std::same_as<bool>;
+};
+
+template<class B, class Slot>
+concept RelationshipBinding = BorrowedDeviceView<typename B::view_type> &&
+    requires(const typename B::requirements_type& requirements, typename B::storage_type& storage,
+             const typename B::view_type& graph, Slot from, Slot to) {
+        { B::bind(requirements, storage, from) } -> std::same_as<typename B::view_type>;
+        typename B::view_type::snapshot_type;
+        { graph.seed(from) } -> std::same_as<void>;
+        { graph.disconnect(to) } -> std::same_as<void>;
+        { graph.relocate(from, to) } -> std::same_as<void>;
+        { B::view_type::rebuild_index } -> std::convertible_to<bool>;
+        requires (!B::view_type::rebuild_index || ReconstructibleIndex<typename B::view_type, Slot>);
+    };
+
 template<class B>
 concept ParameterBinding = BorrowedDeviceView<typename B::view_type> &&
     requires(const typename B::program_type& program, typename B::storage_type& storage) {

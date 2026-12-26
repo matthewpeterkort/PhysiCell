@@ -201,7 +201,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
     const int nd = schema.phenotype.death.rates.size();
     const Flux_Projection projection(snapshot.chemical_flux_names, flux_columns);
-    const Snapshot_Schema frame{snapshot, schema.custom_data, field.density_names, format, projection};
+    const Snapshot_Schema frame{snapshot, schema.custom_data, field.density_names, format, projection, static_cast<unsigned int>(n)};
     const Snapshot_Observations observations{frame};
     const bool imported = frame.imported;
     const bool projected = frame.projected;
@@ -227,8 +227,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("velocity", "micron/min", 3, true);
     add("pressure", "none", 1, imported);
     add("number_of_nuclei", "none", 1);
-    add("total_attack_time", "min", 1);
-    add("contact_with_basement_membrane", "none", 1, true);
+    observations.visit<observation_group::contact>(label);
     add("current_cycle_phase_exit_rate", "1/min", 1);
     if (!compact)
         add("elapsed_time_in_phase", "min", 1);
@@ -245,16 +244,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("radius", "microns", 1, false);
     add("nuclear_radius", "microns", 1, shared_volume);
     add("surface_area", "square microns", 1, shared_volume);
-    add("cell_cell_adhesion_strength", "micron/min", 1, true);
-    add("cell_BM_adhesion_strength", "micron/min", 1, true);
-    add("cell_cell_repulsion_strength", "micron/min", 1, true);
-    add("cell_BM_repulsion_strength", "micron/min", 1, true);
-    add("cell_adhesion_affinities", "none", n, true);
-    add("relative_maximum_adhesion_distance", "none", 1, true);
-    add("maximum_number_of_attachments", "none", 1, true);
-    add("attachment_elastic_constant", "1/min", 1, true);
-    add("attachment_rate", "1/min", 1, true);
-    add("detachment_rate", "1/min", 1, true);
+    observations.visit<observation_group::mechanics>(label);
     add("is_motile", "none", 1);
     add("persistence_time", "min", 1, true);
     add("migration_speed", "micron/min", 1);
@@ -271,22 +261,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("internalized_total_substrates", "stuff", m, true);
     add("fraction_released_at_death", "none", m, true);
     add("fraction_transferred_when_ingested", "none", m, true);
-    add("apoptotic_phagocytosis_rate", "1/min", 1, true);
-    add("necrotic_phagocytosis_rate", "1/min", 1, true);
-    add("other_dead_phagocytosis_rate", "1/min", 1, true);
-    add("live_phagocytosis_rates", "1/min", n, true);
-    add("attack_rates", "1/min", n, true);
-    add("immunogenicities", "none", n, true);
-    add("attack_target", "none", 1);
-    add("attack_damage_rate", "1/min", 1, true);
-    add("attack_duration", "min", 1, true);
-    add("attack_total_damage_delivered", "none", 1);
-    add("fusion_rates", "1/min", n, true);
-    add("transformation_rates", "1/min", n, true);
-    add("asymmetric_division_probabilities", "none", n, true);
-    add("damage", "none", 1);
-    add("damage_rate", "1/min", 1, true);
-    add("damage_repair_rate", "1/min", 1, true);
+    observations.visit<observation_group::interactions>(label);
     observations.visit<observation_group::metabolism>(label);
     if (!snapshot.membrane_release.empty())
         for (const auto& column : snapshot.metabolic_columns)
@@ -730,7 +705,7 @@ resident_snapshot Async_Snapshot_Writer::begin_capture()
     resident_snapshot snapshot;
     snapshot.projected = std::move(available.rows);
     snapshot.volumes = std::move(available.volumes);
-    snapshot.contacts = std::move(available.contacts);
+    snapshot.history.targets = std::move(available.contacts);
     return snapshot;
 }
 
@@ -768,7 +743,7 @@ void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& 
             if (preparing.valid())
                 return preparing.get();
             return Buffers{std::move(snapshot.projected), std::move(snapshot.volumes),
-                           std::move(snapshot.contacts), std::move(values)};
+                           std::move(snapshot.history.targets), std::move(values)};
         });
 }
 

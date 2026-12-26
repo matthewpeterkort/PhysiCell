@@ -86,7 +86,7 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int type_count, int death_count,
+static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
     const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
@@ -96,13 +96,11 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	const auto& definition = definitions.ordered[row.type];
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const Snapshot_Observations observations{frame};
-	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype};
+	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype, bool(initial_phenotype)};
 	const auto& projection = frame.flux;
 	const auto& volume = phenotype.volume;
 	const auto& motility = phenotype.motility;
-	const auto& mechanics = phenotype.mechanics;
 	const auto& secretion = phenotype.secretion;
-	const auto& interactions = phenotype.cell_interactions;
 	const auto dead = row.death >= 0;
 	const auto death_index = dead ? row.death : phenotype.death.current_death_model_index;
 	auto& model = dead ? phenotype.death.model(death_index) : phenotype.cycle.model();
@@ -112,8 +110,6 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	const auto elapsed = row.elapsed;
 	const double total = row.phenotype.total;
 	const double nuclear = row.phenotype.nuclear;
-	const resident_attack_state no_attack{0.0, real(interactions.total_damage_delivered), gpu_no_contact};
-	const auto& attack = !snapshot.attacks.empty() ? snapshot.attacks[slot] : no_attack;
 	const double zeros[3]{};
 	std::size_t index = 0;
 	const Row_Buffer value{output, labels, index};
@@ -146,8 +142,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value.legacy_array(zeros, 3);
 	value(row.pressure);
 	value(static_cast<double>(row.nuclei));
-	value(attack.time);
-	value(false);
+	observations.visit<observation_group::contact>(emit);
 
 	// Cycle, death, and volume
 	const auto cycle_rate = model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase);
@@ -169,20 +164,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(total / radius_from_volume(total) * 3.0);
 
 	// Mechanics
-	value(rule_rate(resident_behavior::adhesion, 0, mechanics.cell_cell_adhesion_strength));
-	value(rule_rate(resident_behavior::basement_adhesion, 0, mechanics.cell_BM_adhesion_strength));
-	value(rule_rate(resident_behavior::repulsion, 0, mechanics.cell_cell_repulsion_strength));
-	value(rule_rate(resident_behavior::basement_repulsion, 0, mechanics.cell_BM_repulsion_strength));
-	const auto* affinities = !initial_phenotype && row.affinity_profile ?
-	    snapshot.affinity_profiles->data() + static_cast<std::size_t>(row.affinity_profile - 1) * type_count : nullptr;
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::adhesion_affinity, i,
-		    affinities ? double(affinities[i]) : mechanics.cell_adhesion_affinities[i]));
-	value(rule_rate(resident_behavior::adhesion_distance, 0, mechanics.relative_maximum_adhesion_distance));
-	value(initial_phenotype ? double(mechanics.maximum_number_of_attachments) : double(row.attachment_limit));
-	value(rule_rate(resident_behavior::spring_elasticity, 0, mechanics.attachment_elastic_constant));
-	value(rule_rate(resident_behavior::attachment_rate, 0, mechanics.attachment_rate));
-	value(rule_rate(resident_behavior::detachment_rate, 0, mechanics.detachment_rate));
+	observations.visit<observation_group::mechanics>(emit);
 
 	// Motility, secretion, and molecular state
 	value(motility.is_motile && !dead);
@@ -231,32 +213,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	}
 
 	// Interactions, transitions, and integrity
-	value(rule_rate(resident_behavior::dead_phagocytosis, 0, interactions.apoptotic_phagocytosis_rate));
-	value(rule_rate(resident_behavior::dead_phagocytosis, 1, interactions.necrotic_phagocytosis_rate));
-	value(rule_rate(resident_behavior::dead_phagocytosis, 2, interactions.other_dead_phagocytosis_rate));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::live_phagocytosis, i, interactions.live_phagocytosis_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::attack, i, interactions.attack_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::immunogenicity, i, interactions.immunogenicities[i]));
-	double attack_id = -1.0;
-	if (attack.target != gpu_no_contact)
-		attack_id = snapshot_id_matrix_value(snapshot.id(attack.target));
-	value(attack_id);
-	value(rule_rate(resident_behavior::attack_damage, 0, interactions.attack_damage_rate));
-	value(rule_rate(resident_behavior::attack_duration, 0, interactions.attack_duration));
-	value(attack.delivered);
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::fusion, i, interactions.fusion_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::transformation, i, phenotype.cell_transformations.transformation_rates[i]));
-	for (int i = 0; i < type_count; ++i)
-		value(rule_rate(resident_behavior::asymmetric_division, i,
-		    phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[i]));
-	value(row.phenotype.damage);
-	value(row.phenotype.damage_rate);
-	value(row.phenotype.repair_rate);
+	observations.visit<observation_group::interactions>(emit);
 	observations.visit<observation_group::metabolism>(emit);
 	if (!snapshot.intracellular_substrates.empty())
 		for (const auto& column : snapshot.metabolic_columns)
@@ -499,7 +456,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         values.reserve(batch_rows * shared_width);
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
-            const auto written = write_cell_snapshot_column(batch, substrates, type_count, death_count,
+            const auto written = write_cell_snapshot_column(batch, substrates, death_count,
                 record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell profile width in " + shared_path);
@@ -554,7 +511,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             }
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
-                std::span<real>(values, width), substrates, type_count, death_count,
+                std::span<real>(values, width), substrates, death_count,
                 slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);
