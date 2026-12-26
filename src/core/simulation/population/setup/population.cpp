@@ -317,7 +317,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     {
         if (format != Snapshot_Format::compact)
             throw std::invalid_argument("save.full_data.flux_columns requires compact snapshots");
-        Flux_Projection(initial.chemistry.flux_names, settings.flux_columns);
+        Flux_Projection(initial.chemistry.flux_names(), settings.flux_columns);
     }
     for (const auto& type : initial.types)
     {

@@ -277,7 +277,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(row.phenotype.repair_rate);
 	const Snapshot_Observations observations{snapshot};
 	const auto emit = [&](auto, const char*, auto read) { value(read(slot)); };
-	observations.metabolic_fluxes(emit);
+	observations.visit<observation_group::metabolism>(emit);
 	if (!snapshot.intracellular_substrates.empty())
 		for (const auto& column : snapshot.metabolic_columns)
 			if (column.direction == metabolic_direction::consumption)
@@ -309,7 +309,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	}
 	for (std::size_t i = 0; i < snapshot.lesion_columns.size(); ++i)
 		value(snapshot.lesion_counts[slot * snapshot.lesion_columns.size() + i].count);
-	observations.chromatin(emit);
+	observations.visit<observation_group::expression>(emit);
 	for (std::size_t i = 0; i < snapshot.production_variation_targets.size(); ++i)
 	{
 		const auto& state = snapshot.production_variation[slot * snapshot.production_variation_targets.size() + i];
@@ -460,7 +460,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		for (unsigned int i = 0; i < resident_biosynthesis_columns; ++i)
 			value(snapshot.biosynthesis_rates.empty() ? 0 :
 				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
-	observations.hypoxia(emit);
+	observations.visit<observation_group::adaptation>(emit);
 	if (snapshot.tracks_plate)
 	{
 		const auto& pose = snapshot.plate[slot];

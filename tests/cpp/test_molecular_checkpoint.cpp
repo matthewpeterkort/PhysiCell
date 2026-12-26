@@ -1,3 +1,4 @@
+#include "simulation/field/host/microenvironment.h"
 #include "simulation/intracellular/setup/allocation.h"
 #include "simulation/intracellular/setup/layout.h"
 #include "simulation/cell/replication/repair/damage.h"
@@ -882,7 +883,7 @@ TEST(ProteinSynthesis, ShortageFreesEnergyForOtherConsumersInEitherOrder)
     for (const bool reverse : {false, true})
     {
         const chemical_reaction reactions[]{reverse ? other : protein, reverse ? protein : other};
-        const reaction_batch batch{reactions, terms, 2, 5};
+        const reaction_batch batch{reactions, terms, 2, 5, {}, primitives::AllocationPolicy::redistribute};
         for (const auto aa : {0, 1, 4})
         {
             real data[22]{real(aa), 4};
@@ -991,7 +992,7 @@ TEST(ProteinSynthesis, EmptyCarrierPoolAndCompetingTranslation)
         {.first = 0, .products = 2, .end = 4, .law = chemical_rate::mass_action, .rate = 1},
         {.first = 4, .products = 5, .end = 7, .law = chemical_rate::constant, .rate = 1,
          .action = production_action::synthesis, .residues = 1}};
-    const reaction_batch batch{reactions, terms, 2, 5};
+    const reaction_batch batch{reactions, terms, 2, 5, {}, primitives::AllocationPolicy::redistribute};
     const protein_synthesis_program program{.energy = 0, .spent = 1, .amino = 2, .reference_volume = 1,
                                             .capacity = 1, .max_recharges = 1};
     for (const bool translation : {false, true})
@@ -1031,7 +1032,7 @@ TEST(ProteinSynthesis, AtpResponsiveTranslationAllowsNucleotideProductionAtFixed
                                      .rate = 2, .regulators = {0, regulated ? 1u : 0u},
                                      .action = production_action::synthesis, .residues = 1};
         const std::array reactions{reverse ? bulk : kinase, reverse ? kinase : bulk};
-        const reaction_batch batch{reactions.data(), terms, 2, 5};
+        const reaction_batch batch{reactions.data(), terms, 2, 5, {}, primitives::AllocationPolicy::redistribute};
         const protein_synthesis_program program{.energy = 0, .spent = 1, .amino = 2, .reference_volume = 1,
                                                 .capacity = 2, .max_recharges = 1};
         std::array<real, 17> storage{0, 1, 1};
@@ -1138,7 +1139,7 @@ TEST(ProteinProductionVariation, SavesPreReservationRequestAndCommitsOnlyAvailab
         .law = chemical_rate::constant, .rate = 2,
         .action = production_action::synthesis, .residues = 1,
         .variation = variation};
-    const reaction_batch batch{&reaction, terms, 1, 4};
+    const reaction_batch batch{&reaction, terms, 1, 4, {}, primitives::AllocationPolicy::redistribute};
     const protein_synthesis_program program{
         .energy = 1, .spent = 3, .amino = 0, .reference_volume = 1, .capacity = 10};
     std::array<real, 16> storage{3, 10, 0, 0};
@@ -1265,7 +1266,7 @@ TEST(CountedProtein, JointWholeEventAllocationUsesOneAvailableMoleculeAndStableN
         std::array<real, 2> requests{}, counted_requested{};
         chemical_workspace workspace{opening.data(), remaining.data(), demand.data(), requests.data(),
                                      counted_requested.data(), nullptr};
-        const reaction_batch batch{reactions.data(), terms.data(), 2, 5, {}};
+        const reaction_batch batch{reactions.data(), terms.data(), 2, 5, {}, primitives::AllocationPolicy::redistribute};
         protein_synthesis_program program;
         program.energy = 1;
         program.spent = 2;
@@ -1292,7 +1293,7 @@ TEST(CountedProtein, ReassignsTheRemainingBudgetWhenTwoExpensiveProductsCannotFi
     for (unsigned int i = 0; i < reactions.size(); ++i)
         reactions[i] = {.first = i, .products = i + 1, .end = i + 1, .law = chemical_rate::constant,
                         .action = production_action::synthesis, .residues = 1, .counted = true, .count_key = i};
-    const reaction_batch batch{reactions.data(), terms.data(), 3, 1};
+    const reaction_batch batch{reactions.data(), terms.data(), 3, 1, {}, primitives::AllocationPolicy::redistribute};
     const protein_synthesis_program program{.energy = 0, .amino = 0, .counted = true};
     std::array<real, 9> data{real(8 / molecules_per_fmol)};
     auto w = chemical_workspace::row(data.data(), 1, 3, true);
@@ -1776,7 +1777,7 @@ TEST(CountedBinding, PairNeedsTwoPartnersAndDissociationWaitsForAnOpeningComplex
         {.first=0, .products=2, .end=3, .law=chemical_rate::mass_action, .rate=100, .counted=true, .count_key=9},
         {.first=3, .products=4, .end=5, .driver=1, .law=chemical_rate::first_order, .rate=100,
          .counted=true, .count_key=9}};
-    const reaction_batch batch{reactions, terms, 2, 2};
+    const reaction_batch batch{reactions, terms, 2, 2, {}, primitives::AllocationPolicy::redistribute};
     const protein_synthesis_program program{.counted=true};
     for (real stock : {real(1), real(1.75), real(2), real(3), real(9)})
     {
@@ -1825,7 +1826,7 @@ TEST(CountedBinding, RoundingAnAssemblyDoesNotChargeUnrelatedDepletedPoolsAgain)
     const chemical_reaction reactions[]{
         {.first=0, .products=1, .end=1}, {.first=1, .products=2, .end=2},
         {.first=2, .products=4, .end=5, .law=chemical_rate::mass_action, .counted=true, .count_key=9}};
-    const reaction_batch batch{reactions, terms, 3, 3};
+    const reaction_batch batch{reactions, terms, 3, 3, {}, primitives::AllocationPolicy::redistribute};
     const protein_synthesis_program program{.counted=true};
     std::array<real, 15> data{3 * tiny, real(3.5) * one};
     auto w = chemical_workspace::row(data.data(), 3, 3, true);
@@ -1960,7 +1961,7 @@ TEST(ReactionPrimitives, ConservedProductsPreserveBothSupplyPolicies)
             for (real available : {real(0), real(0.1), real(1)})
             {
                 const chemical_reaction ordered[]{routes[reverse], routes[!reverse]};
-                const reaction_batch batch{ordered, terms, 2, 4};
+                const reaction_batch batch{ordered, terms, 2, 4, {}, primitives::AllocationPolicy::redistribute};
                 std::array<real, 14> data{1, available};
                 const auto row = chemical_workspace::row(data.data(), 4, 2);
                 row.remaining[0] = 1;
@@ -1981,6 +1982,10 @@ TEST(ReactionPrimitives, ConservedProductsPreserveBothSupplyPolicies)
             }
 }
 
+static_assert(!std::is_default_constructible_v<reaction_batch>);
+static_assert(!std::is_constructible_v<reaction_batch, chemical_reaction*, chemical_term*, unsigned, unsigned, origin_licensing>);
+static_assert(std::is_const_v<std::remove_reference_t<decltype(std::declval<chemistry_program&>().reactions()[0])>>);
+
 TEST(ReactionAllocation, OnlySharedOpeningResourcesPropagateRedistribution)
 {
     using primitives::AllocationPolicy;
@@ -1991,35 +1996,38 @@ TEST(ReactionAllocation, OnlySharedOpeningResourcesPropagateRedistribution)
         auto& profile = chemistry.profiles.emplace_back();
         profile.species_count = 5;
         // Two unit requests for A. Only the first requires scarce B.
-        chemistry.terms = {{0, 1}, {1, 1}, {0, 1}};
-        chemistry.reactions = {
-            {.first = 0, .products = 2, .end = 2, .law = chemical_rate::constant, .rate = 1},
-            {.first = 2, .products = 3, .end = 3, .law = chemical_rate::constant, .rate = 1}};
+        using namespace PhysiCell::chemistry_setup;
+        Microenvironment field;
+        PhysiCell::Intracellular_Chemistry network;
+        network.species.resize(5);
+        Species_Indices indices;
+        Chemistry_Inputs inputs{field, network, indices};
+        Reaction_Builder builder{chemistry, inputs};
+        builder.emit("limited", {.law = chemical_rate::constant, .rate = 1}, {{0, 1}, {1, 1}}, {});
+        builder.emit("other", {.law = chemical_rate::constant, .rate = 1}, {{0, 1}}, {});
         if (extra == Extra::translation || extra == Extra::connected)
         {
             profile.synthesis = {.energy = 2, .spent = 3, .amino = extra == Extra::connected ? 1u : 4u,
                                  .reference_volume = 1, .capacity = 1};
-            chemistry.terms.push_back({profile.synthesis.amino, 1});
-            chemistry.terms.push_back({2, 1});
-            chemistry.reactions.push_back({.first = 3, .products = 5, .end = 5, .law = chemical_rate::constant,
+            builder.emit("translation", {.law = chemical_rate::constant,
                 .rate = extra == Extra::connected ? real(0) : real(1), .action = production_action::synthesis,
-                .residues = 1});
+                .residues = 1}, {{profile.synthesis.amino, 1}, {2, 1}}, {});
         }
         if (extra == Extra::counted)
         {
             profile.synthesis.counted = true;
-            chemistry.terms.push_back({4, 1});
-            chemistry.reactions.push_back({.first = 3, .products = 3, .end = 4, .law = chemical_rate::constant,
-                .rate = real(5 / molecules_per_fmol), .action = production_action::transcription, .counted = true});
+            builder.emit("counted", {.law = chemical_rate::constant,
+                .rate = real(5 / molecules_per_fmol), .action = production_action::transcription, .counted = true},
+                {}, {{4, 1}});
         }
-        profile.reaction_count = chemistry.reactions.size();
-        PhysiCell::chemistry_setup::resolve_allocation(chemistry, profile);
+        profile.reaction_count = chemistry.reactions().size();
+        Reaction_Builder::resolve_allocation(chemistry, profile);
         const bool connected = extra == Extra::connected;
         EXPECT_EQ(profile.allocation, connected ? AllocationPolicy::redistribute :
                   extra == Extra::none ? AllocationPolicy::proportional : AllocationPolicy::mixed);
         std::array<real, 21> data{1, real(0.1), 1, 0, 1};
         auto w = chemical_workspace::row(data.data(), 5, profile.reaction_count, profile.synthesis.counted);
-        reaction_batch batch{chemistry.reactions.data(), chemistry.terms.data(), profile.reaction_count,
+        reaction_batch batch{chemistry.reactions().data(), chemistry.terms().data(), profile.reaction_count,
                              5, {}, profile.allocation};
         synthesis_step step;
         ASSERT_TRUE(step.allocate(batch, w, profile.synthesis, {w.opening, 1}, nullptr, 1, 1, 0));
@@ -2031,5 +2039,135 @@ TEST(ReactionAllocation, OnlySharedOpeningResourcesPropagateRedistribution)
         if (extra == Extra::translation) EXPECT_EQ(w.requests[2], 1);
         if (profile.allocation == AllocationPolicy::mixed)
             EXPECT_NE(PhysiCell::Chemistry_Layout(chemistry).profiles.find("\"allocation\":\"mixed\""), std::string::npos);
+    }
+}
+
+TEST(ReactionAllocation, GeneratedOpeningGraphsAndPackedProfiles)
+{
+    using namespace PhysiCell::chemistry_setup;
+    using primitives::AllocationPolicy;
+    Microenvironment field;
+    PhysiCell::Intracellular_Chemistry network;
+    network.species.resize(6);
+    network.record_fluxes = true;
+    Species_Indices indices;
+    Chemistry_Inputs inputs{field, network, indices};
+
+    // Three consumers independently choose any subset of three opening pools.
+    // All make the same product. The zero-rate middle edge still connects pools.
+    for (unsigned graph = 0; graph < 512; ++graph)
+    {
+        const unsigned masks[]{graph & 7, (graph >> 3) & 7, graph >> 6};
+        for (unsigned seed : {1u, 2u, 8u})
+        {
+            // Independent breadth-first search over consumer adjacency.
+            std::array<bool, 3> reached{};
+            std::vector<unsigned> queue;
+            for (unsigned i = 0; i < 3; ++i)
+                if (seed == 8 ? i == 0 : (masks[i] & seed) != 0)
+                {
+                    queue.push_back(i);
+                    reached[i] = true;
+                }
+            for (std::size_t head = 0; head < queue.size(); ++head)
+                for (unsigned i = 0; i < 3; ++i)
+                    if (!reached[i] && (masks[i] & masks[queue[head]]))
+                    {
+                        reached[i] = true;
+                        queue.push_back(i);
+                    }
+
+            chemistry_program program;
+            std::set<std::string> labels;
+            for (unsigned type : {0u, 1u})
+            {
+                auto& profile = program.profiles.emplace_back();
+                profile.species_count = 6;
+                profile.reaction_first = type * 3;
+                profile.reaction_count = 3;
+                if (seed == 8) profile.synthesis.counted = true;
+                else profile.synthesis = {.energy = seed == 1 ? 0u : 4u, .spent = 5, .amino = seed == 2 ? 1u : 4u};
+                Reaction_Builder builder{program, inputs};
+                for (unsigned r = 0; r < 3; ++r)
+                {
+                    const auto i = type ? 2 - r : r;
+                    Reaction_Builder::Terms reactants;
+                    for (unsigned pool = 0; pool < 3; ++pool)
+                        if (masks[i] & (1u << pool)) reactants.emplace_back(pool, 1);
+                    builder.emit(std::to_string(i), {.law = chemical_rate::constant, .rate = real(i != 1),
+                                 .counted = seed == 8 && i == 0}, reactants, {{3, 1}});
+                }
+                Reaction_Builder::resolve_allocation(program, profile);
+                builder.finish(profile, std::to_string(type), labels);
+                EXPECT_EQ(profile.allocation, queue.size() == 3 ? AllocationPolicy::redistribute : AllocationPolicy::mixed);
+                ASSERT_EQ(program.flux_names().size(), profile.flux_first + 3 + (seed == 8 ? 0 : 5));
+                for (unsigned r = 0; r < 3; ++r)
+                {
+                    const auto i = type ? 2 - r : r;
+                    const auto& reaction = program.reactions().at(profile.reaction_first + r);
+                    EXPECT_EQ(program.flux_names().at(profile.flux_first + r), std::to_string(type) + "." + std::to_string(i));
+                    EXPECT_EQ(reaction.redistribute, reached[i]);
+                    EXPECT_LE(reaction.first, reaction.products);
+                    EXPECT_EQ(reaction.products + 1, reaction.end);
+                    ASSERT_LE(reaction.end, program.terms().size());
+                    EXPECT_LE(reaction.regulators.first, reaction.regulators.end);
+                    EXPECT_LE(reaction.regulators.end, program.regulators.size());
+                    for (auto j = reaction.first; j < reaction.end; ++j)
+                    {
+                        const auto term = program.terms()[j];
+                        EXPECT_LT(term.species.value, profile.species_count);
+                        EXPECT_EQ(term.coefficient, 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(ReactionAllocation, ProductsAreNotOpeningSupply)
+{
+    const chemical_term terms[]{{0, 1}, {1, 1}, {1, 1}, {2, 1}};
+    const chemical_reaction routes[]{
+        {.first=0, .products=1, .end=2, .law=chemical_rate::constant, .rate=1},
+        {.first=2, .products=3, .end=4, .law=chemical_rate::constant, .rate=1}};
+    for (auto policy : {primitives::AllocationPolicy::proportional, primitives::AllocationPolicy::redistribute})
+    {
+        const reaction_batch batch{routes, terms, 2, 3, {}, policy};
+        std::array<real, 11> data{1};
+        auto w = chemical_workspace::row(data.data(), 3, 2);
+        for (int tick = 0; tick != 2; ++tick)
+        {
+            synthesis_step step{};
+            ASSERT_TRUE(step.allocate(batch, w, {}, {w.opening, 1}, nullptr, 1, 1, 0));
+            ASSERT_TRUE(step.products(batch, w, {}));
+            EXPECT_EQ(w.remaining[0], 0);
+            EXPECT_EQ(w.remaining[1], 1 - tick);
+            EXPECT_EQ(w.remaining[2], tick);
+            std::copy_n(w.remaining, 3, w.opening);
+        }
+    }
+}
+
+TEST(ReactionBuilder, RejectsIdentityCollisionsEvenWithoutReadoutsAndInvalidAuxiliaryTerms)
+{
+    using namespace PhysiCell::chemistry_setup;
+    Microenvironment field;
+    PhysiCell::Intracellular_Chemistry network;
+    Species_Indices indices;
+    Chemistry_Inputs inputs{field, network, indices};
+    for (bool enabled : {false, true})
+    {
+        network.record_fluxes = enabled;
+        chemistry_program program;
+        Reaction_Builder builder{program, inputs};
+        PhysiCell::Intracellular_Reaction authored{};
+        authored.name = "synthesize_P";
+        builder.emit(authored.name, {}, {}, {}, &authored);
+        EXPECT_THROW(builder.emit("synthesize_P", {}, {}, {}), std::invalid_argument);
+        EXPECT_THROW(Reaction_Builder::append_replication_term(program, 0, 1), std::invalid_argument);
+        program.pool_names.emplace_back("base");
+        EXPECT_THROW(Reaction_Builder::append_replication_term(program, 0, 0), std::invalid_argument);
+        EXPECT_THROW(Reaction_Builder::append_replication_term(program, 0, NAN), std::invalid_argument);
+        EXPECT_TRUE(program.terms().empty());
     }
 }

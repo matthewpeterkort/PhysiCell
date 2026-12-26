@@ -181,7 +181,7 @@ class Checkpoint_Columns
             archive.expect<std::uint32_t>(0x4c455302, "lesion class format");
             archive.expect<std::uint32_t>(state.lesion_width, "lesion columns");
         }
-        state.chromatin.check_format(archive);
+        state.persistent.chromatin.check_format(archive);
         if (state.variation_width)
         {
             archive.expect<std::uint32_t>(0x50565231, "production variation format");

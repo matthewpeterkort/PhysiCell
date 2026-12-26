@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from scripts.cpp_lint import SUFFIXES
+
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src/core"
 GPU = SRC / "gpu"
@@ -32,7 +34,7 @@ def test_gpu_boundaries():
     violations = []
     for directory in (GPU, *PORTABLE_SOURCE):
         for path in sorted(directory.rglob("*")):
-            if path.suffix not in {".cpp", ".h", ".cu", ".cuh", ".hpp"}:
+            if path.suffix not in SUFFIXES:
                 continue
             for number, line in enumerate(path.read_text().splitlines(), 1):
                 location = f"{path.relative_to(ROOT)}:{number}"
@@ -42,9 +44,9 @@ def test_gpu_boundaries():
                     target = project_header(path, name)
                     if directory == GPU:
                         if target and not target.is_relative_to(GPU):
-                            violations.append(f"{location} GPU runtime depends on {name}")
+                            violations.append(f"{location}: PC501 GPU runtime depends on {name}\nFix: Pass the data into the GPU runtime from simulation code.")
                     elif SDK.match(name) or (target and any(target.is_relative_to(b) for b in BACKENDS)):
-                        violations.append(f"{location} vendor include {name} belongs in src/core/gpu")
+                        violations.append(f"{location}: PC501 backend-specific include {name}\nFix: Move this include to src/core/gpu and use the portable GPU interface.")
                 elif directory != GPU and (match := VENDOR.search(line.partition("//")[0])):
-                    violations.append(f"{location} vendor operation {match[0]} belongs in src/core/gpu")
+                    violations.append(f"{location}: PC501 backend-specific operation {match[0]}\nFix: Use Kokkos or move the operation to src/core/gpu.")
     assert not violations, "\n".join(violations)

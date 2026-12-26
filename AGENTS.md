@@ -15,6 +15,8 @@ To make the following upstream skills available after cloning or switching branc
 
 Use [Where to change the code](docs/engine-architecture.md#where-to-change-the-code) to locate model configuration, cell behavior, field updates, CUDA scheduling, and extension hooks.
 
+Follow the [package rules and lifecycle call sites](docs/engine-architecture.md#extending-the-contracts) for every new system. Add independent `resident_*` owners by value to `resident_view`. Register snapshot names, units and accessors together in `io/snapshot/observations.h`. Remove migrated exceptions from `scripts/architecture_legacy.json` without adding new ones.
+
 ## Fast iteration
 
 - Use a small independent Python calculation to check changes to equations.

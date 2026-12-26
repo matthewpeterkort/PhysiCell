@@ -221,17 +221,19 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         program.columns.push_back(make_column(definitions, field, settings, s, metabolic_direction::release));
         for (unsigned int type = 0; type < types; ++type)
         {
-            auto& product = program.yields.emplace_back();
             const auto found = producers[type].find(s);
-            if (found == producers[type].end() || found->second.phase == Release_Phase::oxidation)
+            if (found == producers[type].end() || found->second.coupled())
+            {
+                program.yields.push_back(Metabolic_Producer::disabled());
                 continue;
+            }
             const auto& producer = found->second;
             const auto& cell = *definitions.ordered[type];
-            if (producer.kind == Release_Kind::conversion)
+            if (producer.traits().validation == Release_Validation::conversion)
                 check_oxygen_response(cell, producer);
             else
                 check_oxygen_response(cell, *cell.phenotype.metabolism.glycolysis);
-            product = producer.exchange(uptake_column, consumption_column);
+            program.yields.push_back(producer.exchange(uptake_column, consumption_column));
         }
     }
     program.kinetics.resize(program.columns.size() * types, BioFVM::michaelis_menten{0, 0, 0});

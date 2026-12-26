@@ -13,33 +13,59 @@ ROOT = Path(__file__).resolve().parents[1]
 CPP = Path("src/generated/cpp/physicell_api")
 PYTHON = Path("src/python/physicell_api")
 SCHEMAS = sorted((ROOT / "src/schema").glob("*.fbs"))
+SCALARS = {"bool", "long", "double", "uint", "ulong"}
 
 
-def read_contract():
+def read_contract(sources=None, *, locations=None, wire=None):
     """Read field types and native input attributes in declaration order."""
     tables, labels, choices, required, plate = {}, {}, {}, [], {}
     presence = {}
     legacy = set()
-    for path in SCHEMAS:
-        for line in path.read_text().splitlines():
+    if sources is None:
+        sources = {path.relative_to(ROOT): path.read_text() for path in SCHEMAS}
+    for path, source in sources.items():
+        name = None
+        for number, line in enumerate(source.splitlines(), 1):
+            location = f"{path}:{number}"
             line = line.partition("//")[0].strip()
-            if not line or line == "}" or line.startswith(("namespace ", "include ", "root_type ", "attribute ")):
+            if line == "}":
+                name = None
+                continue
+            if not line or line in ("namespace physicell_api;", "root_type Model;") or line.startswith(("include ", "attribute ")):
                 continue
             if match := re.fullmatch(r"table (\w+) \{", line):
                 name = match[1]
+                if name in tables:
+                    raise ValueError(f"{location}: PC002 duplicate {name}. Fix: Keep one table declaration.")
                 tables[name] = {}
+                if locations is not None:
+                    locations[name] = location
+                if wire is not None:
+                    wire[name] = []
                 continue
             match = re.fullmatch(r"(\w+):([\w\[\]]+)( = null)?(?: \((.*)\))?;", line)
-            if not match:
-                raise ValueError(f"{path}: unsupported declaration {line}")
+            if not match or not name:
+                raise ValueError(f"{location}: PC002 unsupported declaration {line}. Fix: Use one declaration per line in namespace physicell_api.")
             key, kind, default, attrs = match.groups()
-            if kind in ("bool", "long", "double", "uint", "ulong") and not default:
-                raise ValueError(f"{path}: expected optional scalar for {key}")
+            if key in tables[name]:
+                raise ValueError(f"{location}: PC002 duplicate {name}.{key}. Fix: Keep one field declaration.")
+            attributes = re.sub(r'"[^"]*"', '""', attrs or "")
+            flags = [flag.strip() for flag in attributes.split(",") if ":" not in flag and flag.strip()]
+            if re.search(r"\bid\s*:", attributes):
+                raise ValueError(f"{location}: PC002 explicit slot ID for {name}.{key}. Fix: Use declaration order.")
+            if kind in SCALARS and not default:
+                raise ValueError(f"{location}: PC002 {name}.{key} loses presence. Fix: Use {key}:{kind} = null;")
+            if locations is not None:
+                locations[name, key] = location
+            if wire is not None:
+                presence_flags = [flag for flag in ("required", "mandatory", "preserve_empty", "deprecated")
+                                  if flag in flags]
+                wire[name].append(":".join([key, kind, *presence_flags]))
             tables[name][key] = kind
             if attrs:
-                if "preserve_empty" in attrs:
+                if "preserve_empty" in flags:
                     presence.setdefault(name, []).append(key)
-                if "deprecated" in attrs:
+                if "deprecated" in flags:
                     legacy.add((name, key))
                 if coordinates := re.search(r"coordinates: (\d+)", attrs):
                     plate["position"] = key
@@ -50,7 +76,7 @@ def read_contract():
                     labels[key] = label[1]
                 if allowed := re.search(r'allowed: "([^"]*)"', attrs):
                     choices[name, key] = tuple(allowed[1].split(","))
-                if "mandatory" in attrs or "required" in attrs:
+                if "mandatory" in flags or "required" in flags:
                     required.append((name, key))
     return tables, labels, choices, required, plate, presence, legacy
 
@@ -168,6 +194,7 @@ def write_plate_labels(dest, cell, scalars, groups, plate):
 
 
 def generate(flatc: str, dest: Path) -> None:
+    tables, labels, choices, required, plate, presence, legacy = read_contract()
     version = (ROOT / "third_party/flatbuffers/VERSION").read_text().strip()
     actual = subprocess.check_output([flatc, "--version"], text=True).strip()
     if actual != f"flatc version {version}":
@@ -182,7 +209,6 @@ def generate(flatc: str, dest: Path) -> None:
     for flags, directory, schemas in [(cpp, CPP, sorted(native.glob("*.fbs"))), (["--python"], PYTHON.parent, SCHEMAS)]:
         subprocess.run([flatc, *flags, "--gen-object-api", "--no-warnings", "-o", dest / directory,
                         *schemas], check=True)
-    tables, labels, choices, required, plate, presence, legacy = read_contract()
     preserve_presence(dest, presence)
     write_adapters(dest, tables, labels, choices, required, plate, presence, legacy)
     package = dest / PYTHON
@@ -217,7 +243,16 @@ def main() -> None:
         parser.error("Run make install-flatc or set FLATC")
     with TemporaryDirectory() as temp:
         dest = Path(temp)
-        generate(flatc, dest)
+        try:
+            generate(flatc, dest)
+        except subprocess.CalledProcessError as error:
+            raise SystemExit("src/schema/model.fbs:1: PC002 flatc rejected the schema. "
+                             "Fix: Correct the declaration reported above and run make flatbuffers.") from error
+        except ValueError as error:
+            if "PC002" in str(error):
+                raise SystemExit(str(error)) from error
+            raise SystemExit(f"src/schema/model.fbs:1: PC002 {error}. "
+                             "Fix: Check the generator against the pinned flatc output.") from error
         expected = outputs(dest)
         stale = outputs(ROOT) - expected
         for path in expected:
@@ -230,7 +265,10 @@ def main() -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(dest / path, target)
         if stale:
-            raise SystemExit("Stale FlatBuffers outputs: " + ", ".join(map(str, sorted(stale))))
+            raise SystemExit("\n".join(
+                f"{path}:1: PC002 stale FlatBuffers output. Fix: Run make flatbuffers and remove obsolete outputs."
+                for path in sorted(stale)
+            ))
 
 
 if __name__ == "__main__":

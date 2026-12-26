@@ -5,6 +5,8 @@
 #include "gpu/host_device.h"
 #include "simulation/precision.h"
 
+namespace PhysiCell { struct Metabolic_Producer; }
+
 namespace BioFVM
 {
 // Equations consume one cell's rates and have no access to the population stride.
@@ -84,12 +86,18 @@ struct resident_carbon_entry_reaction
 
 struct product_release
 {
-    unsigned int source_column{};
-    real normal_yield{}, hypoxic_yield{};
+    const unsigned int source_column;
+    const real normal_yield, hypoxic_yield;
 
-    PC_HOST_DEVICE real release(real source_uptake, real memory) const
+  private:
+    friend struct PhysiCell::Metabolic_Producer;
+    product_release(unsigned int column, real normal, real hypoxic)
+        : source_column(column), normal_yield(normal), hypoxic_yield(hypoxic) {}
+
+  public:
+    PC_HOST_DEVICE real release(metabolic_flux_row realized, real memory) const
     {
-        return source_uptake * (normal_yield + memory * (hypoxic_yield - normal_yield));
+        return realized[source_column] * (normal_yield + memory * (hypoxic_yield - normal_yield));
     }
 };
 }

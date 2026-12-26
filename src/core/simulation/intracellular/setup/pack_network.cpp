@@ -36,7 +36,7 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
         throw std::invalid_argument("Intracellular chemistry requires minute and micron units");
     checked_index(definitions.ordered.size(), "Cell type count");
     program.profiles.resize(definitions.ordered.size());
-    std::set<std::string> flux_names(program.flux_names.begin(), program.flux_names.end());
+    std::set<std::string> flux_names(program.flux_names().begin(), program.flux_names().end());
     std::map<std::string, primitives::PoolColumn> columns;
     for (const auto& name : program.pool_names)
         columns.emplace(name, primitives::PoolColumn{checked_index(columns.size(), "Chemical pool column")});
@@ -56,7 +56,7 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
         auto& profile = program.profiles[type];
         profile.species_first = checked_index(program.species.size(), "Chemical species offset");
         profile.species_count = checked_index(chemistry->species.size(), "Per-type chemical species count");
-        profile.reaction_first = checked_index(program.reactions.size(), "Chemical reaction offset");
+        profile.reaction_first = checked_index(program.reactions().size(), "Chemical reaction offset");
         profile.substeps = chemistry->substeps;
         Species_Indices indices;
         std::set<unsigned int> aliases;
@@ -93,11 +93,12 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
         const Chemistry_Inputs inputs{field, *chemistry, indices, coupling, initial.types[type].live_phase,
                                       definition.phenotype.cycle.model().phases.size(),
                                       definition.phenotype.plate.spreading.traction_min > 0};
-        const auto reaction_names = pack_cell_reactions(program, inputs, definition, profile);
-        profile.reaction_count = checked_index(program.reactions.size() - profile.reaction_first,
+        Reaction_Builder builder{program, inputs};
+        pack_cell_reactions(builder, definition, profile);
+        profile.reaction_count = checked_index(program.reactions().size() - profile.reaction_first,
                                                "Per-type chemical reaction count");
-        for (auto r = profile.reaction_first; r < program.reactions.size(); ++r)
-            if (program.reactions[r].generation != no_chemical_index && !initial.track_lineage)
+        for (auto r = profile.reaction_first; r < program.reactions().size(); ++r)
+            if (program.reactions()[r].generation != no_chemical_index && !initial.track_lineage)
                 throw std::invalid_argument("Generation selectors require track_lineage");
         const auto require_free_count_pool = [&](const std::string& name) {
             if (const auto& replication = chemistry->replication; replication)
@@ -185,11 +186,11 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
                                                     name);
                     for (auto r = profile.reaction_first; r < profile.reaction_first + profile.reaction_count; ++r)
                     {
-                        const auto& reaction = program.reactions[r];
+                        const auto& reaction = program.reactions()[r];
                         bool touched = reaction.driver == local || reaction.inhibitor == local ||
                                        reaction.catalyst == local;
                         for (auto term = reaction.first; term < reaction.end; ++term)
-                            touched |= program.terms[term].species.value == local;
+                            touched |= program.terms()[term].species.value == local;
                         if (touched)
                             throw std::invalid_argument("Binomial division requires an independent pool without continuous reactions: " +
                                                         name);
@@ -209,8 +210,8 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
             }
         }
         if (chemistry->apoptosis && chemistry->apoptosis->pore_counting == Pore_Counting::stochastic)
-            pack_pore_assembly(program, inputs, profile);
-        resolve_allocation(program, profile);
+            Reaction_Builder::pack_pore_assembly(program, inputs, profile);
+        Reaction_Builder::resolve_allocation(program, profile);
         pack_lesions(program, inputs, profile, definition.name);
         if (chemistry->dna_damage)
         {
@@ -222,22 +223,7 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
             profile.checkpoint = pack_checkpoint(inputs, *chemistry->molecular_checkpoint, initial, type);
             program.gates_entry = true;
         }
-        if (chemistry->record_fluxes && (profile.reaction_count || profile.synthesis.enabled()))
-        {
-            profile.flux_first = checked_index(program.flux_names.size(), "Chemical flux offset");
-            const auto add_flux_name = [&](const std::string& label) {
-                if (!flux_names.insert(label).second)
-                    throw std::invalid_argument("Duplicate reaction readout " + label);
-                checked_index(program.flux_names.size(), "Chemical flux count");
-                program.flux_names.push_back(label);
-            };
-            for (const auto& reaction_name : reaction_names)
-                add_flux_name(definition.name + "." + reaction_name);
-            if (profile.synthesis.enabled())
-                for (const auto suffix : {"atp_recharged", "atp_unused", "maintenance_paid", "maintenance_unmet",
-                                          "translation_capacity"})
-                    add_flux_name(definition.name + "." + suffix);
-        }
+        builder.finish(profile, definition.name, flux_names);
         if (chemistry->replication)
         {
             profile.replication = pack_replication(*chemistry->replication, definition, initial, type, indices);

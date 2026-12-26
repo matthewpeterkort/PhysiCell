@@ -8,10 +8,8 @@ namespace PhysiCell::chemistry_setup
 {
 using namespace BioFVM;
 
-void pack_chromatin(Reaction_Builder& builder, chemical_profile& profile)
+void Reaction_Builder::pack_chromatin(chemical_profile& profile)
 {
-    auto& program = builder.program;
-    const auto& inputs = builder.inputs;
     profile.locus_first = checked_index(program.loci.size(), "Locus offset");
     for (const auto& c : inputs.chemistry.chromatin)
     {
@@ -26,8 +24,8 @@ void pack_chromatin(Reaction_Builder& builder, chemical_profile& profile)
             inputs.pack(program, c.writer), inputs.pack(program, c.eraser)});
         for (const auto& target : c.transcription)
         {
-            const auto it = builder.identities.find(target);
-            if (it == builder.identities.end() || !it->second.authored || it->second.authored->products.empty())
+            const auto it = identities.find(target);
+            if (it == identities.end() || !it->second.authored || it->second.authored->products.empty())
                 throw std::invalid_argument("Chromatin must control message production " + target);
             for (const auto& product : it->second.authored->products)
             {
@@ -37,7 +35,7 @@ void pack_chromatin(Reaction_Builder& builder, chemical_profile& profile)
                         if (signal.source == "species" && signal.name == product.first)
                             throw std::invalid_argument("Circular chromatin control of " + product.first);
             }
-            auto& reaction = program.reactions[it->second.index];
+            auto& reaction = program.reactions_[it->second.index];
             if (reaction.variation.capacity || reaction.locus != no_chemical_index)
                 throw std::invalid_argument("Duplicate transcription control " + target);
             reaction.locus = index;

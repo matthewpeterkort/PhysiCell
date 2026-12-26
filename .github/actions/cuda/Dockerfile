@@ -1,7 +1,7 @@
 FROM nvidia/cuda:13.0.2-devel-ubuntu24.04@sha256:5dc1bca23d05bd37b011be68ec470c03b403a5da07ec3a86e41af9470e9d0cc6
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ccache g++ cmake git ca-certificates make libyaml-dev pkg-config python3-venv \
+    ccache g++ cmake git ca-certificates make libyaml-dev pkg-config python3-dev python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml /tmp/pyproject.toml

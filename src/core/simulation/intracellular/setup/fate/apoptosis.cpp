@@ -1,3 +1,4 @@
+#include "simulation/intracellular/setup/reaction_builder.h"
 #include "simulation/intracellular/setup/pack.h"
 #include "simulation/intracellular/setup/draw_key.h"
 #include "simulation/cell/model/cell_definitions.h"
@@ -19,7 +20,7 @@ using namespace BioFVM;
 
 // A conducting complex is the product of one binary association. The
 // original reactions retain their regulators, flux columns and inventory.
-void pack_pore_assembly(chemistry_program& program, const Chemistry_Inputs& inputs, chemical_profile& profile)
+void Reaction_Builder::pack_pore_assembly(chemistry_program& program, const Chemistry_Inputs& inputs, chemical_profile& profile)
 {
     const auto& name = inputs.chemistry.apoptosis->pore;
     const auto index = inputs.internal(name);
@@ -33,29 +34,29 @@ void pack_pore_assembly(chemistry_program& program, const Chemistry_Inputs& inpu
     chemical_reaction* loss{};
     for (unsigned i = 0; i < profile.reaction_count; ++i)
     {
-        auto& r = program.reactions[profile.reaction_first + i];
+        auto& r = program.reactions_[profile.reaction_first + i];
         if (r.counted && r.count_key == key)
             throw std::invalid_argument("Duplicate stochastic molecule stream for " + name);
         for (auto j = r.first; j < r.end; ++j)
         {
-            if (program.terms[j].species.value != index) continue;
+            if (program.terms()[j].species.value != index) continue;
             const bool binds = j >= r.products;
             auto& channel = binds ? assembly : loss;
             const bool valid = binds ? r.law == chemical_rate::mass_action && r.end == r.products + 1 :
                 r.law == chemical_rate::first_order && r.driver == index && r.products == r.first + 1;
-            if (channel || !valid || r.action != production_action::none || program.terms[j].coefficient != 1)
+            if (channel || !valid || r.action != production_action::none || program.terms()[j].coefficient != 1)
                 throw std::invalid_argument("Stochastic pores need one binary association and its first-order reverse");
             channel = &r;
         }
     }
     if (!assembly || !loss)
         throw std::invalid_argument("Stochastic pores need one binary association and its first-order reverse");
-    const auto& a = program.terms[assembly->first];
-    const auto& b = program.terms[assembly->first + 1];
+    const auto& a = program.terms()[assembly->first];
+    const auto& b = program.terms()[assembly->first + 1];
     const auto returned = [&](unsigned pool) {
         double amount = 0;
         for (auto i = loss->products; i < loss->end; ++i)
-            if (program.terms[i].species.value == pool) amount += program.terms[i].coefficient;
+            if (program.terms()[i].species.value == pool) amount += program.terms()[i].coefficient;
         return amount;
     };
     const bool homodimer = a.species.value == b.species.value;

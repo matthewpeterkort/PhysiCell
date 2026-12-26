@@ -86,8 +86,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
     if (!chemistry.profiles.empty())
     {
         snapshot.chemical_pool_names = chemistry.pool_names;
-        snapshot.chemical_flux_names = chemistry.flux_names;
-        snapshot.chemical_fluxes.resize(snapshot.size() * chemistry.flux_names.size());
+        snapshot.chemical_flux_names = chemistry.flux_names();
+        snapshot.chemical_fluxes.resize(snapshot.size() * chemistry.flux_names().size());
         snapshot.lesion_columns = chemistry.lesion_columns;
         snapshot.lesion_counts.resize(snapshot.size() * chemistry.lesion_columns.size());
         snapshot.locus_names = chemistry.locus_names;
@@ -102,7 +102,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         snapshot.tracks_mitosis = chemistry.tracks_mitosis;
         if (snapshot.tracks_mitosis) snapshot.mitosis.resize(snapshot.size());
         const auto membrane_width = initial.metabolism.membrane.size() / initial.types.size();
-        snapshot.chemical_removed.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names.size());
+        snapshot.chemical_removed.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names().size());
         if (snapshot.tracks_replication)
             snapshot.replication.resize(snapshot.size());
         snapshot.tracks_damage = chemistry.tracks_damage;
@@ -154,7 +154,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             chromatin.seed(row, profile);
             for (unsigned int r = 0; !chemistry.variation_targets.empty() && r < profile.reaction_count; ++r)
             {
-                const auto& reaction = chemistry.reactions[profile.reaction_first + r];
+                const auto& reaction = chemistry.reactions()[profile.reaction_first + r];
                 if (reaction.variation.column == no_chemical_index)
                     continue;
                 snapshot.production_variation[row * chemistry.variation_targets.size() + reaction.variation.column]

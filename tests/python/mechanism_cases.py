@@ -4,8 +4,9 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
+import physicell_api as api
 import pytest
-from physicell import Model, Snapshot
+from physicell import Model, Snapshot, composition
 from resident_cases import ROOT, launch
 
 CLI = ROOT / "project_gpu"
@@ -35,6 +36,60 @@ def limited_resource():
         dict(substrate="glucose", max_rate=12, half_saturation=0.001)
     ]
     return model
+
+
+def add_product(model):
+    product = deepcopy(composition.require_substrate(model, "glucose"))
+    product.name = "product"
+    product.initialCondition = 0
+    composition.add_named(model.to_object().microenvironmentSetup.substrates, product)
+
+
+def composed_model():
+    model = limited_resource()
+    add_product(model)
+    cell = composition.require_cell(model, "HCT116")
+    cell.phenotype.intracellularChemistry = api.IntracellularChemistry()
+    composition.extend_chemistry(model, cell, species=[api.IntracellularSpecies(name="A", initialFmol=2)])
+    composition.require_species(cell, "A", compartment="cell")
+    composition.extend_chemistry(
+        model, cell, species=[api.IntracellularSpecies(name="B", initialFmol=0)],
+        reactions=[api.IntracellularReaction(
+            name="transfer", law="constant", rate=1,
+            reactants=[api.NumberEntry(key="A", value=1)], products=[api.NumberEntry(key="B", value=1)],
+        )],
+    )
+    composition.add_conversion(model, cell, api.Conversion(
+        substrate="glucose", product="product", yieldPerUptake=1.5
+    ))
+    return model
+
+
+def explicit_model():
+    model = limited_resource()
+    root = model.to_object()
+    substrates = root.microenvironmentSetup.substrates
+    product = deepcopy(next(row for row in substrates if row.name == "glucose"))
+    product.name = "product"
+    product.initialCondition = 0
+    substrates.append(product)
+    phenotype = root.cellDefinitions[0].phenotype
+    phenotype.intracellularChemistry = api.IntracellularChemistry(
+        species=[api.IntracellularSpecies(name="A", initialFmol=2),
+                 api.IntracellularSpecies(name="B", initialFmol=0)],
+        reactions=[api.IntracellularReaction(
+            name="transfer", law="constant", rate=1,
+            reactants=[api.NumberEntry(key="A", value=1)], products=[api.NumberEntry(key="B", value=1)],
+        )],
+    )
+    phenotype.metabolism.conversions = [
+        api.Conversion(substrate="glucose", product="product", yieldPerUptake=1.5)
+    ]
+    return model
+
+
+def schema_witnesses():
+    return [ROOT / "examples/metabolism/model.yaml", *sorted((ROOT / "tests/fixtures/schema").glob("*.yaml"))]
 
 
 def lifecycle_model():

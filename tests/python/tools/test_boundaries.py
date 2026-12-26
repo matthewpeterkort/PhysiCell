@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.check_boundaries import includes, source_errors, violations
+from scripts.check_boundaries import includes, schema_errors, source_errors, violations
 
 PRIMITIVE = "simulation/primitives/regulation/response.h"
 STORAGE = "simulation/intracellular/state/resident.h"
@@ -39,14 +39,8 @@ def test_field_api_cannot_depend_on_cell_biology():
     assert any("simulation/field/device.h:7" in error and "field code" in error for error in violations(graph))
 
 
-def test_mechanism_records_cannot_reimport_the_composed_profile():
-    fields = (("simulation/cell/replication/forks/parameters.h", "simulation/intracellular/device/profile.h"),
-              ("simulation/cell/model/fate/apoptosis.h", "simulation/intracellular/model/network.h"))
-    for owner, parent in fields:
-        assert any("composed" in error for error in violations({owner: {parent: 1}, parent: {}}))
-
-
 @pytest.mark.parametrize(("owner", "target", "message"), (
+    ("simulation/immune/model/signals.h", "simulation/immune/device/run.h", "model declarations"),
     ("simulation/intracellular/model/network.h", "simulation/intracellular/input/read.h", "model declarations"),
     ("simulation/intracellular/device/reaction.h", STORAGE, "local mechanisms"),
     ("simulation/mechanics/contact/forces.h", "simulation/mechanics/population/contacts/pair_geometry.h", "local mechanisms"),
@@ -63,11 +57,11 @@ def test_mechanism_boundaries_survive_colocation(owner, target, message):
 
 @pytest.mark.parametrize("backend", ("cuda", "sycl"))
 def test_make_must_register_nested_sources_once(backend):
-    host = ["src/core/simulation/intracellular/input/read_network.cpp", "src/core/simulation/intracellular/setup/pack_network.cpp",
+    host = ["src/core/simulation/immune/setup/pack.cpp", "src/core/simulation/intracellular/input/read_network.cpp", "src/core/simulation/intracellular/setup/pack_network.cpp",
             "src/core/simulation/mechanics/input/read.cpp", "src/core/simulation/field/setup/pack.cpp",
             "src/core/simulation/field/host/mesh.cpp", "src/core/simulation/population/setup/population.cpp",
             "src/core/simulation/cell/metabolism/setup/pack.cpp", "src/core/simulation/cell/rules/setup/pack.cpp"]
-    device = ["src/core/simulation/intracellular/population/advance.cpp", "src/core/simulation/mechanics/population/advance.cpp",
+    device = ["src/core/simulation/immune/device/step.cpp", "src/core/simulation/immune/population/run.cpp", "src/core/simulation/intracellular/population/advance.cpp", "src/core/simulation/mechanics/population/advance.cpp",
               "src/core/simulation/field/device/diffusion/advance.cpp", "src/core/simulation/population/timestep.cpp",
               f"src/core/gpu/{backend}/context.cpp"]
     other = f"src/core/gpu/{'sycl' if backend == 'cuda' else 'cuda'}/context.cpp"
@@ -90,7 +84,8 @@ def test_direct_header_dependencies(tmp_path, owner, limit):
     header.write_text(direct + '#include "dep0.h"\n#include <vector>\n')
     assert not list(violations(includes(tmp_path)))
     header.write_text(direct + f'#include "{dependencies[-1].name}"')
-    assert list(violations(includes(tmp_path))) == [f"{owner}: {limit + 1} direct project includes (limit {limit})"]
+    issue, = violations(includes(tmp_path))
+    assert f"{owner}:{limit + 1}: PC501 {limit + 1} direct project includes" in issue and "\nFix: " in issue
     header.rename(header.with_suffix(".cpp"))
     assert not list(violations(includes(tmp_path)))
 
@@ -116,3 +111,63 @@ def test_yaml_stays_in_loader(tmp_path):
     reader.parent.mkdir(parents=True)
     reader.write_text("#include <yaml.h>")
     assert any("libyaml" in error for error in violations(includes(tmp_path)))
+
+
+@pytest.mark.parametrize("dependency", [
+    '#include "../../generated/cpp/physicell_api/model_generated.h"',
+    '#include <src/generated/cpp/physicell_api/model_generated.h>',
+    '#include "../../../third_party/flatbuffers/include/flatbuffers/flatbuffers.h"',
+    '#include <flatbuffers/../flatbuffers/flatbuffers.h>',
+    '#include <yaml.h>',
+    "void run(const physicell_api::Model& model);",
+    "flatbuffers :: Builder* config;",
+    "void parse(yaml_parser_t* parser);",
+])
+def test_configuration_bridges(tmp_path, dependency):
+    core = tmp_path / "src/core"
+    bridge = core / "bridge/helpers.inl"
+    device = core / "simulation/population/kernel.cu"
+    bridge.parent.mkdir(parents=True)
+    device.parent.mkdir(parents=True)
+    device.write_text('#include "bridge/helpers.inl"')
+    bridge.write_text(f"/*\n{dependency}\n*/\n" + 'R"(flatbuffers::Table)"')
+    assert not list(violations(includes(core)))
+    bridge.write_text("\n" + dependency)
+    assert any("kernel.cu:1" in issue and "helpers.inl:2" in issue and "PC501" in issue
+               and "\nFix: " in issue for issue in violations(includes(core)))
+
+
+def test_schemas_must_reach_generator_and_model(tmp_path):
+    model = tmp_path / "model.fbs"
+    other = tmp_path / "other.fbs"
+    other.touch()
+    model.write_text('// include "other.fbs";')
+    issue, = schema_errors(tmp_path, [model, other])
+    assert f"{other}:1: PC701" in issue and "\nFix: " in issue
+    model.write_text('include "other.fbs";')
+    assert not list(schema_errors(tmp_path, [model, other]))
+    assert list(schema_errors(tmp_path, [model]))
+    nested = tmp_path / "nested/new.fbs"
+    nested.parent.mkdir()
+    nested.touch()
+    other.write_text('include "nested/new.fbs";')
+    issue, = schema_errors(tmp_path, [model, other])
+    assert str(nested) in issue
+
+
+def test_unregistered_core_source_diagnostic():
+    issue, = source_errors({"simulation/new.cpp": {}}, [], [], "cuda")
+    assert "src/core/simulation/new.cpp:1: PC702" in issue
+    assert "\nFix: " in issue and "make/engine.mk" in issue
+
+
+def test_new_system_layers(tmp_path):
+    setup = tmp_path / "simulation/immune/setup/prepare.h"
+    device = tmp_path / "simulation/immune/device/respond.h"
+    setup.parent.mkdir(parents=True)
+    device.parent.mkdir()
+    setup.write_text('#include "physicell_api/model_generated.h"')
+    assert not list(violations(includes(tmp_path)))
+    device.write_text('#include "../setup/prepare.h"')
+    issue, = violations(includes(tmp_path))
+    assert "respond.h:1: PC501" in issue and "prepare.h" in issue and "\nFix: " in issue

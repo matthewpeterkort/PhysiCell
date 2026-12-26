@@ -1,3 +1,4 @@
+#include "simulation/intracellular/setup/reaction_builder.h"
 #include "simulation/intracellular/setup/pack.h"
 #include "simulation/cell/model/cell_definitions.h"
 #include "simulation/cell/model/constants.h"
@@ -78,10 +79,10 @@ fork_parameters pack_forks(const Chemistry_Inputs& inputs, const Replication_For
             const auto& profile = initial.chemistry.profiles[type];
             for (unsigned int r = 0; r < profile.reaction_count; ++r)
             {
-                const auto& reaction = initial.chemistry.reactions[profile.reaction_first + r];
+                const auto& reaction = initial.chemistry.reactions()[profile.reaction_first + r];
                 for (auto j = reaction.products; j < reaction.end; ++j)
                 {
-                    const auto& term = initial.chemistry.terms[j];
+                    const auto& term = initial.chemistry.terms()[j];
                     if (term.species.value != bound) continue;
                     if (limit.loading_reaction != no_chemical_index)
                         throw std::invalid_argument("Physical origin capacity requires a single loading reaction");
@@ -160,7 +161,7 @@ void pack_response(chemistry_program& program, const Chemistry_Inputs& inputs, c
     if (packed.nucleotide_count > 3)
         throw std::invalid_argument("Fork response supports up to four natural DNA bases");
     for (unsigned i = 0; i < packed.nucleotide_count; ++i)
-        packed.auxiliary[i] = program.terms[packed.nucleotide_first + i].species.value;
+        packed.auxiliary[i] = program.terms()[packed.nucleotide_first + i].species.value;
     if (!r.analog.empty())
         packed.auxiliary[3] = program.species[profile.species_first + inputs.internal(r.analog)].column;
     const auto& primary = program.species[profile.species_first + profile.replication.nucleotide];
@@ -249,9 +250,9 @@ void pack_response(chemistry_program& program, const Chemistry_Inputs& inputs, c
         };
         p.primary_product = product(r.nucleotide);
         if (!r.analog.empty()) p.analog_product = product(r.analog);
-        p.extra_products = checked_index(program.terms.size(), "Tract products");
+        p.extra_products = checked_index(program.terms().size(), "Tract products");
         for (const auto& term : f.additional_nucleotides_per_bp)
-            program.terms.push_back({product(term.first), real(term.second / molecules_per_fmol)});
+            Reaction_Builder::append_replication_term(program, product(term.first), real(term.second / molecules_per_fmol));
         if (c->products.size() != f.additional_nucleotides_per_bp.size() + 1 + !r.analog.empty())
             throw std::invalid_argument("Unexpected tract product");
     }
@@ -264,18 +265,17 @@ void pack_nucleotides(chemistry_program& program, const Chemistry_Inputs& inputs
     if (forks.additional_nucleotides_per_bp.empty())
         return;
     std::set<std::string> pools{replication.nucleotide, replication.analog};
-    profile.forks.nucleotide_first = checked_index(program.terms.size(), "Replication term offset");
+    profile.forks.nucleotide_first = checked_index(program.terms().size(), "Replication term offset");
     for (const auto& [pool, per_bp] : forks.additional_nucleotides_per_bp)
     {
         if (!pools.insert(pool).second)
             throw std::invalid_argument("Replication requires distinct nucleotide and analog pools");
         const auto index = inputs.internal(pool);
         const auto column = program.species[profile.species_first + index].column;
-        checked_index(program.terms.size(), "Replication term count");
         const real amount = real(forks.template_bp * per_bp / molecules_per_fmol);
         if (!std::isnormal(amount))
             throw std::invalid_argument("Unrepresentable DNA amount for " + pool);
-        program.terms.push_back({column, amount});
+        Reaction_Builder::append_replication_term(program, column, amount);
     }
     profile.forks.nucleotide_count = checked_index(forks.additional_nucleotides_per_bp.size(), "Nucleotide count");
 }

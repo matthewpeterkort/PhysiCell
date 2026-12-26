@@ -345,10 +345,8 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
     return packed;
 }
 
-void pack_gene_expression(Reaction_Builder& builder, chemical_profile& profile)
+void Reaction_Builder::pack_gene_expression(chemical_profile& profile)
 {
-    auto& program = builder.program;
-    const auto& inputs = builder.inputs;
     for (const auto& gene : inputs.chemistry.gene_expression)
     {
         const auto index = inputs.internal(gene.transcript);
@@ -360,22 +358,22 @@ void pack_gene_expression(Reaction_Builder& builder, chemical_profile& profile)
 
         const auto key = "transcription:" + gene.transcript;
         const auto stream = stable_partition_key(key);
-        const auto synthesis = builder.identities.find(gene.synthesis);
-        const auto degradation = builder.identities.find(gene.decay);
-        if (synthesis == builder.identities.end() || degradation == builder.identities.end())
+        const auto synthesis = identities.find(gene.synthesis);
+        const auto degradation = identities.find(gene.decay);
+        if (synthesis == identities.end() || degradation == identities.end())
             throw std::invalid_argument("Unknown transcript reaction for " + gene.transcript);
         chemical_reaction* production = nullptr;
         chemical_reaction* decay = nullptr;
-        for (std::size_t i = profile.reaction_first; i < program.reactions.size(); ++i)
+        for (std::size_t i = profile.reaction_first; i < program.reactions_.size(); ++i)
         {
-            auto& r = program.reactions[i];
+            auto& r = program.reactions_[i];
             if (r.counted && r.count_key == stream)
                 throw std::invalid_argument("Counted molecule stream collision for " + gene.transcript);
             const bool makes = r.action == production_action::none && i == synthesis->second.index;
             const bool loses = r.action == production_action::none && i == degradation->second.index;
             for (auto j = r.first; j < r.end; ++j)
             {
-                const auto& term = program.terms[j];
+                const auto& term = program.terms()[j];
                 if (term.species.value != index) continue;
                 if (makes && j >= r.products && term.coefficient == 1 && r.law == chemical_rate::constant)
                     production = &r;

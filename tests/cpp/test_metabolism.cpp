@@ -20,6 +20,22 @@ using namespace BioFVM;
 
 namespace
 {
+static_assert(!std::is_constructible_v<product_release, unsigned, real, real>);
+static_assert(!std::is_aggregate_v<PhysiCell::Metabolic_Producer>);
+static_assert(std::is_trivially_copyable_v<product_release>);
+
+static product_release exchange_release(double normal, double hypoxic)
+{
+    PhysiCell::Metabolism model;
+    model.conversions.push_back({0, 1, normal, hypoxic});
+    return PhysiCell::metabolic_producers(model, "test").at(1).exchange(std::array{0u}, {});
+}
+
+static real release(const product_release& product, real realized, real memory)
+{
+    return product.release(metabolic_flux_row{&realized}, memory);
+}
+
 TEST(Metabolism, CarbonEntryConservesStoichiometryAndLimitsReactants)
 {
     const resident_carbon_entry_term terms[] = {{0, real(1)}, {1, real(6)}};
@@ -90,12 +106,12 @@ TEST(Metabolism, SaturableDemandAndHypoxiaResponse)
     EXPECT_LT(kinetics.demand(1e6), 4);
     EXPECT_EQ(kinetics.demand(2, 1), kinetics.demand(2));
     const michaelis_menten responsive{4, 2, 12};
-    const product_release lactate{0, 1, 2};
+    const auto lactate = exchange_release(1, 2);
     EXPECT_EQ(responsive.demand(2, real(0.5)), 4);
     EXPECT_EQ(responsive.demand(2, 1), 6);
-    EXPECT_EQ(lactate.release(0, 1), 0);
-    EXPECT_EQ(lactate.release(4, real(0.5)), 6);
-    EXPECT_EQ(lactate.release(6, 1), 12);
+    EXPECT_EQ(release(lactate, 0, 1), 0);
+    EXPECT_EQ(release(lactate, 4, real(0.5)), 6);
+    EXPECT_EQ(release(lactate, 6, 1), 12);
 }
 
 TEST(Metabolism, UptakeIsBoundedByAvailableSupply)
@@ -259,10 +275,10 @@ TEST(Metabolism, OxygenSwitchInducesAndThenRelaxesHypoxicMemory)
     EXPECT_NEAR(induced, 1 - std::exp(-0.5), 1e-6);
     EXPECT_NEAR(recovered, (1 - std::exp(-0.5)) * std::exp(-0.25), 1e-6);
 
-    constexpr product_release acid{.normal_yield = 1, .hypoxic_yield = 3};
-    EXPECT_EQ(acid.release(0, induced), 0);
-    EXPECT_GT(acid.release(2, induced), acid.release(2, recovered));
-    EXPECT_NEAR(acid.release(2, recovered), 2 + 4 * recovered, 1e-6);
+    const auto acid = exchange_release(1, 3);
+    EXPECT_EQ(release(acid, 0, induced), 0);
+    EXPECT_GT(release(acid, 2, induced), release(acid, 2, recovered));
+    EXPECT_NEAR(release(acid, 2, recovered), 2 + 4 * recovered, 1e-6);
 }
 
 TEST(Metabolism, BufferEquilibriumBalancesClosedBufferAndOpenCarbonDioxide)
@@ -379,7 +395,7 @@ TEST(MetabolicProducers, GlycolysisAgreesWithExplicitConversionsOnRealizedConsum
         EXPECT_EQ(a.source_column, b.source_column);
         EXPECT_EQ(a.normal_yield, b.normal_yield);
         EXPECT_EQ(a.hypoxic_yield, b.hypoxic_yield);
-        EXPECT_EQ(a.release(4, .25), field == 1 ? 5 : 2.5);
+        EXPECT_EQ(a.release(metabolic_flux_row{std::array<real, 2>{99, 4}.data()}, .25), field == 1 ? 5 : 2.5);
     }
     glycolysis.oxidation = Oxidation{0, 3, 4, 1, 2};
     EXPECT_THROW(metabolic_producers(glycolysis, "late"), std::invalid_argument);
@@ -387,4 +403,64 @@ TEST(MetabolicProducers, GlycolysisAgreesWithExplicitConversionsOnRealizedConsum
     const auto oxidation = metabolic_producers(glycolysis, "oxidation").at(4);
     EXPECT_FALSE(oxidation.accounts_for_lactate());
     EXPECT_THROW(oxidation.exchange(uptake, consumption), std::logic_error);
+}
+
+TEST(MetabolicProducers, EveryKindHasIndependentTimingAndYieldExpectations)
+{
+    using namespace PhysiCell;
+    struct Example
+    {
+        Release_Kind kind;
+        unsigned product;
+        double yield;
+        bool coupled, accounting;
+    };
+    constexpr std::array cases{
+        Example{Release_Kind::lactate, 1, 2, false, true},
+        Example{Release_Kind::acid, 2, .5, false, false},
+        Example{Release_Kind::conversion, 3, 3, false, true},
+        Example{Release_Kind::oxidation, 4, 4, true, false},
+    };
+    static_assert(cases.size() == producer_traits.size());
+    static_assert([&] {
+        for (unsigned i = 0; i < cases.size(); ++i)
+            if (cases[i].kind != producer_traits[i].kind) return false;
+        return true;
+    }());
+    Metabolism model;
+    EXPECT_TRUE(metabolic_producers(model, "disabled").empty());
+    model.glycolysis = Glycolysis{0, 1, 2, 2, true, 2, .25};
+    model.conversions = {{0, 3, 3, 3}};
+    model.oxidation = Oxidation{5, 6, 4, 1, 4};
+    const std::array<real, 2> rates{8, 2};
+    const metabolic_flux_row row{rates.data()};
+    EXPECT_EQ(Metabolic_Producer::disabled().release(row, 1), 0);
+    for (bool membrane : {false, true})
+    {
+        if (membrane) model.membrane.push_back({.substrate = 0});
+        const auto producers = metabolic_producers(model, "test");
+        ASSERT_EQ(producers.size(), cases.size());
+        EXPECT_FALSE(producers.contains(6));
+        for (const auto& example : cases)
+        {
+            const auto& producer = producers.at(example.product);
+            EXPECT_EQ(producer.kind, example.kind);
+            EXPECT_EQ(producer.yield, example.yield);
+            EXPECT_EQ(producer.coupled(), example.coupled);
+            EXPECT_EQ(producer.accounts_for_lactate(), example.accounting);
+            if (example.coupled)
+                EXPECT_THROW(producer.exchange({}, {}), std::logic_error);
+            else
+            {
+                EXPECT_THROW(producer.exchange({}, {}), std::invalid_argument);
+                const auto packed = producer.exchange(std::array{0u}, std::array{1u});
+                EXPECT_EQ(packed.release(row, 0), (membrane ? 2 : 8) * example.yield);
+            }
+            auto conflict = model;
+            conflict.conversions.push_back({0, example.product, 1, 1});
+            EXPECT_THROW(metabolic_producers(conflict, "duplicate"), std::invalid_argument);
+            std::reverse(conflict.conversions.begin(), conflict.conversions.end());
+            EXPECT_THROW(metabolic_producers(conflict, "duplicate"), std::invalid_argument);
+        }
+    }
 }

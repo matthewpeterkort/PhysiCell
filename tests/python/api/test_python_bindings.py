@@ -383,6 +383,7 @@ class TestPythonBindings:
 
 
 @pytest.mark.native
+@pytest.mark.native_binary
 def test_native_validation(native_extension):
     model = load_model(ROOT / "examples/metabolism/model.yaml")
     with pytest.raises(ValueError, match="FlatBuffer"):
