@@ -1,8 +1,22 @@
 # Extended tumor–immune example
 
-This ports Model 4 from the [PhysiCell grammar samples](https://github.com/PhysiCell-Models/grammar_samples/tree/125f2062df5125469f7ef3083796d48a47b86026/user_projects/tumor_immune_extended). The example starts with 2,000 tumor cells in a disk and 400 cells of each of two immune types in a surrounding ring. It runs for five simulated days.
+The [Python model](model.py) and [YAML model](model.yaml) describe the same five-day experiment. Both use seven cell types, four substrates and 23 behavioral rules adapted from Model 4 in the [PhysiCell grammar samples](https://github.com/PhysiCell-Models/grammar_samples/tree/125f2062df5125469f7ef3083796d48a47b86026/user_projects/tumor_immune_extended).
 
-The [standalone model](model.yaml) includes the rules and all 2,800 initial positions. Run it from the repository root on a Linux CUDA host.
+## Starting tissue and scheduled arrivals
+
+The model fills a 61 × 61 lattice from the center outward at 18 µm spacing. It places 2,000 tumor cells first, then 400 M0 macrophages and 400 naive T cells. At 1,440 minutes, 100 CD8 T cells enter from the left. At 2,880 minutes, another 100 enter from the right. Each arrival fills a 4 × 25 lattice. Neither file needs a coordinate table.
+
+In Python, start with `build_model()`. Compare `initial_tissue()` and `insertions()` with `initial_conditions` and `cell_insertions` in YAML. The Python model constructs the inputs directly with `physicell_api`.
+
+## Validate and run
+
+With the Python package and pytest installed, compare the complete FlatBuffers inputs from the repository root.
+
+```sh
+python -m pytest tests/python/integration/test_lattice_inputs.py::test_extended_model_equivalence
+```
+
+On a GPU host with the matching Python backend, run `python examples/tumor_immune_extended/model.py`. It writes snapshots every 30 simulated minutes to `output/tumor-immune-python`. To run the YAML with the CUDA CLI, use the following commands. The YAML save folder is `output/tumor-immune`.
 
 ```sh
 make -j8
@@ -10,7 +24,9 @@ make -j8
 ./project_gpu examples/tumor_immune_extended/model.yaml
 ```
 
-To regenerate the inputs separately, download the pinned [settings XML](https://github.com/PhysiCell-Models/grammar_samples/blob/125f2062df5125469f7ef3083796d48a47b86026/user_projects/tumor_immune_extended/config/PhysiCell_settings.xml) and [rules CSV](https://github.com/PhysiCell-Models/grammar_samples/blob/125f2062df5125469f7ef3083796d48a47b86026/user_projects/tumor_immune_extended/config/cell_rules.csv). From the repository root, run the converter.
+## Original disk and ring geometry
+
+The paired example replaces the previous YAML’s fixed coordinates and adds two CD8 arrivals. To generate the upstream disk and ring experiment without those arrivals, download the pinned [settings XML](https://github.com/PhysiCell-Models/grammar_samples/blob/125f2062df5125469f7ef3083796d48a47b86026/user_projects/tumor_immune_extended/config/PhysiCell_settings.xml) and [rules CSV](https://github.com/PhysiCell-Models/grammar_samples/blob/125f2062df5125469f7ef3083796d48a47b86026/user_projects/tumor_immune_extended/config/cell_rules.csv). From the repository root, run the converter.
 
 ```sh
 python3 -m tools.models.convert_tumor_immune_extended /path/to/PhysiCell_settings.xml /path/to/cell_rules.csv
