@@ -14,7 +14,7 @@ static void gather_secretion(const ExecutionSpace& space, std::size_t work_items
 {
     Kokkos::parallel_for("gather_secretion", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto thread_rank = static_cast<std::uint64_t>(first) * resident_block + static_cast<std::uint64_t>(flat);
-        if (thread_rank < view.control->count)
+        if (thread_rank < view.runtime.control->count)
         {
             const auto rank = static_cast<cell_slot>(thread_rank);
             inputs[rank] = secretion_state(view.cells[slots[rank]]);
@@ -39,10 +39,10 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
     Kokkos::parallel_for("resident_secretion", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto thread = static_cast<std::uint64_t>(first_block) * resident_block + static_cast<std::uint64_t>(flat);
         const auto bin = exchange_voxel<sorted_keys>::locate(
-            thread / view.substrates_count, ranges, view.control->count, voxels);
+            thread / view.substrates.fields(), ranges, view.runtime.control->count, voxels);
         if (bin.first == bin.limit)
             return;
-        const auto substrate = static_cast<unsigned int>(thread % view.substrates_count);
+        const auto substrate = static_cast<unsigned int>(thread % view.substrates.fields());
         const auto volume = view.environment.well.section.columns ?
             exchange_voxel_volume{base.value * view.environment.well.section.volume_scale(bin.voxel)} : base;
         auto& destination = density[static_cast<std::size_t>(substrate) * voxels + bin.voxel];
@@ -51,13 +51,11 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
         {
             const auto slot = slots[index];
             const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slot]);
-            const auto* column = view.rates.column(substrate);
-            const auto secretion = column ? column[slot] :
-                cell.live_exchange ? view.substrates[std::size_t(cell.type) * view.substrates_count + substrate].secretion : real(0);
+            const auto secretion = view.secretion.rate(slot, cell.type, substrate, cell.live_exchange, view.substrates);
             const auto weight = dt * cell.volume * volume.inverse;
             if constexpr (!extended_exchange)
             {
-                const auto& rates = view.substrates[std::size_t(cell.type) * view.substrates_count + substrate];
+                const auto& rates = view.substrates.defaults(cell.type, substrate);
                 const auto source = ((real(0) + secretion) * rates.saturation) * weight;
                 const auto uptake = cell.live_exchange ? rates.uptake : rates.uptake * real(0.10);
                 const auto exported = cell.live_exchange ?
@@ -66,9 +64,7 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
             }
             else
             {
-                const auto profile = view.substrate_profiles ? view.substrate_profiles[slot] : 0;
-                const auto rates_row = profile ? profile - 1 : cell.type;
-                auto rates = view.substrates[static_cast<std::size_t>(rates_row) * view.substrates_count + substrate];
+                auto rates = view.substrates.exchange(slot, cell.type, substrate);
                 if (!cell.live_exchange)
                 {
                     rates.uptake *= real(0.10);
@@ -85,8 +81,7 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
                 const auto source = ((real(0) + secretion) * rates.saturation) * weight;
                 const auto exported = (rates.export_rate * dt) * volume.inverse;
                 const auto next = implicit_exchange(value, source, weight * secretion, weight * rates.uptake) + exported;
-                if (view.internalized_substrates)
-                    view.internalized_at(slot)[substrate] += (value - next) * volume.value;
+                view.internalized.add(slot, substrate, (value - next) * volume.value);
                 value = next;
             }
         }
@@ -96,12 +91,12 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
 
 template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p, real dt, const secretion_input* inputs)
 {
-    const auto& index = p.diffusion_index;
-    auto& field = p.field;
-    const exchange_voxel_volume volume{p.field.liquid.voxel_volume(p.voxel_volume)};
-    const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) :
+    const auto& index = p.keys.diffusion_index;
+    auto& field = p.execution.field;
+    const exchange_voxel_volume volume{p.execution.field.liquid.voxel_volume(p.execution.voxel_volume)};
+    const auto rows = sorted_keys ? static_cast<std::size_t>(p.execution.work_rows) :
         static_cast<std::size_t>(field.p.nv);
-    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
+    const auto scope = p.keys.partitions.active(p.execution.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows * field.p.ns),
                            [&](const ExecutionSpace& space, auto first, auto blocks)
                            {
@@ -111,7 +106,7 @@ template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p,
                                        first, p.view, index.ranges, index.sorted_slots, inputs,
                                        field.concentrations.data(), field.p.nv, dt, volume);
                                };
-                               if (p.view.substrate_profiles || p.view.internalized_substrates ||
+                               if (p.view.substrates.overrides() || p.view.internalized.enabled() ||
                                    p.view.rule_program.changes_exchange_parameters)
                                    launch.template operator()<true>();
                                else

@@ -19,12 +19,12 @@ struct row_exchange
     {
         if (secretion)
         {
-            const auto value = slot < view.control->count ? secretion_state(view.cells[slot]) : secretion_input{};
+            const auto value = slot < view.runtime.control->count ? secretion_state(view.cells[slot]) : secretion_input{};
             secretion[index] = {value, slot};
         }
         else if (pairs)
         {
-            const bool active = slot < view.control->count;
+            const bool active = slot < view.runtime.control->count;
             pairs[index] = {active ? resident_force_input(view, slot) : resident_pair_cell{}, slot};
             if (active)
             {
@@ -45,12 +45,12 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     // transport, so they must never stage secretion inputs there.
     // In the wide FP32 build some rows exceed the available stride. In
     // that case sort slot indices and gather directly from the owner.
-    if (!p.implicit_mechanics_bins)
+    if (!p.spatial.implicit_mechanics_bins)
         return {};
-    if (&index == &p.mechanics_index && sizeof(staged_row<resident_pair_cell>) <= sizeof(spatial_xyz))
+    if (&index == &p.keys.mechanics_index && sizeof(staged_row<resident_pair_cell>) <= sizeof(spatial_xyz))
         return {.pairs = mechanics_pair_staging(p),
                 .positions = mechanics_position_staging(p)};
-    if (&index == &p.diffusion_index && !p.history.enabled() && transport_secretion_scratch(p) &&
+    if (&index == &p.keys.diffusion_index && !p.history.enabled() && transport_secretion_scratch(p) &&
         sizeof(staged_row<secretion_input>) <= sizeof(spatial_xyz))
         return {.secretion = transport_row_staging(p)};
     return {};
@@ -102,13 +102,13 @@ static void order_positions(const ExecutionSpace& space, std::size_t work_items,
 static void finish_exchange(gpu_resident_cells& p, row_exchange exchange,
     cell_slot* slots, cell_slot* alternate_keys)
 {
-    auto& devices = p.field.devices;
-    const auto blocks = resident_blocks(p.work_rows);
+    auto& devices = p.execution.field.devices;
+    const auto blocks = resident_blocks(p.execution.work_rows);
     devices.dispatch(blocks,
                      [&](const ExecutionSpace& space, auto first, auto count)
                      {
-                         order_inputs(space, static_cast<std::size_t>(count) * resident_block, first, p.work_rows,
-                                      exchange, slots, alternate_keys, transport_secretion_scratch(p), p.pairs.data(), p.radii);
+                         order_inputs(space, static_cast<std::size_t>(count) * resident_block, first, p.execution.work_rows,
+                                      exchange, slots, alternate_keys, transport_secretion_scratch(p), p.spatial.pairs.data(), p.spatial.radii);
                      });
     // All readers of staged pairs have finished. Replace that same memory
     // with the pre-move positions. The movement buffer is then free again.
@@ -117,7 +117,7 @@ static void finish_exchange(gpu_resident_cells& p, row_exchange exchange,
                          [&](const ExecutionSpace& space, auto first, auto count)
                          {
                              order_positions(space, static_cast<std::size_t>(count) * resident_block, first,
-                                             p.view.control, alternate_keys, exchange.positions, p.sorted_positions);
+                                             p.view.runtime.control, alternate_keys, exchange.positions, p.keys.sorted_positions);
                          });
 }
 } // namespace BioFVM

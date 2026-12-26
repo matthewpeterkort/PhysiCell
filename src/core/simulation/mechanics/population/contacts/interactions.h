@@ -36,28 +36,28 @@ struct resident_contact_event
             blocked = true;
         if (blocked || actor.death >= 0)
             return;
-        const auto& rates = view.interaction_rates[actor.type * view.types_count + target.type];
-        const auto category = view.types[target.type].is_apoptotic(target.death) ? 0u : 1u;
+        const auto& rates = view.interaction_rates[actor.type * view.cycle.types_count + target.type];
+        const auto category = view.cycle.types[target.type].is_apoptotic(target.death) ? 0u : 1u;
         const auto phagocytosis = target.death < 0 ?
             view.rule_value(slot, resident_behavior::live_phagocytosis, target.type, rates.phagocytosis) :
             view.rule_value(slot, resident_behavior::dead_phagocytosis, category,
-                            view.types[actor.type].dead_phagocytosis[category]);
+                            view.cycle.types[actor.type].dead_phagocytosis[category]);
         if (event.ingest == gpu_no_contact &&
-            event_occurs(phagocytosis * dt, view.seed, epoch, actor.id, 4, draw))
+            event_occurs(phagocytosis * dt, view.runtime.seed, epoch, actor.id, 4, draw))
             event.ingest = target_slot;
         if (target.death < 0 && view.attacks && event.attack == gpu_no_contact)
         {
-            const auto base = view.interaction_rates[target.type * view.types_count + actor.type].immunogenicity;
+            const auto base = view.interaction_rates[target.type * view.cycle.types_count + actor.type].immunogenicity;
             const auto immunogenicity = view.rule_value(target_slot, resident_behavior::immunogenicity, actor.type, base);
             auto attack = rates.attack;
             if constexpr (rule_driven_attack)
                 attack = view.rule_value(slot, resident_behavior::attack, target.type, attack);
-            if (event_occurs(attack * immunogenicity * dt, view.seed, epoch, actor.id, 5, draw))
+            if (event_occurs(attack * immunogenicity * dt, view.runtime.seed, epoch, actor.id, 5, draw))
                 event.attack = target_slot;
         }
         if (target.death < 0 && event.fuse == gpu_no_contact &&
             event_occurs(view.rule_value(slot, resident_behavior::fusion, target.type, rates.fusion) * dt,
-                         view.seed, epoch, actor.id, 6, draw))
+                         view.runtime.seed, epoch, actor.id, 6, draw))
             event.fuse = target_slot;
     }
 };
@@ -78,12 +78,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
     view.adjust_footprint(source);
     if (!fuse) view.custom_data.ingest(source, target);
     // Stock PhysiCell transfers the full amount on ingestion and fusion.
-    if (view.internalized_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-        {
-            view.internalized_at(source)[s] += view.internalized_at(target)[s];
-            view.internalized_at(target)[s] = real(0);
-        }
+    view.internalized.ingest(source, target);
     view.intracellular.absorb(source, target, absorber.type);
     resident_disconnect(view, target);
     absorbed.active = false;
@@ -97,9 +92,9 @@ static KOKKOS_FUNCTION void resident_combine(const resident_view& view, cell_slo
 {
     if (!resident_absorb(view, source, target, fuse))
         return;
-    auto& next_removal = view.control->interaction_removals;
+    auto& next_removal = view.runtime.control->interaction_removals;
     removals[next_removal++] = target;
-    view.control->population_events = removal_event;
+    view.runtime.control->population_events = removal_event;
 }
 
 static KOKKOS_FUNCTION bool live_attack_target(const resident_view& view, cell_slot slot)
@@ -110,8 +105,8 @@ static KOKKOS_FUNCTION bool live_attack_target(const resident_view& view, cell_s
 static KOKKOS_FUNCTION bool attack_expires(const resident_view& view, cell_slot actor, real dt, std::uint64_t epoch)
 {
     const auto& cell = view.cells[actor];
-    const auto duration = view.rule_value(actor, resident_behavior::attack_duration, 0, view.types[cell.type].attack_duration);
-    return event_occurs(dt / (real(1e-15) + duration), view.seed, epoch, cell.id, 7, 0);
+    const auto duration = view.rule_value(actor, resident_behavior::attack_duration, 0, view.cycle.types[cell.type].attack_duration);
+    return event_occurs(dt / (real(1e-15) + duration), view.runtime.seed, epoch, cell.id, 7, 0);
 }
 
 static KOKKOS_FUNCTION bool resident_start_attack(const resident_view& view, cell_slot actor, cell_slot target)
@@ -127,8 +122,8 @@ static void resident_apply_interactions(resident_view view, const gpu_cell_id* o
     cell_slot* removals)
 {
     Kokkos::parallel_for("resident_apply_interactions", RowRange(ExecutionSpace{}, 0, 1), KOKKOS_LAMBDA(std::size_t) {
-        view.control->interaction_removals = 0;
-        for (cell_slot i = 0; i < view.control->count && order[i] != gpu_no_cell; ++i)
+        view.runtime.control->interaction_removals = 0;
+        for (cell_slot i = 0; i < view.runtime.control->count && order[i] != gpu_no_cell; ++i)
         {
             const auto slot = ordered_slots[i];
             const auto& cell = view.cells[slot];
@@ -143,7 +138,7 @@ static void resident_apply_interactions(resident_view view, const gpu_cell_id* o
             if (!view.attacks || view.attacks.target(slot) == gpu_no_contact)
                 continue;
             const auto target = view.attacks.target(slot);
-            const auto& type = view.types[cell.type];
+            const auto& type = view.cycle.types[cell.type];
             const bool target_live = live_attack_target(view, target);
             if (target_live)
             {
@@ -164,12 +159,12 @@ static void resident_apply_independent_interactions(std::size_t work_items, resi
 {
     Kokkos::parallel_for("resident_apply_independent_interactions", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(flat);
-        if (rank >= view.capacity)
+        if (rank >= view.runtime.capacity)
             return;
         const auto target_index = static_cast<std::size_t>(rank) * 2;
         targets[target_index] = gpu_no_contact;
         targets[target_index + 1] = gpu_no_contact;
-        if (rank >= view.control->count || order[rank] == gpu_no_cell || view.control->exhausted)
+        if (rank >= view.runtime.control->count || order[rank] == gpu_no_cell || view.runtime.control->exhausted)
             return;
 
         const auto slot = ordered_slots[rank];
@@ -192,12 +187,12 @@ struct resident_has_target
 
 static void select_interaction_removals(gpu_resident_cells& population)
 {
-    const auto capacity = static_cast<std::size_t>(population.view.capacity);
+    const auto capacity = static_cast<std::size_t>(population.view.runtime.capacity);
     if (capacity > std::numeric_limits<std::size_t>::max() / 2)
         throw std::length_error("Interaction targets exceed size_t");
     const auto* targets = population.arbitration.pending_slots();
     select_rows(targets,
-        population.moved_slots, population.moved_count.data(),
+        population.keys.moved_slots, population.keys.moved_count.data(),
         capacity * 2, resident_has_target{});
 }
 } // namespace BioFVM

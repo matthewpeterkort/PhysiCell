@@ -60,11 +60,10 @@ def test_rejected(rule, path, source):
     (TICK, "void advance_resident_cells(){" + STEPS + "}"),
     (TRANSPORT, "void advance_transport(){ exchange_metabolites(p); update_atp(p); update_biosynthesis(p); update_hypoxia(p); }"),
     (POP + "phases.h", "void advance_transport(gpu_resident_cells&, real, bool);"),
-    (STATE, "struct resident_view { real /* same */ *internalized_substrates{}; real read() {return internalized_substrates[0];} };"),
+    (STATE, "struct gpu_resident_cells { cell_slot /* remaining projection */ projected_count{}; };"),
     (OWNERS, "struct chemistry_state { resident_memory memory; }; using chemistry_owners = state_members<chemistry_state, &chemistry_state::memory>;"),
     (POP + "output/restart/checkpoint.cpp", "owner.checkpoint(stream, n);"),
     (WRITER + "observations.h", 'visit("hypoxia_memory", "none", read);'),
-    (WRITER + "snapshot.cpp", 'void save_snapshot(){ add("elapsed_time_in_phase", "min", 1); add("elapsed_time_in_phase","min",1); }'),
     (TRANSPORT, 'profile("hypoxia_memory");'),
 ])
 def test_delegation_and_legacy_sites(path, source):
@@ -72,7 +71,7 @@ def test_delegation_and_legacy_sites(path, source):
 
 
 def test_copying_a_legacy_exception_is_not_allowed():
-    issues = list(violations(STATE, "struct resident_view { real* internalized_substrates;\nreal* internalized_substrates; };"))
+    issues = list(violations(STATE, "struct gpu_resident_cells { cell_slot projected_count;\ncell_slot projected_count; };"))
     assert len(issues) == 1
     assert ":2: PC401" in issues[0]
 
@@ -191,8 +190,9 @@ def test_snapshot_relationships_precede_legacy_exemptions(tmp_path):
 
 def test_duplicate_snapshot_operation_fails_at_the_added_copy():
     source = 'void save_snapshot(){\n' + 'add("elapsed_time_in_phase", "min", 1);\n' * 3 + '}'
-    (issue,) = violations(WRITER + "snapshot.cpp", source)
-    assert "snapshot.cpp:4: PC403" in issue
+    issues = list(violations(WRITER + "snapshot.cpp", source))
+    assert len(issues) == 3
+    assert "snapshot.cpp:2: PC403" in issues[0]
 
 
 def test_new_system_owner_and_all_shared_transitions(tmp_path):
@@ -233,13 +233,34 @@ def test_new_system_owner_and_all_shared_transitions(tmp_path):
     assert "initialize.cpp:1: PC402" in issue
 
 
-def test_snapshot_visits_follow_registered_groups():
+def test_snapshot_requires_one_complete_plan_and_no_independent_bulk_path():
     writer = WRITER + "snapshot_cells.cpp"
-    groups = ["immune", "ecm"]
-    visits = [f"observations.visit<observation_group::{group}>(emit);" for group in groups]
-    assert not list(violations(writer, "void write_cell_snapshot_column(){" + "".join(visits) + "}", groups=groups))
-    for source in ["", visits[0], "".join(reversed(visits)), "label(name, units, read);", "row.value(x);"]:
-        assert any("PC403" in error for error in violations(writer, source, groups=groups))
+    source = """void write_cell_snapshot_column(){
+        Snapshot_Observations observations{frame};
+        Row_Buffer value{output, index};
+        Row_Sink emit{context, value};
+        observations.visit(emit);
+    }"""
+    assert not list(violations(writer, source, require_plan=True))
+    for call in ("", "observations.visit(emit); observations.visit(emit);", "other.visit(emit);",
+                 "observations.visit(other);", "observations.visit(emit); value.legacy_array(ptr, 3);",
+                 "observations.visit(emit); another(emit);"):
+        assert any("PC403" in error for error in
+                   violations(writer, source.replace("observations.visit(emit);", call), require_plan=True))
+
+
+def test_packed_scalars_require_verified_role_and_reject_independent_state():
+    path = POP + "storage/cycle.h"
+    source = """struct resident_cell_state : resident_cell_attributes {
+        static constexpr auto role = packed_role::live;
+        real elapsed;
+    };
+    static_assert(PackedRow<resident_cell_state, packed_role::live, 40>);"""
+    assert not list(violations(path, source))
+    for bad in (source.split("static_assert")[0], source.replace("live", "capture"),
+                source.replace("elapsed;", "elapsed; real memory;"),
+                source.replace("elapsed;", "elapsed; device_buffer<real> data;")):
+        assert "PC401" in next(violations(path, bad))
 
 
 def test_owners_need_both_a_header_and_a_live_member(tmp_path):
@@ -307,7 +328,8 @@ def test_allocation_requires_a_verified_binding_or_matching_core_layout(tmp_path
         static_assert(PersistentBinding<memory_binding<>, column_storage, cell_slot>);
         view.memory = memory_binding<>::bind(program, storage, columns, slots);
     }""")
-    records = {"resident_view": "resident_cell_state* cells;", "resident_memory": "void checkpoint();",
+    records = {"resident_view": "resident_cell_rows cells;", "resident_cell_rows": "resident_cell_state* rows;",
+               "resident_memory": "void checkpoint();",
                "memory_binding": "using view_type = resident_memory;"}
     methods = check_state.verified_methods(tmp_path, records, {"memory": "resident_memory"})
     raw = "columns.template allocate<real>(slots)"
@@ -321,7 +343,7 @@ def test_allocation_requires_a_verified_binding_or_matching_core_layout(tmp_path
         for allocation in (raw, "p.columns.allocate<real>(capacity)"):
             assert "PC401" in next(violations(POP + file, f"void initialize_columns(){{auto* raw = {allocation};}}",
                                              methods=methods, records=records))
-    core = "void initialize_columns(){auto* cells = p.columns.allocate<resident_cell_state>(plan.capacity);}"
+    core = "void initialize_columns(){auto* cells = p.execution.columns.allocate<resident_cell_state>(plan.capacity);}"
     assert not list(violations(POP + "setup.cpp", core, records=records))
     for bad in (core.replace("cells", "memory"), core.replace("resident_cell_state", "real"),
                 core.replace("capacity", "capacity, false, width")):
@@ -392,6 +414,9 @@ def test_ingestion_is_delegated_once_inside_absorption(tmp_path):
 
 
 @pytest.mark.parametrize(("function", "operation"), [
+    ("divide", "replication_forks.renew(from, to, forks, seed, birth)"),
+    ("divide", "replication_forks.unload(from, forks, pools)"),
+    ("divide", "replication_forks.reverse_partition(forks, seed, birth)"),
     ("checkpoint", "replication.checkpoint_error(stream, count)"),
     ("enter_phase", "mitosis.enter(slot, entry)"),
     ("record_removal", "removal_ledger.inventory(slot, type)"),
@@ -484,8 +509,8 @@ def test_removal_order_requires_separate_independent_path(tmp_path):
     path = root / "removal/relocate.h"
     source = """
         void resident_remove_linked() {
-            resident_disconnect(); resident_remove_from_bin();
-            resident_relocate_edges(); resident_move_tail(); resident_relocate_bin();
+            resident_disconnect(); view.spatial.remove_from_bin();
+            resident_relocate_edges(); resident_move_tail(); view.spatial.relocate_bin();
         }
         void resident_fill_vacancy() { resident_move_tail(); }
     """
@@ -494,7 +519,7 @@ def test_removal_order_requires_separate_independent_path(tmp_path):
     for original, replacement in (
         ("resident_relocate_edges(); resident_move_tail();", "resident_move_tail(); resident_relocate_edges();"),
         ("resident_fill_vacancy() {", "resident_fill_vacancy() { resident_disconnect();"),
-        ("resident_relocate_bin();", ""),
+        ("view.spatial.relocate_bin();", ""),
     ):
         path.write_text(source.replace(original, replacement))
         issue, = check_state.removal_order(tmp_path)
@@ -515,14 +540,19 @@ def test_checkpoint_segments_have_one_owner_and_fixed_order(tmp_path):
     path = tmp_path / POP / "output/restart/checkpoint.cpp"
     path.parent.mkdir(parents=True)
     calls = [
+        "p.execution.checkpoint(stream);",
+        "v.cells.checkpoint(stream, count);",
         "v.kinematics.checkpoint_locations(stream, count, v.locations);",
         "v.volume.checkpoint_components(stream, count);",
-        "stream.column(v.slot_profiles, count);",
+        "v.cycle.checkpoint(stream, count);",
         "v.kinematics.checkpoint_motion(stream, count);",
         "v.cell_damage.checkpoint(stream, count);",
         "v.volume.checkpoint_targets(stream, count);",
         "v.kinematics.checkpoint_speed(stream, count);",
         "v.volume.checkpoint_geometry(stream, count);",
+        "v.secretion.checkpoint(stream, count, p.secretion, v.substrates.fields());",
+        "v.rates.checkpoint(stream, count);",
+        "p.spatial.checkpoint(stream, count);",
     ]
 
     def check(rows):
@@ -530,7 +560,7 @@ def test_checkpoint_segments_have_one_owner_and_fixed_order(tmp_path):
         return list(check_state.checkpoint_order(tmp_path))
 
     assert not check(calls)
-    for bad in (calls[::-1], calls[:-1], calls + calls[-1:], [calls[0].replace("kinematics", "volume"), *calls[1:]]):
+    for bad in (calls[::-1], calls[:-1], calls + calls[-1:], [calls[0].replace("execution", "volume"), *calls[1:]]):
         assert "PC402" in check(bad)[0]
 
 
@@ -558,3 +588,47 @@ def test_placement_and_packed_records_require_verified_owner(tmp_path):
             assert bool(errors) != valid
             assert "PC401" in next(violations(path, decl.replace(" volume;", " other;"),
                                               methods=methods, records=records))
+
+
+@pytest.mark.parametrize("path", ["output/restart/checkpoint.cpp", "output/capture/snapshot.cpp",
+                                  "lifecycle/division/daughter.h"])
+def test_checkpoint_columns_are_distinct_from_indexed_domain_reads(path):
+    for expression in ("view.rates.column(s)", "view.secretion.column(s)", "table->column(index(x, y))"):
+        assert not list(violations(POP + path, f"void read(){{auto value = {expression};}}"))
+    for statement in ("stream.column(view.raw);", "archive->column(rows, count);", "writer.column(view.raw, n);"):
+        assert "PC402" in next(violations(POP + path, f"void save(){{{statement}}}"))
+
+
+def test_typed_transfer_is_limited_to_checked_span_extents():
+    source = """
+        template<class T> void download_span(std::span<T> destination, std::span<const T> source) {
+            if (destination.size() != source.size()) throw std::length_error("mismatch");
+            if (!destination.empty()) download_bytes(destination.data(), source.data(), destination.size_bytes());
+        }
+    """
+    path = POP + "output/capture/projection.h"
+    assert not list(violations(path, source))
+    for invalid in (source.replace("source.data()", "view.raw"),
+                    source.replace("destination.size_bytes()", "bytes"),
+                    source.replace("!=", "=="),
+                    source.replace("span<const T>", "span<const double>"),
+                    source.replace("if (!destination.empty())", "if (view.enabled())"),
+                    source + "void save(){download_bytes(dst, src, bytes);}"):
+        assert "PC402" in next(violations(path, invalid))
+    assert "PC402" in next(violations(POP + "lifecycle/removal/wash.cpp", source))
+
+
+def test_optional_table_requirements_do_not_authorize_raw_allocations(tmp_path):
+    setup = tmp_path / POP / "storage/column_setup.h"
+    setup.parent.mkdir(parents=True)
+    setup.write_text("""void prepare_columns(){
+        static_assert(PersistentBinding<exchange_binding<>, column_storage, cell_slot>);
+        view.exchange = exchange_binding<>::bind(input, storage, columns, slots);
+    }""")
+    records = {"resident_exchange": "void capture();", "exchange_binding": "using view_type = resident_exchange;"}
+    methods = check_state.verified_methods(tmp_path, records, {"exchange": "resident_exchange"})
+    statement = "if (input.enabled()) view.rows = columns.allocate<real>(slots);"
+    binder = "struct exchange_binding {void bind(){" + statement + "}};"
+    assert not list(violations(POP + "storage/exchange.h", binder, methods=methods))
+    for source in (binder.replace("exchange_binding", "other_binding"), binder.replace("bind()", "allocate_extra()")):
+        assert "PC401" in next(violations(POP + "storage/exchange.h", source, methods=methods))

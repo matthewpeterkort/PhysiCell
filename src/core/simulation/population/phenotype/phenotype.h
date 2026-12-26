@@ -36,22 +36,17 @@ static KOKKOS_FUNCTION void resident_enter(const resident_view& view, cell_slot 
         return;
     const auto& death = type.deaths[cell.death];
     const bool lysis = entry == resident_entry::lysis;
-    if (view.slot_profiles)
-    {
-        auto& ids = view.slot_profiles[slot];
-        ids = death_profiles(entry, death, view.volume.targets(ids.phenotype));
-    }
+    view.cycle.enter_death(slot, entry, death, view.volume);
     const auto total = cell.volume.total_volume;
     view.volume.death(slot, lysis ? inactive_rupture_volume(total) : total * death.relative_rupture);
 }
 
 static KOKKOS_FUNCTION void stop_secretion(const resident_view& view, cell_slot slot)
 {
-    for (unsigned int s = 0; s < view.rates.width; ++s)
-        view.rates.set_secretion(slot, s, 0);
+    view.secretion.stop(slot);
     if (view.rule_program.changes_exchange_parameters)
     {
-        const auto& type = view.types[view.cells[slot].type];
+        const auto& type = view.cycle.types[view.cells[slot].type];
         for (auto i = type.first_rule; i < type.last_rule; ++i)
             view.rule_state.stop_exchange(slot, view.rule_program.rules[i]);
     }
@@ -70,7 +65,7 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
             if (!view.chemistry.persistent.protein_synthesis.apply(
                     slot, input.nuclear_solid, input.cytoplasmic_solid, program.nuclear_fraction))
             {
-                resident_set_bits(&view.control->exhausted, invalid_chemistry_amount, view.distributed);
+                resident_set_bits(&view.runtime.control->exhausted, invalid_chemistry_amount, view.runtime.distributed);
                 return;
             }
         }
@@ -94,11 +89,10 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
     view.extrusion.on_death(slot);
     view.adjust_footprint(slot);
     view.chemistry.stop_cycle(slot);
-    cell.phase = type.deaths[model].first_phase;
-    cell.elapsed = 0;
+    cell.enter_phase(type.deaths[model].first_phase, 0);
     view.kinematics.stop(slot);
     stop_secretion(view, slot);
-    resident_enter(view, slot, type, view.phases[cell.phase].entry);
+    resident_enter(view, slot, type, view.cycle.phases[cell.phase].entry);
 }
 
 static void resident_phenotype(const ExecutionSpace& space, std::size_t work_items, cell_slot first, resident_view view,
@@ -111,18 +105,18 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         if (rows && local >= rows)
             return;
         const auto slot = begin + local;
-        if (slot >= view.control->count || view.control->exhausted || view.cells[slot].outside)
+        if (slot >= view.runtime.control->count || view.runtime.control->exhausted || view.cells[slot].outside)
             return;
         auto& cell = view.cells[slot];
         bool stop_attack = false;
-        if (view.transformations && cell.death < 0)
+        if (view.cycle.transformations && cell.death < 0)
         {
-            const auto first_rate = cell.type * view.types_count;
-            const gpu_transformation_cell input{cell.id, first_rate, first_rate + view.types_count};
+            const auto first_rate = cell.type * view.cycle.types_count;
+            const gpu_transformation_cell input{cell.id, first_rate, first_rate + view.cycle.types_count};
             const auto target = view.rule_program.rates.offsets
-                ? select_transformation_with_rates(input, dt, view.seed, epoch,
+                ? select_transformation_with_rates(input, dt, view.runtime.seed, epoch,
                     resident_transformation_rates{view, slot, first_rate})
-                : select_transformation(input, view.transformations, dt, view.seed, epoch);
+                : select_transformation(input, view.cycle.transformations, dt, view.runtime.seed, epoch);
             if (target >= 0)
             {
                 resident_change_type(view, slot, target);
@@ -133,7 +127,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 }
             }
         }
-        const auto& type = view.types[cell.type];
+        const auto& type = view.cycle.types[cell.type];
         const auto voxel = view.locations[slot].diffusion_voxel;
         real cycle_entry_rate = no_rule_result;
         for (auto i = type.first_rule; voxel >= 0 && i < type.last_rule; ++i)
@@ -148,7 +142,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             {
             case resident_behavior::migration_speed: view.kinematics.set_speed(slot, result); break;
             case resident_behavior::death_rate: view.rates.set_death(slot, rule.target.index, result); break;
-            case resident_behavior::secretion: view.rates.set_secretion(slot, rule.target.index, result); break;
+            case resident_behavior::secretion: view.secretion.set_secretion(slot, rule.target.index, result); break;
             case resident_behavior::custom_scalar: view.custom_data.apply_rule(slot, rule.target.index, result); break;
             case resident_behavior::movable: cell.movable = result > real(0.5); break;
             case resident_behavior::cycle_entry:
@@ -210,20 +204,19 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
 
         update_cell_volume(view, slot, dt);
 
-        auto phase = view.phases[cell.phase].cycle;
-        phase.elapsed = cell.elapsed;
+        const auto phase = view.cycle.current(cell);
         gpu_death_choice choices[resident_death_models];
         for (unsigned int i = 0; i < resident_death_models; ++i)
         {
             const auto& death = type.deaths[i];
-            choices[i] = {resident_death_rate(view, slot, i), death.relative_rupture, view.phases[death.first_phase].cycle};
+            choices[i] = {resident_death_rate(view, slot, i), death.relative_rupture, view.cycle.phases[death.first_phase].cycle};
         }
         const real rupture = view.volume.rupture(slot);
         const gpu_lifecycle_cell input{cell.volume.total_volume, rupture, phase, cell.id,
             0, cell.death < 0 ? resident_death_models : 0};
         const auto control = cell.death < 0 ?
             molecular_cycle_control(view.chemistry, slot, cell.type, cell.phase, cell.volume.total_volume, view.volume(slot).nuclear) : live_cycle_control{};
-        auto result = evaluate_lifecycle(input, view.links, choices, dt, view.seed, epoch,
+        auto result = evaluate_lifecycle(input, view.cycle.links, choices, dt, view.runtime.seed, epoch,
             cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate, control);
         if (result.death_model >= 0)
         {
@@ -232,9 +225,9 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 stop_attack = view.attacks.target(slot) != gpu_no_contact;
         }
         if (result.divide && view.chemistry.persistent.mitosis.enabled() &&
-            !resolve_mitotic_exit(view.chemistry, view.lineage, view.volume, slot, cell.type, cell.id, view.seed, epoch, result))
+            !resolve_mitotic_exit(view.chemistry, view.lineage, view.volume, slot, cell.type, cell.id, view.runtime.seed, epoch, result))
         {
-            resident_set_bits(&view.control->exhausted, invalid_chemistry_amount, view.distributed);
+            resident_set_bits(&view.runtime.control->exhausted, invalid_chemistry_amount, view.runtime.distributed);
             return;
         }
         cell.elapsed = result.elapsed;
@@ -248,7 +241,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 view.lineage.record_fate(cell.id, lineage_event_kind::phase_change, result.destination);
             }
             cell.phase = destination;
-            resident_enter(view, slot, type, view.phases[cell.phase].entry);
+            resident_enter(view, slot, type, view.cycle.phases[cell.phase].entry);
         }
         cell.divide = result.divide;
         cell.remove = result.remove;
@@ -256,7 +249,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         const auto events = (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u) |
                             (stop_attack ? stop_attack_event : 0u);
         if (events)
-            resident_set_bits(&view.control->population_events, events, view.distributed);
+            resident_set_bits(&view.runtime.control->population_events, events, view.runtime.distributed);
     });
 }
 } // namespace BioFVM

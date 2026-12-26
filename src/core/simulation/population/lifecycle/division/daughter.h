@@ -22,30 +22,30 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     const auto orientation = view.kinematics.orientation(slot);
     const auto geometry = view.volume.geometry(slot, parent.type);
     const gpu_division_input input{{orientation.axes[0], orientation.axes[1], orientation.axes[2]},
-        view.mechanical_radius(slot), view.types[geometry].polarity, parent.id};
+        view.mechanical_radius(slot), view.cycle.types[geometry].polarity, parent.id};
     const auto dimension = grids.diffusion_grid.dimension;
-    const auto split = compute_division_displacement(input, view.seed, epoch, dimension);
+    const auto split = compute_division_displacement(input, view.runtime.seed, epoch, dimension);
     view.volume.partition(slot, parent.volume);
-    auto& daughter = view.cells[daughter_slot];
-    daughter = parent;
+    auto& daughter = view.cells.inherit(slot, daughter_slot, daughter_id);
     view.volume.inherit(slot, daughter_slot);
-    if (view.internalized_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            view.internalized_at(slot)[s] *= real(0.5);
+    view.internalized.divide(slot, daughter_slot);
+    view.substrates.inherit(slot, daughter_slot);
+    view.secretion.inherit(slot, daughter_slot);
+    view.hypoxia.inherit(slot, daughter_slot);
     view.kinematics.inherit(slot, daughter_slot);
-    resident_copy_columns(view, slot, daughter_slot);
+    view.cycle.copy(slot, daughter_slot);
+    view.rates.copy(slot, daughter_slot);
     view.plate.divide(slot, daughter_slot, view.environment.types, parent.type);
     view.extrusion.inherit(slot, daughter_slot);
     view.footprints.divide(slot, daughter_slot, parent, view.environment.types, view.plate.attached(slot));
     view.intracellular.divide(slot, daughter_slot);
-    view.chemistry.divide(slot, daughter_slot, parent.type, view.seed, daughter_id);
+    view.chemistry.divide(slot, daughter_slot, parent.type, view.runtime.seed, daughter_id);
     view.lineage.divide(slot, daughter_slot, parent.id, daughter_id);
-    view.metabolism.clear(daughter_slot);
+    view.metabolism.inherit(slot, daughter_slot);
     view.atp_rates.inherit(slot, daughter_slot);
     view.buffer.inherit(slot, daughter_slot);
     view.biosynthesis.inherit(slot, daughter_slot);
     view.rule_state.inherit(slot, daughter_slot);
-    daughter.id = daughter_id;
     view.custom_data.divide(slot, daughter_slot);
     view.adhesion.inherit(slot, daughter_slot);
     view.attachment_limits.inherit(slot, daughter_slot);
@@ -54,24 +54,23 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     view.attacks.divide(slot, daughter_slot);
     view.volume.finish_division(slot, daughter_slot, view.chemistry.persistent.mitosis,
                                 view.chemistry.profiles(), parent.type);
-    daughter.remove = false;
-    if (view.types[parent.type].asymmetric)
+    if (view.cycle.types[parent.type].asymmetric)
     {
-        auto random = cell_random(view.seed, epoch, daughter.id, 13, 0);
-        const auto* probabilities = view.asymmetric_probabilities + parent.type * view.types_count;
+        auto random = cell_random(view.runtime.seed, epoch, daughter.id, 13, 0);
+        const auto* probabilities = view.cycle.asymmetric_probabilities + parent.type * view.cycle.types_count;
         real symmetric_adjustment = 0;
         if (view.rule_program.rates.offsets)
         {
             real total = 0;
-            for (unsigned int type = 0; type < view.types_count; ++type)
+            for (unsigned int type = 0; type < view.cycle.types_count; ++type)
                 total += view.rule_value(slot, resident_behavior::asymmetric_division, type, probabilities[type]);
             symmetric_adjustment = Kokkos::max(real(0), total - real(1));
             const auto symmetric = view.rule_value(slot, resident_behavior::asymmetric_division, parent.type,
                                                    probabilities[parent.type]);
             if (symmetric_adjustment > symmetric + real(8) * std::numeric_limits<real>::epsilon())
-                resident_set_bits(&view.control->exhausted, invalid_division_probabilities, view.distributed);
+                resident_set_bits(&view.runtime.control->exhausted, invalid_division_probabilities, view.runtime.distributed);
         }
-        for (unsigned int type = 0; type < view.types_count; ++type)
+        for (unsigned int type = 0; type < view.cycle.types_count; ++type)
         {
             auto probability = view.rule_value(slot, resident_behavior::asymmetric_division, type, probabilities[type]);
             if (type == parent.type)
@@ -87,13 +86,13 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
             random -= probability;
         }
     }
-    view.kinematics.birth(daughter_slot, daughter.kinematics, view.seed, epoch, daughter.id, is_planar(dimension));
+    view.kinematics.birth(daughter_slot, daughter.kinematics, view.runtime.seed, epoch, daughter.id, is_planar(dimension));
     auto& parent_location = view.locations[slot];
     auto& daughter_location = view.locations[daughter_slot];
     view.kinematics.separate(parent_location, daughter_location, split, view.environment.well);
     resident_rebin(view, daughter_location, daughter, grids);
     resident_rebin(view, parent_location, parent, grids);
-    resident_append_to_bin(view, daughter_slot, daughter_location.mechanics_voxel);
+    view.spatial.append_to_bin(daughter_slot, daughter_location.mechanics_voxel);
     resident_commit_bin(view, slot);
 }
 }

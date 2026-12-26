@@ -49,20 +49,14 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
 {
     snapshot.lineage.enabled = initial.track_lineage;
     project_initial_plate(snapshot, initial);
-    snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
+    snapshot.hypoxia.enabled = std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.hypoxia.threshold > 0; });
     if (!initial.metabolism.membrane.empty() && !initial.types.empty())
     {
         const auto substrates = initial.metabolism.membrane.size() / initial.types.size();
         const auto rows = snapshot.size();
-        snapshot.intracellular_substrates.resize(static_cast<std::size_t>(rows) * substrates);
-        snapshot.membrane_release.resize(initial.metabolism.membrane.size());
-        snapshot.membrane_transfer.resize(initial.metabolism.membrane.size());
-        for (std::size_t i = 0; i < snapshot.membrane_release.size(); ++i)
-        {
-            snapshot.membrane_release[i] = initial.metabolism.membrane[i].release;
-            snapshot.membrane_transfer[i] = initial.metabolism.membrane[i].transfer;
-        }
+        snapshot.intracellular.amounts.resize(static_cast<std::size_t>(rows) * substrates);
+        snapshot.intracellular.configure(initial.metabolism.membrane);
         for (std::size_t row = 0; row < rows; ++row)
         {
             const auto& cell = snapshot.cell(row);
@@ -70,7 +64,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             {
                 const auto initial_concentration = initial.metabolism.membrane[
                     static_cast<std::size_t>(cell.type) * substrates + s].initial;
-                snapshot.intracellular_substrates[static_cast<std::size_t>(row) * substrates + s] =
+                snapshot.intracellular.amounts[static_cast<std::size_t>(row) * substrates + s] =
                     initial_concentration * cell.phenotype.total * real(1e-3);
             }
         }
@@ -102,26 +96,19 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             snapshot.replication.values.resize(snapshot.size());
         snapshot.dna_damage.enabled = chemistry.tracks_damage;
         snapshot.checkpoints.enabled = chemistry.gates_entry;
-        snapshot.tracks_forks = chemistry.tracks_forks;
-        snapshot.tracks_labels = chemistry.tracks_labels;
-        if (snapshot.tracks_labels) snapshot.labels.resize(snapshot.size());
-        snapshot.tracks_response = chemistry.tracks_response;
-        if (snapshot.tracks_response) snapshot.response.resize(snapshot.size());
-        snapshot.tracks_handoff = chemistry.tracks_handoff;
-        if (snapshot.tracks_handoff) snapshot.handoff.resize(snapshot.size());
-        snapshot.tracks_dormant_origins = chemistry.tracks_dormant_origins;
-        if (snapshot.tracks_dormant_origins)
-            snapshot.dormant_origins.resize(snapshot.size());
-        snapshot.tracks_fork_recovery = chemistry.tracks_fork_recovery;
-        if (snapshot.tracks_fork_recovery)
-            snapshot.fork_recovery.resize(snapshot.size());
+        snapshot.replication_forks.resize(chemistry.tracks_forks, snapshot.size());
+        snapshot.fork_labels.resize(chemistry.tracks_labels, snapshot.size());
+        snapshot.fork_response.resize(chemistry.tracks_response, snapshot.size());
+        snapshot.fork_handoff.resize(chemistry.tracks_handoff, snapshot.size());
+        snapshot.dormant_origins.resize(chemistry.tracks_dormant_origins, snapshot.size());
+        snapshot.fork_recovery.resize(chemistry.tracks_fork_recovery, snapshot.size());
+        if (chemistry.tracks_forks || chemistry.tracks_mitosis)
+            snapshot.replication_forks.profiles = chemistry.profiles;
         snapshot.apoptosis.enabled = chemistry.tracks_apoptosis;
         snapshot.membrane_contacts.enabled = chemistry.tracks_contacts;
         snapshot.protein_synthesis.resize(protein_synthesis_requirements::resolve(chemistry.profiles), snapshot.size());
         if (snapshot.membrane_contacts.enabled)
             snapshot.membrane_contacts.values.resize(snapshot.size());
-        if (snapshot.tracks_forks) snapshot.forks.resize(snapshot.size());
-        if (snapshot.tracks_forks || snapshot.mitosis.enabled) snapshot.fork_profiles = chemistry.profiles;
         if (snapshot.apoptosis.enabled)
             snapshot.apoptosis.values.resize(snapshot.size());
         if (snapshot.dna_damage.enabled)
@@ -151,11 +138,11 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                 snapshot.replication.values[row] = replication_state::seed(profile.replication, cell.phase);
             if (snapshot.dna_damage.enabled)
                 snapshot.dna_damage.values[row] = {profile.damage.initial};
-            if (snapshot.tracks_forks)
-                snapshot.forks[row] = replication_forks::seed(profile.forks, profile.replication.phase == cell.phase);
+            if (snapshot.replication_forks.enabled)
+                snapshot.replication_forks.values[row] = replication_forks::seed(profile.forks, profile.replication.phase == cell.phase);
             chemical_seed seed{profile, chemistry.species.data(),
                 width ? snapshot.pools.values.data() + row * width : nullptr,
-                membrane_width ? snapshot.intracellular_substrates.data() + row * membrane_width : nullptr,
+                membrane_width ? snapshot.intracellular.amounts.data() + row * membrane_width : nullptr,
                 snapshot.replication.enabled ? snapshot.replication.values.data() + row : nullptr,
                 snapshot.dna_damage.enabled ? snapshot.dna_damage.values.data() + row : nullptr, chemistry.lesion_classes.data(),
                 snapshot.lesions.values.empty() ? nullptr : snapshot.lesions.values.data() + row * snapshot.lesions.names.size(),
@@ -169,22 +156,22 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                     gate, snapshot.pools.values[row * width + gate.activity_column], cell.phenotype.total, cell.phenotype.nuclear);
         }
     }
-    snapshot.tracks_atp = std::any_of(initial.metabolism.atp.begin(), initial.metabolism.atp.end(),
+    snapshot.atp_rates.enabled = std::any_of(initial.metabolism.atp.begin(), initial.metabolism.atp.end(),
         [](const auto& parameters) { return parameters.p_to_o2 > 0; });
-    if (snapshot.tracks_atp)
-        snapshot.atp_rates.assign(snapshot.size() * resident_atp_columns, 0);
-    snapshot.tracks_buffer = initial.tracks_buffer;
-    if (snapshot.tracks_buffer)
-        snapshot.buffer_ph.assign(snapshot.size(), initial.buffer_initial_ph);
-    snapshot.tracks_biosynthesis = !initial.metabolism.biosynthesis_types.empty();
-    if (snapshot.tracks_biosynthesis)
-        snapshot.biosynthesis_rates.assign(snapshot.size() * resident_biosynthesis_columns, 0);
+    if (snapshot.atp_rates.enabled)
+        snapshot.atp_rates.values.assign(snapshot.size() * resident_atp_columns, 0);
+    snapshot.buffer.enabled = initial.tracks_buffer;
+    if (snapshot.buffer.enabled)
+        snapshot.buffer.values.assign(snapshot.size(), initial.buffer_initial_ph);
+    snapshot.biosynthesis.enabled = !initial.metabolism.biosynthesis_types.empty();
+    if (snapshot.biosynthesis.enabled)
+        snapshot.biosynthesis.values.assign(snapshot.size() * resident_biosynthesis_columns, 0);
     if (snapshot.lineage.enabled)
         for (std::size_t row = 0; row < snapshot.size(); ++row)
             snapshot.lineage.ancestry.push_back({snapshot.id(row), gpu_no_cell, 0});
-    if (snapshot.tracks_hypoxia)
+    if (snapshot.hypoxia.enabled)
         for (std::size_t row = 0; row < snapshot.size(); ++row)
-            snapshot.hypoxia_memory.push_back(initial.types[snapshot.cell(row).type].hypoxia.initial);
+            snapshot.hypoxia.values.push_back(initial.types[snapshot.cell(row).type].hypoxia.initial);
 
     if (!initial.initial_rates.empty())
     {
@@ -200,7 +187,7 @@ resident_snapshot take_imported_initial_snapshot(Population_Setup& initial)
     resident_snapshot snapshot;
     snapshot.frame = initial.motion.diffusion_grid.frame;
     snapshot.imports = std::move(initial.imports);
-    snapshot.metabolic_columns = std::move(initial.metabolism.columns);
+    snapshot.metabolism.columns = std::move(initial.metabolism.columns);
     snapshot.seed_types.swap(initial.seed_types);
     snapshot.locations.swap(initial.locations);
     snapshot.custom_data.values.swap(initial.custom_values);

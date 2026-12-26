@@ -33,14 +33,13 @@ static void resident_read_cells(std::size_t work_items, resident_view view, resi
         auto& cell = output[row];
         const auto& state = view.cells[slot];
         static_cast<resident_cell_attributes&>(cell) = state;
-        cell.substrate_profile = view.substrate_profiles ? view.substrate_profiles[slot] : 0;
+        cell.substrate_profile = view.substrates.profile(slot);
         cell.adhesion = {view.adhesion.profile(slot), view.attachment_limit(slot)};
         cell.elapsed = state.elapsed;
         cell.phenotype = resident_phenotype_input(view, slot);
         cell.volume = view.volume.capture(slot, state.volume, state.type, cell.phenotype);
-        cell.kinematics = view.kinematics.capture(slot, state.kinematics, view.types[state.type].motility);
-        for (unsigned int d = 0; d < resident_death_models; ++d)
-            cell.death_rates[d] = resident_death_rate(view, slot, d);
+        cell.kinematics = view.kinematics.capture(slot, state.kinematics, view.cycle.types[state.type].motility);
+        view.rates.capture(slot, cell, view.cycle.types[state.type]);
     });
 }
 
@@ -60,7 +59,7 @@ static void resident_snapshot_representatives(std::size_t work_items, resident_v
 {
     Kokkos::parallel_for("resident_snapshot_representatives", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto slot = static_cast<unsigned int>(flat);
-        if (slot < view.control->count)
+        if (slot < view.runtime.control->count)
             Kokkos::atomic_fetch_min(representatives + snapshot_bucket(view.cells[slot], mask, dense_volume), slot);
     });
 }
@@ -95,14 +94,14 @@ struct snapshot_profiles
         const auto& base = view.cells[first];
         if (slot == first || cell.type != base.type || cell.phase != base.phase || cell.death != base.death ||
             !same_snapshot_bits(cell.elapsed, base.elapsed) ||
-            (view.slot_profiles && !same_snapshot_bits(view.slot_profiles[slot], view.slot_profiles[first])) ||
+            !view.cycle.matches(slot, first) ||
             (!dense_volume && (!same_snapshot_bits(cell.volume.total_volume, base.volume.total_volume) ||
                                 !same_snapshot_bits(view.volume(slot), view.volume(first)))) ||
             (view.cell_damage.enabled() && !same_snapshot_bits(view.cell_damage.value(slot), view.cell_damage.value(first))) ||
             !view.volume.matches(slot, first) || !view.kinematics.matches(slot, first))
             return slot;
-        for (unsigned int s = 0; s < view.rates.width; ++s)
-            if (view.rates.column(s) && !same_snapshot_bits(resident_secretion_rate(view, slot, s), resident_secretion_rate(view, first, s)))
+        for (unsigned int s = 0; s < view.secretion.fields(); ++s)
+            if (view.secretion.column(s) && !same_snapshot_bits(resident_secretion_rate(view, slot, s), resident_secretion_rate(view, first, s)))
                 return slot;
         return first;
     }
@@ -115,7 +114,7 @@ static void resident_map_profiles(std::size_t work_items, snapshot_profiles prof
 {
     Kokkos::parallel_for("resident_map_profiles", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto slot = static_cast<unsigned int>(flat);
-        if (slot >= profiles.view.control->count)
+        if (slot >= profiles.view.runtime.control->count)
             return;
         // The prefix scan preserves slot order, so this index is reproducible even when
         // several blocks compete to choose the first cell in the same bucket.
@@ -144,7 +143,7 @@ static void resident_project_snapshot(std::size_t work_items, resident_view view
         const auto& cell = view.cells[slot];
         auto& record = output[row];
         record.id = cell.id;
-        record.type = view.types[cell.type].id;
+        record.type = view.cycle.types[cell.type].id;
         const auto motility = view.kinematics.motility(slot);
         for (unsigned int axis = 0; axis < 3; ++axis)
         {
@@ -173,40 +172,43 @@ static unsigned int snapshot_count(cell_slot rows)
     return static_cast<unsigned int>(rows);
 }
 
-static unsigned int select_profiles(gpu_resident_cells& p, unsigned int count, snapshot_profiles profiles)
+static unsigned int select_profiles(gpu_resident_cells& population, unsigned int count, snapshot_profiles profiles)
 {
+    auto& p = population.keys;
     fill_bytes(snapshot_words(p.bin_keys), 0xff, (profiles.mask + 1) * sizeof(unsigned int));
     resident_snapshot_representatives(static_cast<std::size_t>(resident_blocks(count)) * resident_block,
-        p.view, snapshot_words(p.bin_keys), profiles.mask, profiles.dense_volume);
+        population.view, snapshot_words(p.bin_keys), profiles.mask, profiles.dense_volume);
     select_rows<unsigned int>(nullptr, snapshot_words(p.moved_slots), p.moved_count.data(), count, profiles);
     cell_slot selected = 0;
     download_bytes(&selected, p.moved_count.data(), sizeof(selected));
     return snapshot_count(selected);
 }
 
-static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, resident_snapshot& snapshot, unsigned int count)
+static unsigned int resident_select_snapshot_rows(gpu_resident_cells& population, resident_snapshot& snapshot, unsigned int count)
 {
+    auto& p = population.keys;
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
-    if (p.sheet.law.enabled() || !p.compact_snapshots || !p.history.enabled() || p.view.custom_data.enabled() || p.view.attacks || p.view.rule_state.width() ||
-        p.view.substrate_profiles || p.view.adhesion.overrides() || p.view.attachment_limits.enabled() || p.view.internalized_substrates ||
-        p.view.metabolism.width || p.view.intracellular || p.view.chemistry || p.view.buffer.enabled() ||
-        p.view.biosynthesis.enabled() || p.view.hypoxia || p.view.lineage || p.view.plate.enabled() ||
-        !p.view.kinematics.projectable() ||
-        count < resident_transfer_rows)
+    const auto& view = population.view;
+    if (population.sheet.law.enabled() || !population.compact_snapshots || !population.history.enabled() ||
+        view.custom_data.enabled() || view.attacks || view.rule_state.width() || view.substrates.overrides() ||
+        view.adhesion.overrides() || view.attachment_limits.enabled() || view.internalized.enabled() ||
+        view.metabolism.enabled() || view.intracellular || view.chemistry || view.buffer.enabled() ||
+        view.biosynthesis.enabled() || view.hypoxia || view.lineage || view.plate.enabled() ||
+        !view.kinematics.projectable() || count < resident_transfer_rows)
         return 0;
     const auto buckets = std::bit_floor(count / 2);
-    snapshot_profiles profiles{p.view, snapshot_words(p.bin_keys), buckets - 1, false};
-    auto selected = select_profiles(p, count, profiles);
+    snapshot_profiles profiles{population.view, snapshot_words(p.bin_keys), buckets - 1, false};
+    auto selected = select_profiles(population, count, profiles);
     // Many distinct volume histories can share the same behavior. When
     // downloading their records costs more than the three volume inputs,
     // try making those inputs dense and retain all six derived columns.
     if (selected * sizeof(resident_cell) > count * sizeof(resident_snapshot_volume))
     {
         profiles.dense_volume = true;
-        selected = select_profiles(p, count, profiles);
+        selected = select_profiles(population, count, profiles);
     }
-    if (p.report_phase_times)
+    if (population.report_phase_times)
         std::clog << "Snapshot profiles " << selected << " of " << count
                   << " dense volume " << profiles.dense_volume << '\n';
     if (selected > count / 4)
@@ -242,7 +244,7 @@ struct snapshot_staging
 
     snapshot_staging(gpu_resident_cells& p, unsigned int count)
     {
-        const auto available = p.view.capacity * sizeof(cell_slot) / sizeof(Row);
+        const auto available = p.view.runtime.capacity * sizeof(cell_slot) / sizeof(Row);
         const auto limit = std::min(resident_transfer_rows, count);
         if (available < std::min(1024u, limit))
         {
@@ -252,7 +254,7 @@ struct snapshot_staging
         }
         else
         {
-            pointer = reinterpret_cast<Row*>(p.moved_slots);
+            pointer = reinterpret_cast<Row*>(p.keys.moved_slots);
             size = std::min<std::size_t>(available, limit);
         }
     }
@@ -300,43 +302,38 @@ void read_projected_rows(gpu_resident_cells& p, unsigned int offset,
         resident_download_projection(p, offset, volumes);
 }
 
-static void capture_secretion(gpu_resident_cells& p, resident_snapshot& snapshot,
-                               const unsigned int* selected, unsigned int records)
+struct secretion_gather
 {
-    snapshot.secretion_rates.resize(p.secretion_columns.size());
-    if (!records || p.secretion_columns.empty()) return;
-    for (unsigned int field = 0; field < p.secretion_columns.size(); ++field)
+    gpu_resident_cells& population;
+    const unsigned int* selection;
+
+    void operator()(const real* rates, std::span<real> saved) const
     {
-        const auto* rates = p.secretion_columns[field].values;
-        if (!rates) continue;
-        auto& saved = snapshot.secretion_rates[field];
-        saved.resize(records);
+        const auto records = static_cast<unsigned int>(saved.size());
+        const auto* selected = selection;
         if (!selected)
         {
-            download_bytes(saved.data(), rates, records * sizeof(real));
-            continue;
+            download_span<real>(saved, {rates, records});
+            return;
         }
-        snapshot_staging<real> staging(p, records);
+        snapshot_staging<real> staging(population, records);
         auto* output = staging.data();
         for (unsigned int offset = 0; offset < records;)
         {
             const auto rows = std::min(staging.size, records - offset);
             Kokkos::parallel_for("selected_secretion", RowRange(ExecutionSpace{}, 0, rows),
                 KOKKOS_LAMBDA(std::size_t i) { output[i] = rates[selected[offset + i]]; });
-            download_bytes(saved.data() + offset, output, rows * sizeof(real));
+            download_span<real>(saved.subspan(offset, rows), {output, rows});
             offset += rows;
         }
     }
-}
+};
 
 static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapshot& snapshot,
-                                          unsigned int count, unsigned int selected_count)
+                                          unsigned int count, unsigned int selected_count, unsigned int records,
+                                          const unsigned int* selected)
 {
-    // With one profile the first row is its representative. No index list was built.
-    const auto* selected = selected_count > 1 ? snapshot_words(p.bin_keys) + std::bit_floor(count / 2) : nullptr;
-    const auto records = selected_count ? selected_count : count;
     snapshot.cells.resize(records);
-    capture_secretion(p, snapshot, selected, records);
     if (records)
     {
         snapshot_staging<resident_cell> staging(p, records);
@@ -376,27 +373,16 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
 {
     const auto count = snapshot_count(resident_cell_count(p));
     snapshot.frame = p.view.kinematics.frame();
-    snapshot.medium_changes_applied = medium_schedule_cursor(p.field);
-    snapshot.fluid = p.field.liquid.capture();
-    snapshot.gas_net_fmol = p.field.column.net_fmol();
-    p.field.chemistry.capture(snapshot.extracellular);
-    snapshot.substrate_profiles = p.snapshot_substrate_profiles;
+    snapshot.medium_changes_applied = medium_schedule_cursor(p.execution.field);
+    snapshot.fluid = p.execution.field.liquid.capture();
+    snapshot.gas_net_fmol = p.execution.field.column.net_fmol();
+    p.execution.field.chemistry.capture(snapshot.extracellular);
     p.view.adhesion.capture(snapshot.adhesion, p.adhesion.retained());
-    if (count > p.columns.row_limit())
+    if (count > p.execution.columns.row_limit())
         throw std::logic_error("Snapshot exceeds backed cell rows");
-    if (p.view.internalized_substrates)
-    {
-        snapshot.internalized_substrates.resize(static_cast<std::size_t>(count) * p.view.substrates_count);
-        download_bytes(snapshot.internalized_substrates.data(), p.view.internalized_substrates,
-                       snapshot.internalized_substrates.size() * sizeof(real));
-    }
-    else
-        snapshot.internalized_substrates.clear();
-    const auto& pools = p.view.intracellular;
-    snapshot.intracellular_substrates.resize(static_cast<std::size_t>(count) * pools.width);
-    if (!snapshot.intracellular_substrates.empty())
-        download_bytes(snapshot.intracellular_substrates.data(), pools.amounts,
-                       snapshot.intracellular_substrates.size() * sizeof(real));
+    p.view.substrates.capture(snapshot.substrates, p.substrates.layout());
+    p.view.internalized.capture(snapshot.internalized, count, download_bytes);
+    p.view.intracellular.capture(snapshot.intracellular, count, p.intracellular.layout(), download_bytes);
     const auto& chemistry = p.view.chemistry;
     snapshot.pools.names = p.pools.names;
     chemistry.persistent.pools.capture(snapshot.pools, count, download_bytes);
@@ -416,95 +402,22 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     chemistry.persistent.apoptosis.capture(snapshot.apoptosis, count, download_bytes);
     chemistry.persistent.membrane_contacts.capture(snapshot.membrane_contacts, count, download_bytes);
     chemistry.persistent.protein_synthesis.capture(snapshot.protein_synthesis, count, download_bytes);
-    snapshot.tracks_forks = chemistry.forks != nullptr;
-    snapshot.tracks_labels = chemistry.labels != nullptr;
-    snapshot.labels.resize(snapshot.tracks_labels ? count : 0);
-    if (!snapshot.labels.empty())
-        download_bytes(snapshot.labels.data(), chemistry.labels, count * sizeof(fork_label));
-    snapshot.tracks_response = chemistry.response != nullptr;
-    snapshot.response.resize(snapshot.tracks_response ? count : 0);
-    if (!snapshot.response.empty())
-        download_bytes(snapshot.response.data(), chemistry.response, count * sizeof(fork_response_state));
-    snapshot.tracks_handoff = chemistry.handoff != nullptr;
-    snapshot.handoff.resize(snapshot.tracks_handoff ? count : 0);
-    if (!snapshot.handoff.empty())
-        download_bytes(snapshot.handoff.data(), chemistry.handoff, count * sizeof(fork_handoff_state));
-    snapshot.tracks_dormant_origins = chemistry.dormant_origins != nullptr;
-    snapshot.dormant_origins.resize(snapshot.tracks_dormant_origins ? count : 0);
-    if (!snapshot.dormant_origins.empty())
-        download_bytes(snapshot.dormant_origins.data(), chemistry.dormant_origins, count * sizeof(real));
-    snapshot.tracks_fork_recovery = chemistry.fork_recovery != nullptr;
-    snapshot.fork_recovery.resize(snapshot.tracks_fork_recovery ? count : 0);
-    if (!snapshot.fork_recovery.empty())
-        download_bytes(snapshot.fork_recovery.data(), chemistry.fork_recovery, count * sizeof(fork_recovery_state));
-    snapshot.fork_profiles = p.fork_profiles;
-    snapshot.forks.resize(snapshot.tracks_forks ? count : 0);
-    if (!snapshot.forks.empty())
-        download_bytes(snapshot.forks.data(), chemistry.forks, snapshot.forks.size() * sizeof(replication_forks));
-    snapshot.membrane_release.resize(p.membrane_layout.size());
-    snapshot.membrane_transfer.resize(p.membrane_layout.size());
-    for (std::size_t i = 0; i < p.membrane_layout.size(); ++i)
-    {
-        snapshot.membrane_release[i] = p.membrane_layout[i].release;
-        snapshot.membrane_transfer[i] = p.membrane_layout[i].transfer;
-    }
-    if (p.view.atp_rates.enabled())
-    {
-        snapshot.tracks_atp = true;
-        snapshot.atp_rates.resize(static_cast<std::size_t>(count) * resident_atp_columns);
-        device_buffer<real> staging;
-        staging.reserve(static_cast<std::size_t>(atp_projection_rows) * resident_atp_columns);
-        for (unsigned int offset = 0; offset < count; offset += atp_projection_rows)
-        {
-            const auto rows = std::min<unsigned int>(atp_projection_rows, count - offset);
-            materialize_atp_rows(p.view, offset, rows, staging.data());
-            download_bytes(snapshot.atp_rates.data() + static_cast<std::size_t>(offset) * resident_atp_columns,
-                           staging.data(), static_cast<std::size_t>(rows) * resident_atp_columns * sizeof(real));
-        }
-    }
-    else
-    {
-        snapshot.tracks_atp = false;
-        snapshot.atp_rates.clear();
-    }
-    if (p.view.buffer.enabled())
-    {
-        snapshot.tracks_buffer = true;
-        snapshot.buffer_ph.resize(count);
-        download_bytes(snapshot.buffer_ph.data(), p.view.buffer.data(), snapshot.buffer_ph.size() * sizeof(real));
-    }
-    else
-    {
-        snapshot.tracks_buffer = false;
-        snapshot.buffer_ph.clear();
-    }
-    if (p.view.biosynthesis.enabled())
-    {
-        snapshot.tracks_biosynthesis = true;
-        snapshot.biosynthesis_rates.resize(static_cast<std::size_t>(count) * resident_biosynthesis_columns);
-        download_bytes(snapshot.biosynthesis_rates.data(), p.view.biosynthesis.data(),
-                       snapshot.biosynthesis_rates.size() * sizeof(real));
-    }
-    else
-    {
-        snapshot.tracks_biosynthesis = false;
-        snapshot.biosynthesis_rates.clear();
-    }
+    snapshot.replication_forks.profiles = p.replication_forks.profiles;
+    chemistry.persistent.replication_forks.capture(snapshot.replication_forks, count, download_bytes);
+    chemistry.persistent.fork_labels.capture(snapshot.fork_labels, count, download_bytes);
+    chemistry.persistent.fork_response.capture(snapshot.fork_response, count, download_bytes);
+    chemistry.persistent.fork_handoff.capture(snapshot.fork_handoff, count, download_bytes);
+    chemistry.persistent.dormant_origins.capture(snapshot.dormant_origins, count, download_bytes);
+    chemistry.persistent.fork_recovery.capture(snapshot.fork_recovery, count, download_bytes);
+    p.view.atp_rates.capture(snapshot.atp_rates, count, capture_atp{p.view.metabolism, p.view.cells.data()});
+    p.view.buffer.capture(snapshot.buffer, count, download_bytes);
+    p.view.biosynthesis.capture(snapshot.biosynthesis, count, download_bytes);
     p.view.footprints.capture(snapshot.footprints, count, p.view.environment.coating, download_bytes);
     p.view.extrusion.capture(snapshot.extrusion, count, download_bytes);
     p.view.plate.capture(snapshot.plate, count, download_bytes);
-    snapshot.tracks_hypoxia = bool(p.view.hypoxia);
-    if (snapshot.tracks_hypoxia)
-    {
-        snapshot.hypoxia_memory.resize(count);
-        download_bytes(snapshot.hypoxia_memory.data(), p.view.hypoxia.values, count * sizeof(real));
-    }
+    p.view.hypoxia.capture(snapshot.hypoxia, count, download_bytes);
     p.view.lineage.capture(snapshot.lineage, count, download_bytes);
-    snapshot.metabolic_columns = p.metabolic_columns;
-    snapshot.metabolic_rates.resize(static_cast<std::size_t>(count) * p.view.metabolism.width);
-    if (!snapshot.metabolic_rates.empty())
-        download_bytes(snapshot.metabolic_rates.data(), p.view.metabolism.values,
-                       snapshot.metabolic_rates.size() * sizeof(real));
+    p.view.metabolism.capture(snapshot.metabolism, count, p.metabolism.layout(), download_bytes);
     const auto selected = resident_select_snapshot_rows(p, snapshot, count);
     p.projected_count = selected ? count : 0;
     const bool dense_volume = snapshot.dense_volume;
@@ -528,16 +441,20 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
             if (dense_volume)
                 resize_capture(snapshot.volumes, count);
         });
-    resident_capture_cell_records(p, snapshot, count, selected);
+    // One profile uses the first row as its representative without an index list.
+    const auto* indices = selected > 1 ? snapshot_words(p.keys.bin_keys) + std::bit_floor(count / 2) : nullptr;
+    const auto records = selected ? selected : count;
+    p.view.secretion.capture(snapshot.secretion, records, p.secretion, secretion_gather{p, indices});
+    resident_capture_cell_records(p, snapshot, count, selected, records, indices);
     p.view.attacks.capture(snapshot.attacks, count, download_bytes);
     p.view.springs.capture(snapshot.springs, count, download_bytes);
     p.view.custom_data.capture(snapshot.custom_data, count, download_bytes);
     p.view.rule_state.capture(snapshot.rule_state, count, p.rule_state.snapshot_layout(), download_bytes);
-    snapshot.measure_sheet(p.sheet.law, p.motion.mechanics_grid, types, snapshot.adhesion.values());
+    snapshot.measure_sheet(p.sheet.law, p.execution.motion.mechanics_grid, types, snapshot.adhesion.values());
     // Profile selection has released the radix buffers. Stage CSR offsets and whole rows.
     with_contact_writer(p, [&](const auto& write) {
-        p.history.capture(snapshot.history, count, p.mechanics_epoch, p.view.capacity,
-                          snapshot_words(p.bin_keys), snapshot_words(p.moved_slots), download_bytes, upload_bytes, write);
+        p.history.capture(snapshot.history, count, p.clocks.mechanics_epoch, p.view.runtime.capacity,
+                          snapshot_words(p.keys.bin_keys), snapshot_words(p.keys.moved_slots), download_bytes, upload_bytes, write);
     });
     if (selected)
     {

@@ -7,13 +7,7 @@ namespace BioFVM
 {
 struct resident_chemistry
 {
-    replication_forks* forks{};
-    fork_recovery_state* fork_recovery{};
     chemistry_state persistent;
-    fork_label* labels{};
-    fork_response_state* response{};
-    fork_handoff_state* handoff{};
-    real* dormant_origins{};
 
     PC_HOST_DEVICE const chemical_profile* profiles() const { return persistent.reaction_tables.type_profiles(); }
     explicit operator bool() const { return profiles() != nullptr; }
@@ -38,17 +32,17 @@ struct resident_chemistry
             accumulate(dest.totals + persistent.pools.columns() + substrate, double(amount), dest.distributed);
     }
 
-    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const intracellular_pools& membrane,
+    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const resident_intracellular_pools& membrane,
                                         removal_destination destination) const
     {
         persistent.removal_ledger.inventory(slot, type, membrane, persistent.pools, persistent.fluxes,
-            persistent.lesions, persistent.replication, profiles(), fork_recovery, response,
+            persistent.lesions, persistent.replication, profiles(), persistent.fork_response, persistent.fork_recovery,
             [&](unsigned column, double amount) {
                 accumulate(destination.totals + column, amount, destination.distributed);
             });
     }
 
-    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const intracellular_pools& membrane) const
+    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned type, const resident_intracellular_pools& membrane) const
     {
         record_removal(slot, type, membrane, persistent.removal_ledger.cumulative());
     }
@@ -80,17 +74,6 @@ struct resident_chemistry
         persistent.checkpoints.stop(slot);
     }
 
-    // Fork initiation is keyed to birth, independent of the first active substep.
-    PC_HOST_DEVICE void arm_forks(cell_slot slot, unsigned int type, unsigned int seed,
-                                  gpu_cell_id birth, unsigned int sister) const
-    {
-        if (forks && profiles()[type].forks.enabled())
-        {
-            const auto bits = cell_random_bits(seed, 0, birth, 41, sister);
-            forks[slot].arm((double(bits >> 32) + 0.5) * 0x1.0p-32);
-        }
-    }
-
     PC_HOST_DEVICE void seed(cell_slot slot, unsigned int type, unsigned int phase, real volume,
                              unsigned int seed, gpu_cell_id id, real nuclear) const
     {
@@ -103,21 +86,17 @@ struct resident_chemistry
         persistent.fluxes.seed(slot);
         persistent.mitosis.seed(slot, {profile, phase});
         persistent.replication.seed(slot, {profile, phase});
-        if (forks)
-            forks[slot] = replication_forks::seed(profile.forks, phase == profile.replication.phase);
+        persistent.replication_forks.seed(slot, {{profile, phase}, seed, id});
         persistent.chromatin.seed(slot, profile);
         persistent.lesions.seed(slot, profile);
-        if (labels) labels[slot] = {};
-        if (response) response[slot] = {};
-        if (handoff) handoff[slot] = {};
-        if (dormant_origins)
-            dormant_origins[slot] = 0;
-        if (fork_recovery)
-            fork_recovery[slot] = {};
+        persistent.fork_labels.seed(slot);
+        persistent.fork_response.seed(slot);
+        persistent.fork_handoff.seed(slot);
+        persistent.dormant_origins.seed(slot);
+        persistent.fork_recovery.seed(slot);
         persistent.apoptosis.seed(slot, input);
         persistent.protein_synthesis.seed(slot);
         persistent.membrane_contacts.seed(slot);
-        arm_forks(slot, type, seed, id, 0);
         persistent.dna_damage.seed(slot, profile);
         persistent.checkpoints.seed(slot, {profile.checkpoint, persistent.pools, phase, volume, nuclear});
     }
@@ -131,19 +110,12 @@ struct resident_chemistry
         persistent.chromatin.retain_genome(slot);
         const auto& f = profile.forks;
         if (!f.enabled()) return;
-        if (f.loading.enabled())
-            f.loading.unload(internal(slot, f.loading.free_column), internal(slot, f.loading.loaded_column));
-        auto& sites = forks[slot];
-        const auto missing = sites.inherited_bp + sites.unresolved_bp;
-        sites = replication_forks::seed(f, false);
-        sites.inherited_bp = missing;
-        const auto bits = cell_random_bits(seed, event, id, 176, 0);
-        sites.arm((double(bits >> 32) + 0.5) * 0x1.0p-32);
-        if (labels) labels[slot] = {};
-        if (dormant_origins) dormant_origins[slot] = 0;
-        if (response) response[slot].retain_gaps();
-        if (handoff) handoff[slot] = {};
-        if (fork_recovery) fork_recovery[slot].finish();
+        persistent.replication_forks.retain_genome(slot, {f, persistent.pools, seed, id, event});
+        persistent.fork_labels.retain_genome(slot);
+        persistent.fork_response.retain_genome(slot);
+        persistent.fork_handoff.retain_genome(slot);
+        persistent.dormant_origins.retain_genome(slot);
+        persistent.fork_recovery.retain_genome(slot);
     }
 
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, unsigned int type,
@@ -152,45 +124,27 @@ struct resident_chemistry
         const auto* profiles = this->profiles();
         if (!profiles) return;
         const chemical_birth input{persistent.reaction_tables, type, seed, birth};
-        if (forks)
-        {
-            const auto& loading = profiles[type].forks.loading;
-            if (loading.enabled())
-                loading.unload(internal(from, loading.free_column), internal(from, loading.loaded_column));
-        }
+        const auto& forks = profiles[type].forks;
+        persistent.replication_forks.unload(from, forks, persistent.pools);
         persistent.pools.divide(from, to, input);
         persistent.fluxes.divide(from, to);
         persistent.production_variation.divide(from, to, input);
         const auto partition = persistent.mitosis.divide(from, to, profiles[type].mitosis);
         persistent.replication.divide(from, to, partition);
         persistent.protein_synthesis.divide(from, to);
-        const bool reverse = forks && profiles[type].forks.enabled() && cell_random(seed, 0, birth, 43, 0) < real(0.5);
+        const bool reverse = persistent.replication_forks.reverse_partition(forks, seed, birth);
         persistent.dna_damage.divide(from, to, {profiles[type].damage.daughter_fraction, reverse});
-        if (forks)
-            forks[to] = forks[from].split(profiles[type].forks, reverse);
+        persistent.replication_forks.divide(from, to, {forks, reverse});
         persistent.chromatin.divide(from, to);
         persistent.lesions.divide(from, to, {profiles[type], persistent.pools, reverse});
-        if (labels) labels[from] = labels[to] = {};
-        if (dormant_origins)
-            dormant_origins[from] = dormant_origins[to] = 0;
-        if (fork_recovery)
-        {
-            const auto& repair = profiles[type].forks.recovery;
-            const auto share = [&](unsigned int column) {
-                if (column == no_chemical_index) return real(0.5);
-                const auto sum = internal(from, column) + internal(to, column);
-                return sum > 0 ? internal(to, column) / sum : real(0.5);
-            };
-            if (response) response[to] = response[from].split(profiles[type].forks, share);
-            if (handoff) handoff[to] = handoff[from] = {};
-            fork_recovery[from].finish();
-            fork_recovery[to] = {};
-            fork_recovery[to].residual = fork_recovery[from].residual.split(
-                repair.membrane_free ? real(0.5) : share(repair.free_column), share(repair.product_column));
-        }
+        persistent.fork_labels.divide(from, to);
+        persistent.dormant_origins.divide(from, to);
+        const fork_partition repair{forks, persistent.pools};
+        persistent.fork_response.divide(from, to, repair);
+        persistent.fork_handoff.divide(from, to);
+        persistent.fork_recovery.divide(from, to, repair);
         persistent.apoptosis.divide(from, to, input);
-        arm_forks(from, type, seed, birth, 1);
-        arm_forks(to, type, seed, birth, 0);
+        persistent.replication_forks.renew(from, to, forks, seed, birth);
         persistent.membrane_contacts.divide(from, to);
         persistent.checkpoints.divide(from, to);
     }
@@ -207,16 +161,13 @@ struct resident_chemistry
         persistent.checkpoints.relocate(from, to);
         persistent.apoptosis.relocate(from, to);
         persistent.membrane_contacts.relocate(from, to);
-        if (forks)
-            forks[to] = forks[from];
+        persistent.replication_forks.relocate(from, to);
         persistent.chromatin.relocate(from, to);
-        if (labels) labels[to] = labels[from];
-        if (response) response[to] = response[from];
-        if (handoff) handoff[to] = handoff[from];
-        if (dormant_origins)
-            dormant_origins[to] = dormant_origins[from];
-        if (fork_recovery)
-            fork_recovery[to] = fork_recovery[from];
+        persistent.fork_labels.relocate(from, to);
+        persistent.fork_response.relocate(from, to);
+        persistent.fork_handoff.relocate(from, to);
+        persistent.dormant_origins.relocate(from, to);
+        persistent.fork_recovery.relocate(from, to);
         persistent.protein_synthesis.relocate(from, to);
     }
 
@@ -229,20 +180,17 @@ struct resident_chemistry
         persistent.removal_ledger.checkpoint(stream);
         persistent.dna_damage.checkpoint(stream, count);
         persistent.checkpoints.checkpoint(stream, count);
-        if (forks)
-            stream.column(forks, count);
+        persistent.replication_forks.checkpoint(stream, count);
         persistent.apoptosis.checkpoint(stream, count);
         persistent.membrane_contacts.checkpoint(stream, count);
         persistent.protein_synthesis.checkpoint(stream, count);
         persistent.chromatin.checkpoint(stream, count);
         persistent.lesions.checkpoint(stream, count);
-        if (labels) stream.column(labels, count);
-        if (response) stream.column(response, count);
-        if (handoff) stream.column(handoff, count);
-        if (dormant_origins)
-            stream.column(dormant_origins, count);
-        if (fork_recovery)
-            stream.column(fork_recovery, count);
+        persistent.fork_labels.checkpoint(stream, count);
+        persistent.fork_response.checkpoint(stream, count);
+        persistent.fork_handoff.checkpoint(stream, count);
+        persistent.dormant_origins.checkpoint(stream, count);
+        persistent.fork_recovery.checkpoint(stream, count);
         persistent.mitosis.checkpoint(stream, count);
         persistent.production_variation.checkpoint(stream, count);
     }

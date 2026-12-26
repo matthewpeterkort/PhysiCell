@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/cell/types.h"
+#include "simulation/population/storage/schedule.h"
 #include "gpu/device_buffer.h"
 #include "gpu/multi_gpu/stripes.h"
 
@@ -186,18 +187,9 @@ public:
     // joined prior work. Retain the previous contact graph until replaced.
     void resize(cell_slot count, cell_slot protected_rows)
     {
-        if (count > capacity || protected_rows > backed)
-            throw std::length_error("Cell count exceeds backed or reserved slots");
+        const auto rows = population_schedule::backing(count, capacity, protected_rows, backed, batch);
         peak_rows = std::max(peak_rows, count);
-        const auto count_size = to_size(count);
-        const auto capacity_size = to_size(capacity);
-        const auto protected_size = to_size(protected_rows);
-        const auto batches = count_size ? (count_size - 1) / batch + 2 : 1;
-        const auto padded = batches > capacity_size / batch ? capacity_size : batches * batch;
-        const auto rows = static_cast<cell_slot>(std::clamp(padded, protected_size, capacity_size));
-        // Keep one spare batch and avoid repeated map/unmap at a boundary.
-        if (rows <= backed && backed - rows < 2 * batch)
-            return;
+        if (rows == backed) return;
         if (rows > backed)
         {
             try

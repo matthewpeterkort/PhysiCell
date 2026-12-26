@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdexcept>
+
 #include "simulation/intracellular/device/profile.h"
 #include "simulation/intracellular/chromatin_program.h"
 #include "simulation/production_target.h"
@@ -30,6 +32,48 @@ struct chemistry_program
     bool tracks_response = false;
     bool tracks_handoff = false;
     bool tracks_fork_recovery = false, tracks_dormant_origins = false;
+
+    void validate_regulators() const
+    {
+        const auto check = [&](regulator_range range) {
+            if (range.first > range.end || range.end > regulators.size())
+                throw std::invalid_argument("Invalid chemical regulator range");
+        };
+        for (const auto& reaction : reactions_) check(reaction.regulators);
+        for (const auto& locus : chromatin.loci)
+        {
+            check(locus.writer);
+            check(locus.eraser);
+        }
+        for (const auto& repair : repairs) check(repair.regulators);
+        for (const auto& lesion : lesion_classes)
+        {
+            check(lesion.kinetics.induction_regulators);
+            check(lesion.kinetics.repair_regulators);
+        }
+        for (const auto& profile : profiles)
+        {
+            check(profile.synthesis.capacity_regulators);
+            check(profile.damage.induction_regulators);
+            check(profile.damage.repair_regulators);
+            const auto& mitosis = profile.mitosis;
+            check(mitosis.attachment_regulators);
+            check(mitosis.merotely_regulators);
+            check(mitosis.correction_regulators);
+            check(mitosis.failure_regulators);
+            const auto& forks = profile.forks;
+            check(forks.firing_regulators);
+            check(forks.restart_regulators);
+            check(forks.collapse_regulators);
+            check(forks.recovery.repair_regulators);
+            check(forks.dormant_origins.regulators);
+            check(forks.tolerance.regulators);
+            check(forks.tolerance.extension_regulators);
+            check(forks.repriming.regulators);
+            check(forks.remodeling.regulators);
+            check(forks.cleavage.regulators);
+        }
+    }
 
   private:
     friend struct PhysiCell::chemistry_setup::Reaction_Builder;

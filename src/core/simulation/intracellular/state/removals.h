@@ -6,7 +6,7 @@
 #include "simulation/intracellular/state/lesions.h"
 #include "simulation/intracellular/state/replication.h"
 #include "simulation/intracellular/state/fluxes.h"
-#include "simulation/cell/replication/forks/progress.h"
+#include "simulation/intracellular/state/fork_recovery.h"
 
 #include "simulation/intracellular/snapshots.h"
 
@@ -44,15 +44,16 @@ class resident_removal_ledger
     PC_HOST_DEVICE removal_destination cumulative() const { return {totals, distributed}; }
 
     template<class Credit>
-    PC_HOST_DEVICE void inventory(cell_slot slot, unsigned type, const intracellular_pools& membrane,
+    PC_HOST_DEVICE void inventory(cell_slot slot, unsigned type, const resident_intracellular_pools& membrane,
                                    const resident_pools& pools, const resident_fluxes& fluxes,
                                    const resident_lesions& lesions, const resident_replication& replication,
-                                   const chemical_profile* profiles, const fork_recovery_state* fork_recovery,
-                                   const fork_response_state* response, Credit credit_removal) const
+                                   const chemical_profile* profiles, const resident_fork_response& response,
+                                   const resident_fork_recovery& recovery,
+                                   Credit credit_removal) const
     {
         if (!enabled()) return;
         const auto width = pools.columns();
-        const auto membrane_width = membrane.width;
+        const auto membrane_width = membrane.columns();
         for (unsigned int i = 0; i < width; ++i)
             if (const auto amount = pools.internal(slot, i); amount > 0)
                 credit_removal(i, amount);
@@ -67,19 +68,8 @@ class resident_removal_ledger
         if (replication.enabled())
         {
             const auto& state = replication.at(slot);
-            if (fork_recovery)
-            {
-                const auto& low = fork_recovery[slot].residual;
-                const auto& p = profiles[type].forks.recovery;
-                if (response)
-                    for (unsigned i = 0; i < fork_parameters::auxiliary_count; ++i)
-                        if (const auto remainder = response[slot].residual[i]; remainder > 0)
-                            credit_removal(profiles[type].forks.auxiliary[i], remainder);
-                if (low.nucleotide) credit_removal((p.membrane_free ? width : 0) + p.free_column, low.nucleotide);
-                if (low.product) credit_removal(p.product_column, low.product);
-                if (low.incorporated) credit_removal(offset, low.incorporated);
-                if (low.analog) credit_removal(offset + 1, low.analog);
-            }
+            response.inventory(slot, profiles[type].forks, credit_removal);
+            recovery.inventory(slot, profiles[type].forks, width, offset, credit_removal);
             if (state.incorporated > 0)
                 credit_removal(offset, state.incorporated);
             if (state.analog_incorporated > 0)

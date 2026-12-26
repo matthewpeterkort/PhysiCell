@@ -17,6 +17,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path("scripts/architecture_legacy.json")
 RECORDS = {
+    "simulation/population/storage/cycle.h": {"resident_cell_state", "resident_seed"},
     "simulation/population/state.h": {"resident_cell_state", "resident_seed", "resident_view", "gpu_resident_cells"},
     "simulation/population_records.h": {"resident_cell_attributes", "resident_cell"},
     "simulation/intracellular/state/resident.h": {"resident_chemistry"},
@@ -64,6 +65,9 @@ CHEMISTRY_OPERATIONS = {
     ("checkpoints", "reset"): "reset_checkpoint",
     ("replication", "stop"): "stop_cycle",
     ("checkpoints", "stop"): "stop_cycle",
+    ("replication_forks", "renew"): "divide",
+    ("replication_forks", "unload"): "divide",
+    ("replication_forks", "reverse_partition"): "divide",
     ("replication", "checkpoint_error"): "checkpoint",
     ("removal_ledger", "inventory"): "record_removal",
 }
@@ -152,15 +156,44 @@ def core_layout(name, function, statement, records):
     """Only single-width allocations into matching fields in the core layout builders."""
     if name == "simulation/population/setup.cpp" and function == "initialize_columns":
         target, capacity, record = r"auto \* (\w+)", r"plan \. capacity", "resident_view"
-    elif name == "simulation/population/storage/profiles/setup.h" and function == "bind_profiles":
-        target, capacity, record = r"p \. view \. (\w+)", r"p \. view \. capacity", "resident_view"
+    elif (name, function) == ("simulation/population/storage/cycle.h", "bind"):
+        return (statement.endswith("{ slot_profiles = columns . template allocate < resident_profile_ids > ( capacity )")
+                and "resident_profile_ids* slot_profiles" in records.get("cycle_profile_rows", ""))
     elif (name, function) == ("simulation/mechanics/population/mechanics_setup.h", "reserve_mechanics_scratch"):
-        target, capacity, record = r"p \. (\w+)", r"capacity(?: , initial \. host_columns)?", "gpu_resident_cells"
+        target, capacity, record = r"p \. spatial \. (\w+)", "capacity", "spatial_storage"
+    elif (name, function) == ("simulation/population/storage/spatial.h", "reserve"):
+        return (statement.endswith(") sorted_positions = columns . allocate < spatial_xyz > ( capacity )")
+                and "spatial_xyz* sorted_positions" in records.get("spatial_workspace_storage", ""))
     else:
         return False
-    allocation = rf"{target} = p \. columns \. allocate < ((?:unsigned )?\w+) > \( {capacity} \)"
+    allocation = rf"{target} = p \. execution \. columns \. allocate < (\w+) > \( {capacity} \)"
     match = re.search(rf"(?:^|[){{] |\belse ){allocation}$", statement)
-    return bool(match and re.search(rf"\b{match[2]}\s*\*\s*{match[1]}\b", records.get(record, "")))
+    if not match:
+        return False
+    if record == "resident_view" and match.groups() == ("cells", "resident_cell_state"):
+        return ("resident_cell_rows cells" in records.get(record, "")
+                and "resident_cell_state* rows" in records.get("resident_cell_rows", ""))
+    return bool(re.search(rf"\b{match[2]}\s*\*\s*{match[1]}\b", records.get(record, "")))
+
+
+def packed_member(source, record, field):
+    """Core ABI scalars need a checked representation. Feature records still require a binding."""
+    role = {"resident_cell_attributes": "attributes", "resident_cell": "capture",
+            "resident_cell_state": "live", "resident_seed": "seed"}.get(record)
+    if not role or not re.search(rf"static_assert\s*\(\s*PackedRow\s*<\s*{record}\s*,\s*packed_role::{role}\s*,", source):
+        return False
+    if not re.search(rf"struct\s+{record}\b[^{{;]*{{[^}}]*?\brole\s*=\s*packed_role::{role}\s*;", source):
+        return False
+    if role == "attributes":
+        return bool(re.fullmatch(r"gpu_cell_id id|unsigned int phase|resident_type_index type|std :: int8_t death|"
+                                 r"bool( (active|movable|outside|divide|remove|attack_stop_pending))? : 1", field))
+    if role == "live":
+        return field == "real elapsed"
+    if field == "real death_rates [ resident_death_models ]":
+        return True
+    if role == "seed":
+        return field in {"resident_profile_ids profiles", "resident_cell_state state"}
+    return field in {"gpu_phenotype_input phenotype", "real elapsed", "unsigned int substrate_profile"}
 
 
 def declaring_type(tokens, spans, brace):
@@ -195,7 +228,38 @@ def private_members(records):
     return private | queues, queues
 
 
-def sites(path, source, groups_expected=None, methods=(), records=None):
+def archive_column(tokens, spans, i):
+    """Archives transfer a pointer and a count. A one-index domain lookup is a read."""
+    if tokens[i - 1] not in {".", "->"} or tokens[i + 1] != "(":
+        return False
+    if tokens[i - 2] in {"stream", "archive"}:
+        return True
+    end = spans.get(i + 1, i + 1)
+    j = i + 2
+    while j < end:
+        if tokens[j] == ",":
+            return True
+        j = spans.get(j, j) + 1 if tokens[j] in {"(", "[", "{"} else j + 1
+    return False
+
+
+def bounded_transfer(tokens, spans, i):
+    """Only a same-element, extent-checked span copy may perform a raw output transfer."""
+    signature = "void download_span ( std :: span < T > destination , std :: span < const T > source )".split()
+    call = "download_bytes ( destination . data ( ) , source . data ( ) , destination . size_bytes ( ) ) ;".split()
+    guard = "if ( destination . size ( ) != source . size ( ) ) throw std :: length_error (".split()
+    body = "if ( ! destination . empty ( ) )".split()
+    if tokens[i:i + len(call)] != call or tokens[i - len(body):i] != body:
+        return False
+    close = i - len(body) - 2
+    opening = spans.get(close, -1)
+    start = opening - len(guard)
+    return (tokens[close + 1] == ";" and tokens[start + 1:opening + 1] == guard
+            and tokens[start - len(signature):start] == signature
+            and spans.get(start) == i + len(call))
+
+
+def sites(path, source, require_plan=False, methods=(), records=None):
     """Yield (line, rule, scope, normalized declaration or operation)."""
     name = str(path).split("src/core/")[-1]
     if name.startswith(("population/", "intracellular/", "mechanics/")) or name == "population_records.h":
@@ -211,7 +275,7 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
     classes = []
     setup_inputs = []
     local_positions = []
-    groups = []
+    visits = 0
     label_sink = False
     cell_writer = name == "io/snapshot/snapshot_cells.cpp"
     writer_function = "write_cell_snapshot_column" if cell_writer else "save_snapshot"
@@ -261,6 +325,8 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
             while t[j] not in {"", ";", "{"}:
                 j += 1
             for pos, field in declarations(t, spans, j + 1, spans.get(j, j)):
+                if packed_member(clean, record, field):
+                    continue
                 # A host scheduling flag has no per-cell storage or lifecycle.
                 if record == "gpu_resident_cells" and re.fullmatch(r"bool \w+", field):
                     continue
@@ -357,10 +423,13 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
                     yield site(i, "PC402", f"direct access to {word}")
             if scheduler and word in {"events", "ancestry"} and t[i - 1] in {".", "->"} and t[i + 1] == "[":
                 yield site(i, "PC402", f"direct access to {word}")
-            transfer = word == "download_bytes" or (word in {"column", "tagged_column"} and t[i - 1] in {".", "->"})
+            transfer = word == "download_bytes" or (word in {"column", "tagged_column"} and archive_column(t, spans, i))
             if transfer and t[i + 1] == "(" and (shared or "advance_resident_cells" in stack or "drain_lineage_events" in stack):
                 kind = next(filter(None, reversed(classes)), "")
                 function = next(filter(None, reversed(stack)), "")
+                if (word == "download_bytes" and name.startswith("simulation/population/output/")
+                        and bounded_transfer(t, spans, i)):
+                    continue
                 allowed = {"checkpoint"} if word in {"column", "tagged_column"} else {"capture", "drain"}
                 if function not in allowed or (kind, function) not in methods:
                     yield site(i, "PC402", " ".join(t[i:spans.get(i + 1, i + 1) + 1]))
@@ -369,54 +438,45 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
                 if label_sink or not audited or t[i + 2] != "push_back":
                     yield site(i, "PC403", "label added directly to the output list")
                 label_sink = True
-            if word in {"observation_plan", "observation_group"} and t[i - 1] != "<":
+            if word in {"observation_plan", "observation_group"}:
                 yield site(i, "PC403", f"separate definition of {word}")
-            if word == "buffer_array" and t[i + 1] == "(":
+            if word in {"buffer_array", "legacy_array"} and t[i + 1] == "(":
                 yield site(i, "PC403", "unregistered bulk copy")
-            if word == "legacy_array" and t[i + 1] == "(" and not audited:
-                if not cell_writer or writer_function not in stack or t[i - 2:i] != ["value", "."]:
-                    yield site(i, "PC403", "bulk copy outside the checked row buffer")
             if cell_writer and word == "output" and t[i - 1] != ">":
                 if t[i - 3:i] != ["Row_Buffer", "value", "{"] or writer_function not in stack:
                     yield site(i, "PC403", "direct access to cell output")
             if name in WRITERS and word in {"Label_Buffer", "Row_Buffer", "Schema_Sink", "Row_Sink"}:
                 expected = {
-                    buffer_type: [buffer, "{", "output", ",", "labels", ",", "index", "}"] if cell_writer else
-                                 [buffer, "{", "labels", ",", "width", ",", "projected", "}"],
+                    buffer_type: [buffer, "{", "output", ",", "index", "}"] if cell_writer else
+                                 [buffer, "{", "labels", ",", "width", "}"],
                     sink_type: [sink, "{", "context" if cell_writer else "frame", ",", buffer, "}"],
                 }.get(word)
                 if not expected or writer_function not in stack or t[i + 1:i + 1 + len(expected)] != expected:
                     yield site(i, "PC403", f"unregistered {word}")
             if name in WRITERS and word == buffer and t[i + 1] != "(":
-                if not (t[i - 1] == buffer_type or t[i - 5] == sink_type or
-                        (cell_writer and t[i + 1:i + 3] == [".", "legacy_array"])):
+                if not (t[i - 1] == buffer_type or t[i - 5] == sink_type):
                     yield site(i, "PC403", f"unregistered use of {word}")
             if (word in {"add", "value"} or (name in WRITERS and word in {"label", "emit"})) and t[i + 1] == "(":
                 args = t[i + 2:spans.get(i + 1, i + 1)]
                 if word == "value" and not args and t[i - 1] in {".", "->"}:
                     continue  # std::optional::value()
                 yield site(i, "PC403", word + "(" + " ".join(args) + ")")
-            if word == "observations" and t[i + 1:i + 6] == [".", "visit", "<", "observation_group", "::"]:
-                if writer_function not in stack or t[i + 7:i + 11] != [">", "(", sink, ")"]:
+            if name in WRITERS and word == sink and t[i - 1] != sink_type:
+                if t[i - 4:i] != ["observations", ".", "visit", "("] or t[i + 1] != ")":
+                    yield site(i, "PC403", f"unregistered use of {sink}")
+            if name in WRITERS and word == "visit":
+                if (writer_function not in stack or t[i - 2:i] != ["observations", "."]
+                        or t[i + 1:i + 5] != ["(", sink, ")", ";"]):
                     yield site(i, "PC403", f"expected {sink} visitor in {writer_function}")
-                groups.append(t[i + 6])
-    if name in WRITERS and groups_expected and "Snapshot_Observations" in t:
-        for kind in (buffer_type, sink_type):
-            if t.count(kind) != 1:
-                yield site(t.index("Snapshot_Observations"), "PC403", f"expected a single {kind}")
-    if name in WRITERS and (groups_expected is not None or "Snapshot_Observations" in t):
-        if groups != (groups_expected if groups_expected is not None else observation_groups(ROOT)):
-            pos = t.index("Snapshot_Observations") if "Snapshot_Observations" in t else 0
-            if not matches:
-                yield 1, "PC403", name, "missing observation groups"
-            else:
-                yield site(pos, "PC403", "missing, repeated or reordered observation group")
-
-
-def observation_groups(root):
-    source = code((root / "src/core/io/snapshot/observations.h").read_text())
-    enum = re.search(r"enum\s+class\s+observation_group\s*\{([^}]+)\}", source)
-    return [name.strip() for name in enum[1].split(",") if name.strip() not in {"", "count"}] if enum else []
+                visits += 1
+    if name in WRITERS and (require_plan or "Snapshot_Observations" in t):
+        for kind in ("Snapshot_Observations", buffer_type, sink_type, "visit"):
+            if (visits if kind == "visit" else t.count(kind)) != 1:
+                pos = t.index("Snapshot_Observations") if "Snapshot_Observations" in t else 0
+                if matches:
+                    yield site(pos, "PC403", f"expected a single {kind}")
+                else:
+                    yield 1, "PC403", name, "missing observation plan"
 
 
 def ledger(data):
@@ -604,6 +664,9 @@ def check_wiring(root, owners=(), discovered=None):
         }, functions={**FUNCTIONS, "mechanics/population/advance.cpp": "advance_mechanics",
                       "population/output/restart/checkpoint.cpp": "checkpoint_resident_cells"})
     for member in owners:
+        if members.get(member) in {"resident_cell_rows", "resident_cycle", "resident_spatial_membership", "resident_runtime"}:
+            yield from core_wiring(root, member, members[member], records)
+            continue
         if members.get(member) == "resident_chemistry":
             if not chemistry or not re.search(r"\bchemistry_state\s+persistent\b", records.get("resident_chemistry", "")):
                 yield diagnostic(path / "intracellular/state/resident.h", 1, "PC401", "missing chemistry inventory")
@@ -656,6 +719,11 @@ def check_wiring(root, owners=(), discovered=None):
             calls["population/storage/columns.h"] = ("seed",)
             calls["population/lifecycle/seeding/initialize.cpp"] = ("seed",)
         functions = FUNCTIONS
+        if member == "rates":
+            calls["population/lifecycle/division/daughter.h"] = ("copy",)
+            calls["population/lifecycle/removal/relocate.h"] = ("copy",)
+            calls["population/phenotype/cycle/type_change.h"] = ("seed",)
+            functions = {**FUNCTIONS, "population/output/capture/snapshot.cpp": "resident_read_cells"}
         if member in {"volume", "kinematics"}:
             contract = "PlacementBinding" if member == "volume" else "PersistentBinding"
             if (not re.search(rf"static_assert\s*\(\s*{contract}\s*<\s*{binding}\b", setup_body)
@@ -673,12 +741,48 @@ def check_wiring(root, owners=(), discovered=None):
         yield from delegations(root, member, calls, omitted=omitted, functions=functions)
 
 
-# Archive order includes the two intervening segments owned by other systems.
+def core_wiring(root, member, kind, records):
+    """Mandatory views have no optional enablement or synthetic biological lifecycle."""
+    setup = Path("src/core/simulation/population/setup.cpp")
+    source = code((root / setup).read_text())
+    bindings = {
+        "resident_cell_rows": ("cells", "resident_cell_rows(cells)"),
+        "resident_cycle": ("cycle", "p.cycle.bind("),
+        "resident_spatial_membership": ("spatial", "p.spatial.bind("),
+        "resident_runtime": ("runtime", "p.execution.control.bind("),
+    }
+    name, expression = bindings[kind]
+    body = "".join(source[a:b] for fn, a, b in bodies(source) if fn == "initialize_columns")
+    if name != member or not records.get(kind) or body.count(f".{member} = {expression}") != 1:
+        yield diagnostic(setup, 1, "PC401", f"verify mandatory binding for {kind}")
+    calls = {}
+    functions = dict(FUNCTIONS)
+    initialize = "population/lifecycle/seeding/initialize.cpp"
+    if member != "runtime":
+        calls["population/output/restart/checkpoint.cpp"] = ("checkpoint",)
+    if member in {"cells", "cycle"}:
+        calls["population/lifecycle/division/daughter.h"] = ("inherit" if member == "cells" else "copy",)
+        calls["population/lifecycle/removal/relocate.h"] = ("relocate" if member == "cells" else "copy",)
+    if member == "cells":
+        calls[initialize] = ("seed",)
+        functions[initialize] = "seed_resident_row"
+    if member == "cycle":
+        calls["population/storage/columns.h"] = ("seed",)
+        calls["population/phenotype/cycle/type_change.h"] = ("change_type",)
+    if member == "spatial":
+        calls[initialize] = ("generate",)
+        functions[initialize] = "resident_generate_cells"
+    yield from delegations(root, member, calls, functions=functions)
+
+
+# Preserve the physical order of intersecting checkpoint segments.
 CHECKPOINT_SEGMENTS = (
+    ("execution", "checkpoint"), ("cells", "checkpoint"),
     ("kinematics", "checkpoint_locations"), ("volume", "checkpoint_components"),
-    ("slot_profiles", "column"), ("kinematics", "checkpoint_motion"),
+    ("cycle", "checkpoint"), ("kinematics", "checkpoint_motion"),
     ("cell_damage", "checkpoint"), ("volume", "checkpoint_targets"),
     ("kinematics", "checkpoint_speed"), ("volume", "checkpoint_geometry"),
+    ("secretion", "checkpoint"), ("rates", "checkpoint"), ("spatial", "checkpoint"),
 )
 
 
@@ -686,9 +790,9 @@ def checkpoint_order(root):
     path = Path("src/core/simulation/population/output/restart/checkpoint.cpp")
     source = code((root / path).read_text()) if (root / path).exists() else ""
     body = "".join(source[a:b] for name, a, b in bodies(source) if name == "checkpoint_columns")
-    calls = re.findall(r"\b(\w+)\s*\.\s*(checkpoint\w*)\s*\(|\.\s*column\s*\(\s*\w+\s*\.\s*(slot_profiles)\b", body)
-    ordered = tuple((owner, op) if owner else (column, "column") for owner, op, column in calls
-                    if owner in {"volume", "kinematics", "cell_damage"} or column)
+    calls = re.findall(r"\b(\w+)\s*\.\s*(checkpoint\w*)\s*\(", body)
+    tracked = {owner for owner, _ in CHECKPOINT_SEGMENTS}
+    ordered = tuple(call for call in calls if call[0] in tracked)
     if ordered != CHECKPOINT_SEGMENTS:
         yield diagnostic(path, 1, "PC402", "missing, duplicate or reordered checkpoint segment")
 
@@ -725,8 +829,8 @@ def removal_order(root):
             "resident_fill_vacancies": ("resident_fill_vacancy",),
         },
         "removal/relocate.h": {
-            "resident_remove_linked": ("resident_disconnect", "resident_remove_from_bin", "resident_relocate_edges",
-                                       "resident_move_tail", "resident_relocate_bin"),
+            "resident_remove_linked": ("resident_disconnect", "remove_from_bin", "resident_relocate_edges",
+                                       "resident_move_tail", "relocate_bin"),
             "resident_fill_vacancy": ("resident_move_tail",),
         },
     }
@@ -736,7 +840,7 @@ def removal_order(root):
         source = code((root / path).read_text())
         for name, expected in functions.items():
             calls = tuple(call for fn, start, end in bodies(source) if fn == name
-                          for call in re.findall(r"\b(resident_\w+)\s*\(", source[start:end]) if call in tracked)
+                          for call in re.findall(r"\b(\w+)\s*\(", source[start:end]) if call in tracked)
             if calls != expected:
                 yield diagnostic(path, 1, "PC402", f"expected {expected} in {name}, found {calls}")
 
@@ -775,7 +879,7 @@ def delegations(root, member, calls, persistent=False, omitted=(), functions=Non
         source = code((root / path).read_text()) if (root / path).exists() else ""
         regions = list(bodies(source))
         for operation in operations:
-            expected = int(operation not in omitted and not name.endswith("/seeding/initialize.cpp"))
+            expected = int(operation not in omitted and (not name.endswith("/seeding/initialize.cpp") or name in (functions or {})))
             function = "chemistry" if operation == "check_format" else (functions or FUNCTIONS).get(name, operation)
             if persistent:
                 function = CHEMISTRY_OPERATIONS.get((member, operation), function)
@@ -794,12 +898,25 @@ def delegations(root, member, calls, persistent=False, omitted=(), functions=Non
                                  f"found {len(matches)} ({len(misplaced)} misplaced)")
 
 
-def violations(path, source, remaining=None, owners=None, groups=None, snapshots=(), methods=(), records=None, workspaces=()):
+def violations(path, source, remaining=None, owners=None, require_plan=False, snapshots=(), methods=(), records=None, workspaces=()):
     if remaining is None:
         remaining = ledger(json.loads((ROOT / BASELINE).read_text()))
-    for line, rule, scope, key in sites(path, source, groups, methods, records):
+    for line, rule, scope, key in sites(path, source, require_plan, methods, records):
         if remaining[rule, scope, key]:
             remaining[rule, scope, key] -= 1
+            continue
+        if records and scope.endswith(" BioFVM::gpu_resident_cells"):
+            if key == "resident_view view" and "resident_view" in records:
+                continue
+            if key == "population_execution execution" and all(
+                part in records.get("population_execution", "")
+                for part in ("column_storage columns", "population_control_storage control", "void schedule(", "void checkpoint(")
+            ):
+                continue
+            if key == "population_clocks clocks" and "void checkpoint(" in records.get("population_clocks", ""):
+                continue
+        if (records and scope.endswith(" BioFVM::resident_view") and key == "gpu_cell_location * locations"
+                and "checkpoint_locations(" in records.get("resident_kinematics", "")):
             continue
         if (owners is not None and scope.endswith(" BioFVM::resident_view")
                 and re.fullmatch(r"resident_\w+ \w+", key)):
@@ -881,7 +998,6 @@ def main():
         sys.exit(diagnostic(BASELINE, getattr(error, "lineno", 1), "PC601", str(error)))
     remaining = ledger(data)
     owners = []
-    groups = observation_groups(ROOT)
     inventory = discover(ROOT)
     records, members, chemistry = inventory
     scratch = dict(observed_workspaces(records))
@@ -892,7 +1008,7 @@ def main():
     methods = verified_methods(ROOT, records, members | chemistry)
     for path in sorted((ROOT / "src/core").rglob("*")):
         if path.suffix in SUFFIXES:
-            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups, snapshots, methods, records, workspaces))
+            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, True, snapshots, methods, records, workspaces))
     issues.extend(snapshot_errors(records, snapshots))
     issues.extend(owner_headers(ROOT, owners, members, snapshots, methods))
     issues.extend(check_wiring(ROOT, [member for _, kind, member in owners if kind.startswith("resident_")], inventory))

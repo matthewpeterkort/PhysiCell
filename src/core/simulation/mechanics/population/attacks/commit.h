@@ -14,12 +14,12 @@ static void plan_attack_batch(const ExecutionSpace& space, std::size_t work_item
 {
     Kokkos::parallel_for("plan_attack_batch", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
-        if (rank >= view.capacity)
+        if (rank >= view.runtime.capacity)
             return;
         const bool has_actor = keys[rank] != gpu_no_cell;
         keys[rank] = gpu_no_cell;
         changes[rank] = gpu_no_contact;
-        if (rank >= view.control->count || !has_actor || view.control->exhausted)
+        if (rank >= view.runtime.control->count || !has_actor || view.runtime.control->exhausted)
             return;
         const auto actor = actors[rank];
         if (!live_attack_target(view, actor))
@@ -61,7 +61,7 @@ static void accumulate_attack_damage(const ExecutionSpace& space, std::size_t wo
 {
     Kokkos::parallel_for("accumulate_attack_damage", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto rank = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
-        if (rank >= view.control->count || view.control->exhausted)
+        if (rank >= view.runtime.control->count || view.runtime.control->exhausted)
             return;
         const auto target = targets[rank];
         if (target == gpu_no_cell || (rank && targets[rank - 1] == target))
@@ -69,10 +69,10 @@ static void accumulate_attack_damage(const ExecutionSpace& space, std::size_t wo
 
         auto damage = view.cell_damage.value(target);
         auto time = view.attacks.time(target);
-        for (auto edge = rank; edge < view.control->count && targets[edge] == target; ++edge)
+        for (auto edge = rank; edge < view.runtime.control->count && targets[edge] == target; ++edge)
         {
             const auto actor = actors[edge];
-            const auto base = view.types[view.cells[actor].type].attack_damage;
+            const auto base = view.cycle.types[view.cells[actor].type].attack_damage;
             const auto delivered = view.rule_value(actor, resident_behavior::attack_damage, 0, base) * dt;
             damage += delivered;
             time += dt;
@@ -85,25 +85,25 @@ static void accumulate_attack_damage(const ExecutionSpace& space, std::size_t wo
 
 static void enqueue_attack_batch(gpu_resident_cells& p, real dt)
 {
-    const auto blocks = resident_blocks(p.view.capacity);
-    const auto launch = [&](auto kernel) { p.field.devices.dispatch(p.cell_scope, blocks, kernel); };
+    const auto blocks = resident_blocks(p.view.runtime.capacity);
+    const auto launch = [&](auto kernel) { p.execution.field.devices.dispatch(p.execution.cell_scope, blocks, kernel); };
     // Actor IDs established the order. Reuse their key buffers for target keys and pending changes.
     launch(
         [&](const ExecutionSpace& space, auto first, auto count)
         {
             plan_attack_batch(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                              p.arbitration.ordered_keys(), p.bin_keys, p.arbitration.events(),
-                              p.arbitration.pending_slots(), dt, p.mechanics_epoch);
+                              p.arbitration.ordered_keys(), p.keys.bin_keys, p.arbitration.events(),
+                              p.arbitration.pending_slots(), dt, p.clocks.mechanics_epoch);
         });
-    select_rows(p.arbitration.pending_slots(), p.moved_slots, p.moved_count.data(), p.view.capacity, resident_has_target{});
-    commit_attack_changes(p.view, p.arbitration.events(), p.moved_slots, p.moved_count.data(),
-        dt, p.mechanics_epoch);
-    order_events(p.arbitration.ordered_keys(), p.arbitration.keys(), p.bin_keys, p.moved_slots, p.view.capacity);
+    select_rows(p.arbitration.pending_slots(), p.keys.moved_slots, p.keys.moved_count.data(), p.view.runtime.capacity, resident_has_target{});
+    commit_attack_changes(p.view, p.arbitration.events(), p.keys.moved_slots, p.keys.moved_count.data(),
+        dt, p.clocks.mechanics_epoch);
+    order_events(p.arbitration.ordered_keys(), p.arbitration.keys(), p.keys.bin_keys, p.keys.moved_slots, p.view.runtime.capacity);
     launch(
         [&](const ExecutionSpace& space, auto first, auto count)
         {
             accumulate_attack_damage(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                                     p.arbitration.keys(), p.moved_slots, dt);
+                                     p.arbitration.keys(), p.keys.moved_slots, dt);
         });
 }
 } // namespace BioFVM

@@ -10,10 +10,10 @@
 
 #include "simulation/mechanics/contact/records.h"
 #include "simulation/metabolic_columns.h"
+#include "simulation/population/metabolic_snapshot.h"
 #include "simulation/rule_program.h"
 #include "simulation/mechanics/plate/records.h"
 #include "simulation/field/host/well_fluid.h"
-#include "simulation/cell/replication/forks/progress.h"
 
 #include <memory>
 #include <span>
@@ -57,11 +57,11 @@ struct resident_snapshot
     attack_snapshot attacks;
     adhesion_snapshot adhesion;
     resident_custom_data_snapshot custom_data;
-    std::vector<real> internalized_substrates;
-    std::vector<std::vector<real>> secretion_rates;
-    std::vector<metabolic_column> metabolic_columns;
-    std::vector<real> metabolic_rates;
-    std::vector<real> intracellular_substrates;
+    internalized_snapshot internalized;
+    secretion_snapshot secretion;
+    substrate_snapshot substrates;
+    metabolism_snapshot metabolism;
+    membrane_snapshot intracellular;
     resident_pools_snapshot pools;
     resident_fluxes_snapshot fluxes;
     resident_lesions_snapshot lesions;
@@ -74,29 +74,17 @@ struct resident_snapshot
     resident_membrane_contacts_snapshot membrane_contacts;
     resident_chromatin_snapshot chromatin;
     resident_removal_ledger_snapshot removal_ledger;
-    std::vector<replication_forks> forks;
-    std::vector<fork_recovery_state> fork_recovery;
-    std::vector<chemical_profile> fork_profiles;
-    bool tracks_forks = false;
-    bool tracks_labels = false;
-    std::vector<fork_label> labels;
-    bool tracks_response = false;
-    std::vector<fork_response_state> response;
-    bool tracks_handoff = false;
-    std::vector<fork_handoff_state> handoff;
-    bool tracks_fork_recovery = false, tracks_dormant_origins = false;
-    std::vector<real> dormant_origins;
+    resident_replication_forks_snapshot replication_forks;
+    resident_fork_labels_snapshot fork_labels;
+    resident_fork_response_snapshot fork_response;
+    resident_fork_handoff_snapshot fork_handoff;
+    resident_dormant_origins_snapshot dormant_origins;
+    resident_fork_recovery_snapshot fork_recovery;
     resident_protein_synthesis_snapshot protein_synthesis;
-    std::vector<real> membrane_release;
-    std::vector<real> membrane_transfer;
-    bool tracks_atp = false;
-    std::vector<real> atp_rates;
-    bool tracks_buffer = false;
-    std::vector<real> buffer_ph;
-    bool tracks_biosynthesis = false;
-    std::vector<real> biosynthesis_rates;
-    bool tracks_hypoxia = false;
-    std::vector<real> hypoxia_memory;
+    atp_snapshot atp_rates;
+    buffer_snapshot buffer;
+    biosynthesis_snapshot biosynthesis;
+    hypoxia_snapshot hypoxia;
     attachment_snapshot plate;
     extrusion_snapshot extrusion;
     footprint_snapshot footprints;
@@ -104,7 +92,6 @@ struct resident_snapshot
     void measure_sheet(const voronoi::parameters& law, const gpu_motion_grid& grid,
                        std::span<const resident_type> types, std::span<const real> affinities);
     resident_lineage_snapshot lineage;
-    std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
     snapshot_rule_rates rule_state;
 
     bool imports_share_type_defaults() const
@@ -114,7 +101,7 @@ struct resident_snapshot
             lesions.names.empty() &&
             chromatin.names.empty() &&
             production_variation.targets.empty() &&
-            !dna_damage.enabled && !checkpoints.enabled && !tracks_forks && !apoptosis.enabled && !membrane_contacts.enabled &&
+            !dna_damage.enabled && !checkpoints.enabled && !replication_forks.enabled && !apoptosis.enabled && !membrane_contacts.enabled &&
             !protein_synthesis.tracks.growth && !protein_synthesis.tracks.maintenance;
     }
     std::size_t size() const

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include "simulation/cell/replication/forks/progress.h"
 
 #include "simulation/production_target.h"
 #include "simulation/cell/expression/chromatin.h"
@@ -44,6 +45,31 @@ struct resident_replication_snapshot
     std::vector<replication_state> values;
     const replication_state& operator[](std::size_t slot) const { return values[slot]; }
 };
+
+template<class Row> struct fork_snapshot
+{
+    using row_type = Row;
+    bool enabled{};
+    std::vector<Row> values;
+
+    void resize(bool active, std::size_t count)
+    {
+        enabled = active;
+        values.resize(active ? count : 0);
+    }
+};
+
+struct resident_replication_forks_snapshot : fork_snapshot<replication_forks>
+{
+    // Mitosis also uses these targets when no fork columns are allocated.
+    std::vector<chemical_profile> profiles;
+};
+
+struct resident_fork_labels_snapshot : fork_snapshot<fork_label> {};
+struct resident_fork_response_snapshot : fork_snapshot<fork_response_state> {};
+struct resident_fork_handoff_snapshot : fork_snapshot<fork_handoff_state> {};
+struct resident_dormant_origins_snapshot : fork_snapshot<real> {};
+struct resident_fork_recovery_snapshot : fork_snapshot<fork_recovery_state> {};
 
 struct resident_mitosis_snapshot
 {

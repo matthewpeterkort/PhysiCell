@@ -12,9 +12,10 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
                                          const reaction_inputs& inputs, real dt, replication_withdrawals& withdrawals,
                                          const chemistry_clock& clock, replication_increment& dna)
 {
-    const auto& tables = chemistry.persistent.reaction_tables;
+    const auto& persistent = chemistry.persistent;
+    const auto& tables = persistent.reaction_tables;
     const auto p = chemistry.round_parameters(slot, profile);
-    auto& state = chemistry.persistent.replication.at(slot);
+    auto& state = persistent.replication.at(slot);
     auto& nucleotide = chemistry.pool(slot, profile.species_first + p.nucleotide, membrane);
     real* analog = p.analog == no_chemical_index ? nullptr :
                    &chemistry.pool(slot, profile.species_first + p.analog, membrane);
@@ -22,18 +23,18 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
     const auto& f = profile.forks;
     if (f.enabled())
     {
-        auto& sites = chemistry.forks[slot];
+        auto& sites = persistent.replication_forks.at(slot);
         fork_response_step response;
         if (f.responds())
         {
-            response = {&chemistry.response[slot], &chemistry.internal(slot, 0), tables.terms, inputs.inverse_volume,
+            response = {&persistent.fork_response.at(slot), &chemistry.internal(slot, 0), tables.terms, inputs.inverse_volume,
                 inputs.modulation(tables.regulators, f.tolerance.regulators),
                 inputs.modulation(tables.regulators, f.tolerance.extension_regulators),
                 inputs.modulation(tables.regulators, f.repriming.regulators),
                 inputs.modulation(tables.regulators, f.remodeling.regulators),
-                &chemistry.fork_recovery[slot].residual,
+                &persistent.fork_recovery.at(slot).residual,
                 inputs.modulation(tables.regulators, f.cleavage.regulators)};
-            if (f.tolerance.handoff) response.handoff = &chemistry.handoff[slot];
+            if (f.tolerance.handoff) response.handoff = &persistent.fork_handoff.at(slot);
         }
         else if (f.polymerase.enabled())
         {
@@ -60,7 +61,7 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
                 if (response.state) response.close(f);
                 sites.finish();
                 if (f.recovery.enabled)
-                    chemistry.fork_recovery[slot].finish();
+                    persistent.fork_recovery.at(slot).finish();
             }
             else
             {
@@ -69,9 +70,9 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
                 if (sites.stalled > 0)
                     modulation = {inputs.modulation(tables.regulators, f.restart_regulators),
                                   inputs.modulation(tables.regulators, f.collapse_regulators)};
-                auto* recovery = f.recovery.enabled ? &chemistry.fork_recovery[slot] : nullptr;
+                auto* recovery = f.recovery.enabled ? &persistent.fork_recovery.at(slot) : nullptr;
                 fork_recovery_step repair;
-                if (f.label_at_min >= 0) repair.label = &chemistry.labels[slot];
+                if (f.label_at_min >= 0) repair.label = &persistent.fork_labels.at(slot);
                 if (recovery && (recovery->analog_blocked > 0 || (f.delayed && response.state->pending > 0)) &&
                     f.recovery.excised_analog != no_chemical_index)
                 {
@@ -86,7 +87,7 @@ KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemis
                                    inputs.modulation(tables.regulators, local.regulators);
                     if (!Kokkos::isfinite(dormant.rate))
                         return false;
-                    dormant.fired = &chemistry.dormant_origins[slot];
+                    dormant.fired = &persistent.dormant_origins.at(slot);
                 }
                 dna = sites.elongate(f, p, state, nucleotide, analog, licensed, rate, dt, clock.time, withdrawals,
                                      modulation, recovery, repair, dormant, response);

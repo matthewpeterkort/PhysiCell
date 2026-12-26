@@ -6,6 +6,7 @@
 #include "simulation/mechanics/population/contacts/interactions.h"
 
 #include "simulation/population/lifecycle/seeding/position.h"
+#include "simulation/population/transport/membrane/hybrid.h"
 #include "population_rows.h"
 
 #include <array>
@@ -15,6 +16,28 @@
 namespace
 {
 using namespace BioFVM;
+
+TEST(ResidentPackedRows, FlagsAndStableIdentitySurviveTransfers)
+{
+    resident_cell_state source{};
+    source.active = source.remove = source.attack_stop_pending = true;
+    source.elapsed = 17;
+    std::array<unsigned char, 16> bytes{};
+    std::memcpy(bytes.data(), static_cast<const resident_cell_attributes*>(&source), bytes.size());
+    EXPECT_EQ(bytes.back() & 0x9f, 0x91);
+    std::array<resident_cell_state, 3> storage{};
+    resident_cell_rows rows(storage.data());
+    constexpr gpu_cell_id id = (gpu_cell_id{1} << 53) + 1;
+    rows.seed(0, source, id);
+    rows.inherit(0, 1, id + 1);
+    rows.relocate(1, 2);
+    EXPECT_EQ(rows[0].id, id);
+    EXPECT_TRUE(rows[0].remove);
+    EXPECT_EQ(rows[2].id, id + 1);
+    EXPECT_FALSE(rows[2].remove);
+    EXPECT_TRUE(rows[2].attack_stop_pending);
+    EXPECT_EQ(rows[2].elapsed, 17);
+}
 
 struct HostVolumes
 {
@@ -234,6 +257,61 @@ TEST(ResidentKinematics, CoordinatePrecisionAndInsertion)
     for (int i = 0; i < 3; ++i) EXPECT_EQ(local_um(input[i]), local_um(inserted.position[i]));
 }
 
+TEST(ResidentExchange, SharedFieldLimitsTwoMembraneRowsWithAndWithoutGrouping)
+{
+    for (bool grouped : {false, true})
+    {
+        PopulationRows rows;
+        intracellular_storage<HostBuffer> storage;
+        const std::vector<resident_membrane> layout{{.inward = 10, .storage_only = true}};
+        const auto pools = intracellular_binding<HostBuffer>::bind({layout, {}, 1, 1}, storage, rows, 2);
+        const auto stock = internalized_binding::bind(1, rows, 2);
+        resident_metabolic_fluxes fluxes{rows.allocate<real>(2, false, 2), 2};
+        std::array<resident_cell_state, 2> cells{};
+        for (cell_slot slot = 0; slot < 2; ++slot)
+        {
+            cells[slot].death = -1;
+            cells[slot].volume.total_volume = 1000;
+            pools.seed(slot, 0, 1000);
+            stock.seed(slot);
+        }
+        resident_type type{};
+        type.share_voxel_response = true;
+        constexpr std::array<cell_slot, 2> slots{1, 0};
+        const michaelis_menten kinetics{0, 0, 0};
+        transport_workspace_storage<HostBuffer> workspace;
+        transport_diagnostics_storage<HostBuffer> diagnostics;
+        workspace.reserve(grouped ? 2 : 0, 0);
+        diagnostics.reserve(grouped, false);
+        hybrid_membrane_solver solver{cells.data(), &type, slots.data(), &kinetics, {}, pools, fluxes,
+            workspace.groups(diagnostics.metabolism_counters()), 0, 1, 0, 1, 1, 1, 1, stock, 0, 2};
+        // Each cell has unit inward conductance. Remaining + two identical gains = 1.
+        const auto remaining = solver.solve(1);
+        solver.apply(remaining);
+        EXPECT_NEAR(remaining, 1.0 / 3, 1e-6);
+        EXPECT_NEAR(remaining + pools.available(0, 0) + pools.available(1, 0), 1, 1e-6);
+        for (cell_slot slot = 0; slot < 2; ++slot)
+        {
+            EXPECT_NEAR(stock.read(slot, 0), 1.0 / 3, 1e-6);
+            EXPECT_EQ(stock.read(slot, 0), fluxes.at(slot, 0));
+            EXPECT_EQ(fluxes.at(slot, 1), 0);
+        }
+
+        resident_chemistry ledger{};
+        removal_ledger_storage<HostBuffer> totals;
+        ledger.persistent.removal_ledger = removal_ledger_binding<HostBuffer>::bind({0, 1}, totals);
+        ledger.record_removal(0, 0, pools);
+        EXPECT_DOUBLE_EQ(ledger.persistent.removal_ledger.cumulative().totals[0], pools.available(0, 0));
+        EXPECT_EQ(diagnostics.metabolism_totals().has_value(), grouped);
+        if (grouped)
+        {
+            EXPECT_EQ(diagnostics.metabolism_totals()->leaders, 1u);
+            diagnostics.reset();
+            EXPECT_EQ(diagnostics.metabolism_totals()->leaders, 0u);
+        }
+    }
+}
+
 struct ProteinColumns
 {
     std::array<protein_growth_state, 3> solid{};
@@ -253,21 +331,20 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     std::array<resident_cell_state, 3> cells{};
     std::array<volume_components, 3> volumes{};
     std::array<gpu_cell_location, 3> locations{};
-    std::array<resident_profile_ids, 3> ids{};
+    PopulationRows rows;
     std::array<chemical_profile, 2> profiles{};
     std::array<resident_type, 2> types{};
     resident_phase phase{};
     resident_volume_profile volume{};
     resident_phenotype_profile phenotype{};
-    view.cells = cells.data();
+    view.cells = resident_cell_rows(cells.data());
     view.locations = locations.data();
     view.volume = resident_volume({nullptr, volumes.data(), 0});
-    view.types = types.data();
-    view.phases = &phase;
-    view.slot_profiles = ids.data();
+    view.cycle.types = types.data();
+    view.cycle.phases = &phase;
+    view.cycle.slots.bind(rows, 3);
     view.volume.bind_profiles(&volume, nullptr);
-    view.phenotype_profiles = &phenotype;
-    PopulationRows rows;
+    view.cycle.phenotype_profiles = &phenotype;
     view.chemistry.persistent.replication = replication_binding::bind({true, false}, rows, 3);
     auto& program = profiles[0].synthesis;
     program.solid_yield = 2;
@@ -286,6 +363,16 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     view.cell_damage = cell_damage_binding::bind(true, rows, 3);
     types[1].attachment_limit = 12;
     types[1].damage = 4;
+    types[0].hypoxia.initial = real(.25);
+    types[1].hypoxia.initial = real(.75);
+    view.hypoxia = hypoxia_binding::bind(true, rows, 3);
+    view.internalized = internalized_binding::bind(1, rows, 3);
+    view.metabolism = {rows.allocate<real>(3), 1};
+    substrates_storage<HostBuffer> fields;
+    secretion_storage<HostBuffer> rates;
+    view.substrates = substrates_binding<HostBuffer>::bind(
+        {{{.secretion = 2}, {.secretion = 4}}, {}, 2, 3, 1, false}, fields, rows, 3);
+    view.secretion = secretion_binding<HostBuffer>::bind({{1}, 1}, rates, rows, 3);
     view.custom_data = rows.bind_custom();
     view.rule_state = rows.bind_rules();
     view.lineage = rows.bind_lineage();
@@ -337,9 +424,20 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     view.rule_state.apply(1, 0, 13);
     types[0].asymmetric = true;
     const std::array<real, 2> probabilities{0, 1};
-    view.types_count = 2;
-    view.asymmetric_probabilities = probabilities.data();
+    view.cycle.types_count = 2;
+    view.cycle.asymmetric_probabilities = probabilities.data();
+    view.internalized.add(1, 0, 18);
+    view.metabolism.set(1, 0, 5);
+    view.secretion.set_secretion(1, 0, 7);
     resident_divide_cell(view, {grid, grid}, 2, 1, 2, 53);
+    EXPECT_EQ(view.hypoxia.value(1), .25);
+    EXPECT_EQ(view.hypoxia.value(2), .75);
+    EXPECT_EQ(view.internalized.read(1, 0), 9);
+    EXPECT_EQ(view.internalized.read(2, 0), 9);
+    EXPECT_EQ(view.metabolism.at(1, 0), 5);
+    EXPECT_EQ(view.metabolism.at(2, 0), 0);
+    EXPECT_EQ(resident_secretion_rate(view, 1, 0), 7);
+    EXPECT_EQ(resident_secretion_rate(view, 2, 0), 4);
     EXPECT_EQ(cells[2].type, 1u);
     EXPECT_EQ(view.rule_state.rates_at(2)[0], no_rule_result);
     EXPECT_EQ(view.custom_data.read(1, 0), 6);
@@ -354,6 +452,11 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     EXPECT_EQ(view.adhesion.profile(2), 3u);
     EXPECT_EQ(view.attachment_limit(2), 5u);
     EXPECT_EQ(view.cell_damage.value(2), 2);
+    EXPECT_EQ(view.internalized.read(0, 0), 9);
+    EXPECT_EQ(view.internalized.read(2, 0), 0);
+    EXPECT_EQ(view.hypoxia.value(0), .75);
+    EXPECT_EQ(view.hypoxia.value(2), .25);
+    EXPECT_EQ(resident_secretion_rate(view, 2, 0), 2);
     const auto events = rows.events.drain();
     ASSERT_EQ(events.size(), 1u);
     EXPECT_EQ(events[0].cell, 41u);
@@ -374,9 +477,70 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     EXPECT_EQ(volumes[0].nuclear_solid, 3);
     EXPECT_EQ(volumes[0].cytoplasmic_solid, 11);
     ASSERT_TRUE(resident_absorb(view, 1, 0, false));
+    EXPECT_EQ(view.internalized.read(1, 0), 18);
+    EXPECT_EQ(view.internalized.read(0, 0), 0);
     EXPECT_EQ(view.custom_data.read(1, 0), 12);
     EXPECT_EQ(view.custom_data.read(1, 1), 4);
     EXPECT_FALSE(resident_absorb(view, 1, 0, false));
+}
+
+TEST(ResidentChemistry, ForkResidualsFollowUnloadedPoolsAcrossBirthAndReuse)
+{
+    chemistry_program program;
+    auto& profile = program.profiles.emplace_back();
+    profile.partitions = true;
+    profile.species_count = 3;
+    profile.replication.target = 8;
+    auto& f = profile.forks;
+    f.entry = 1;
+    f.loading = {0, 1};
+    f.recovery.free_column = 0;
+    f.recovery.product_column = 2;
+    f.auxiliary[0] = 2;
+    program.species = {{0, false, 2, {1, .25}}, {1, false, 6}, {2, false, 8, {2, .125}}};
+    program.tracks_forks = program.tracks_labels = program.tracks_dormant_origins = true;
+    program.tracks_response = program.tracks_handoff = program.tracks_fork_recovery = true;
+    reaction_tables_storage<HostBuffer> tables;
+    pools_storage pools;
+    replication_forks_storage storage;
+    PopulationRows columns;
+    resident_chemistry chemistry{};
+    auto& state = chemistry.persistent;
+    state.reaction_tables = reaction_tables_binding<HostBuffer>::bind(program, tables);
+    state.pools = pools_binding::bind({{"free", "loaded", "product"}}, pools, columns, 3);
+    state.replication = replication_binding::bind({true, false}, columns, 3);
+    state.replication_forks = replication_forks_binding::bind(program, storage, columns, 3);
+    state.fork_labels = fork_labels_binding::bind(true, columns, 3);
+    state.fork_response = fork_response_binding::bind(true, columns, 3);
+    state.fork_handoff = fork_handoff_binding::bind(true, columns, 3);
+    state.dormant_origins = dormant_origins_binding::bind(true, columns, 3);
+    state.fork_recovery = fork_recovery_binding::bind(true, columns, 3);
+    chemistry.seed(0, 0, 0, 1000, 17, 41, 250);
+    state.fork_response.at(0).gaps = 12;
+    state.fork_response.at(0).residual[0] = 4;
+    state.fork_recovery.at(0).residual = {2, 1, 6, 10};
+    state.fork_labels.at(0).pulse(3);
+    state.fork_handoff.at(0).waiting = 4;
+    state.dormant_origins.at(0) = 5;
+    chemistry.divide(0, 1, 0, 17, 42);
+    EXPECT_EQ(chemistry.internal(0, 0) + chemistry.internal(1, 0), 8);
+    for (cell_slot slot : {0, 1})
+    {
+        EXPECT_EQ(chemistry.internal(slot, 1), 0);
+        EXPECT_EQ(state.fork_recovery.at(slot).residual.nucleotide, chemistry.internal(slot, 0) / 4);
+        EXPECT_EQ(state.fork_recovery.at(slot).residual.product, chemistry.internal(slot, 2) / 8);
+        EXPECT_EQ(state.fork_response.at(slot).residual[0], chemistry.internal(slot, 2) / 2);
+        EXPECT_EQ(state.fork_response.at(slot).inherited, 6);
+        EXPECT_EQ(state.fork_labels.at(slot).labeled, 0);
+        EXPECT_EQ(state.fork_handoff.at(slot).waiting, 0);
+        EXPECT_EQ(state.dormant_origins.at(slot), 0);
+    }
+    chemistry.relocate(1, 2);
+    chemistry.seed(1, 0, 0, 1000, 17, 43, 250);
+    EXPECT_EQ(state.fork_response.at(1).inherited, 0);
+    EXPECT_EQ(state.fork_response.at(2).inherited, 6);
+    EXPECT_EQ(state.fork_recovery.at(2).residual.analog, 5);
+    EXPECT_EQ(state.fork_recovery.at(1).residual.analog, 0);
 }
 
 TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
@@ -400,9 +564,10 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     removal_ledger_storage<HostBuffer> ledger;
     PopulationRows columns;
     resident_chemistry chemistry{};
-    replication_forks forks[3]{};
-    chemistry.forks = forks;
     auto& state = chemistry.persistent;
+    program.tracks_forks = true;
+    replication_forks_storage storage;
+    state.replication_forks = replication_forks_binding::bind(program, storage, columns, 3);
     state.reaction_tables = reaction_tables_binding<HostBuffer>::bind(program, tables);
     state.pools = pools_binding::bind({{"X"}}, pools, columns, 3);
     state.fluxes = fluxes_binding::bind({{"R"}}, fluxes, columns, 3);
@@ -417,8 +582,8 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     state.apoptosis.at(0).commitment_time = 13;
     ASSERT_TRUE(state.fluxes.record_extent(0, 0, 6, 2));
     state.mitosis.at(0).failure = 1;
-    HostVolumes storage;
-    auto volume = volume_binding::bind({.nuclei = true}, storage, columns, 3);
+    HostVolumes volume_storage_fixture;
+    auto volume = volume_binding::bind({.nuclei = true}, volume_storage_fixture, columns, 3);
     gpu_lifecycle_result decision{};
     decision.divide = true;
     const auto lineage = columns.bind_lineage();
@@ -434,14 +599,14 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     EXPECT_EQ(state.replication.at(0).incorporated, 12);
     EXPECT_EQ(state.apoptosis.at(0).commitment_time, 13);
 
-    forks[0].inherited_bp = 16;
+    state.replication_forks.at(0).inherited_bp = 16;
     state.mitosis.at(0).failure = 0;
     state.mitosis.at(0).merotelic = 2;
     decision.divide = true;
     ASSERT_TRUE(resolve_mitotic_exit(chemistry, lineage, volume, 0, 0, 41, 17, 3, decision));
     ASSERT_TRUE(decision.divide);
     chemistry.divide(0, 1, 0, 17, 42);
-    EXPECT_EQ(state.dna_damage.at(1).lesions, forks[1].inherited_bp);
+    EXPECT_EQ(state.dna_damage.at(1).lesions, state.replication_forks.at(1).inherited_bp);
     EXPECT_EQ(state.dna_damage.at(1).lesions, cell_random(17, 0, 42, 43, 0) < .5 ? 12 : 4);
     EXPECT_EQ(state.mitosis.at(1).units, 2u);
     EXPECT_EQ(state.replication.at(1).incorporated, 3);
@@ -452,7 +617,7 @@ TEST(ResidentChemistry, FailedDivisionThenAsymmetricBirthWashAndRemoval)
     chemistry.relocate(1, 2);
     chemistry.seed(1, 0, 0, 1000, 17, 43, 250);
     real amounts[] = {4, 0, 4};
-    const intracellular_pools membrane{amounts, nullptr, 1};
+    const resident_intracellular_pools membrane{amounts, nullptr, 1, nullptr};
     std::array<double, 5> wash{};
     chemistry.record_removal(2, 0, membrane, {wash.data(), false});
     EXPECT_EQ(wash, (std::array<double, 5>{5, 4, 3, 1, 3}));
@@ -480,8 +645,8 @@ struct RemovalRows
 
     RemovalRows()
     {
-        view.cells = cells.data();
-        view.control = &control;
+        view.cells = resident_cell_rows(cells.data());
+        view.runtime.control = &control;
         view.locations = locations.data();
         view.volume = resident_volume({nullptr, volumes.data(), 0});
         view.attachment_limits = attachment_limits_binding::bind(true, columns, 5);
@@ -506,15 +671,15 @@ TEST(ResidentRemoval, LinkedTailIsBothAttackerAndTarget)
     std::array<attack_links, 5> links{};
     std::array<mechanics_membership_link, 5> members{};
     cell_slot head = gpu_no_contact, tail = gpu_no_contact;
-    view.members = members.data();
-    view.heads = &head;
-    view.tails = &tail;
+    view.spatial.members = members.data();
+    view.spatial.heads = &head;
+    view.spatial.tails = &tail;
     view.attacks = {records.data(), links.data()};
     view.springs = {counts.data(), targets.data(), masks.data(), 3};
     for (cell_slot i = 0; i < 5; ++i)
     {
         view.attacks.seed(i);
-        resident_append_to_bin(view, i, 0);
+        view.spatial.append_to_bin(i, 0);
     }
     const auto attack = [&](cell_slot source, cell_slot target) {
         view.attacks.start(source, target);
@@ -551,7 +716,7 @@ TEST(ResidentRemoval, IndependentVacanciesFollowRemovedTailWithoutMechanics)
 {
     RemovalRows rows;
     auto& view = rows.view;
-    ASSERT_FALSE(view.members || view.attacks || view.springs.enabled());
+    ASSERT_FALSE(view.spatial.members || view.attacks || view.springs.enabled());
     rows.control.count = 3;
     rows.slots[0] = 1;
     rows.slots[1] = 4;

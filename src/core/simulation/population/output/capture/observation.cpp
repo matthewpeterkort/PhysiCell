@@ -36,7 +36,7 @@ static void observe_state(const ExecutionSpace& space, std::size_t work_items, u
         const auto row = block;
         const auto stride = blocks;
         state_observation result{};
-        for (std::size_t i = row; i < view.control->count; i += stride)
+        for (std::size_t i = row; i < view.runtime.control->count; i += stride)
         {
             const auto& cell = view.cells[i];
             const auto& location = view.locations[i];
@@ -84,11 +84,11 @@ static void observe_state(const ExecutionSpace& space, std::size_t work_items, u
 void report_resident_state(const gpu_resident_cells& p)
 {
     constexpr unsigned int limit = 4096;
-    const auto& values = p.field.concentrations;
-    const auto blocks = std::min(limit, resident_blocks(std::max<std::size_t>(p.work_rows, values.capacity())));
+    const auto& values = p.execution.field.concentrations;
+    const auto blocks = std::min(limit, resident_blocks(std::max<std::size_t>(p.execution.work_rows, values.capacity())));
     device_buffer<state_observation> partials;
     partials.reserve(blocks);
-    p.field.devices.dispatch(blocks, [&](const ExecutionSpace& space, auto first, auto count) {
+    p.execution.field.devices.dispatch(blocks, [&](const ExecutionSpace& space, auto first, auto count) {
         observe_state(space, count, first, blocks, p.view, values.data(), values.capacity(), partials.data());
     });
     std::vector<state_observation> observations(blocks);
@@ -99,20 +99,18 @@ void report_resident_state(const gpu_resident_cells& p)
     std::clog << "CUDA state live " << result.live << " dead " << result.dead
               << " outside " << result.outside << " reassigned " << result.reassigned
               << " nonfinite " << result.invalid << " cells_hash " << result.cells
-              << " volumes_hash " << result.volumes << " field_hash " << result.field << " diffusion_steps " << p.diffusion_epoch
-              << " mechanics_steps " << p.mechanics_epoch << " phenotype_steps " << p.phenotype_epoch << '\n';
-    if (p.hybrid_metabolism_stats.capacity())
+              << " volumes_hash " << result.volumes << " field_hash " << result.field << " diffusion_steps " << p.clocks.diffusion_epoch
+              << " mechanics_steps " << p.clocks.mechanics_epoch << " phenotype_steps " << p.clocks.phenotype_epoch << '\n';
+    if (const auto value = p.diagnostics.metabolism_totals())
     {
-        hybrid_metabolism_diagnostics stats{};
-        download_bytes(&stats, p.hybrid_metabolism_stats.data(), sizeof(stats));
+        const auto& stats = *value;
         std::clog << "CUDA hybrid eligible " << stats.eligible << " leaders " << stats.leaders
                   << " comparisons " << stats.comparisons << " voxel_solves " << stats.voxel_solves
                   << " shared_saved " << (stats.eligible - stats.leaders) << '\n';
     }
-    if (p.buffer_shared_stats.capacity())
+    if (const auto value = p.diagnostics.buffer_totals())
     {
-        buffer_shared_diagnostics stats{};
-        download_bytes(&stats, p.buffer_shared_stats.data(), sizeof(stats));
+        const auto& stats = *value;
         std::clog << "CUDA buffer_shared voxel_solves " << stats.voxel_solves << " cells " << stats.cells
                   << " cleared " << stats.cleared << '\n';
     }
