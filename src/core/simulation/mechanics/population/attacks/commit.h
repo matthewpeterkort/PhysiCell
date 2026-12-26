@@ -25,9 +25,9 @@ static void plan_attack_batch(const ExecutionSpace& space, std::size_t work_item
         if (!live_attack_target(view, actor))
             return;
 
-        const auto& attack = view.attacks[actor];
-        const bool starting = attack.target == gpu_no_contact;
-        const auto target = starting ? events[actor].attack : attack.target;
+        const auto endpoint = view.attacks.target(actor);
+        const bool starting = endpoint == gpu_no_contact;
+        const auto target = starting ? events[actor].attack : endpoint;
         if (!live_attack_target(view, target))
         {
             if (!starting)
@@ -47,10 +47,10 @@ static void commit_attack_changes(resident_view view, const gpu_interaction_resu
         for (cell_slot i = 0; i < *count; ++i)
         {
             const auto actor = changes[i];
-            if (view.attacks[actor].target == gpu_no_contact &&
+            if (view.attacks.target(actor) == gpu_no_contact &&
                 !resident_start_attack(view, actor, events[actor].attack))
                 continue;
-            if (!live_attack_target(view, view.attacks[actor].target) || attack_expires(view, actor, dt, epoch))
+            if (!live_attack_target(view, view.attacks.target(actor)) || attack_expires(view, actor, dt, epoch))
                 resident_stop_attack(view, actor);
         }
     });
@@ -67,8 +67,8 @@ static void accumulate_attack_damage(const ExecutionSpace& space, std::size_t wo
         if (target == gpu_no_cell || (rank && targets[rank - 1] == target))
             return;
 
-        auto damage = view.damage[target];
-        auto time = view.attacks[target].time;
+        auto damage = view.cell_damage.value(target);
+        auto time = view.attacks.time(target);
         for (auto edge = rank; edge < view.control->count && targets[edge] == target; ++edge)
         {
             const auto actor = actors[edge];
@@ -76,16 +76,11 @@ static void accumulate_attack_damage(const ExecutionSpace& space, std::size_t wo
             const auto delivered = view.rule_value(actor, resident_behavior::attack_damage, 0, base) * dt;
             damage += delivered;
             time += dt;
-            view.attacks[actor].delivered += delivered;
+            view.attacks.deliver(actor, delivered);
         }
-        view.damage[target] = damage;
-        view.attacks[target].time = time;
+        view.cell_damage.update(target, damage);
+        view.attacks.set_time(target, time);
     });
-}
-
-static cell_slot* attack_change_candidates(gpu_resident_cells& p)
-{
-    return reinterpret_cast<cell_slot*>(p.interaction_keys.data());
 }
 
 static void enqueue_attack_batch(gpu_resident_cells& p, real dt)
@@ -97,18 +92,18 @@ static void enqueue_attack_batch(gpu_resident_cells& p, real dt)
         [&](const ExecutionSpace& space, auto first, auto count)
         {
             plan_attack_batch(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                              p.ordered_interaction_keys.data(), p.bin_keys, p.interaction_events.data(),
-                              attack_change_candidates(p), dt, p.mechanics_epoch);
+                              p.arbitration.ordered_keys(), p.bin_keys, p.arbitration.events(),
+                              p.arbitration.pending_slots(), dt, p.mechanics_epoch);
         });
-    select_rows(attack_change_candidates(p), p.moved_slots, p.moved_count.data(), p.view.capacity, resident_has_target{});
-    commit_attack_changes(p.view, p.interaction_events.data(), p.moved_slots, p.moved_count.data(),
+    select_rows(p.arbitration.pending_slots(), p.moved_slots, p.moved_count.data(), p.view.capacity, resident_has_target{});
+    commit_attack_changes(p.view, p.arbitration.events(), p.moved_slots, p.moved_count.data(),
         dt, p.mechanics_epoch);
-    order_events(p.ordered_interaction_keys.data(), p.interaction_keys.data(), p.bin_keys, p.moved_slots, p.view.capacity);
+    order_events(p.arbitration.ordered_keys(), p.arbitration.keys(), p.bin_keys, p.moved_slots, p.view.capacity);
     launch(
         [&](const ExecutionSpace& space, auto first, auto count)
         {
             accumulate_attack_damage(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                                     p.interaction_keys.data(), p.moved_slots, dt);
+                                     p.arbitration.keys(), p.moved_slots, dt);
         });
 }
 } // namespace BioFVM

@@ -13,8 +13,8 @@ void advance_plate(gpu_resident_cells& p, real dt, double time)
     const auto epoch = p.diffusion_epoch;
     const auto fill = p.field.liquid.capture();
     const auto depth = fill.volume_ml ? real(fill.depth_um()) :
-        p.contact_axial ? real(p.motion.diffusion_grid.spacing[2]) : real(0);
-    if (p.contact_axial) p.view.environment.axial_depth = depth;
+        p.history.axial() ? real(p.motion.diffusion_grid.spacing[2]) : real(0);
+    if (p.history.axial()) p.view.environment.axial_depth = depth;
     const auto view = p.view;
     const auto layers = p.sample_clearance ? p.field.p.nz : 0;
     const auto plane = p.field.p.nx * p.field.p.ny;
@@ -120,7 +120,7 @@ wash_receipt wash_plate(gpu_resident_cells& p, plate_wash wash, std::span<const 
         const auto& cell = view.cells[i];
         const auto& plate = view.plate.at(i);
         const bool discard = plate.discarded(wash, view.seed, epoch, cell.id);
-        data[i] = {cell.id, view.lineage.ancestry[i].generation, plate, cell.death >= 0, discard};
+        data[i] = {cell.id, view.lineage.generation(i), plate, cell.death >= 0, discard};
         if (discard) view.cells[i].remove = true;
     });
     select_rows<cell_slot>(nullptr, p.moved_slots, p.moved_count.data(), count, discarded_rows{data});
@@ -146,7 +146,7 @@ wash_receipt wash_plate(gpu_resident_cells& p, plate_wash wash, std::span<const 
         throw std::logic_error("Washed population disagrees with the native removal events");
     if (p.refresh_work_rows)
     {
-        if (p.columns.paged()) p.columns.resize(count - removed, p.contact_rows);
+        if (p.columns.paged()) p.columns.resize(count - removed, p.history.rows());
         schedule_population(p, count - removed, view.capacity);
     }
     p.diffusion_index_dirty = true;

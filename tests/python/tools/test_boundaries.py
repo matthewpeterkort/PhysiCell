@@ -249,3 +249,31 @@ def test_parameter_binding_requires_one_assignment_and_no_row_callbacks(tmp_path
         setup.write_text(contract + bad + "\n}")
         issue, = check_state.check_wiring(tmp_path, ["signal"])
         assert "PC402" in issue and "signal.bind" in issue
+
+
+@pytest.mark.parametrize(("concept", "lifetime", "end"), [
+    ("HostQueue", "population_queue", "drain"),
+    ("HostWorkspace", "population_workspace", "reset"),
+])
+def test_host_owner_needs_a_verified_lifetime(tmp_path, concept, lifetime, end):
+    pop = tmp_path / "src/core/simulation/population"
+    storage = pop / "storage"
+    storage.mkdir(parents=True)
+    (pop / "state.h").write_text("struct gpu_resident_cells { scratch_storage<> scratch; };")
+    setup = storage / "column_setup.h"
+    setup.write_text(f"void prepare_columns(){{ static_assert({concept}<scratch_storage<>>); }}")
+    header = storage / "scratch.h"
+    definition = f"class scratch_storage {{ using host_lifetime = {lifetime}; void reserve(); void {end}(); }};"
+
+    def errors(source):
+        header.write_text(source)
+        records, members, _ = check_state.discover(tmp_path)
+        methods = check_state.verified_methods(tmp_path, records, members)
+        return list(check_state.owner_headers(tmp_path, [(1, "scratch_storage", "scratch")], methods=methods))
+
+    assert not errors(definition)
+    for bad in ("class scratch_storage;", definition.replace(lifetime, "unknown"),
+                definition.replace("reserve", "unrelated"), definition.replace(end, "unrelated")):
+        assert "PC401" in errors(bad)[0]
+    setup.write_text("")
+    assert "PC401" in errors(definition)[0]

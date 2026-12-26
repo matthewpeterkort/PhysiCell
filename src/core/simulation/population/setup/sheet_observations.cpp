@@ -104,7 +104,7 @@ struct captured_pair_system
             const auto& cell = frame.cell(i);
             const auto radius = frame.footprints.tracked ? frame.footprints.rows[i].radius() : cell.radius;
             cells[i] = {radius, cell.type, cell.movable && !cell.outside, types[cell.type].wall};
-            affinity_overrides[i] = cell.affinity_profile;
+            affinity_overrides[i] = cell.adhesion.affinity_profile;
             if (cell.outside) continue;
             const auto& position = frame.locations[i].position;
             const auto voxel = motion_voxel(grid, position);
@@ -173,9 +173,7 @@ struct captured_pair_system
         view.maximum_extent = &maximum_extent;
         view.mechanical_types = types.data();
         view.occupied = {masks.data(), prefixes.data()};
-        view.rule_rates = snapshot.rule_rates.layout ? snapshot.rule_rates.layout->view() : rule_rate_index{};
-        view.rule_values = snapshot.rule_rates.values.data();
-        view.rule_width = snapshot.rule_rates.width;
+        view.rule_rates = snapshot.rule_state.rows();
         return view;
     }
 };

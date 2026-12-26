@@ -60,19 +60,8 @@ static KOKKOS_FUNCTION void stop_secretion(const resident_view& view, cell_slot 
     if (view.rule_program.changes_exchange_parameters)
     {
         const auto& type = view.types[view.cells[slot].type];
-        auto* values = view.rule_state.rates_at(slot);
         for (auto i = type.first_rule; i < type.last_rule; ++i)
-        {
-            const auto& rule = view.rule_program.rules[i];
-            if (rule.target.behavior == resident_behavior::uptake)
-            {
-                auto& rate = values[rule.rate_column];
-                if (rate != no_rule_result)
-                    rate *= real(0.10);
-            }
-            else if (rule.target.behavior == resident_behavior::export_rate)
-                values[rule.rate_column] = 0;
-        }
+            view.rule_state.stop_exchange(slot, view.rule_program.rules[i]);
     }
 }
 
@@ -100,8 +89,7 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
     view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
     if (view.calcified)
         view.calcified[slot] = updated.calcified;
-    if (view.damage)
-        view.damage[slot] = updated.damage;
+    view.cell_damage.update(slot, updated.damage);
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] = updated.target_cytoplasmic;
     cell.radius = updated.radius;
@@ -155,8 +143,8 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 resident_change_type(view, slot, target);
                 if (view.attacks)
                 {
-                    stop_attack = view.attacks[slot].target != gpu_no_contact;
-                    view.attacks[slot].delivered = 0.0;
+                    stop_attack = view.attacks.target(slot) != gpu_no_contact;
+                    view.attacks.reset_delivery(slot);
                 }
             }
         }
@@ -176,13 +164,13 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
             case resident_behavior::death_rate: view.rates.set_death(slot, rule.target.index, result); break;
             case resident_behavior::secretion: view.rates.set_secretion(slot, rule.target.index, result); break;
-            case resident_behavior::custom_scalar: resident_custom(view, slot)[rule.target.index] = result; break;
+            case resident_behavior::custom_scalar: view.custom_data.apply_rule(slot, rule.target.index, result); break;
             case resident_behavior::movable: cell.movable = result > real(0.5); break;
             case resident_behavior::cycle_entry:
                 if (cell.death < 0 && cell.phase == type.live_phase + rule.target.index)
                 {
                     cycle_entry_rate = result;
-                    view.rule_state.rates_at(slot)[rule.rate_column] = result;
+                    view.rule_state.apply(slot, rule.rate_column, result);
                 }
                 break;
             case resident_behavior::attack:
@@ -212,7 +200,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             case resident_behavior::adhesion_distance:
             case resident_behavior::basement_adhesion:
             case resident_behavior::basement_repulsion:
-                view.rule_state.rates_at(slot)[rule.rate_column] = result;
+                view.rule_state.apply(slot, rule.rate_column, result);
                 break;
             }
         }
@@ -256,7 +244,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         {
             resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
             if (view.attacks)
-                stop_attack = view.attacks[slot].target != gpu_no_contact;
+                stop_attack = view.attacks.target(slot) != gpu_no_contact;
         }
         if (result.divide && view.chemistry.mitosis &&
             !resolve_mitotic_exit(view.chemistry, view.lineage, view.nuclei, slot, cell.type, cell.id, view.seed, epoch, result))

@@ -38,7 +38,7 @@ struct Custom_Layout
         for (std::size_t i = 0; i < custom.vector_count(); ++i)
             append(custom.vector_metadata(i), custom.vector_value(i).size());
         const auto records = snapshot.profile_indices.empty() ? snapshot.size() : snapshot.cells.size();
-        const auto packed = snapshot.custom_values.size();
+        const auto packed = snapshot.custom_data.values.size();
         if (packed && (!records || packed % records || packed / records != width))
             throw std::logic_error("Invalid packed custom data width");
     }
@@ -51,6 +51,7 @@ struct Snapshot_Schema
     std::span<const std::string> fields;
     Snapshot_Format format;
     const Flux_Projection& flux;
+    unsigned int type_count{};
     bool imported = snapshot.imports_share_type_defaults();
     bool projected = imported || !snapshot.profile_indices.empty();
     Custom_Layout layout{custom, snapshot};
@@ -77,6 +78,7 @@ struct Snapshot_Row
     std::size_t record;
     const Custom_Cell_Data& defaults;
     const Phenotype* phenotype{};
+    bool initial{};
 
     BioFVM::axial_extent axial = geometry();
 
@@ -92,7 +94,7 @@ struct Snapshot_Row
     double resolve(BioFVM::resident_behavior behavior, unsigned int target, double rate) const
     {
         const auto& snapshot = schema.snapshot;
-        return snapshot.rule_rates.resolve(record, snapshot.cell(record).type, {behavior, target}, rate);
+        return snapshot.rule_state.resolve(record, snapshot.cell(record).type, {behavior, target}, rate);
     }
 };
 

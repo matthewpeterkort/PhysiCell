@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 if __package__:
@@ -91,10 +92,86 @@ def declarations(tokens, spans, start, end):
         i += 1
 
 
-def sites(path, source, groups_expected=None):
+def verified_methods(root, records, members):
+    """Authorize operations by defining type and method, never by directory."""
+    setup = root / "src/core/simulation/population/storage/column_setup.h"
+    if not setup.exists():
+        return set()
+    source = code(setup.read_text())
+    body = "\n".join(source[a:b] for fn, a, b in bodies(source) if fn == "prepare_columns")
+    methods = set()
+    for binding in re.findall(r"static_assert\s*\(\s*(?:Persistent|Column|Relationship)Binding\s*<\s*(\w+_binding)\b", body):
+        member = binding.removesuffix("_binding")
+        kind = members.get(member)
+        if (kind in records and re.search(rf"using\s+view_type\s*=\s*{kind}\s*;", records.get(binding, ""))
+                and re.search(rf"\.{member}\s*=\s*{binding}\s*(?:<>)?\s*::\s*bind\s*\(", body)):
+            methods.update(((binding, "bind"), (kind, "checkpoint"), (kind, "capture")))
+            if re.search(r"\bview\.allocate\s*\(", records[binding]):
+                methods.add((kind, "allocate"))
+    if (re.search(r"static_assert\s*\(\s*HistoryBinding\s*<\s*history_binding\b", body)
+            and re.search(r"history_binding<>\s*::\s*bind\s*\([^;]*p\.history\s*,", body)
+            and re.search(r"using\s+storage_type\s*=\s*history_storage<Buffer>\s*;", records.get("history_binding", ""))):
+        methods.update({("history_binding", "bind"), ("history_storage", "checkpoint")})
+    for concept, kind in re.findall(r"static_assert\s*\(\s*(HostQueue|HostWorkspace)\s*<\s*(\w+_storage)\b", body):
+        lifetime, end = ("population_queue", "drain") if concept == "HostQueue" else ("population_workspace", "reset")
+        record = records.get(kind, "")
+        if (re.search(rf"using\s+host_lifetime\s*=\s*{lifetime}\s*;", record)
+                and all(re.search(rf"\b{fn}\s*\(", record) for fn in ("reserve", end))):
+            methods.add((kind, end))
+    return methods
+
+
+def core_layout(name, function, statement, records):
+    """Only single-width allocations into matching fields in the core layout builders."""
+    if name == "simulation/population/setup.cpp" and function == "initialize_columns":
+        target, capacity, record = r"auto \* (\w+)", r"plan \. capacity", "resident_view"
+    elif name == "simulation/population/storage/profiles/setup.h" and function == "bind_profiles":
+        target, capacity, record = r"p \. view \. (\w+)", r"p \. view \. capacity", "resident_view"
+    elif (name, function) == ("simulation/mechanics/population/mechanics_setup.h", "reserve_mechanics_scratch"):
+        target, capacity, record = r"p \. (\w+)", r"capacity(?: , initial \. host_columns)?", "gpu_resident_cells"
+    else:
+        return False
+    allocation = rf"{target} = p \. columns \. allocate < ((?:unsigned )?\w+) > \( {capacity} \)"
+    match = re.search(rf"(?:^|[){{] |\belse ){allocation}$", statement)
+    return bool(match and re.search(rf"\b{match[2]}\s*\*\s*{match[1]}\b", records.get(record, "")))
+
+
+def declaring_type(tokens, spans, brace):
+    """Find the class on an inline or qualified method definition."""
+    if tokens[brace - 2] in {"struct", "class"}:
+        return tokens[brace - 1]
+    if tokens[brace - 3] in {"struct", "class"} and tokens[brace - 1] == "final":
+        return tokens[brace - 2]
+    j = brace - 1
+    while tokens[j] in {"const", "noexcept", "override"}:
+        j -= 1
+    if tokens[j] == ")" and j in spans:
+        pos = spans[j] - 2
+        if tokens[pos] == "::":
+            return tokens[pos - 3] if tokens[pos - 2:pos] == ["<", ">"] else tokens[pos - 1]
+    return ""
+
+
+@cache
+def repository_records():
+    """Supply the live contracts for standalone source diagnostics."""
+    return dict(definitions(ROOT))
+
+
+def private_members(records):
+    """Match live owners by their typed capture and host storage by its declared lifetime."""
+    resident = re.findall(r"\b(resident_\w+)\s+(\w+)\s*[;={]", records.get("resident_view", ""))
+    private = {member for kind, member in resident if re.search(r"\busing\s+snapshot_type\b", records.get(kind, ""))}
+    storage = re.findall(r"\b(\w+_storage)\s*(?:<>\s*)?(\w+)\s*[;={]", records.get("gpu_resident_cells", ""))
+    queues = {member for kind, member in storage
+              if re.search(r"\busing\s+host_lifetime\s*=\s*population_queue\b", records.get(kind, ""))}
+    return private | queues, queues
+
+
+def sites(path, source, groups_expected=None, methods=(), records=None):
     """Yield (line, rule, scope, normalized declaration or operation)."""
     name = str(path).split("src/core/")[-1]
-    if name.startswith(("population/", "intracellular/")) or name == "population_records.h":
+    if name.startswith(("population/", "intracellular/", "mechanics/")) or name == "population_records.h":
         name = "simulation/" + name
     if name not in RECORDS and not name.startswith(("simulation/", "io/snapshot/")):
         return
@@ -104,6 +181,8 @@ def sites(path, source, groups_expected=None):
     spans = pairs(t)
     t += [""] * 6
     stack = []
+    classes = []
+    setup_inputs = []
     groups = []
     label_sink = False
     cell_writer = name == "io/snapshot/snapshot_cells.cpp"
@@ -115,6 +194,14 @@ def sites(path, source, groups_expected=None):
     sink_type = "Row_Sink" if cell_writer else "Schema_Sink"
     inventory = re.search(r"using\s+chemistry_owners\s*=\s*state_members\s*<([^;]+)>", code(source))
     registered = set(re.findall(r"&\s*chemistry_state\s*::\s*(\w+)", inventory[1])) if inventory else set()
+
+    shared = name == "simulation/intracellular/state/resident.h" or name.startswith(
+        ("simulation/population/output/", "simulation/population/lifecycle/"))
+    lifecycle = name.endswith(("/cycle/type_change.h", "/division/daughter.h", "/removal/relocate.h",
+                               "/seeding/initialize.cpp", "/storage/columns.h"))
+    scheduler = shared or lifecycle or name.endswith(("/timestep.cpp", "/contacts/interactions.h", "/setup.cpp"))
+    if scheduler:
+        private, queues = private_members(records if records is not None else repository_records())
 
     def site(i, rule, key, owner=None):
         line = source.count("\n", 0, matches[i].start()) + 1
@@ -159,11 +246,22 @@ def sites(path, source, groups_expected=None):
             while t[j] in {"const", "noexcept", "override"}:
                 j -= 1
             fn = t[spans[j] - 1] if t[j] == ")" and j in spans else ""
+            # Population_Setup inputs can share names with resident owners.
+            parameters = t[spans[j] + 1:j] if scheduler and fn else []
+            setup_inputs.append({parameters[k + 2] for k in range(len(parameters) - 2)
+                                 if parameters[k:k + 2] == ["Population_Setup", "&"]})
+            classes.append(declaring_type(t, spans, i))
             stack.append("" if fn in {"if", "for", "while", "switch", "]", "KOKKOS_LAMBDA"} else fn)
         elif word == "}" and stack:
             stack.pop()
+            classes.pop()
+            setup_inputs.pop()
 
-        if name == "simulation/population/storage/column_setup.h" and word == "allocate" and t[i + 1] == "<":
+        if name.startswith("simulation/") and word == "allocate" and t[i + 1] == "<":
+            function = next(filter(None, reversed(stack)), "")
+            kind = next(filter(None, reversed(classes)), "")
+            if function in {"bind", "allocate"} and (kind, function) in methods:
+                continue
             start = i
             while start and t[start - 1] not in {";", "}"}:
                 start -= 1
@@ -177,7 +275,10 @@ def sites(path, source, groups_expected=None):
             end = i
             while t[end] not in {"", ";", "("}:
                 end += 1
-            yield site(i, "PC401", " ".join(target + t[i:spans.get(end, end) + 1]))
+            stop = spans.get(end, end) + 1
+            statement = " ".join(t[start:stop])
+            if not core_layout(name, function, statement, records or {}):
+                yield site(i, "PC401", " ".join(target + t[i:stop]))
 
         if name.startswith("simulation/"):
             if t[i - 2] == "persistent" and t[i - 1] in {".", "->"} and t[i + 1] in {".", "->"}:
@@ -190,8 +291,6 @@ def sites(path, source, groups_expected=None):
                     yield site(i, "PC402", f"direct {word} storage access via {operation}")
             # Existing per-slot writes may disappear during migration. New ones
             # belong in the owner, even if they copy an existing column.
-            lifecycle = name.endswith(("/cycle/type_change.h", "/division/daughter.h", "/removal/relocate.h",
-                                       "/seeding/initialize.cpp", "/storage/columns.h"))
             chemistry = name == "simulation/intracellular/state/resident.h" and any(
                 fn in {"seed", "divide", "relocate", "retain_genome"} for fn in stack
             )
@@ -206,9 +305,26 @@ def sites(path, source, groups_expected=None):
                     while t[end] not in {";", ""}:
                         end += 1
                     yield site(i, "PC402", " ".join(t[start:end]))
-            shared = name == "simulation/intracellular/state/resident.h" or name.startswith(("simulation/population/output/", "simulation/population/lifecycle/"))
-            if shared and t[i + 1] == "(" and (word == "download_bytes" or (word in {"column", "tagged_column"} and t[i - 1] in {".", "->"})):
-                yield site(i, "PC402", " ".join(t[i:spans.get(i + 1, i + 1) + 1]))
+            if scheduler and word in private and not (
+                    t[i - 1] == "." and any(t[i - 2] in inputs for inputs in setup_inputs)):
+                if t[i + 1] in {".", "->"}:
+                    method = t[i + 2]
+                    end = spans.get(i + 3, i + 3) + 1
+                    if (t[i + 3] != "(" or t[end] in {"[", ".", "->"}
+                            or method in {"row", "data", "rates_at", "contacts_at", "mutable_rates", "record"}
+                            or (word in queues and method != "drain")):
+                        yield site(i, "PC402", f"direct {word} storage access via {method}")
+                elif t[i + 1] == "[" or word in queues:
+                    yield site(i, "PC402", f"direct access to {word}")
+            if scheduler and word in {"events", "ancestry"} and t[i - 1] in {".", "->"} and t[i + 1] == "[":
+                yield site(i, "PC402", f"direct access to {word}")
+            transfer = word == "download_bytes" or (word in {"column", "tagged_column"} and t[i - 1] in {".", "->"})
+            if transfer and t[i + 1] == "(" and (shared or "advance_resident_cells" in stack or "drain_lineage_events" in stack):
+                kind = next(filter(None, reversed(classes)), "")
+                function = next(filter(None, reversed(stack)), "")
+                allowed = {"checkpoint"} if word in {"column", "tagged_column"} else {"capture", "drain"}
+                if function not in allowed or (kind, function) not in methods:
+                    yield site(i, "PC402", " ".join(t[i:spans.get(i + 1, i + 1) + 1]))
         elif name != "io/snapshot/observations.h":
             if word == "labels" and t[i + 1] == "." and t[i + 2] in {"push_back", "emplace_back", "insert"}:
                 if label_sink or not audited or t[i + 2] != "push_back":
@@ -372,6 +488,7 @@ def snapshot_errors(records, relationships):
 
 FUNCTIONS = {
     "population/storage/column_setup.h": "prepare_columns",
+    "mechanics/population/contacts/interactions.h": "resident_absorb",
     "population/storage/columns.h": "resident_seed_columns",
     "population/lifecycle/division/daughter.h": "resident_divide_cell",
     "population/lifecycle/removal/relocate.h": "resident_move_tail",
@@ -423,20 +540,46 @@ def check_wiring(root, owners=(), discovered=None):
         if re.search(r"\bretains_genome\s*=\s*false\s*;", body):
             omitted.add("retain_genome")
         yield from delegations(root, member, CHEMISTRY_CALLS, persistent=True, omitted=omitted)
+    verified = verified_methods(root, records, members)
+    if "history_storage" in records:
+        if ("history_binding", "bind") not in verified:
+            yield diagnostic(setup.relative_to(root), 1, "PC401", "verify contact history binding")
+        yield from delegations(root, "history", {
+            "mechanics/population/advance.cpp": ("begin",),
+            "population/output/restart/checkpoint.cpp": ("checkpoint_rows", "checkpoint"),
+            "population/output/capture/snapshot.cpp": ("capture",),
+        }, functions={**FUNCTIONS, "mechanics/population/advance.cpp": "advance_mechanics",
+                      "population/output/restart/checkpoint.cpp": "checkpoint_resident_cells"})
     for member in owners:
-        if re.search(rf"static_assert\s*\(\s*ParameterBinding\s*<\s*{member}_binding\b", source):
+        if re.search(rf"static_assert\s*\(\s*ParameterBinding\s*<\s*{member}_binding\b", setup_body):
             yield from delegations(root, member, {"population/storage/column_setup.h": ("bind",)})
             continue
+        body = records.get(members.get(member), "")
+        omitted = {"change_type"} if re.search(r"\bchanges_type\s*=\s*false\s*;", body) else set()
+        if re.search(r"\bvoid\s+ingest\s*\(", body):
+            yield from delegations(root, member, {"mechanics/population/contacts/interactions.h": ("ingest",)})
+        binding = f"{member}_binding"
+        if binding in records and (binding, "bind") not in verified:
+            yield diagnostic(setup.relative_to(root), 1, "PC401", f"verify binding for {member}")
         calls = {
-            "population/storage/column_setup.h": ("allocate",),
+            "population/storage/column_setup.h": ("bind" if binding in records else "allocate",),
             "population/lifecycle/division/daughter.h": ("divide|inherit",),
             "population/lifecycle/removal/relocate.h": ("relocate",),
             "population/phenotype/cycle/type_change.h": ("change_type",),
             "population/output/restart/checkpoint.cpp": ("checkpoint",),
             "population/output/capture/snapshot.cpp": ("capture",),
         }
-        omitted = set()
-        body = records.get(members.get(member), "")
+        if re.search(rf"static_assert\s*\(\s*RelationshipBinding\s*<\s*{binding}\b", setup_body):
+            yield from relationship_calls(root, member, body)
+            del calls["population/lifecycle/removal/relocate.h"]
+            omitted.add("change_type")
+        if member in {"attachment_limits", "cell_damage"}:
+            # Both values are captured in the packed phenotype/cell record.
+            del calls["population/output/capture/snapshot.cpp"]
+            name, function, method = (
+                ("population/state.h", "attachment_limit", "base") if member == "attachment_limits" else
+                ("population/phenotype/input.h", "resident_phenotype_input", "value"))
+            yield from delegations(root, member, {name: (method,)}, functions={name: function})
         stage = re.search(r"\binitialization\s*=\s*plate_initialization\s*::\s*(base|attachment|placement)\s*;", body)
         if stage:
             if not re.search(rf"static_assert\s*\(\s*ColumnBinding\s*<\s*{member}_binding\b", setup_body):
@@ -444,15 +587,61 @@ def check_wiring(root, owners=(), discovered=None):
             calls["population/storage/column_setup.h"] = ("bind",)
             if not re.search(r"\bchanges_type\s*=\s*(true|false)\s*;", body):
                 yield diagnostic(path / "population/state.h", 1, "PC402", f"declare {member}.changes_type")
-            if re.search(r"\bchanges_type\s*=\s*false\s*;", body):
-                omitted.add("change_type")
-            elif stage[1] == "placement":
+            if stage[1] == "placement" and "change_type" not in omitted:
                 calls["population/phenotype/cycle/type_change.h"] = ("adjust",)
             yield from plate_stages(root, member, stage[1])
         else:
             calls["population/storage/columns.h"] = ("seed",)
             calls["population/lifecycle/seeding/initialize.cpp"] = ("seed",)
         yield from delegations(root, member, calls, omitted=omitted)
+
+
+def relationship_calls(root, member, body):
+    links = "mechanics/population/springs/links.h"
+    restart = "population/output/restart/checkpoint.cpp"
+    yield from delegations(root, member, {links: ("disconnect",)}, functions={links: "resident_disconnect"})
+    yield from delegations(root, member, {links: ("relocate",)}, functions={links: "resident_relocate_edges"})
+    for path in ("population/lifecycle/commit.cpp", "population/lifecycle/removal/relocate.h"):
+        yield from delegations(root, member, {path: ("disconnect", "relocate")}, omitted={"disconnect", "relocate"})
+    if re.search(r"\brebuild_index\s*=\s*true\s*;", body):
+        yield from delegations(root, member, {restart: ("clear_index",)},
+                               functions={restart: "checkpoint_resident_cells"})
+        path = Path("src/core/simulation") / restart
+        source = code((root / path).read_text()) if (root / path).exists() else ""
+        for function, pattern in (
+            ("rebuild_attack_index", r"\bgraph\s*\.\s*reconstruct\s*\("),
+            ("checkpoint_resident_cells", r"\brebuild_attack_index\s*\("),
+        ):
+            found = sum(len(re.findall(pattern, source[start:end])) for fn, start, end in bodies(source)
+                        if fn == function)
+            if found != 1:
+                yield diagnostic(path, 1, "PC402", f"expected one reconstruction in {function}, found {found}")
+    elif not re.search(r"\brebuild_index\s*=\s*false\s*;", body):
+        yield diagnostic(Path("src/core/simulation") / links, 1, "PC402", f"declare {member}.rebuild_index")
+
+
+def removal_order(root):
+    lifecycle = Path("src/core/simulation/population/lifecycle")
+    stages = {
+        "commit.cpp": {
+            "resident_commit_population": ("resident_remove_linked",),
+            "resident_fill_vacancies": ("resident_fill_vacancy",),
+        },
+        "removal/relocate.h": {
+            "resident_remove_linked": ("resident_disconnect", "resident_remove_from_bin", "resident_relocate_edges",
+                                       "resident_move_tail", "resident_relocate_bin"),
+            "resident_fill_vacancy": ("resident_move_tail",),
+        },
+    }
+    tracked = {call for functions in stages.values() for calls in functions.values() for call in calls}
+    for filename, functions in stages.items():
+        path = lifecycle / filename
+        source = code((root / path).read_text())
+        for name, expected in functions.items():
+            calls = tuple(call for fn, start, end in bodies(source) if fn == name
+                          for call in re.findall(r"\b(resident_\w+)\s*\(", source[start:end]) if call in tracked)
+            if calls != expected:
+                yield diagnostic(path, 1, "PC402", f"expected {expected} in {name}, found {calls}")
 
 
 def plate_stages(root, member, stage):
@@ -482,7 +671,7 @@ def observed_workspaces(records):
             yield member, kind
 
 
-def delegations(root, member, calls, persistent=False, omitted=()):
+def delegations(root, member, calls, persistent=False, omitted=(), functions=None):
     prefix = r"\bpersistent\s*\.\s*" if persistent else r"(?:\.|->)\s*"
     for name, operations in calls.items():
         path = Path("src/core/simulation") / name
@@ -490,7 +679,7 @@ def delegations(root, member, calls, persistent=False, omitted=()):
         regions = list(bodies(source))
         for operation in operations:
             expected = int(operation not in omitted and not name.endswith("/seeding/initialize.cpp"))
-            function = "chemistry" if operation == "check_format" else FUNCTIONS.get(name, operation)
+            function = "chemistry" if operation == "check_format" else (functions or FUNCTIONS).get(name, operation)
             target = rf"{prefix}{member}\s*"
             pattern = rf"{target}\.\s*(?:{operation})\s*\("
             if operation in {"allocate", "bind"}:
@@ -506,10 +695,10 @@ def delegations(root, member, calls, persistent=False, omitted=()):
                                  f"found {len(matches)} ({len(misplaced)} misplaced)")
 
 
-def violations(path, source, remaining=None, owners=None, groups=None, snapshots=(), workspaces=()):
+def violations(path, source, remaining=None, owners=None, groups=None, snapshots=(), methods=(), records=None, workspaces=()):
     if remaining is None:
         remaining = ledger(json.loads((ROOT / BASELINE).read_text()))
-    for line, rule, scope, key in sites(path, source, groups):
+    for line, rule, scope, key in sites(path, source, groups, methods, records):
         if remaining[rule, scope, key]:
             remaining[rule, scope, key] -= 1
             continue
@@ -524,6 +713,13 @@ def violations(path, source, remaining=None, owners=None, groups=None, snapshots
             if storage:
                 owners.append((line, *storage.groups()))
                 continue
+        if records and scope.endswith((" BioFVM::resident_seed", " BioFVM::resident_cell")):
+            seed = re.fullmatch(r"(\w+) (\w+)", key)
+            if seed and seed[1] in records:
+                owner = re.search(rf"\b(resident_\w+)\s+{seed[2]}\s*;", records.get("resident_view", ""))
+                if (owner and (f"{seed[2]}_binding", "bind") in methods
+                        and re.search(rf"using\s+seed_type\s*=\s*{seed[1]}\s*;", records.get(owner[1], ""))):
+                    continue
         # A captured owner may supply one typed output record under the same name.
         if (owners is not None and scope.endswith(" BioFVM::resident_snapshot")
                 and key in snapshots):
@@ -533,7 +729,7 @@ def violations(path, source, remaining=None, owners=None, groups=None, snapshots
         yield diagnostic(path, line, rule, f"{reason} in {scope}: {key}")
 
 
-def owner_headers(root, owners, discovered=None, snapshots=()):
+def owner_headers(root, owners, discovered=None, snapshots=(), methods=()):
     """Check both directions so removing the view member cannot hide a new owner."""
     simulation = root / "src/core/simulation"
     view = simulation / "population/state.h"
@@ -562,7 +758,9 @@ def owner_headers(root, owners, discovered=None, snapshots=()):
     members.update(member for _, kind, member in owners if kind.startswith("resident_"))
     members.update(re.findall(r"&\s*chemistry_state\s*::\s*(\w+)", declared))
     for line, kind, member in owners:
-        if kind.endswith("_storage") and member not in members:
+        host = ((kind, "drain") in methods or (kind, "reset") in methods
+                or (kind == "history_storage" and member == "history" and (kind, "checkpoint") in methods))
+        if kind.endswith("_storage") and member not in members and not host:
             yield diagnostic(view.relative_to(root), line, "PC401", f"{kind} needs a matching resident member {member}")
         if kind not in definitions and kind != (discovered or {}).get(member):
             yield diagnostic(view.relative_to(root), line, "PC401", f"{member} needs a separate header defining {kind}")
@@ -588,11 +786,14 @@ def main():
     scratch = dict(observed_workspaces(records))
     workspaces = {f"{kind} {member}" for member, kind in scratch.items()}
     snapshots = set(captures(records, members)) | set(captures(records, chemistry)) | set(captures(records, scratch))
+    snapshots.update(captures(records, {"history": "history_storage"}))
+    issues.extend(removal_order(ROOT))
+    methods = verified_methods(ROOT, records, members | chemistry)
     for path in sorted((ROOT / "src/core").rglob("*")):
         if path.suffix in SUFFIXES:
-            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups, snapshots, workspaces))
+            issues.extend(violations(path.relative_to(ROOT), path.read_text(), remaining, owners, groups, snapshots, methods, records, workspaces))
     issues.extend(snapshot_errors(records, snapshots))
-    issues.extend(owner_headers(ROOT, owners, members, snapshots))
+    issues.extend(owner_headers(ROOT, owners, members, snapshots, methods))
     issues.extend(check_wiring(ROOT, [member for _, kind, member in owners if kind.startswith("resident_")], inventory))
     issues.extend(baseline_errors(data, remaining, previous_ledger(data), source))
     if issues:

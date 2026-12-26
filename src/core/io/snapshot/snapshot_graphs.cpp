@@ -46,9 +46,9 @@ public:
             dense.assign(last_id + 1, absent);
             for (std::size_t i = 0; i < cells; ++i)
                 dense[snapshot.id(i)] = missing_row;
-            for (unsigned int row = 0; row < snapshot.contact_ids.size(); ++row)
+            for (unsigned int row = 0; row < snapshot.history.ids.size(); ++row)
             {
-                const auto id = snapshot.contact_ids[row];
+                const auto id = snapshot.history.ids[row];
                 if (id < dense.size() && dense[id] != absent)
                     dense[id] = row;
             }
@@ -58,9 +58,9 @@ public:
             sparse.reserve(cells);
             for (std::size_t i = 0; i < cells; ++i)
                 sparse.emplace(snapshot.id(i), missing_row);
-            for (unsigned int row = 0; row < snapshot.contact_ids.size(); ++row)
+            for (unsigned int row = 0; row < snapshot.history.ids.size(); ++row)
             {
-                const auto entry = sparse.find(snapshot.contact_ids[row]);
+                const auto entry = sparse.find(snapshot.history.ids[row]);
                 if (entry != sparse.end())
                     entry->second = row;
             }
@@ -77,10 +77,10 @@ public:
 
 bool contacts_aligned(const resident_snapshot& snapshot)
 {
-    if (snapshot.size() != snapshot.contact_ids.size())
+    if (snapshot.size() != snapshot.history.ids.size())
         return false;
     for (std::size_t i = 0; i < snapshot.size(); ++i)
-        if (snapshot.id(i) != snapshot.contact_ids[i])
+        if (snapshot.id(i) != snapshot.history.ids[i])
             return false;
     return true;
 }
@@ -100,7 +100,7 @@ void write_csr(const std::string& path, const std::vector<unsigned int>& offsets
 void write_remapped_contacts(const std::string& path, const resident_snapshot& snapshot)
 {
     const Snapshot_Contact_Rows lookup(snapshot);
-    std::vector<unsigned int> current(snapshot.contact_ids.size(), missing_row);
+    std::vector<unsigned int> current(snapshot.history.ids.size(), missing_row);
     for (unsigned int slot = 0; slot < snapshot.size(); ++slot)
     {
         const auto row = lookup.row(snapshot.id(slot));
@@ -111,9 +111,9 @@ void write_remapped_contacts(const std::string& path, const resident_snapshot& s
         const auto row = lookup.row(snapshot.id(slot));
         if (row == missing_row)
             return;
-        for (auto i = snapshot.contact_offsets[row]; i < snapshot.contact_offsets[row + 1]; ++i)
+        for (auto i = snapshot.history.offsets[row]; i < snapshot.history.offsets[row + 1]; ++i)
         {
-            const auto target = current[snapshot.contacts[i]];
+            const auto target = current[snapshot.history.targets[i]];
             if (target != missing_row)
                 emit(target);
         }
@@ -149,7 +149,7 @@ void write_aligned_contacts(Binary_File& file, const resident_snapshot& snapshot
 {
     constexpr std::size_t batch_rows = 32768;
     constexpr std::size_t batch_edges = 262144;
-    const auto& offsets = snapshot.contact_offsets;
+    const auto& offsets = snapshot.history.offsets;
     const auto render = [&](std::size_t first, std::size_t end) {
         const auto limit = (end - first) * (id_digits + 3) +
             static_cast<std::size_t>(offsets[end] - offsets[first]) * (id_digits + 1);
@@ -159,14 +159,14 @@ void write_aligned_contacts(Binary_File& file, const resident_snapshot& snapshot
         {
             if (slot)
                 *out++ = '\n';
-            out = std::to_chars(out, out + id_digits, snapshot.contact_ids[slot]).ptr;
+            out = std::to_chars(out, out + id_digits, snapshot.history.ids[slot]).ptr;
             *out++ = ':';
             *out++ = ' ';
             for (auto i = offsets[slot]; i < offsets[slot + 1]; ++i)
             {
                 if (i != offsets[slot])
                     *out++ = ',';
-                out = std::to_chars(out, out + id_digits, snapshot.contact_ids[snapshot.contacts[i]]).ptr;
+                out = std::to_chars(out, out + id_digits, snapshot.history.ids[snapshot.history.targets[i]]).ptr;
             }
         }
         text.resize(static_cast<std::size_t>(out - text.data()));
@@ -238,9 +238,9 @@ void write_graph_rows(const resident_snapshot& snapshot, Binary_File& file,
             if (row == missing_row)
                 continue;
             bool first = true;
-            for (auto i = snapshot.contact_offsets[row]; i < snapshot.contact_offsets[row + 1]; ++i)
+            for (auto i = snapshot.history.offsets[row]; i < snapshot.history.offsets[row + 1]; ++i)
             {
-                const auto neighbor = snapshot.contact_ids[snapshot.contacts[i]];
+                const auto neighbor = snapshot.history.ids[snapshot.history.targets[i]];
                 if (lookup->contains(neighbor))
                 {
                     if (!first)
@@ -252,12 +252,12 @@ void write_graph_rows(const resident_snapshot& snapshot, Binary_File& file,
         }
         if (springs)
         {
-            const auto first = snapshot.spring_offsets[slot];
-            for (auto i = first; i < snapshot.spring_offsets[slot + 1]; ++i)
+            const auto first = snapshot.springs.offsets[slot];
+            for (auto i = first; i < snapshot.springs.offsets[slot + 1]; ++i)
             {
                 if (i != first)
                     *out++ = ',';
-                append(snapshot.id(snapshot.springs[i]));
+                append(snapshot.id(snapshot.springs.targets[i]));
             }
         }
     }
@@ -269,8 +269,8 @@ void write_graph_rows(const resident_snapshot& snapshot, Binary_File& file,
 Snapshot_Graph_Files write_snapshot_graphs(const resident_snapshot& snapshot,
                                           const std::string& base, Snapshot_Format format)
 {
-    const bool has_neighbors = !snapshot.contacts.empty();
-    const bool has_springs = !snapshot.springs.empty();
+    const bool has_neighbors = !snapshot.history.targets.empty();
+    const bool has_springs = !snapshot.springs.targets.empty();
     if (format == Snapshot_Format::compact)
     {
         Snapshot_Graph_Files paths;
@@ -278,14 +278,14 @@ Snapshot_Graph_Files write_snapshot_graphs(const resident_snapshot& snapshot,
         {
             paths.neighbors = snapshot_paths::path(base, snapshot_paths::File::neighbors);
             if (contacts_aligned(snapshot))
-                write_csr(paths.neighbors, snapshot.contact_offsets, snapshot.contacts);
+                write_csr(paths.neighbors, snapshot.history.offsets, snapshot.history.targets);
             else
                 write_remapped_contacts(paths.neighbors, snapshot);
         }
         if (has_springs)
         {
             paths.springs = snapshot_paths::path(base, snapshot_paths::File::springs);
-            write_csr(paths.springs, snapshot.spring_offsets, snapshot.springs);
+            write_csr(paths.springs, snapshot.springs.offsets, snapshot.springs.targets);
         }
         return paths;
     }

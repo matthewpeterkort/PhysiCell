@@ -85,8 +85,7 @@ struct resident_profile_tables
     {
         resident_seed result{};
         result.substrate_profile = cell.substrate_profile;
-        result.affinity_profile = cell.affinity_profile;
-        result.attachment_limit = cell.attachment_limit;
+        result.adhesion = cell.adhesion;
         static_cast<resident_cell_attributes&>(result.state) = cell;
         result.state.radius = cell.radius;
         result.state.elapsed = cell.elapsed;
@@ -101,7 +100,7 @@ struct resident_profile_tables
         result.geometry_type = cell.geometry_type;
         result.nuclei = cell.nuclei;
         result.speed = cell.speed;
-        result.damage = p.damage;
+        result.cell_damage = {p.damage};
         result.calcified = p.calcified;
         std::copy_n(cell.motility, 3, result.motility.axes);
         result.nuclear_target = p.target_nuclear;

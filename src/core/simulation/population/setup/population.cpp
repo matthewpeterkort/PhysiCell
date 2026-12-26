@@ -182,7 +182,7 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	row.rupture_volume = phenotype.volume.rupture_volume;
 	row.elapsed = phenotype.cycle.data.elapsed_time_in_phase;
 	row.speed = phenotype.motility.migration_speed;
-	row.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
+	row.adhesion.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
 	row.nuclei = 1;
 	row.cytoplasmic_target = phenotype.volume.target_solid_cytoplasmic;
 	if (initial_targets_doubled(phenotype.cycle, phenotype.cycle.data.current_phase_index))
@@ -227,26 +227,26 @@ static Initial_Override require_resident_initial_override(const Cell_Definition&
 static void fill_custom_rows(Population_Setup& initial, std::size_t rows)
 {
     auto& values = initial.custom_values;
-    const auto width = initial.conserved_custom.size();
+    const auto width = initial.custom_data.conserved.size();
     if (values.empty())
         values.reserve(checked_product(initial.imports.types.capacity(), width, "Initial custom cell data size"));
     for (auto slot = values.size() / width; slot < rows; ++slot)
     {
-        const auto first = initial.custom_defaults.begin() + initial.imports.types[slot] * width;
+        const auto first = initial.custom_data.defaults.begin() + initial.imports.types[slot] * width;
         values.insert(values.end(), first, first + width);
     }
 }
 
 static void finish_custom_rows(Population_Setup& initial, bool needs_values)
 {
-    const auto width = initial.conserved_custom.size();
+    const auto width = initial.custom_data.conserved.size();
     if (!width)
         return;
     // Only the last assignment to a scalar counts. Default-only models can
     // still share their values, even with repeated overrides in the input.
     for (std::size_t slot = 0; !needs_values && slot < initial.custom_values.size() / width; ++slot)
     {
-        const auto first = initial.custom_defaults.begin() + initial.imports.types[slot] * width;
+        const auto first = initial.custom_data.defaults.begin() + initial.imports.types[slot] * width;
         if (!std::equal(first, first + width, initial.custom_values.begin() + slot * width))
         {
             needs_values = true;
@@ -258,8 +258,8 @@ static void finish_custom_rows(Population_Setup& initial, bool needs_values)
     else
     {
         initial.custom_values.clear();
-        initial.custom_defaults.clear();
-        initial.conserved_custom.clear();
+        initial.custom_data.defaults.clear();
+        initial.custom_data.conserved.clear();
     }
 }
 
@@ -392,7 +392,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	if (host_bins)
 		initial.stencil_size = stencil_size(initial.motion.mechanics_grid);
 
-	const auto custom_width = initial.conserved_custom.size();
+	const auto custom_width = initial.custom_data.conserved.size();
 
 	const std::size_t per_type = tissue.cells_per_type;
 	const auto generated = checked_product(per_type, types, "Initial resident CUDA population count");
@@ -414,8 +414,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		initial.generated_per_type = static_cast<cell_slot>(per_type);
 		if (!store_custom)
 		{
-			initial.custom_defaults.clear();
-			initial.conserved_custom.clear();
+			initial.custom_data.defaults.clear();
+			initial.custom_data.conserved.clear();
 		}
 	}
 	else
@@ -632,11 +632,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				const auto profile = initial.affinities.size() / types;
 				if (profile >= std::numeric_limits<unsigned int>::max())
 					throw std::length_error("Too many per-cell adhesion affinity profiles");
-				updated.affinity_profile = static_cast<unsigned int>(profile + 1);
+				updated.adhesion.affinity_profile = static_cast<unsigned int>(profile + 1);
 				initial.affinities.insert(initial.affinities.end(), affinities.begin(), affinities.end());
 			}
 			if (initial.springs_enabled)
-				initial.spring_degree = std::max(initial.spring_degree, updated.attachment_limit);
+				initial.spring_degree = std::max(initial.spring_degree, updated.adhesion.attachment_limit);
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
 		}
@@ -689,7 +689,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			snapshot.metabolic_columns = initial.metabolism.columns;
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
-			snapshot.custom_values.swap(initial.custom_values);
+			snapshot.custom_data.values.swap(initial.custom_values);
 			project_initial_snapshot_readouts(snapshot, initial);
 			const auto initial_phenotype = [&](std::size_t slot) -> Phenotype* {
 				const auto changes = overrides.find(slot);
@@ -704,8 +704,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			              settings.flux_columns);
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
-			snapshot.custom_values.swap(initial.custom_values);
-			snapshot.rule_rates.values.swap(initial.initial_rates);
+			snapshot.custom_data.values.swap(initial.custom_values);
+			snapshot.rule_state.values.swap(initial.initial_rates);
 			prepared.initial_written = true;
 		}
 	}

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/mechanics/contact/forces.h"
+#include "simulation/mechanics/population/contacts/pair_geometry.h"
 
 #include <cstddef>
 #include <type_traits>
@@ -23,5 +23,50 @@ static void write_pair_contacts(std::size_t work_items, pair_geometry<Cell, Posi
             visit_pairs<true, implicit_bins>(view, i, result, contacts + (offsets[row] - offsets[first]));
         }
     });
+}
+
+// A saved pair uses the reach and axial geometry seen by the mechanics kernel.
+// Current rule and affinity rows may already describe different cells.
+template<class Cell, class Position, class Reach>
+struct contact_writer
+{
+    pair_geometry<Cell, Position, Reach> pairs;
+
+    void operator()(const resident_contact_geometry& saved, unsigned int count, const unsigned int* offsets,
+                    unsigned int* targets, unsigned int first, unsigned int end) const
+    {
+        constexpr bool implicit = std::is_same_v<Position, spatial_xyz>;
+        auto view = pairs;
+        if constexpr (!implicit)
+        {
+            view.positions = saved.locations;
+            view.voxel_heads = saved.heads;
+            view.linked_members = saved.members;
+        }
+        view.saved_reach = saved.reach;
+        view.axial = saved.axial;
+        const auto work = static_cast<std::size_t>(resident_blocks(count)) * resident_block;
+        write_pair_contacts<implicit>(work, view, count, offsets, targets, first, end);
+    }
+};
+
+template<class Capture>
+void with_contact_writer(gpu_resident_cells& p, Capture capture)
+{
+    if (p.implicit_mechanics_bins)
+        with_spatial_cells(p, [&](const auto* cells) {
+            auto pairs = resident_fine_pairs(p, p.sorted_positions, cells);
+            pairs.rule_rates = {};
+            pairs.affinity_overrides = nullptr;
+            capture(contact_writer{pairs});
+        });
+    else
+    {
+        const resident_pair_view pairs{p.motion.mechanics_grid, p.pairs.data(), nullptr, p.centers.data(),
+            p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots,
+            p.neighbor_offsets.data(), p.neighbors.data(), p.adhesion.table(), nullptr, p.types_count,
+            nullptr, nullptr, p.history.extent(), p.view.types, p.adhesion.pairs()};
+        capture(contact_writer{pairs});
+    }
 }
 } // namespace BioFVM
