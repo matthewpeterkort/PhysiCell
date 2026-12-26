@@ -3,7 +3,7 @@
 #include "gpu/numeric.h"
 #include "simulation/mechanics/contact/axial_extent.h"
 
-#include "simulation/population_records.h"
+#include "simulation/mechanics/contact/geometry.h"
 #include "simulation/rule_program.h"
 #include "simulation/motion_grid.h"
 
@@ -13,38 +13,6 @@
 
 namespace BioFVM
 {
-struct mechanics_membership_link
-{
-    cell_slot next, previous;
-    int voxel;
-};
-
-struct spatial_xyz
-{
-    coordinate position[3];
-};
-
-// In a one-type population a neighbor contributes its radius and position.
-// The owning cell checks eligibility before computing forces. Contact
-// readback only visits rows with a positive count from that same pass.
-struct single_type_radius
-{
-    real radius;
-    static constexpr int type = 0;
-};
-
-struct resident_pair_cell
-{
-    real radius;
-    resident_type_index type;
-    bool evaluate, domain_wall;
-};
-
-struct type_pair_strength
-{
-    real repulsion, adhesion;
-};
-
 // A bit per bin and a prefix per 32 bins map nonempty voxels to consecutive
 // ranges, in exactly the order of the original (z, y, x) traversal.
 struct occupied_bins
@@ -88,9 +56,7 @@ struct pair_geometry
     const resident_type* mechanical_types = nullptr;
     const type_pair_strength* type_pair_strengths = nullptr;
     occupied_bins occupied{};
-    rule_rate_index rule_rates{};
-    const real* rule_values = nullptr;
-    unsigned int rule_width = 0;
+    rule_rate_rows rule_rates{};
     const real* saved_reach = nullptr;
     const axial_extent* axial = nullptr;
 };
@@ -174,12 +140,11 @@ PC_HOST_DEVICE
 static real pair_parameter(const pair_geometry<Cell, Position, Reach>& view, cell_slot row,
                            resident_behavior behavior, unsigned int index, real base)
 {
-    if (!dynamic_parameters || !view.rule_rates.offsets)
+    if (!dynamic_parameters || !view.rule_rates.enabled())
         return base;
     constexpr bool sorted = std::is_same_v<Position, spatial_xyz>;
     const auto slot = sorted ? view.voxel_cells[row] : row;
-    return view.rule_rates.resolve(view.cells[row].type, {behavior, index},
-        view.rule_values + static_cast<std::size_t>(slot) * view.rule_width, base);
+    return view.rule_rates.resolve(slot, view.cells[row].type, {behavior, index}, base);
 }
 
 template<bool dynamic_parameters = true, class Cell, class Position, class Reach>

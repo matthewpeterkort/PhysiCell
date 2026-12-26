@@ -132,8 +132,8 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
             inputs.nuclear_scale = real(1e3) / nuclear;
             inputs.cytoplasmic_scale = real(1e3) / (cell.total_volume - nuclear);
         }
-        if (lineage.ancestry)
-            inputs.generation = lineage.ancestry[slot].generation;
+        if (lineage.enabled())
+            inputs.generation = lineage.generation(slot);
         inputs.traction = environment.footprints.traction(slot);
         inputs.membrane_contacts = chemistry.membrane_contacts ? chemistry.membrane_contacts[slot] : 0;
         inputs.quiescent = chemistry.checkpoints && chemistry.checkpoints[slot].quiescent;

@@ -194,11 +194,36 @@ static volume_column prepare_volumes(gpu_resident_cells& p, const Population_Set
 }
 
 static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Population_Setup& initial,
-                            const column_requirements& needs)
+                            const column_requirements& needs, const spring_requirements& springs)
 {
     const auto slots = view.capacity;
 
     auto& columns = p.columns;
+    static_assert(RelationshipBinding<springs_binding, cell_slot>);
+    static_assert(RelationshipBinding<attacks_binding, cell_slot>);
+    static_assert(HostWorkspace<arbitration_storage>);
+    static_assert(ParameterBinding<interaction_rates_binding>);
+    static_assert(HistoryBinding<history_binding<>, column_storage, cell_slot>);
+    view.springs = springs_binding::bind(springs, p.springs, slots);
+    view.attacks = attacks_binding::bind(initial.attacks_enabled, p.attacks, slots);
+    view.interaction_rates = interaction_rates_binding::bind(
+        {initial.interactions_enabled ? std::span(initial.interaction_rates) : std::span<const gpu_interaction_rates>{}},
+        p.interaction_rates);
+    const history_requirements history{
+        .snapshots = initial.observation.snapshots, .host_columns = initial.host_columns,
+        .implicit = p.implicit_mechanics_bins, .linked = initial.linked_mechanics(),
+        .vertical = !initial.plate.empty() && initial.plate.front().vertical,
+        .variable_reach = initial.rule_program.changes_adhesion_distance, .voxels = p.mechanics_voxels};
+    history_binding<>::bind(history, p.history, columns, slots);
+
+    static_assert(PersistentBinding<custom_data_binding<>, column_storage, cell_slot>);
+    static_assert(ParameterBinding<rule_program_binding<>>);
+    static_assert(PersistentBinding<rule_state_binding<>, column_storage, cell_slot>);
+    view.custom_data = custom_data_binding<>::bind(initial.custom_data, p.custom_data, columns, slots);
+    view.rule_program = rule_program_binding<>::bind(initial.rule_program, p.rule_program);
+    view.rule_state = rule_state_binding<>::bind({initial.rule_program, initial.observation.snapshots},
+                                                  p.rule_state, columns, slots);
+
     if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
         view.hypoxia = {columns.allocate<real>(slots)};
     static_assert(ParameterBinding<environment_binding>);
@@ -210,8 +235,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     view.plate = plate_binding::bind(needs.plate, columns, slots);
     view.extrusion = extrusion_binding::bind(needs.plate, columns, slots);
     view.footprints = footprints_binding::bind(needs.plate, columns, slots);
-    if (initial.track_lineage)
-        view.lineage = p.lineage.allocate(columns, slots, needs.plate.extrusion);
+    static_assert(HostQueue<lineage_event_storage<>>);
+    static_assert(PersistentBinding<lineage_binding<>, column_storage, cell_slot>);
+    view.lineage = lineage_binding<>::bind({initial.track_lineage, needs.plate.extrusion}, p.lineage_events, columns, slots);
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
     if (!initial.metabolism.membrane.empty())
@@ -373,20 +399,21 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         if (initial.observation.snapshots)
             p.snapshot_substrate_profiles = std::make_shared<const std::vector<resident_substrate>>(initial.substrates);
     }
-    if (initial.affinities.size() > initial.types.size() * initial.types.size())
-        view.affinity_profiles = columns.allocate<unsigned int>(slots);
-    if (initial.observation.snapshots && (view.affinity_profiles || initial.sheet.basal_fibers.half_area_um2 > 0))
-        p.snapshot_affinity_profiles = std::make_shared<const std::vector<real>>(initial.affinities);
-    if (std::any_of(initial.cells.begin(), initial.cells.end(), [&](const resident_cell& cell) {
-            return cell.attachment_limit != initial.types[cell.type].attachment_limit;
-        }))
-        view.attachment_limits = columns.allocate<unsigned int>(slots);
+    static_assert(PersistentBinding<adhesion_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<attachment_limits_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<cell_damage_binding, column_storage, cell_slot>);
+    const bool overrides = initial.affinities.size() > initial.types.size() * initial.types.size();
+    const bool retain = initial.observation.snapshots && (overrides || initial.sheet.basal_fibers.half_area_um2 > 0);
+    view.adhesion = adhesion_binding::bind({initial.affinities, overrides, retain}, p.adhesion, columns, slots);
+    const bool limits = std::any_of(initial.cells.begin(), initial.cells.end(), [&](const resident_cell& cell) {
+        return cell.adhesion.attachment_limit != initial.types[cell.type].attachment_limit;
+    });
+    view.attachment_limits = attachment_limits_binding::bind(limits, columns, slots);
     if (needs.rupture)
         view.rupture_volume = columns.allocate<real>(slots);
     if (needs.motility)
         view.motility_values = columns.allocate<resident_direction>(slots);
-    if (needs.damage)
-        view.damage = columns.allocate<real>(slots);
+    view.cell_damage = cell_damage_binding::bind(needs.damage, columns, slots);
     if (needs.calcified)
         view.calcified = columns.allocate<real>(slots);
     if (needs.speed)

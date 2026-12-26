@@ -24,18 +24,6 @@ void maximum_reach(const T* values, T* result, std::size_t count)
         KOKKOS_LAMBDA(std::size_t i, T& maximum) { maximum = Kokkos::max(maximum, values[i]); },
         Kokkos::Max<T, DeviceSpace>(output));
 }
-struct resident_contact_geometry
-{
-    gpu_cell_location* locations;
-    mechanics_membership_link* members;
-    cell_slot* heads;
-    cell_slot* population;
-    gpu_cell_id* ids;
-    unsigned int voxels;
-    real* reach;
-    axial_extent* axial;
-};
-
 struct pack_mechanics_row
 {
     unsigned int total_blocks;
@@ -295,9 +283,9 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
             if (contact_counts)
                 contact_counts[row] = 0;
             const auto& cell = view.cells[row];
-            if (!implicit_bins && view.attacks && !cell.outside && cell.death < 0 && view.attacks[row].target != gpu_no_contact)
+            if (!implicit_bins && view.attacks && !cell.outside && cell.death < 0 && view.attacks.target(row) != gpu_no_contact)
             {
-                events[row] = {gpu_no_contact, gpu_no_contact, view.attacks[row].target, false};
+                events[row] = {gpu_no_contact, gpu_no_contact, view.attacks.target(row), false};
                 order[row] = cell.id;
             }
             return;
@@ -307,7 +295,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
         gpu_pair_result result{};
         if (!implicit_bins && events && cell.death < 0)
         {
-            events[row] = {gpu_no_contact, gpu_no_contact, view.attacks ? view.attacks[row].target : gpu_no_contact, false};
+            events[row] = {gpu_no_contact, gpu_no_contact, view.attacks ? view.attacks.target(row) : gpu_no_contact, false};
             bool blocked = false;
             resident_contact_event<rule_driven_attack> contact{view, row, cell, dt, epoch, events[row], blocked};
             if constexpr (observe_contacts)

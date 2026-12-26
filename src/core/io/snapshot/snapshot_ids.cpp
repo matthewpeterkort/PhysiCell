@@ -32,13 +32,13 @@ Snapshot_Id_Files write_snapshot_ids(const std::string& base, const BioFVM::resi
     }
     ids.finish();
 
-    if (snapshot.attacks.empty())
+    if (snapshot.attacks.records.empty())
         return files;
-    if (snapshot.attacks.size() != snapshot.size())
+    if (snapshot.attacks.records.size() != snapshot.size())
         throw std::logic_error("Incomplete snapshot attack IDs");
 
     const auto attack_id = [&](std::size_t row) -> std::optional<BioFVM::gpu_cell_id> {
-        const auto target = snapshot.attacks[row].target;
+        const auto target = snapshot.attacks.records[row].target;
         if (target == BioFVM::gpu_no_contact)
             return std::nullopt;
         if (target >= snapshot.size())

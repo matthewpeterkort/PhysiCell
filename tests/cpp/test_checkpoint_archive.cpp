@@ -1,4 +1,5 @@
 #include "simulation/mechanics/storage/plate.h"
+#include "population_rows.h"
 #include "simulation/intracellular/storage/protein_synthesis.h"
 #include "simulation/intracellular/storage/chromatin.h"
 #include "simulation/intracellular/state/owners.h"
@@ -172,16 +173,169 @@ struct HostStream
     }
 };
 
-template<class T>
-struct HostBuffer
+template<class T> concept WritableRates = requires(T t) { t.rates_at(0)[0] = 1; };
+template<class T> concept PublicRuleContacts = requires(T t) { t.contacts_at(0); };
+template<class T> concept PublicObserverCounts = requires(T t) { t.counts[0]; };
+template<class T> concept PublicCustomValues = requires(T t) { t.values[0]; };
+template<class T> concept PublicCustomRow = requires(T t) { t.row(0); };
+template<class T> concept PublicAncestry = requires(T t) { t.ancestry[0]; };
+template<class T> concept PublicEvents = requires(T t) { t.events.data(); };
+static_assert(!WritableRates<resident_rule_state> && !PublicRuleContacts<resident_rule_state>);
+static_assert(!PublicObserverCounts<rule_contact_observation>);
+static_assert(!PublicCustomValues<resident_custom_data> && !PublicCustomRow<resident_custom_data>);
+static_assert(!PublicAncestry<resident_lineage> && !PublicEvents<lineage_event_storage<HostBuffer>>);
+static_assert(PersistentBinding<custom_data_binding<HostBuffer>, PopulationRows, cell_slot>);
+static_assert(PersistentBinding<rule_state_binding<HostBuffer>, PopulationRows, cell_slot>);
+static_assert(PersistentBinding<lineage_binding<HostBuffer>, PopulationRows, cell_slot>);
+static_assert(ParameterBinding<rule_program_binding<HostBuffer>>);
+
+TEST(PopulationRows, SeedingConservationAndReuse)
 {
-    std::vector<T> rows;
-    const T* upload(std::span<const T> values)
+    PopulationRows storage;
+    auto data = storage.bind_custom();
+    const std::array<real, 4> input{16, 5, 20, 6};
+    EXPECT_THROW(data.initialize(input, 1, std::memcpy), std::invalid_argument);
+    const auto source = data.initialize(input, 2, std::memcpy);
+    data.seed(0, 0, source);
+    data.seed(1, 1, source);
+    data.divide(0, 2);
+    data.change_type(2, 1);
+    resident_custom_data_snapshot snapshot;
+    data.capture(snapshot, 3, std::memcpy);
+    EXPECT_EQ(snapshot.values, (std::vector<real>{8, 5, 20, 6, 8, 8}));
+    data.ingest(1, 2);
+    data.relocate(1, 2);
+    EXPECT_EQ(data.read(0, 0) + data.read(2, 0), 36);
+    EXPECT_EQ(data.read(2, 1), 6);
+    data.seed(1, 0, data.initialize({}, 1, std::memcpy));
+    data.apply_rule(1, 1, 7);
+    data.seed(0, 1, custom_seed::defaults);
+    data.capture(snapshot, 3, std::memcpy);
+    EXPECT_EQ(snapshot.values, (std::vector<real>{100, 8, 12, 7, 28, 6}));
+}
+
+TEST(PopulationRows, ImportedRatesWithoutInstructions)
+{
+    PopulationRows storage;
+    resident_rule_program program;
+    program.rate_width = 1;
+    const rule_target target{resident_behavior::attack, 0};
+    program.rates = {{0, 1}, {{target.key(), 0}}};
+    auto view = rule_program_binding<HostBuffer>::bind(program, storage.instructions);
+    ASSERT_TRUE(view.enabled());
+    auto state = storage.bind_rules();
+    state.seed(0);
+    state.overlay(std::array<real, 1>{17}, 1, std::memcpy);
+    EXPECT_EQ(view.rates.resolve(0, target, state.rates_at(0), real(3)), 17);
+    state.observe(0).add(0, false, false);
+    state.inherit(0, 1);
+    EXPECT_EQ(state.contact(1, 0), 0);
+    EXPECT_EQ(state.contact(1, 1), 0);
+    state.relocate(0, 2);
+    state.change_type(0);
+    snapshot_rule_rates snapshot;
+    state.capture(snapshot, 3, storage.rules.snapshot_layout(), std::memcpy);
+    EXPECT_EQ(snapshot.resolve(0, 0, target, 3), 3);
+    EXPECT_EQ(snapshot.resolve(1, 0, target, 3), 17);
+    EXPECT_EQ(snapshot.resolve(2, 0, target, 3), 17);
+    EXPECT_FALSE(state.pair_rates(view).enabled());
+    view.changes_pair_strengths = true;
+    EXPECT_EQ(state.pair_rates(view).resolve(2, 0, target, real(3)), snapshot.rows().resolve(2, 0, target, real(3)));
+    EXPECT_EQ(state.contact(2, 0), 1);
+    EXPECT_EQ(state.contact(2, 1), 1);
+}
+
+std::string archive_bytes(const fs::path& file)
+{
+    std::ifstream input(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(input), {});
+}
+
+TEST(PopulationRows, RestartAfterCompactionDoesNotReplayEvents)
+{
+    Directory dir;
+    const auto file = dir.path / "rows";
+    constexpr gpu_cell_id founder = (1ULL << 54) + 3;
+    const auto legacy = dir.path / "baseline";
+    // Independent Wave 1 payloads, omitting the unrelated segments between custom and ancestry.
     {
-        rows.assign(values.begin(), values.end());
-        return rows.data();
+        HostStream stream{{legacy, Archive::Mode::write}};
+        real rates[]{0, 19}, values[]{100, 8, 0, 0};
+        unsigned int contacts[]{1, 1, 0, 0};
+        lineage_entry ancestry[]{{founder, founder, 1}, {founder, gpu_no_cell, 1}};
+        stream.column(rates, 2);
+        stream.column(contacts, 4);
+        stream.column(values, 4);
+        stream.column(ancestry, 2);
+        stream.archive.finish();
     }
-};
+    for (auto mode : {Archive::Mode::write, Archive::Mode::read})
+    {
+        PopulationRows storage;
+        auto data = storage.bind_custom();
+        auto rules = storage.bind_rules();
+        auto lineage = storage.bind_lineage();
+        if (mode == Archive::Mode::write)
+        {
+            lineage.seed(1, founder);
+            lineage.divide(1, 2, founder, founder + 1);
+            lineage.relocate(2, 0);
+            auto events = storage.events.drain();
+            ASSERT_EQ(events.size(), 1u);
+            EXPECT_EQ(events.front().kind, lineage_event_kind::division);
+            EXPECT_EQ(events.front().cell, founder);
+            EXPECT_EQ(events.front().daughter, founder + 1);
+            data.seed(0, 1, custom_seed::defaults);
+            rules.apply(1, 0, 19);
+            rules.observe(0).add(0, false, false);
+        }
+        HostStream stream{{mode == Archive::Mode::write ? file : legacy, mode}};
+        rules.checkpoint(stream, 2);
+        data.checkpoint(stream, 2);
+        lineage.checkpoint(stream, 2);
+        stream.archive.finish();
+        EXPECT_EQ(archive_bytes(file), archive_bytes(legacy));
+        EXPECT_EQ(stream.elements, 12u);
+        EXPECT_EQ(data.read(0, 0), 100);
+        EXPECT_EQ(rules.rates_at(1)[0], 19);
+        EXPECT_EQ(rules.contact(0, 0), 1);
+        EXPECT_TRUE(storage.events.drain().empty());
+        EXPECT_EQ(lineage.generation(1), 1u);
+        lineage.divide(0, 2, founder + 1, founder + 2);
+        resident_lineage_snapshot snapshot;
+        lineage.capture(snapshot, 3, std::memcpy);
+        EXPECT_EQ(snapshot.ancestry.at(2).founder, founder);
+        EXPECT_EQ(snapshot.ancestry.at(2).parent, founder + 1);
+        EXPECT_EQ(snapshot.ancestry.at(2).generation, 2u);
+        EXPECT_EQ(storage.events.drain().size(), 1u);
+    }
+}
+
+TEST(PopulationRows, DisabledOwnersAndQueueLimits)
+{
+    PopulationRows storage;
+    resident_rule_program program;
+    EXPECT_FALSE(rule_state_binding<HostBuffer>::bind({program, false}, storage.rules, storage, 3).enabled());
+    EXPECT_FALSE(custom_data_binding<HostBuffer>::bind({}, storage.custom, storage, 3).enabled());
+    EXPECT_FALSE(lineage_binding<HostBuffer>::bind({}, storage.events, storage, 3).enabled());
+    EXPECT_THROW(custom_data_binding<HostBuffer>::bind({{1, 2, 3}, {0, 1}}, storage.custom, storage, 3),
+                 std::invalid_argument);
+    program.contacts.width = 1;
+    EXPECT_THROW(rule_state_binding<HostBuffer>::bind({program, false}, storage.rules, storage, 3),
+                 std::invalid_argument);
+    EXPECT_TRUE(storage.columns.empty());
+    EXPECT_TRUE(storage.events.drain().empty());
+    auto lineage = storage.bind_lineage();
+    lineage.record_loss(12);
+    lineage.record_fate(14, lineage_event_kind::death_onset, 2);
+    lineage.record_loss(9);
+    const auto events = storage.events.drain();
+    ASSERT_EQ(events.size(), 3u);
+    EXPECT_EQ(events[0].cell, 9u);
+    EXPECT_EQ(events[2].daughter, 2u);
+    for (int i = 0; i < 16; ++i) lineage.record_loss(i);
+    EXPECT_THROW(storage.events.drain(), std::runtime_error);
+}
 
 struct PlateColumns
 {
@@ -545,11 +699,7 @@ template<> struct Lifecycle<resident_protein_synthesis>
                 if (mask & 2) writer.column(history, 2);
                 writer.archive.finish();
             }
-            const auto bytes = [](const auto& file) {
-                std::ifstream input(file, std::ios::binary);
-                return std::string(std::istreambuf_iterator<char>(input), {});
-            };
-            EXPECT_EQ(bytes(path), bytes(legacy));
+            EXPECT_EQ(archive_bytes(path), archive_bytes(legacy));
             state.seed(0);
             state.seed(1);
             HostStream reader{{legacy, Archive::Mode::read}};

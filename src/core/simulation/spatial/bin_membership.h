@@ -44,6 +44,14 @@ static KOKKOS_FUNCTION void resident_replace_bin_slot(const resident_view& view,
         view.members[link.next].previous = slot;
 }
 
+KOKKOS_INLINE_FUNCTION void resident_relocate_bin(const resident_view& view, cell_slot tail, cell_slot slot)
+{
+    if (!view.members) return;
+    const auto member = view.members[tail];
+    view.members[slot] = member;
+    resident_replace_bin_slot(view, slot, member);
+}
+
 static KOKKOS_FUNCTION void resident_remove_from_bin(const resident_view& view, cell_slot slot)
 {
     if (!view.members)

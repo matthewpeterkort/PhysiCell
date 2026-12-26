@@ -18,11 +18,6 @@ namespace BioFVM
 // differs from the default. Inspect arbitrary imported seeds in one pass.
 static constexpr unsigned int resident_transfer_rows = 65536;
 
-static KOKKOS_FUNCTION real* resident_custom(const resident_view& view, cell_slot slot)
-{
-    return view.custom_values + static_cast<std::size_t>(slot) * view.custom_width;
-}
-
 static KOKKOS_FUNCTION real resident_secretion_rate(const resident_view& view, cell_slot slot, unsigned int substrate)
 {
     if (const auto* column = view.rates.column(substrate))
@@ -53,11 +48,8 @@ static KOKKOS_FUNCTION void resident_inherited_columns(const resident_view& view
 {
     transfer(view.slot_profiles, &resident_seed::profiles);
     transfer(view.substrate_profiles, &resident_seed::substrate_profile);
-    transfer(view.affinity_profiles, &resident_seed::affinity_profile);
-    transfer(view.attachment_limits, &resident_seed::attachment_limit);
     transfer(view.geometry_type, &resident_seed::geometry_type);
     transfer(view.migration_speed, &resident_seed::speed);
-    transfer(view.damage, &resident_seed::damage);
     transfer(view.calcified, &resident_seed::calcified);
     transfer(view.rupture_volume, &resident_seed::rupture_volume);
     transfer(view.bias_direction, &resident_seed::bias_direction);
@@ -65,7 +57,8 @@ static KOKKOS_FUNCTION void resident_inherited_columns(const resident_view& view
     transfer(view.cytoplasmic_target, &resident_seed::cytoplasmic_target);
 }
 
-static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cell_slot slot, const resident_seed& seed)
+static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cell_slot slot, const resident_seed& seed,
+                                                 custom_seed source)
 {
     resident_inherited_columns(view, [&](auto* column, auto member) {
         if (column)
@@ -88,7 +81,14 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     view.atp_rates.seed(slot);
     view.buffer.seed(slot);
     view.biosynthesis.seed(slot);
+    view.custom_data.seed(slot, seed.state.type, source);
+    view.lineage.seed(slot, view.cells[slot].id);
     view.rule_state.seed(slot);
+    view.adhesion.seed(slot, seed.adhesion);
+    view.attachment_limits.seed(slot, seed.adhesion.limit());
+    view.cell_damage.seed(slot, seed.cell_damage);
+    view.attacks.seed(slot);
+    view.springs.seed(slot);
 }
 
 // These columns follow their owner both on inheritance and on swap removal.

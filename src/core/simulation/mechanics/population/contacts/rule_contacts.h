@@ -22,7 +22,7 @@ struct resident_rule_contacts
 
     KOKKOS_FUNCTION void operator()(cell_slot other, unsigned int) const
     {
-        if (!observation.counts)
+        if (!observation.enabled())
             return;
         const auto& neighbor = cells[sorted ? sorted_slots[other] : other];
         observation.add(neighbor.type, neighbor.death >= 0,
@@ -34,7 +34,7 @@ static KOKKOS_FUNCTION auto begin_rule_contacts(const resident_view& view, cell_
 {
     if constexpr (enabled)
         return resident_rule_contacts<sorted>{view.cells, view.types, sorted_slots,
-            view.rule_state.contact_width ? view.rule_state.observe(row) : rule_contact_observation{},
+            view.rule_state.observe(row),
             view.chemistry.begin_contacts(row)};
     else
         return ignore_pair_contact{};

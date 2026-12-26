@@ -30,7 +30,7 @@ void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
                                            {
                                                spatial_forces<decltype(observe)::value, decltype(parameters)::value>(
                                                    space, static_cast<std::size_t>(count) * resident_block, first,
-                                                   p.view, geometry, p.velocities.data(), p.contact_counts);
+                                                   p.view, geometry, p.velocities.data(), p.history.counts());
                                            });
                 });
         });

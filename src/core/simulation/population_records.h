@@ -89,6 +89,12 @@ struct resident_cell_attributes
     bool attack_stop_pending : 1;
 };
 
+struct adhesion_parameters
+{
+    unsigned int affinity_profile, attachment_limit;
+    PC_HOST_DEVICE unsigned int limit() const { return attachment_limit; }
+};
+
 struct resident_cell : resident_cell_attributes
 {
     real radius;
@@ -100,8 +106,8 @@ struct resident_cell : resident_cell_attributes
     real orientation[3];
     real pressure;
     real death_rates[resident_death_models];
-    unsigned int substrate_profile, affinity_profile;
-    unsigned int attachment_limit;
+    unsigned int substrate_profile;
+    adhesion_parameters adhesion;
 };
 
 struct resident_direction

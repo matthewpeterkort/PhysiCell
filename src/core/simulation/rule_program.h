@@ -89,6 +89,22 @@ struct rule_rate_index
     }
 };
 
+// Mechanics can read either resident rows or the captured rows of an initial frame.
+struct rule_rate_rows
+{
+    rule_rate_index index{};
+    const real* values{};
+    unsigned int width{};
+
+    PC_HOST_DEVICE bool enabled() const { return index.offsets != nullptr; }
+
+    template<class Rate>
+    PC_HOST_DEVICE Rate resolve(std::size_t slot, unsigned int type, rule_target target, Rate base) const
+    {
+        return enabled() ? index.resolve(type, target, values + slot * width, base) : base;
+    }
+};
+
 struct rule_rate_layout
 {
     std::vector<unsigned int> offsets;
@@ -102,6 +118,7 @@ struct rule_rate_layout
 
 struct resident_rule_program
 {
+    bool enabled() const { return !rules.empty() || !rates.bindings.empty(); }
     std::vector<resident_rule> rules;
     std::vector<gpu_rule_signal> signals;
     contact_layout contacts;
@@ -118,6 +135,7 @@ struct resident_rule_program
 
 struct resident_rule_program_view
 {
+    PC_HOST_DEVICE bool enabled() const { return rules || rates.offsets; }
     const resident_rule* rules;
     const gpu_rule_signal* signals;
     rule_rate_index rates;
@@ -132,9 +150,14 @@ struct snapshot_rule_rates
     std::vector<real> values;
     unsigned int width = 0;
 
+    rule_rate_rows rows() const
+    {
+        return layout ? rule_rate_rows{layout->view(), values.data(), width} : rule_rate_rows{};
+    }
+
     double resolve(std::size_t slot, unsigned int type, rule_target target, double base) const
     {
-        return layout ? layout->view().resolve(type, target, values.data() + slot * width, base) : base;
+        return rows().resolve(slot, type, target, base);
     }
 };
 

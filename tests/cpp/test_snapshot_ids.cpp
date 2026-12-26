@@ -39,7 +39,7 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     EXPECT_TRUE(PhysiCell::snapshot_id_matrix_value(max_exact_id) == static_cast<real>(max_exact_id));
     EXPECT_TRUE(std::isnan(PhysiCell::snapshot_id_matrix_value(second.id)));
     snapshot.cells = {first, second, third};
-    snapshot.attacks = {{.target = 1}, {.target = 0}, {.target = gpu_no_contact}};
+    snapshot.attacks.records = {{.target = 1}, {.target = 0}, {.target = gpu_no_contact}};
 
     const auto files = PhysiCell::write_snapshot_ids(base, snapshot);
     EXPECT_TRUE(files.cells == base + "_ids.bin");
@@ -61,7 +61,7 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     resident_cell cell{};
     cell.id = 42;
     small.cells.push_back(cell);
-    small.attacks.push_back({.target = gpu_no_contact});
+    small.attacks.records.push_back({.target = gpu_no_contact});
     const auto small_files = PhysiCell::write_snapshot_ids((directory / "small").string(), small);
     EXPECT_TRUE(small_files.attack_targets.empty() && small_files.attack_target_count == 0);
 
@@ -203,10 +203,101 @@ template<> struct Sentinels<custom_observations>
     {
         custom.add_variable("score", "points", 10);
         custom.add_vector_variable("pair", "um", {11, 12});
-        snapshot.custom_values = {1, 2, 3, 4, 5, 6};
+        snapshot.custom_data.values = {1, 2, 3, 4, 5, 6};
         return {{"score", "points", 1, 4}, {"pair", "um", {2, 3}, {5, 6}, Sharing::projected}};
     }
 };
+
+template<> struct Sentinels<contact_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.attacks.records = {{13, 14, 1}, {23, 24, gpu_no_contact}};
+        return {{"total_attack_time", "min", 13, 23},
+                {"contact_with_basement_membrane", "none", {0}, {0}, Sharing::shareable}};
+    }
+};
+
+template<> struct Sentinels<mechanics_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.cells[0].adhesion = {1, 8};
+        s.cells[1].adhesion = {0, 108};
+        s.adhesion.profiles = std::make_shared<const std::vector<real>>(std::initializer_list<real>{5, 6});
+        return {
+            {"cell_cell_adhesion_strength", "micron/min", {1}, {101}, Sharing::shareable},
+            {"cell_BM_adhesion_strength", "micron/min", {2}, {102}, Sharing::shareable},
+            {"cell_cell_repulsion_strength", "micron/min", {3}, {103}, Sharing::shareable},
+            {"cell_BM_repulsion_strength", "micron/min", {4}, {104}, Sharing::shareable},
+            {"cell_adhesion_affinities", "none", {5, 6}, {105, 106}, Sharing::shareable},
+            {"relative_maximum_adhesion_distance", "none", {7}, {107}, Sharing::shareable},
+            {"maximum_number_of_attachments", "none", {8}, {108}, Sharing::shareable},
+            {"attachment_elastic_constant", "1/min", {9}, {109}, Sharing::shareable},
+            {"attachment_rate", "1/min", {10}, {110}, Sharing::shareable},
+            {"detachment_rate", "1/min", {11}, {111}, Sharing::shareable}};
+    }
+};
+
+template<> struct Sentinels<interactions_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.attacks.records = {{13, 14, 1}, {23, 24, gpu_no_contact}};
+        s.cells[1].id = 1;
+        for (unsigned int i = 0; i < 2; ++i)
+        {
+            s.cells[i].phenotype.damage = 41 + i * 100;
+            s.cells[i].phenotype.damage_rate = 42 + i * 100;
+            s.cells[i].phenotype.repair_rate = 43 + i * 100;
+        }
+        return {
+            {"apoptotic_phagocytosis_rate", "1/min", {21}, {121}, Sharing::shareable},
+            {"necrotic_phagocytosis_rate", "1/min", {22}, {122}, Sharing::shareable},
+            {"other_dead_phagocytosis_rate", "1/min", {23}, {123}, Sharing::shareable},
+            {"live_phagocytosis_rates", "1/min", {24, 25}, {124, 125}, Sharing::shareable},
+            {"attack_rates", "1/min", {26, 27}, {126, 127}, Sharing::shareable},
+            {"immunogenicities", "none", {28, 29}, {128, 129}, Sharing::shareable},
+            {"attack_target", "none", 1, -1},
+            {"attack_damage_rate", "1/min", {30}, {130}, Sharing::shareable},
+            {"attack_duration", "min", {31}, {131}, Sharing::shareable},
+            {"attack_total_damage_delivered", "none", 14, 24},
+            {"fusion_rates", "1/min", {32, 33}, {132, 133}, Sharing::shareable},
+            {"transformation_rates", "1/min", {34, 35}, {134, 135}, Sharing::shareable},
+            {"asymmetric_division_probabilities", "none", {36, 37}, {136, 137}, Sharing::shareable},
+            {"damage", "none", 41, 141},
+            {"damage_rate", "1/min", {42}, {142}, Sharing::shareable},
+            {"damage_repair_rate", "1/min", {43}, {143}, Sharing::shareable}};
+    }
+};
+
+void set_parameters(Phenotype& phenotype, double offset)
+{
+    auto& m = phenotype.mechanics;
+    m.cell_cell_adhesion_strength = offset + 1;
+    m.cell_BM_adhesion_strength = offset + 2;
+    m.cell_cell_repulsion_strength = offset + 3;
+    m.cell_BM_repulsion_strength = offset + 4;
+    m.cell_adhesion_affinities = {offset ? 105.0 : 55.0, offset ? 106.0 : 56.0};
+    m.relative_maximum_adhesion_distance = offset + 7;
+    m.maximum_number_of_attachments = 58;
+    m.attachment_elastic_constant = offset + 9;
+    m.attachment_rate = offset + 10;
+    m.detachment_rate = offset + 11;
+    auto& i = phenotype.cell_interactions;
+    i.apoptotic_phagocytosis_rate = offset + 21;
+    i.necrotic_phagocytosis_rate = offset + 22;
+    i.other_dead_phagocytosis_rate = offset + 23;
+    i.live_phagocytosis_rates = {offset + 24, offset + 25};
+    i.attack_rates = {offset + 26, offset + 27};
+    i.immunogenicities = {offset + 28, offset + 29};
+    i.attack_damage_rate = offset + 30;
+    i.attack_duration = offset + 31;
+    i.total_damage_delivered = offset + 50;
+    i.fusion_rates = {offset + 32, offset + 33};
+    phenotype.cell_transformations.transformation_rates = {offset + 34, offset + 35};
+    phenotype.cycle.asymmetric_division.asymmetric_division_probabilities = {offset + 36, offset + 37};
+}
 
 template<observation_group Group> void check_columns()
 {
@@ -214,10 +305,16 @@ template<observation_group Group> void check_columns()
     Custom_Cell_Data custom;
     const Flux_Projection flux({}, {});
     const std::vector<std::string> fields{"A", "B", "C"};
-    const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux};
+    const Snapshot_Schema empty{snapshot, custom, fields, Snapshot_Format::compact, flux, 2};
     unsigned mandatory = 0;
     Snapshot_Observations{empty}.visit<Group>([&](auto...) { ++mandatory; });
-    EXPECT_EQ(mandatory, Group == observation_group::position || Group == observation_group::orientation ? 1u : 0u);
+    constexpr unsigned required = Group == observation_group::contact ? 2 :
+        Group == observation_group::mechanics ? 10 : Group == observation_group::interactions ? 16 :
+        Group == observation_group::position || Group == observation_group::orientation ? 1 : 0;
+    EXPECT_EQ(mandatory, required);
+    std::array<Phenotype, 2> phenotypes;
+    set_parameters(phenotypes[0], 0);
+    set_parameters(phenotypes[1], 100);
     snapshot.cells.resize(2);
     std::vector<ExpectedColumn> expected;
     Snapshot_Observations::each<Group>([&]<class Family> {
@@ -227,7 +324,7 @@ template<observation_group Group> void check_columns()
     });
     ASSERT_FALSE(expected.empty());
     const auto check = [&] {
-        const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux};
+        const Snapshot_Schema frame{snapshot, custom, fields, Snapshot_Format::compact, flux, 2};
         const Snapshot_Observations observations{frame};
         std::size_t labels = 0;
         observations.visit<Group>([&](auto name, std::string_view units, std::size_t width, Sharing policy, auto) {
@@ -246,13 +343,14 @@ template<observation_group Group> void check_columns()
                 const auto& components = record ? column.second : column.first;
                 wanted.insert(wanted.end(), components.begin(), components.end());
             }
-            observations.visit<Group>(Row_Sink{Snapshot_Row{frame, record, custom},
+            observations.visit<Group>(Row_Sink{Snapshot_Row{frame, record, custom, &phenotypes[record]},
                 [&](real component) { actual.push_back(component); }});
             EXPECT_EQ(actual, wanted);
         }
     };
     check();
     snapshot.projected.resize(3);
+    snapshot.projected[1].id = 1;
     snapshot.profile_indices = {0, 1, 0};
     check();
     snapshot.projected.clear();
@@ -336,7 +434,7 @@ TEST(SnapshotObservations, EmptySchemaAndImportedDefaults)
     EXPECT_EQ(values, (std::vector<real>{8, 1, 2, 3, 10}));
     defaults.vector_value(0).pop_back();
     EXPECT_THROW(observations.visit<observation_group::custom>(sink), std::logic_error);
-    snapshot.custom_values = {1, 2};
+    snapshot.custom_data.values = {1, 2};
     EXPECT_THROW((void)(Snapshot_Schema{snapshot, custom, {}, Snapshot_Format::compact, flux}), std::logic_error);
 }
 
@@ -460,4 +558,78 @@ TEST(SnapshotObservations, ImportedMeasurementsPrecedeCoatingAndSheetReconstruct
     EXPECT_NEAR(s.sheet.rows[0].boundary.area, 100 * std::numbers::pi, 1e-4);
     EXPECT_NEAR(s.sheet.rows[1].boundary.area, 100 * std::numbers::pi, 1e-4);
     EXPECT_EQ(s.sheet.rows[2].boundary.area, 0);
+}
+
+TEST(SnapshotIds, GraphSidecarsRemapHistoryByStableId)
+{
+    using namespace BioFVM;
+    using namespace PhysiCell;
+    resident_snapshot snapshot{};
+    snapshot.cells.resize(3);
+    snapshot.cells[0].id = 32;
+    snapshot.cells[1].id = 10;
+    snapshot.cells[2].id = 44;
+    // 21 was removed and 44 was born since mechanics ran.
+    snapshot.history = {{10, 21, 32}, {0, 2, 4, 6}, {1, 2, 0, 2, 1, 0}};
+    snapshot.springs = {{0, 2, 3, 4}, {2, 1, 0, 0}};
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("physicell_graphs_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    const auto base = (directory / "frame").string();
+    const auto read = [](const auto& path) {
+        std::ifstream input(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    const auto csr = [](std::vector<unsigned int> words) {
+        return std::string(reinterpret_cast<const char*>(words.data()), words.size() * sizeof(unsigned int));
+    };
+    const auto compact = write_snapshot_graphs(snapshot, base, Snapshot_Format::compact);
+    EXPECT_EQ(compact.neighbors, base + "_neighbors.bin");
+    EXPECT_EQ(compact.springs, base + "_springs.bin");
+    EXPECT_EQ(read(compact.neighbors), csr({0, 1, 2, 2, 1, 0}));
+    EXPECT_EQ(read(compact.springs), csr({0, 2, 3, 4, 2, 1, 0, 0}));
+    const auto legacy = write_snapshot_graphs(snapshot, base, Snapshot_Format::legacy);
+    EXPECT_EQ(read(legacy.neighbors), "32: 10\n10: 32\n44: ");
+    EXPECT_EQ(read(legacy.attached), "32: \n10: \n44: ");
+    EXPECT_EQ(read(legacy.springs), "32: 44,10\n10: 32\n44: 32");
+    snapshot.history.ids = {32, 10, 44};
+    write_snapshot_graphs(snapshot, base, Snapshot_Format::compact);
+    EXPECT_EQ(read(compact.neighbors), csr({0, 2, 4, 6, 1, 2, 0, 2, 1, 0}));
+    std::filesystem::remove_all(directory);
+}
+
+TEST(SnapshotObservations, InitialMechanicsRuleOverridesAndAttackFallbacks)
+{
+    using namespace BioFVM;
+    using namespace PhysiCell;
+    resident_snapshot snapshot{};
+    snapshot.cells.resize(2);
+    snapshot.cells[0].adhesion = {1, 12};
+    snapshot.cells[1].id = max_exact_snapshot_id + 1;
+    Phenotype phenotype;
+    set_parameters(phenotype, 0);
+    Custom_Cell_Data custom;
+    const Flux_Projection flux({}, {});
+    const Snapshot_Schema schema{snapshot, custom, {}, Snapshot_Format::compact, flux, 2};
+    Snapshot_Row row{schema, 0, custom, &phenotype, true};
+    const Snapshot_Observations plan{schema};
+    std::vector<double> values;
+    const auto emit = [&](double v) { values.push_back(v); };
+    plan.visit<observation_group::mechanics>(Row_Sink{row, emit});
+    EXPECT_EQ(values, (std::vector<double>{1, 2, 3, 4, 55, 56, 7, 58, 9, 10, 11}));
+    EXPECT_EQ(captured_attack(row).time, 0);
+    EXPECT_EQ(captured_attack(row).delivered, 50);
+    EXPECT_EQ(captured_attack(row).target, gpu_no_contact);
+    row.initial = false;
+    snapshot.attacks.records = {{1, 2, 1}, {}};
+    snapshot.rule_state.layout = std::make_shared<rule_rate_layout>(
+        rule_rate_layout{{0, 1}, {{rule_target{resident_behavior::attack, 1}.key(), 0}}});
+    snapshot.rule_state.values = {77, 88};
+    snapshot.rule_state.width = 1;
+    values.clear();
+    plan.visit<observation_group::interactions>(Row_Sink{row, emit});
+    ASSERT_EQ(values.size(), 22u);
+    EXPECT_EQ(values[5], 26);
+    EXPECT_EQ(values[6], 77);
+    EXPECT_TRUE(std::isnan(values[9]));
 }
