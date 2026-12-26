@@ -15,6 +15,17 @@
 #include <vector>
 using namespace BioFVM;
 
+TEST(Diffusion, VectorOperationsRejectIncompleteCoefficientsBeforeWriting)
+{
+    std::vector<double> values{2, 4};
+    const std::vector<double> short_input{3};
+    EXPECT_THROW(values += short_input, std::invalid_argument);
+    EXPECT_THROW(values /= short_input, std::invalid_argument);
+    EXPECT_THROW(axpy(&values, values, short_input), std::invalid_argument);
+    EXPECT_THROW(axpy(&values, short_input, values), std::invalid_argument);
+    EXPECT_EQ(values, (std::vector<double>{2, 4}));
+}
+
 using Field = std::unique_ptr<batch_field, decltype(&batch_field_free)>;
 
 static double precision_tolerance(double scale, double operation_count = 16.0)

@@ -70,7 +70,7 @@
 #include "initial_tissue.h"
 #include "physicell_api/plate_labels_generated.h"
 
-#include "simulation/population/setup/initial_tissue.h"
+#include "simulation/model/initial_tissue.h"
 
 #include <algorithm>
 #include <filesystem>

@@ -8,7 +8,7 @@ import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from scripts.convert_model_xml import convert, yaml_lines
+from tools.models.convert_model_xml import convert, yaml_lines
 
 
 def prepare(settings: Path, rules: Path, output: Path) -> None:

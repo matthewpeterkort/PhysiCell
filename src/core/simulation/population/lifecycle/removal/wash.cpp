@@ -23,12 +23,12 @@ void advance_plate(gpu_resident_cells& p, real dt, double time)
     const auto settle = KOKKOS_LAMBDA(std::size_t row) {
         if (row >= view.runtime.control->count) return;
         const auto& cell = view.cells[row];
-        auto& voxel = view.locations[row].diffusion_voxel;
+        auto& voxel = view.kinematics.location(row).diffusion_voxel;
         const auto local_depth = voxel < 0 ? depth : depth * view.environment.well.section.height_scale(voxel);
         view.plate.limit_depth(row, local_depth);
         if (cell.death < 0)
         {
-            const auto parameters = view.environment.local(cell.type, view.kinematics.frame(), view.locations[row].position,
+            const auto parameters = view.environment.local(cell.type, view.kinematics.frame(), view.kinematics.location(row).position,
                                                            view.mechanical_radius(row));
             const auto was_attached = view.plate.attached(row);
             view.footprints.advance(row, cell, parameters.spreading, dt, was_attached);

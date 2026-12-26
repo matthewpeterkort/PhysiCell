@@ -31,7 +31,7 @@ static KOKKOS_FUNCTION void resident_rebin(const resident_view& view, gpu_cell_l
 
 static KOKKOS_FUNCTION void resident_commit_bin(const resident_view& view, cell_slot slot)
 {
-    const auto voxel = view.locations[slot].mechanics_voxel;
+    const auto voxel = view.kinematics.location(slot).mechanics_voxel;
     if (!view.spatial.members || view.spatial.members[slot].voxel == voxel)
         return;
     view.spatial.remove_from_bin(slot);
@@ -41,6 +41,6 @@ static KOKKOS_FUNCTION void resident_commit_bin(const resident_view& view, cell_
 static KOKKOS_FUNCTION int resident_secretion_voxel(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
-    return cell.active && !cell.outside ? view.locations[slot].diffusion_voxel : -1;
+    return cell.active && !cell.outside ? view.kinematics.location(slot).diffusion_voxel : -1;
 }
 } // namespace BioFVM

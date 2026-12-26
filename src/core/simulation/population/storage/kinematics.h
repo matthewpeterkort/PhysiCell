@@ -44,6 +44,7 @@ struct kinematics_requirements
 class resident_kinematics
 {
     friend struct kinematics_binding;
+    gpu_cell_location* positions{};
     position_frame coordinates{};
     const real* weights{};
     real *pressures{}, *speeds{};
@@ -57,6 +58,18 @@ class resident_kinematics
     }
 
   public:
+    resident_kinematics() = default;
+    explicit constexpr resident_kinematics(gpu_cell_location* rows) noexcept : positions(rows) {}
+
+    KOKKOS_FUNCTION constexpr const gpu_cell_location* locations() const noexcept { return positions; }
+    KOKKOS_FUNCTION constexpr gpu_cell_location& location(cell_slot slot) const noexcept { return positions[slot]; }
+
+    template<class Upload>
+    void import_locations(std::span<const gpu_cell_location> source, Upload upload) const
+    {
+        upload(positions, source.data(), source.size_bytes());
+    }
+
     using seed_type = kinematics_seed;
     using packed_type = kinematics_state;
     using capture_type = kinematics_capture;
@@ -121,12 +134,12 @@ class resident_kinematics
             random_unit_direction(cell_random(seed, epoch, id, 12, 0), cell_random(seed, epoch, id, 12, 1), flat, orientations[i].axes);
     }
 
-    KOKKOS_FUNCTION void relocate(cell_slot from, cell_slot to, gpu_cell_location* locations) const
+    KOKKOS_FUNCTION void relocate(cell_slot from, cell_slot to) const
     {
         copy(from, to);
         if (pressures) pressures[to] = pressures[from];
         if (orientations) orientations[to] = orientations[from];
-        locations[to] = locations[from];
+        positions[to] = positions[from];
     }
 
     KOKKOS_FUNCTION void change_type(cell_slot i, const gpu_motility_input& input) const
@@ -235,7 +248,7 @@ class resident_kinematics
         return !speeds || Kokkos::bit_cast<real_bits>(speeds[a]) == Kokkos::bit_cast<real_bits>(speeds[b]);
     }
 
-    template<class Stream> void checkpoint_locations(Stream& stream, cell_slot count, gpu_cell_location* positions) const
+    template<class Stream> void checkpoint_locations(Stream& stream, cell_slot count) const
     {
         stream.column(positions, count);
     }
@@ -261,7 +274,7 @@ struct kinematics_binding
     template<class Columns, class Storage>
     static view_type bind(const program_type& r, Storage& storage, Columns& columns, cell_slot slots)
     {
-        view_type view;
+        view_type view{columns.template allocate<gpu_cell_location>(slots)};
         view.coordinates = r.frame;
         if (!r.enabled()) return view;
         view.weights = storage.chemotaxis.upload(r.chemotaxis);

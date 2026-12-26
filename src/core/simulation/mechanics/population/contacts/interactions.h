@@ -72,7 +72,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
         return false;
     const auto total = absorber.volume.total_volume + absorbed.volume.total_volume;
     if (fuse)
-        view.kinematics.merge(view.locations[source], view.locations[target], absorber.volume.total_volume,
+        view.kinematics.merge(view.kinematics.location(source), view.kinematics.location(target), absorber.volume.total_volume,
                               absorbed.volume.total_volume, total, view.environment.well);
     view.volume.absorb(source, target, fuse, total, absorber.volume);
     view.adjust_footprint(source);

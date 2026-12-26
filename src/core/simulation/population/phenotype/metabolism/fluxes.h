@@ -19,8 +19,8 @@ class resident_metabolic_fluxes
     resident_metabolic_fluxes() = default;
     resident_metabolic_fluxes(real* data, unsigned int columns) : values(data), width(columns) {}
 
-    PC_HOST_DEVICE bool enabled() const { return width != 0; }
-    PC_HOST_DEVICE unsigned int columns() const { return width; }
+    PC_HOST_DEVICE constexpr bool enabled() const noexcept { return width != 0; }
+    PC_HOST_DEVICE constexpr unsigned int columns() const noexcept { return width; }
     PC_HOST_DEVICE void seed(cell_slot slot) const { clear(slot); }
     PC_HOST_DEVICE void change_type(cell_slot slot) const { clear(slot); }
     PC_HOST_DEVICE void inherit(cell_slot, cell_slot daughter) const { clear(daughter); }
@@ -44,7 +44,7 @@ class resident_metabolic_fluxes
         return metabolic_flux_row{row_start(slot)};
     }
 
-    PC_HOST_DEVICE real at(cell_slot slot, unsigned int column) const
+    PC_HOST_DEVICE constexpr real at(cell_slot slot, unsigned int column) const noexcept
     {
         return row_start(slot)[column];
     }
@@ -72,7 +72,7 @@ class resident_metabolic_fluxes
     }
 
   private:
-    PC_HOST_DEVICE real* row_start(cell_slot slot) const
+    PC_HOST_DEVICE constexpr real* row_start(cell_slot slot) const noexcept
     {
         return enabled() ? values + static_cast<std::size_t>(slot) * width : nullptr;
     }

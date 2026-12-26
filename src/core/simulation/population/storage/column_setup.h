@@ -183,8 +183,24 @@ struct column_requirements
     }
 };
 
-static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Population_Setup& initial,
-                            const column_requirements& needs, const spring_requirements& springs)
+class prepared_columns
+{
+    gpu_resident_cells& population;
+    resident_view bound;
+    prepared_columns(gpu_resident_cells& p, resident_view view) : population(p), bound(view) {}
+
+  public:
+    prepared_columns(const prepared_columns&) = delete;
+    prepared_columns(prepared_columns&&) = default;
+
+    [[nodiscard]] static prepared_columns prepare_columns(gpu_resident_cells&, resident_view, const Population_Setup&,
+                                                          const column_requirements&, const spring_requirements&);
+    void publish() && { population.view = bound; }
+};
+
+inline prepared_columns prepared_columns::prepare_columns(
+    gpu_resident_cells& p, resident_view view, const Population_Setup& initial,
+    const column_requirements& needs, const spring_requirements& springs)
 {
     initial.chemistry.validate_regulators();
     const auto slots = view.runtime.capacity;
@@ -380,5 +396,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     static_assert(ColumnBinding<rates_binding, column_storage, cell_slot>);
     view.secretion = secretion_binding<>::bind({needs.mutable_secretion, fields}, p.secretion, columns, slots);
     view.rates = rates_binding::bind({needs.mutable_death, initial.host_columns}, columns, slots);
+    if (!initial.locations.empty())
+        view.kinematics.import_locations(initial.locations, upload_bytes);
+    return {p, view};
 }
 } // namespace BioFVM

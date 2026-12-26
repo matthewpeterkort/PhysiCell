@@ -147,7 +147,7 @@ On [ARC](../../docs/arc.md), generate the inputs first. Replace the local build 
 
 ```sh
 sbatch --partition=a100 --gpus=a100:1 --time=00:20:00 --cpus-per-task=8 \
-    scripts/arc/run.sbatch examples/glioblastoma/model.yaml \
+    tools/arc/run.sbatch examples/glioblastoma/model.yaml \
     --capacity 100000 --snapshots on --snapshot-format legacy
 ```
 

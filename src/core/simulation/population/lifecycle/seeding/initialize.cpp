@@ -42,17 +42,17 @@ static void resident_load_cells(std::size_t work_items, resident_view view, cons
         auto& cell = seed_resident_row(view, slot, seed, slot, source, profiles);
         if (imports)
         {
-            cell.outside = view.locations[slot].diffusion_voxel < 0;
+            cell.outside = view.kinematics.location(slot).diffusion_voxel < 0;
             cell.active = !cell.outside;
             cell.movable &= !cell.outside;
         }
         if (!imports) view.kinematics.orient(slot, seed.kinematics.orientation);
         if (reindex)
         {
-            auto& location = view.locations[slot];
+            auto& location = view.kinematics.location(slot);
             location.mechanics_voxel = motion_voxel(mechanics_grid, location.position);
         }
-        view.footprints.place(slot, cell, view.plate, view.environment, view.kinematics.frame(), view.locations[slot].position);
+        view.footprints.place(slot, cell, view.plate, view.environment, view.kinematics.frame(), view.kinematics.location(slot).position);
     });
 }
 
@@ -66,10 +66,10 @@ static void resident_generate_cells(const ExecutionSpace& space, std::size_t wor
             return;
         const auto type = static_cast<unsigned int>(slot / per_type);
         auto& cell = seed_resident_row(view, slot, seeds[type], slot);
-        auto& location = view.locations[slot];
+        auto& location = view.kinematics.location(slot);
         const auto& bounds = grids.diffusion_grid;
         location = generated_location(bounds, view.environment.well, view.kinematics.frame(), view.runtime.seed, slot);
-        view.footprints.place(slot, cell, view.plate, view.environment, view.kinematics.frame(), view.locations[slot].position);
+        view.footprints.place(slot, cell, view.plate, view.environment, view.kinematics.frame(), view.kinematics.location(slot).position);
         view.kinematics.generate(slot, view.runtime.seed, slot, is_planar(bounds.dimension));
         resident_rebin(view, location, cell, grids);
 
@@ -185,7 +185,7 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
             }
             view.plate.measure(slot, measured.gap, measured.attached);
             view.footprints.measure(slot, cell, view.plate, view.environment, view.kinematics.frame(),
-                                    view.locations[slot].position, measured.area, measured.traction);
+                                    view.kinematics.location(slot).position, measured.area, measured.traction);
             if (!chemistry.profiles())
                 return;
             auto seed = chemical_seed::borrow(chemistry.persistent, slot, cell.type,
@@ -278,9 +278,9 @@ static void seed_insertions(const ExecutionSpace& space, std::size_t work_items,
         auto seed = templates[inserted.type];
         seed.volume.resize(seed.state.volume, inserted.total_volume);
         auto& cell = seed_resident_row(view, slot, seed, first_id + row);
-        auto& location = view.locations[slot];
+        auto& location = view.kinematics.location(slot);
         location = inserted_location(inserted.position);
-        view.footprints.place(slot, cell, view.plate, view.environment, view.kinematics.frame(), view.locations[slot].position);
+        view.footprints.place(slot, cell, view.plate, view.environment, view.kinematics.frame(), view.kinematics.location(slot).position);
         resident_rebin(view, location, cell, grids);
         view.kinematics.generate(slot, view.runtime.seed, cell.id, is_planar(grids.diffusion_grid.dimension));
     });
@@ -290,7 +290,7 @@ static void link_insertions(resident_view view, cell_slot first, cell_slot end)
 {
     Kokkos::parallel_for("link_insertions", RowRange(ExecutionSpace{}, 0, 1), KOKKOS_LAMBDA(std::size_t) {
         for (auto slot = first; slot < end; ++slot)
-            view.spatial.append_to_bin(slot, view.locations[slot].mechanics_voxel);
+            view.spatial.append_to_bin(slot, view.kinematics.location(slot).mechanics_voxel);
     });
 }
 

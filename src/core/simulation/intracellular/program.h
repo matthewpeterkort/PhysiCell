@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 #include "simulation/intracellular/chromatin_program.h"
 #include "simulation/production_target.h"
 

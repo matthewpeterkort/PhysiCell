@@ -16,10 +16,10 @@
 #include "simulation/cell/model/signal_behavior.h"
 #include "io/checkpoint/input_fingerprint.h"
 #include "simulation/run/input/settings.h"
-#include "simulation/population/setup/host_random.h"
+#include "simulation/model/host_random.h"
 #include "io/input/model_config.h"
 #include "simulation/population/input/initial_tissue.h"
-#include "simulation/population/setup/initial_tissue.h"
+#include "simulation/model/initial_tissue.h"
 #include "simulation/cell/input/configure_cell_model.h"
 #include "simulation/cell/input/rules/load.h"
 #include "gpu/context.h"
@@ -215,7 +215,7 @@ struct Simulation::State : Run_Model
     {
         archive.expect<std::uint32_t>(sizeof(BioFVM::real), "precision");
         archive.expect<std::uint32_t>(sizeof(BioFVM::cell_slot), "slot width");
-        archive.expect(inputs.fingerprint(), "model inputs");
+        inputs.transfer(archive);
         auto seed = random.seed();
         archive.value(seed);
         if (archive.loading())

@@ -1,5 +1,5 @@
 #include "simulation/population/storage/carbon_entry.h"
-#include "simulation/cell/metabolism/setup/producers.h"
+#include "simulation/cell/metabolism/model/producers.h"
 #include "simulation/cell/metabolism/carbon.h"
 #include "simulation/cell/metabolism/uptake.h"
 #include "simulation/cell/metabolism/volume.h"

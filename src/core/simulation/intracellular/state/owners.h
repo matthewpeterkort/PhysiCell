@@ -16,6 +16,8 @@
 #include "simulation/intracellular/state/replication_forks.h"
 #include "simulation/intracellular/state/fork_recovery.h"
 
+#include "simulation/contracts/registry.h"
+
 #include <concepts>
 #include <type_traits>
 #include <utility>
@@ -91,13 +93,19 @@ concept PopulationChemistry = std::same_as<T, resident_reaction_tables> ||
              -> std::same_as<void>;
      });
 
+template<auto Member> struct registered_member {};
+
+template<auto... Members>
+inline constexpr bool unique_members = distinct_types<registered_member<Members>...>;
+
 template<class Group, auto... Members>
 struct state_members
 {
     template<auto Member>
     using owner = std::remove_cvref_t<decltype(std::declval<Group&>().*Member)>;
 
-    static_assert(sizeof...(Members) > 0);
+    static_assert(sizeof...(Members) > 0 && unique_members<Members...>);
+    static_assert((std::is_member_object_pointer_v<decltype(Members)> && ...));
     static_assert(((PersistentChemistryState<owner<Members>> || PopulationChemistry<owner<Members>>) && ...));
 
     template<class Test> static void each(Test test)

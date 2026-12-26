@@ -30,12 +30,12 @@ done
 for file in PhysiCell_settings.xml cell_rules.csv; do
     curl -fsSL "$upstream/tumor_immune_extended/config/$file" -o "$run_root/extended-input/$file"
 done
-python3 scripts/convert_model_xml.py "$run_root/base/config/PhysiCell_settings.xml" "$run_root/base/model.yaml"
+python3 tools/models/convert_model_xml.py "$run_root/base/config/PhysiCell_settings.xml" "$run_root/base/model.yaml"
 python3 -m examples.tumor_immune_extended.prepare "$run_root/extended-input/PhysiCell_settings.xml" \
     "$run_root/extended-input/cell_rules.csv" --output "$run_root/extended"
 ```
 
-Run inside a Linux allocation with one NVIDIA A40. On ARC, source `scripts/arc/environment.sh` inside the allocation before building. The base model resolves its input CSV paths from its working directory.
+Run inside a Linux allocation with one NVIDIA A40. On ARC, source `tools/arc/environment.sh` inside the allocation before building. The base model resolves its input CSV paths from its working directory.
 
 ```sh
 make -j8 project_gpu PRECISION=fp32 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"

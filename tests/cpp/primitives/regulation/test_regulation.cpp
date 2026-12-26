@@ -1,5 +1,5 @@
-#include "simulation/intracellular/device/profile.h"
-#include "simulation/intracellular/device/reaction_inputs.h"
+#include "simulation/intracellular/records/profile.h"
+#include "simulation/intracellular/records/reaction_inputs.h"
 #include "simulation/cell/rules/evaluate.h"
 #include "simulation/primitives/regulation/factor_product.h"
 

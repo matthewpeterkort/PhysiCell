@@ -118,7 +118,7 @@ void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet
                 if (nodes[i].end > capacity)
                 {
                     nodes[i].begin = nodes[i].end = 0;
-                    resident_set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
+                    set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
                 }
             }
             next += entries;
@@ -135,7 +135,7 @@ void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet
         if (k != row.end)
         {
             row.end = row.begin;
-            resident_set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
+            set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
         }
     });
     system.solve(count);
@@ -143,7 +143,7 @@ void resolve_normal_drag(const sheet_step& step, const sheet_neighborhood& sheet
         if (i >= view.runtime.control->count) return;
         const auto v = nodes[i].velocity;
         if (!(fabs(v.x) <= largest_real && fabs(v.y) <= largest_real))
-            resident_set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
+            set_bits(&view.runtime.control->exhausted, invalid_sheet_geometry, false);
         velocities[i] = {{real(v.x), real(v.y), 0}};
     });
 }
@@ -163,7 +163,7 @@ void sheet_workspace::apply(const sheet_step& step)
     const auto& bins = step.bins;
     const auto view = step.cells;
     const sheet_neighborhood sheet{step.grid, bins.occupied(), bins.ranges, bins.sorted_slots,
-                                   view.locations, view.cells.data(), view.plate, 2 * law.radius_um};
+                                   view.kinematics.locations(), view.cells.data(), view.plate, 2 * law.radius_um};
     const auto rows = RowRange(ExecutionSpace{}, 0, step.count);
     auto* control = view.runtime.control;
     auto* shapes = geometry.data();
@@ -179,7 +179,7 @@ void sheet_workspace::apply(const sheet_step& step)
         if (i >= control->count || !sheet.included(i)) return;
         const auto cell = voronoi::measure(sheet, cell_slot(i), law.radius_um);
         if (!(cell.area > 0 && cell.area <= largest_real && cell.perimeter <= largest_real))
-            resident_set_bits(&control->exhausted, invalid_sheet_geometry, false);
+            set_bits(&control->exhausted, invalid_sheet_geometry, false);
         shapes[i] = cell;
     });
     Kokkos::parallel_for("sheet_forces", rows, KOKKOS_LAMBDA(std::size_t i) {
@@ -215,7 +215,7 @@ void sheet_workspace::apply(const sheet_step& step)
             }
         }
         if (!(fabs(v[0]) <= largest_real && fabs(v[1]) <= largest_real))
-            resident_set_bits(&control->exhausted, invalid_sheet_geometry, false);
+            set_bits(&control->exhausted, invalid_sheet_geometry, false);
     });
     if (law.normal_drag_pN_min_per_um > 0)
         resolve_normal_drag(step, sheet, dissipation, shapes, law);

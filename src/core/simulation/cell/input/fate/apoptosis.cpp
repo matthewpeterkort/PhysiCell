@@ -1,7 +1,7 @@
 #include "io/input/model_fields.h"
 #include "physicell_api/chemistry_generated.h"
 #include "simulation/intracellular/input/read.h"
-#include "simulation/intracellular/device/index.h"
+#include "simulation/intracellular/records/index.h"
 
 #include <optional>
 #include <stdexcept>

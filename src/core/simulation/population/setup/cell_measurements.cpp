@@ -2,7 +2,7 @@
 
 #include "simulation/cell/model/cell_definitions.h"
 #include "simulation/intracellular/model/network.h"
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 
 #include <algorithm>
 #include <cmath>

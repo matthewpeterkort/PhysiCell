@@ -12,7 +12,7 @@ namespace BioFVM
 static KOKKOS_FUNCTION bool resident_attach(const resident_view& view, cell_slot a, cell_slot b, spring_owner owner)
 {
     if (view.springs.attach(a, b, owner)) return true;
-    resident_set_bits(&view.runtime.control->exhausted, 1u, view.runtime.distributed);
+    set_bits(&view.runtime.control->exhausted, 1u, view.runtime.distributed);
     return false;
 }
 
@@ -127,8 +127,8 @@ static void resident_spring_forces(std::size_t work_items, resident_view view, r
                 pair_affinity(pairs, other, type);
             const auto strength = sqrt(own * their);
             for (int axis = 0; axis < 3; ++axis)
-                velocity[axis] += strength * coordinate_delta(view.locations[other].position[axis],
-                                                              view.locations[slot].position[axis]);
+                velocity[axis] += strength * coordinate_delta(view.kinematics.location(other).position[axis],
+                                                              view.kinematics.location(slot).position[axis]);
             if (pairs.axial)
                 velocity[2] += strength * (pairs.axial[other].center - pairs.axial[slot].center);
         }

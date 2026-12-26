@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simulation/contracts/registry.h"
 #include "io/snapshot/observations/cycle.h"
 
 #include "io/snapshot/observations/chemistry.h"
@@ -13,7 +14,17 @@
 
 namespace PhysiCell
 {
-template<class... Families> struct observation_plan
+template<class T>
+concept ObservationFamily = requires(const Snapshot_Schema& schema,
+                                      Schema_Sink<void (*)(std::string, std::string, int, bool)> labels,
+                                      Row_Sink<void (*)(double)> rows) {
+    { T::describe(schema, labels) } -> std::same_as<void>;
+    { T::describe(schema, rows) } -> std::same_as<void>;
+};
+
+template<ObservationFamily... Families>
+    requires (sizeof...(Families) > 0 && BioFVM::distinct_types<Families...>)
+struct observation_plan
 {
     const Snapshot_Schema& schema;
 

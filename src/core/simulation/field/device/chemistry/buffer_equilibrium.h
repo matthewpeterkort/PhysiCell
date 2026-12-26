@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/field/device/chemistry/buffer_parameters.h"
+#include "simulation/field/records/chemistry/buffer_parameters.h"
 #include "gpu/host_device.h"
 
 #include <cmath>

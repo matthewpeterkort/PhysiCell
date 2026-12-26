@@ -33,6 +33,7 @@ void require_checkpoint(std::FILE* file)
 
 bool Archive::next_is(std::uint32_t tag) const
 {
+    if (!file) throw std::logic_error("Closed checkpoint");
     if (!loading()) throw std::logic_error("Cannot inspect the next section while saving");
     std::fpos_t position{};
     if (std::fgetpos(file.get(), &position)) failure(target);
@@ -87,9 +88,10 @@ Archive::Archive(const std::filesystem::path& path, Mode operation) : target(pat
         require_checkpoint(file.get());
         return;
     }
-    if (std::filesystem::exists(path))
+    const auto status = std::filesystem::symlink_status(path);
+    if (std::filesystem::exists(status))
     {
-        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path)))
+        if (!std::filesystem::is_regular_file(status))
             throw std::runtime_error("Checkpoint target must be a regular file");
         file.reset(std::fopen(path.c_str(), "rb"));
         if (!file)

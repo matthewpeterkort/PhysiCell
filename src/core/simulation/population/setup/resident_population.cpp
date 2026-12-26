@@ -68,12 +68,12 @@
 #include "simulation/population/output/restart/checkpoint.h"
 #include "resident_population.h"
 #include "simulation/cell/model/constants.h"
-#include "simulation/numerics/vector_math.h"
 #include "simulation/cell/model/cell_definitions.h"
 #include "simulation/cell/model/signal_behavior.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include "io/snapshot/snapshot.h"

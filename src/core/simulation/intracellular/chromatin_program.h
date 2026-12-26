@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/cell/expression/chromatin.h"
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 
 #include "simulation/cell/expression/parameters.h"
 #include "simulation/contracts/binding.h"

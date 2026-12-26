@@ -92,7 +92,11 @@ void upgrade_options(std::unique_ptr<physicell_api::YamlValueT> legacy, std::uni
     if (options || !legacy->has_mapping())
         throw std::invalid_argument("Invalid or conflicting legacy FlatBuffer options");
     options = std::make_unique<T>();
+    std::unordered_set<std::string_view> remaining;
+    for (const auto& entry : legacy->mapping)
+        remaining.insert(entry->key);
     auto read = [&](const char* key, auto& field) {
+        remaining.erase(key);
         for (auto& entry : legacy->mapping)
         {
             if (entry->key != key) continue;
@@ -111,6 +115,8 @@ void upgrade_options(std::unique_ptr<physicell_api::YamlValueT> legacy, std::uni
         }
     };
     visit(*options, read);
+    if (!remaining.empty())
+        throw std::invalid_argument("Unknown legacy FlatBuffer option " + std::string(*remaining.begin()));
 }
 }
 

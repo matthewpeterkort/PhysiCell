@@ -156,7 +156,7 @@ static void resident_project_snapshot(std::size_t work_items, resident_view view
         const auto motility = view.kinematics.motility(slot);
         for (unsigned int axis = 0; axis < 3; ++axis)
         {
-            record.position[axis] = view.kinematics.frame().world(view.locations[slot].position[axis], axis);
+            record.position[axis] = view.kinematics.frame().world(view.kinematics.location(slot).position[axis], axis);
             record.orientation[axis] = view.kinematics.orientation(slot).axes[axis];
             record.motility[axis] = motility.axes[axis];
         }
@@ -201,7 +201,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& population
         view.custom_data.enabled() || view.attacks || view.rule_state.width() || view.substrates.overrides() ||
         view.adhesion.overrides() || view.attachment_limits.enabled() || view.internalized.enabled() ||
         view.metabolism.enabled() || view.intracellular || view.chemistry || view.buffer.enabled() ||
-        view.biosynthesis.enabled() || view.hypoxia || view.lineage || view.plate.enabled() ||
+        view.biosynthesis.enabled() || view.hypoxia.enabled() || view.lineage || view.plate.enabled() ||
         !view.kinematics.projectable() || count < resident_transfer_rows)
         return 0;
     const auto buckets = std::bit_floor(count / 2);
@@ -352,7 +352,7 @@ static void resident_capture_cell_records(gpu_resident_cells& p, snapshot_record
     output.locations.resize(!selected_count || p.view.environment.well.grid ? count : 0);
     if (!output.locations.empty())
     {
-        download_span<gpu_cell_location>(output.locations, {p.view.locations, count});
+        download_span<gpu_cell_location>(output.locations, {p.view.kinematics.locations(), count});
     }
 }
 

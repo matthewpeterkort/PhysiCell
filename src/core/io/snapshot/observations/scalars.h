@@ -2,12 +2,24 @@
 
 #include "io/snapshot/observations/context.h"
 
+#include <functional>
+
 namespace PhysiCell
 {
 template<class Visit, class Name, class Read>
 void scalar(Visit visit, Name name, std::string_view units, Read read, Sharing policy = Sharing::projected)
 {
     visit(name, units, 1, policy, [&](const Snapshot_Row& row, std::size_t) { return read(row.record); });
+}
+
+// Bind the shared record once for a family of literal labels and member accessors.
+template<class Visit, class Rows>
+auto member_scalars(Visit visit, const Rows& rows)
+{
+    return [visit, &rows](const char* name, std::string_view units, auto member) {
+        scalar(visit, [name](const auto&) { return name; }, units,
+               [&](std::size_t slot) { return std::invoke(member, rows[slot]); });
+    };
 }
 
 // A label pass invokes only name factories. The row pass invokes only

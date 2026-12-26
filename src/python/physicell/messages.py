@@ -5,6 +5,7 @@ from functools import cache
 from math import isfinite
 from pathlib import PurePath
 
+import numpy as np
 import physicell_api as api
 import yaml
 from physicell_api._contract import CHOICES, FIELDS, REQUIRED
@@ -253,10 +254,12 @@ def _view(obj, kind):
         return Vector(obj, kind[1:-1])
     if kind not in FIELDS:
         return _text(obj.item() if hasattr(obj, "item") else obj)
-    if kind == "Protocol" and obj.reference is not None:
-        return _text(obj.reference)
-    if kind == "Positions" and obj.filename is not None:
-        return _text(obj.filename)
+    if kind in ("Protocol", "Positions"):
+        # Scalar shorthand cannot represent overrides on the same record.
+        attr = "reference" if kind == "Protocol" else "filename"
+        value = getattr(obj, attr)
+        if value is not None and len(Settings(obj)) == 1:
+            return _text(value)
     return Settings(obj)
 
 
@@ -289,7 +292,12 @@ def validate(obj, path="native model"):
         if choices and _text(value) not in choices:
             raise ValueError(f"{field}: expected one of {choices}")
         if child.startswith("["):
-            if not isinstance(value, (tuple, list)) and not hasattr(value, "tolist"):
+            if isinstance(value, np.ndarray):
+                # flatc packs the raw array bytes without converting to the schema type.
+                dtype = {"[double]": np.float64, "[long]": np.int64}.get(child)
+                if dtype is None or value.ndim != 1 or value.dtype != dtype:
+                    raise ValueError(f"{field}: incompatible NumPy shape or dtype for {child}")
+            elif not isinstance(value, (tuple, list)):
                 raise ValueError(f"{field}: expected a vector")
             keys = set() if child in _MAPPING_TYPES else None
             for i, item in enumerate(value):

@@ -31,6 +31,11 @@ struct resident_snapshot_volume
 
 static_assert(SnapshotTransport<resident_snapshot_row, 14, true>);
 static_assert(SnapshotTransport<resident_snapshot_volume, 3, false>);
+static_assert(std::same_as<decltype(resident_snapshot_row::id), gpu_cell_id>);
+static_assert(std::same_as<decltype(resident_snapshot_row::position), real[3]>);
+static_assert(std::same_as<decltype(resident_snapshot_row::orientation), real[3]>);
+static_assert(std::same_as<decltype(resident_snapshot_row::motility), real[3]>);
+static_assert(std::same_as<decltype(resident_snapshot_row::death_rates), real[resident_death_models]>);
 
 struct snapshot_records
 {

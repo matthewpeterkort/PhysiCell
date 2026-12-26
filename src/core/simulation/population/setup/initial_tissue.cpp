@@ -65,9 +65,9 @@
 ###############################################################################
 */
 
-#include "initial_tissue.h"
+#include "simulation/model/initial_tissue.h"
 
-#include "host_random.h"
+#include "simulation/model/host_random.h"
 #include "simulation/cell/model/model.h"
 #include "io/input/initial_cell_csv.h"
 #include "simulation/field/host/microenvironment.h"

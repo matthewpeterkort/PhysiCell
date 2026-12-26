@@ -142,3 +142,11 @@ def test_study_object():
             "arms": {"a": {"protocol": {"positions": {"plate": "p"}}}}}
     obj = api.Study.InitFromPackedBuf(pack(messages.to_object(data, "Study")))
     assert messages.plain(messages.Settings(obj)) == data
+
+
+def test_study_shorthand_preserves_sibling_fields():
+    from physicell import messages
+
+    data = {"protocol": {"reference": "baseline", "positions": {"filename": "cells.csv", "seed": 0}}}
+    obj = api.Study.InitFromPackedBuf(pack(messages.to_object(data, "Study")))
+    assert messages.plain(messages.Settings(obj)) == data

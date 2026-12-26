@@ -1,4 +1,4 @@
-#include "simulation/cell/metabolism/setup/producers.h"
+#include "simulation/cell/metabolism/model/producers.h"
 #include "simulation/intracellular/setup/expression/packing.h"
 #include "simulation/intracellular/setup/inventory.h"
 #include "simulation/intracellular/setup/draw_key.h"

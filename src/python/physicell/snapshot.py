@@ -45,10 +45,17 @@ class Snapshot:
     def __init__(self, manifest: str | PathLike[str]):
         self.path = Path(manifest).resolve(strict=True)
         self.metadata = json.loads(self.path.read_text(encoding="utf-8"))
-        if self.metadata.get("schema_version") not in (1, 2, 3, 4, 5):
+        version = self.metadata.get("schema_version") if isinstance(self.metadata, dict) else None
+        if type(version) is not int or version not in (1, 2, 3, 4, 5):
             raise ValueError(f"{self.path}: unsupported PhysiCell snapshot schema version")
 
-        if self.metadata["schema_version"] == 5:
+        cells = self.metadata.get("cells")
+        if (not isinstance(cells, dict)
+                or type(cells.get("count")) is not int or not 0 <= cells["count"] < 2**31
+                or type(cells.get("width")) is not int or not 1 <= cells["width"] < 2**31):
+            raise ValueError(f"{self.path}: invalid cell dimensions")
+
+        if version == 5:
             totals = self.metadata.get("resident_flux_totals")
             if not isinstance(totals, dict) or any(
                 not isinstance(pair, dict) or pair.keys() != {"rate_fmol_per_min", "extent_fmol"}
@@ -358,7 +365,9 @@ class Snapshot:
         for item in cells["columns"]:
             if item["name"] == name:
                 index, size = item["index"], item["size"]
-                if index < 0 or size < 1 or index + size > cells["width"]:
+                if (type(index) is not int or type(size) is not int
+                        or index < 0 or size < 1 or index + size > cells["width"]
+                        or (name in ("ID", "attack_target") and size != 1)):
                     raise ValueError(f"{self.path}: invalid cell column {name!r}")
                 return range(index, index + size)
         raise KeyError(name)
@@ -430,12 +439,17 @@ class Snapshot:
     def _cell_storage(self):
         cells = self.metadata["cells"]
         shared = cells.get("profiles", cells.get("type_defaults", {})).get("columns", [])
-        if shared != sorted(set(shared)) or any(not 0 <= col < cells["width"] for col in shared):
+        if (not isinstance(shared, list) or any(type(col) is not int or not 0 <= col < cells["width"] for col in shared)
+                or shared != sorted(set(shared))):
             raise ValueError(f"{self.path}: invalid shared cell columns")
-        dense = [col for col in range(cells["width"]) if col not in shared]
-        return dense, shared, _map_matrix(
-            self.path.parent / cells["file"], len(dense), cells["count"], self._scalar_format()
+        stored = _map_matrix(
+            self.path.parent / cells["file"], cells["width"] - len(shared), cells["count"], self._scalar_format()
         )
+        if not shared:
+            return range(cells["width"]), shared, stored
+        shared_set = set(shared)
+        dense = [col for col in range(cells["width"]) if col not in shared_set]
+        return dense, shared, stored
 
     def _profile_batches(self, layout, requested, max_rows=None):
         import numpy as np
@@ -444,10 +458,11 @@ class Snapshot:
         count = layout["count"]
         width = len(layout["columns"])
         scalar = self._scalar_format()
+        if type(count) is not int or not 1 <= count <= self.cell_count:
+            raise ValueError(f"{path}: invalid cell profile count")
         index_offset = count * width * scalar["size"]
         profile_layout = "rows-f32-le-then-indices-u32-le" if scalar["size"] == 4 else "rows-f64-le-then-indices-u32-le"
         if (layout.get("layout") != profile_layout
-                or not 1 <= count <= self.cell_count
                 or path.stat().st_size != index_offset + self.cell_count * 4):
             raise ValueError(f"{path}: cell profiles do not match the manifest")
         table = np.memmap(path, dtype=scalar["dtype"], mode="r", shape=(count, width))
@@ -475,7 +490,7 @@ class Snapshot:
         width = len(layout["columns"])
         scalar = self._scalar_format()
         batch_size = layout["rows_per_batch"]
-        if batch_size < 1:
+        if type(batch_size) is not int or batch_size < 1:
             raise ValueError(f"{path}: invalid cell batch size")
         type_ids = np.asarray([item["id"] for item in cells["types"]])
         type_column = next(item["index"] for item in cells["columns"] if item["name"] == "cell_type")
@@ -676,7 +691,7 @@ def _mapped_cell_ids(path: Path, layout, values, count: int, manifest: Path, max
     import numpy as np
 
     if (layout.get("layout") != "u64-le"
-            or layout.get("count") != count or path.stat().st_size != count * 8):
+            or type(layout.get("count")) is not int or layout["count"] != count or path.stat().st_size != count * 8):
         raise ValueError(f"{path}: exact cell ID payload does not match the manifest")
     if count == 0:
         ids = np.empty(0, dtype="<u8")
@@ -704,7 +719,7 @@ def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: 
     record_dtype = np.dtype({"names": ["row", "id"], "formats": ["<u4", "<u8"],
                              "offsets": [0, 4], "itemsize": 12})
     if (layout.get("layout") != "row-u32-id-u64-le"
-            or not isinstance(target_count, int) or target_count < 1
+            or type(target_count) is not int or not 1 <= target_count <= count
             or path.stat().st_size != target_count * record_dtype.itemsize):
         raise ValueError(f"{path}: exact attack target payload does not match the manifest")
     records = np.memmap(path, dtype=record_dtype, mode="r", shape=(target_count,))

@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.check_python_api import violations
+from tools.validation.check_python_api import violations
 
 PACKAGE = "src/python/physicell/"
 
@@ -63,10 +63,10 @@ def test_read_write_and_run_through_model(source):
 @pytest.mark.parametrize(
     ("path", "source"),
     [
-        ("scripts/tool.py", "from physicell import Model as M\nM.from_xml(filename)"),
-        ("scripts/tool.py", "Model.from_yaml(out / 'model.bin')"),
-        ("scripts/tool.py", "model.simulate(output_dir=out)\n(out / 'model.yaml').read_bytes()"),
-        ("scripts/tool.py", "(out / 'model.bin').read_text()"),
+        ("tools/tool.py", "from physicell import Model as M\nM.from_xml(filename)"),
+        ("tools/tool.py", "Model.from_yaml(out / 'model.bin')"),
+        ("tools/tool.py", "model.simulate(output_dir=out)\n(out / 'model.yaml').read_bytes()"),
+        ("tools/tool.py", "(out / 'model.bin').read_text()"),
         (PACKAGE + "runner.py", "(directory / 'model.yaml').write_text(model.to_yaml())"),
     ],
 )
@@ -79,7 +79,7 @@ def test_artifact_format(path, source):
 @pytest.mark.parametrize(
     ("path", "source"),
     [
-        ("scripts/tool.py", "import yaml\nyaml.safe_load((inputs / 'model.yaml').read_text())"),
+        ("tools/tool.py", "import yaml\nyaml.safe_load((inputs / 'model.yaml').read_text())"),
         (PACKAGE + "model.py", "import flatbuffers\nclass Model: pass\nobj.Pack(flatbuffers.Builder(0))"),
         (PACKAGE + "runner.py", "import dataclasses as d\n@d.dataclass\nclass RunResult: pass"),
         (PACKAGE + "runner.py", "(directory / 'model.bin').write_bytes(model_buffer)"),

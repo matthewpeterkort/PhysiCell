@@ -229,6 +229,16 @@ TEST(MatlabV4, WritesCorrectHeaderAndPayload)
     check_output();
 }
 
+TEST(MatlabV4, RejectsOperationsOnFinishedPayload)
+{
+    const Temporary_File file({});
+    PhysiCell::Binary_File output(file.path());
+    output.finish();
+    EXPECT_THROW(output.finish(), std::logic_error);
+    EXPECT_THROW(output.rewind(), std::logic_error);
+    EXPECT_THROW(output.write(std::span<const char>("x")), std::logic_error);
+}
+
 TEST(MatlabV4, ValidatesHeadersAndDimensions)
 {
     check_malformed_files();

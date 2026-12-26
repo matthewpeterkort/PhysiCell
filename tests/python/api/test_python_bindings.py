@@ -26,6 +26,12 @@ def test_invalid_checkpoint_interval(tmp_path, interval):
     assert not (tmp_path / "invalid").exists()
 
 
+def test_reject_string_snapshot_flag_before_launch(tmp_path):
+    with pytest.raises(TypeError, match="snapshots"):
+        load_model().simulate(output_dir=tmp_path / "invalid", snapshots="false")
+    assert not (tmp_path / "invalid").exists()
+
+
 def test_checkpoint_paths_before_launch(tmp_path):
     with pytest.raises(TypeError, match="checkpoint_interval"):
         load_model().simulate(output_dir=tmp_path / "invalid", checkpoint_interval=True)
@@ -240,7 +246,7 @@ class TestPythonBindings:
             subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "scripts/render_svg.py"),
+                    str(ROOT / "tools/visualization/render_svg.py"),
                     str(snapshot),
                     "--substrate",
                     "cytokine",

@@ -70,7 +70,7 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 | [CBHG v3 cell behavior rules](settings-reference.md#cell-behavior-rules), including substrate exchange, cycle rates, custom data, mechanics, and cell interactions | Other rule protocols |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
 
-Use the [XML converter](../scripts/convert_model_xml.py) to migrate settings, then validate the resulting YAML. Models that depend on host callbacks or plugins still need a model port.
+Use the [XML converter](../tools/models/convert_model_xml.py) to migrate settings, then validate the resulting YAML. Models that depend on host callbacks or plugins still need a model port.
 
 ## Configure a model
 
@@ -159,7 +159,7 @@ PHYSICELL_BACKEND=cuda .venv/bin/python -m pip install . ./src/python/native
 
 `Model.simulate()` checks the installed backends before creating the output directory. It tries CUDA first, then Intel XPU if CUDA is missing, cannot load or has no visible device. To require a particular backend, set `PHYSICELL_BACKEND=cuda` or `PHYSICELL_BACKEND=xpu` in the environment that runs Python. An explicit selection disables fallback. Once a simulation starts, errors propagate to the caller without retrying on another GPU.
 
-Use `gpus=2` to request two connected devices of the selected backend for one run. You cannot combine NVIDIA and Intel devices in the same simulation. To exercise an installed wheel on hardware, run `.venv/bin/python -I scripts/check_gpu_wheel.py` from the repository root. The script runs a five-cell model twice and checks both snapshots.
+Use `gpus=2` to request two connected devices of the selected backend for one run. You cannot combine NVIDIA and Intel devices in the same simulation. To exercise an installed wheel on hardware, run `.venv/bin/python -I tools/packaging/check_gpu_wheel.py` from the repository root. The script runs a five-cell model twice and checks both snapshots.
 
 ### Simulate a model
 
@@ -197,7 +197,7 @@ The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.0
 
 YAML scalars in `model.settings` can retain their original spelling as strings, including `"false"` and `"0"`. For arithmetic and boolean tests, read the typed attributes on `model.to_object()`. Both views edit the same records.
 
-To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../scripts/check_gpu_wheel.py) constructs a complete five-cell model. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
+To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../tools/packaging/check_gpu_wheel.py) constructs a complete five-cell model. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
 
 For a positions file, set `model.settings["initial_conditions"] = {"cell_positions": {"enabled": True, "type": "csv", "filename": "cells.csv"}}`. For inline plates, supply `cells` and optional `defaults` in place of `type` and `filename`. A model constructed in Python defaults to the current directory for relative inputs.
 
@@ -330,10 +330,10 @@ view.show()
 
 ### Draw a cross-section
 
-The [SVG renderer](../scripts/render_svg.py) draws the cells that intersect a horizontal plane. The radius of each circle depends on the cell radius and its distance from the plane. Add `--substrate` to color the nearest voxel layer.
+The [SVG renderer](../tools/visualization/render_svg.py) draws the cells that intersect a horizontal plane. The radius of each circle depends on the cell radius and its distance from the plane. Add `--substrate` to color the nearest voxel layer.
 
 ```sh
-.venv/bin/python scripts/render_svg.py output/python-demo/final.json --z 0 --substrate cytokine -o output/python-demo/center.svg
+.venv/bin/python tools/visualization/render_svg.py output/python-demo/final.json --z 0 --substrate cytokine -o output/python-demo/center.svg
 ```
 
 ### Contacts and stable IDs

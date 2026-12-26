@@ -6,7 +6,7 @@ from math import sqrt
 
 import pytest
 
-from scripts.generate_lattice import generate_lattice_csv
+from tools.models.generate_lattice import generate_lattice_csv
 
 
 @pytest.mark.parametrize("count", [1, 2, 6, 7, 8, 18, 33, 257, 3001])

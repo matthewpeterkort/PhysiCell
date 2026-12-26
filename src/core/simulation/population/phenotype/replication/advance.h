@@ -7,12 +7,12 @@
 
 namespace BioFVM
 {
-KOKKOS_INLINE_FUNCTION bool advance_replication(const resident_chemistry& chemistry, const chemical_profile& profile,
+KOKKOS_INLINE_FUNCTION bool advance_replication(resident_chemistry& chemistry, const chemical_profile& profile,
                                          cell_slot slot, const intracellular_pool_row& membrane,
                                          const reaction_inputs& inputs, real dt, replication_withdrawals& withdrawals,
                                          const chemistry_clock& clock, replication_increment& dna)
 {
-    const auto& persistent = chemistry.persistent;
+    auto& persistent = chemistry.persistent;
     const auto& tables = persistent.reaction_tables;
     const auto p = chemistry.round_parameters(slot, profile);
     auto& state = persistent.replication.at(slot);

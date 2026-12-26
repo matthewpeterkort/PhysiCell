@@ -3,7 +3,7 @@
 #include "simulation/population/metabolic_snapshot.h"
 
 #include "simulation/cell/types.h"
-#include "simulation/field/device/chemistry/buffer_parameters.h"
+#include "simulation/field/records/chemistry/buffer_parameters.h"
 #include "simulation/population/api.h"
 
 #include <cstddef>

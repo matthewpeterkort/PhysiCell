@@ -2,7 +2,7 @@
 
 #include "simulation/precision.h"
 #include "gpu/host_device.h"
-#include "simulation/field/device/mesh/fiber.h"
+#include "simulation/field/records/mesh/fiber.h"
 #include <cmath>
 
 namespace BioFVM

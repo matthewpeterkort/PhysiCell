@@ -58,7 +58,7 @@
 #include "simulation/field/host/boundary.h"
 #include "simulation/field/host/well_fluid.h"
 #include "simulation/field/host/vascular_supply.h"
-#include "simulation/field/device/mesh/fiber.h"
+#include "simulation/field/records/mesh/fiber.h"
 
 namespace BioFVM
 {

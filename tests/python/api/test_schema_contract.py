@@ -1,10 +1,12 @@
 """Exercise representation independently of biological preparation."""
 
+import ast
 import os
 import subprocess
 from itertools import count
 
 import flatbuffers
+import numpy as np
 import physicell_api as api
 import pytest
 import yaml
@@ -12,13 +14,88 @@ from mechanism_cases import schema_witnesses
 from physicell import Model, messages
 from physicell_api._contract import CHOICES, FIELDS, REQUIRED
 
-from scripts.check_schema import ROOT, check, check_witnesses, fail, reachable
-from scripts.generate_flatbuffers import SCALARS, read_contract
+from tools.codegen.generate_flatbuffers import PYTHON, ROOT, SCALARS, read_contract
 
 LOCATIONS = {}
-_, _, _, _, _, PRESENCE, _ = read_contract(locations=LOCATIONS)
+CONTRACT = read_contract(locations=LOCATIONS)
+PRESENCE = CONTRACT[5]
 
 MODES = ["full", "zero", "omitted", "empty", "nested-empty", "nested-omitted"]
+
+
+def fail(location, reason, fix):
+    raise ValueError(f"{location}: PC002 {reason}\nFix: {fix}")
+
+
+def reachable(tables, root):
+    pending = [root]
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name in seen or name not in tables:
+            continue
+        seen.add(name)
+        pending.extend(kind.strip("[]") for kind in tables[name].values())
+    return seen
+
+
+def check_witnesses(tables, baseline, locations, covered):
+    for name in sorted(reachable(tables, "Model")):
+        for key in list(tables[name])[len(baseline.get(name, ())) :]:
+            if (name, key) not in covered:
+                fail(
+                    locations[name, key],
+                    f"{name}.{key} has no native preparation case",
+                    "Add a valid model using this field in tests/fixtures/schema/*.yaml.",
+                )
+
+
+def check_metadata(contract, metadata):
+    tables, _, choices, required, _, _, legacy = contract
+    fields = {
+        name: {key: kind for key, kind in table.items() if (name, key) not in legacy}
+        for name, table in tables.items()
+    }
+    if metadata != dict(FIELDS=fields, CHOICES=choices, REQUIRED=required):
+        fail(f"{PYTHON}/_contract.py:1", "unexpected Python contract entries", "Run make flatbuffers.")
+
+
+@pytest.mark.parametrize("values", [np.array([1, 2], dtype=np.int32), np.array([[1]]), np.array(1)])
+def test_generated_vectors_require_wire_shape_and_dtype(values):
+    positions = api.Positions(meshMultipliers=values)
+    with pytest.raises(ValueError, match="mesh_multipliers"):
+        messages.validate(positions)
+    positions.meshMultipliers = np.array([1, 2], dtype=np.int64)
+    messages.validate(positions)
+
+
+def test_generated_double_vector_rejects_integer_bytes():
+    cell = api.PlateCell(positionUm=np.array([1, 2, 3], dtype=np.int64))
+    with pytest.raises(ValueError, match="position_um"):
+        messages.validate(cell)
+    cell.positionUm = cell.positionUm.astype(np.float64)
+    messages.validate(cell)
+
+
+def test_python_metadata():
+    tree = ast.parse((ROOT / PYTHON / "_contract.py").read_text())
+    metadata = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body}
+    check_metadata(CONTRACT, metadata)
+
+
+def test_schema_mutations():
+    source = "table Model {\n  enabled:bool = null;\n  values:[double] (preserve_empty);\n}"
+    locations = {}
+    contract = read_contract({"model.fbs": source}, locations=locations)
+    for fields, required in [({"Model": {}}, []), (contract[0], [("Model", "enabled")])]:
+        with pytest.raises(ValueError, match="PC002"):
+            check_metadata(contract, dict(FIELDS=fields, CHOICES={}, REQUIRED=required))
+    with pytest.raises(ValueError, match="PC002 .*loses presence"):
+        read_contract({"model.fbs": source.replace(" = null", "")})
+    extra = read_contract({"model.fbs": source.replace("}", "  extra:string;\n}")}, locations=locations)
+    with pytest.raises(ValueError, match=r"model.fbs:4: PC002 Model.extra"):
+        check_witnesses(extra[0], contract[0], locations, set())
+    check_witnesses(extra[0], contract[0], locations, {("Model", "extra")})
 
 
 def authored(root, mode):
@@ -213,8 +290,9 @@ def witnessed(obj, table="Model", *, empty=False):
 
 
 def test_schema_coverage():
-    contract, locations, baseline = check()
-    tables = contract[0]
+    inventory = (ROOT / "src/schema/wire-baseline.txt").read_text()
+    baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
+    tables, locations = CONTRACT[0], LOCATIONS
     model = reachable(FIELDS, "Model")
     for name in tables.keys() - model - reachable(FIELDS, "Study"):
         fail(locations[name], f"{name} has no reader", "Connect the table to Model or Study.")
@@ -233,3 +311,26 @@ def test_schema_coverage():
                 )
     covered = {field for path in schema_witnesses() for field in witnessed(Model.from_yaml(path).to_object())}
     check_witnesses(tables, baseline, locations, covered)
+
+
+@pytest.mark.parametrize(("slot", "field", "settings"), [
+    (10, "Mechanics.options", {"set_relative_equilibrium_distance": {"enabled": True, "value": 1.7}}),
+    (3, "FieldOptions.dirichlet_nodes", {"enabled": False, "type": "matlab"}),
+])
+def test_reject_legacy_binary_options(slot, field, settings):
+    class LegacyTable:
+        def Pack(self, builder):
+            value = messages.to_object(settings, "YamlValue").Pack(builder)
+            builder.StartObject(slot + 1)
+            builder.PrependUOffsetTRelativeSlot(slot, value, 0)
+            return builder.EndObject()
+
+    if slot == 10:
+        cell = api.CellDefinition(phenotype=api.Phenotype(mechanics=LegacyTable()))
+        model = api.Model(cellDefinitions=[cell])
+    else:
+        model = api.Model(microenvironmentSetup=api.Microenvironment(options=LegacyTable()))
+    builder = flatbuffers.Builder(1024)
+    builder.Finish(model.Pack(builder))
+    with pytest.raises(ValueError, match=rf"Legacy FlatBuffer {field}.*Model.from_yaml"):
+        Model.from_object(api.Model.InitFromPackedBuf(builder.Output()))

@@ -65,8 +65,6 @@
 ###############################################################################
 */
  
-#include <vector>
-#include <string>
 
 #ifndef __PhysiCell_signal_response__
 #define __PhysiCell_signal_response__

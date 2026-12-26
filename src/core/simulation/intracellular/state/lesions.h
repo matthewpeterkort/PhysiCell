@@ -22,6 +22,11 @@ class resident_lesions
     const lesion_parameters* classes{};
     const repair_parameters* routes{};
 
+    PC_HOST_DEVICE lesion_value* write_row(cell_slot slot) const
+    {
+        return width ? rows + static_cast<std::size_t>(slot) * width : nullptr;
+    }
+
   public:
     static constexpr bool changes_type = false;
     static constexpr bool retains_genome = false;
@@ -30,22 +35,20 @@ class resident_lesions
 
     PC_HOST_DEVICE bool enabled() const { return rows != nullptr; }
     PC_HOST_DEVICE unsigned columns() const { return width; }
-    PC_HOST_DEVICE lesion_value* row(cell_slot slot) const
-    {
-        return width ? rows + static_cast<std::size_t>(slot) * width : nullptr;
-    }
+    PC_HOST_DEVICE const lesion_value* row(cell_slot slot) const { return write_row(slot); }
+    PC_HOST_DEVICE lesion_value* row(cell_slot slot) { return write_row(slot); }
 
     PC_HOST_DEVICE const lesion_parameters* parameters() const { return classes; }
 
     PC_HOST_DEVICE lesion_ledger ledger(cell_slot slot, const chemical_profile& p) const
     {
-        return {classes + p.lesion_first, routes, row(slot), p.lesion_end - p.lesion_first};
+        return {classes + p.lesion_first, routes, write_row(slot), p.lesion_end - p.lesion_first};
     }
 
     PC_HOST_DEVICE void seed(cell_slot slot, const chemical_profile& profile) const
     {
         if (!rows) return;
-        for (unsigned i = 0; i < width; ++i) row(slot)[i] = {};
+        for (unsigned i = 0; i < width; ++i) write_row(slot)[i] = {};
         ledger(slot, profile).seed();
     }
 
@@ -53,21 +56,21 @@ class resident_lesions
     {
         if (!rows) return;
         const auto& [profile, pools, reverse] = input;
-        for (unsigned i = 0; i < width; ++i) row(to)[i] = {};
+        for (unsigned i = 0; i < width; ++i) write_row(to)[i] = {};
         auto current = ledger(from, profile);
-        current.divide(row(to), reverse);
+        current.divide(write_row(to), reverse);
         current.carriers([&](unsigned pool, unsigned low) {
             const double total = double(pools.internal(from, pool)) + pools.internal(to, pool);
-            auto& remaining = row(from)[low].count;
-            row(to)[low].count = remaining * (total > 0 ? pools.internal(to, pool) / total : 0.5);
-            remaining -= row(to)[low].count;
+            auto& remaining = write_row(from)[low].count;
+            write_row(to)[low].count = remaining * (total > 0 ? pools.internal(to, pool) / total : 0.5);
+            remaining -= write_row(to)[low].count;
         });
     }
 
     PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const
     {
         for (unsigned i = 0; i < width; ++i)
-            row(to)[i] = row(from)[i];
+            write_row(to)[i] = row(from)[i];
     }
 
     template<class Stream> void checkpoint(Stream& stream, cell_slot count) const

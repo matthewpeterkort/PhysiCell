@@ -159,7 +159,8 @@ TEST(ResidentKinematics, PlacementDefaultsDrawsMotionAndRestart)
     PlacedColumns rows;
     auto off = kinematics_binding::bind({}, tables, rows, 3);
     EXPECT_FALSE(off.enabled());
-    EXPECT_TRUE(rows.columns.empty());
+    ASSERT_NE(off.locations(), nullptr);
+    rows.host.clear();
     gpu_motility_input base{};
     base.speed = 7;
     base.bias_direction[2] = 9;
@@ -167,7 +168,7 @@ TEST(ResidentKinematics, PlacementDefaultsDrawsMotionAndRestart)
     EXPECT_EQ(off.capture(0, {}, base).bias_direction[2], 9);
     EXPECT_EQ(off.pressure(0), 0);
     auto k = kinematics_binding::bind({{}, {}, true, true, true, true, true, true, true}, tables, rows, 3);
-    EXPECT_EQ(rows.host, (std::vector<bool>{false, false, true, true, false}));
+    EXPECT_EQ(rows.host, (std::vector<bool>{false, false, false, true, true, false}));
     std::array<resident_direction, 3> directions{{{{1, 2, 3}}, {}, {}}};
     EXPECT_THROW(k.import(directions, 2, std::memcpy), std::invalid_argument);
     k.import(directions, 3, std::memcpy);
@@ -190,13 +191,13 @@ TEST(ResidentKinematics, PlacementDefaultsDrawsMotionAndRestart)
     random_unit_direction(cell_random(17, 0, 52, 15, 3), cell_random(17, 0, 52, 15, 4), true, expected.axes);
     EXPECT_EQ(k.orientation(1).axes[0], expected.axes[0]);
     EXPECT_EQ(k.orientation(1).axes[2], 0);
-    gpu_cell_location locations[3]{};
+    const auto* locations = k.locations();
     gpu_motion_step step{};
     step.current_scale = 1.5;
     step.previous_scale = -.5;
     state = {{2, 4, 6}};
     const real force[]{2, 1, 3};
-    ASSERT_TRUE(k.integrate(2, state, locations[2], force, step, false, spatial_dimension::plane_xy, well_boundary{}));
+    ASSERT_TRUE(k.integrate(2, state, k.location(2), force, step, false, spatial_dimension::plane_xy, well_boundary{}));
     EXPECT_EQ(local_um(locations[2].position[0]), 8);
     EXPECT_EQ(local_um(locations[2].position[1]), 7);
     EXPECT_EQ(state.previous_velocity[1], 6);
@@ -208,7 +209,7 @@ TEST(ResidentKinematics, PlacementDefaultsDrawsMotionAndRestart)
     k.merge(parent, daughter, 2, 1, 3, well_boundary{});
     EXPECT_EQ(local_um(parent.position[0]), 0);
     k.record_pressure(2, 13);
-    k.relocate(2, 1, locations);
+    k.relocate(2, 1);
     EXPECT_EQ(local_um(locations[1].position[0]), 8);
     EXPECT_EQ(k.pressure(1), 13);
     k.change_type(1, base);
@@ -217,7 +218,7 @@ TEST(ResidentKinematics, PlacementDefaultsDrawsMotionAndRestart)
     EXPECT_EQ(k.capture(1, state, {}).bias_direction[2], 9);
     ArchiveRows archive;
     const auto transfer = [&] {
-        k.checkpoint_locations(archive, 3, locations);
+        k.checkpoint_locations(archive, 3);
         k.checkpoint_motion(archive, 3);
         k.checkpoint_speed(archive, 3);
     };
@@ -338,7 +339,7 @@ TEST(ResidentProtein, StableIdsAcrossFailedDivisionBirthRemovalInsertionAndDeath
     resident_volume_profile volume{};
     resident_phenotype_profile phenotype{};
     view.cells = resident_cell_rows(cells.data());
-    view.locations = locations.data();
+    view.kinematics = resident_kinematics(locations.data());
     view.volume = resident_volume({nullptr, volumes.data(), 0});
     view.cycle.types = types.data();
     view.cycle.phases = &phase;
@@ -647,7 +648,7 @@ struct RemovalRows
     {
         view.cells = resident_cell_rows(cells.data());
         view.runtime.control = &control;
-        view.locations = locations.data();
+        view.kinematics = resident_kinematics(locations.data());
         view.volume = resident_volume({nullptr, volumes.data(), 0});
         view.attachment_limits = attachment_limits_binding::bind(true, columns, 5);
         view.cell_damage = cell_damage_binding::bind(true, columns, 5);
