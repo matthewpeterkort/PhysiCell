@@ -284,7 +284,7 @@ Behavior aliases share one rule per cell type and target. Their signals are proc
 
 The signal `metabolic uptake of glucose` reads that cell's most recent realized glucose uptake in fmol/min. Substitute the configured nutrient name for `glucose`. The cell type must have a matching uptake curve. A cycle rule can use this signal even when competition has just emptied the voxel. Adding uptake alone leaves the cycle and death rates unchanged.
 
-Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the [extended tumor–immune example](../examples/tumor_immune_extended/README.md) for a model that uses these inputs.
+Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py#L80) · [YAML](../examples/tumor_immune_extended/model.yaml#L1)) for a model that uses these inputs.
 
 ## GPU settings
 

@@ -68,7 +68,7 @@ Follow the [two-cell walkthrough](docs/user-guide.md#run-a-two-cell-experiment) 
 | Topic | Resources |
 | --- | --- |
 | **For analysts** | [Python interface](docs/user-guide.md#python-interface) · [Model support](docs/user-guide.md#model-support) · [Cells and fields](docs/user-guide.md#read-saved-cells-and-fields) · [OHSU ARC](docs/arc.md) |
-| **Full model** | [Tumor–immune model in Python and YAML](docs/python-and-yaml-example.md) · [Python source](docs/tumor-immune/model.py) · [Standalone YAML](docs/tumor-immune/model.yaml) |
+| **Full model** | [Tumor–immune model in Python and YAML](docs/python-and-yaml-example.md) · [Python source](examples/tumor_immune_extended/model.py) · [Standalone YAML](examples/tumor_immune_extended/model.yaml) |
 | **Examples** | [All examples](examples) · [Cell collision](examples/cell_collision/model.yaml) · [Immune heterogeneity](examples/immune_heterogeneity/README.md) · [Glioblastoma](examples/glioblastoma/README.md) |
 | **Benchmarks and tests** | [Validation](docs/validation.md) · [Historical benchmarks](docs/performance-comparison.md) |
 | **Development** | [Source builds](docs/user-guide.md#build-and-choose-a-precision) · [Engine architecture](docs/engine-architecture.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md) |

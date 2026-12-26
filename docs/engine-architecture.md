@@ -343,7 +343,7 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC601 | Keep the retired `scripts/architecture_legacy.json` and any `architecture_legacy.json` under `tools/` absent, even when empty. |
 | PC701 | Put each schema directly in `src/schema/` and include it from `model.fbs` or a schema it includes. |
 | PC702 | List each core C++ source once in the right host or device list in [engine.mk](../make/engine.mk). |
-| PC703 | Keep `.py` and `.ipynb` files out of `examples/`. The Python API checker also uses PC703 for YAML source models and binary `model.bin` artifacts. |
+| PC703 | Allow only `examples/<example>/model.py` beside `model.yaml`. Reject all other Python scripts and all notebooks under `examples/`. The Python API checker also uses PC703 for YAML source models and binary `model.bin` artifacts. |
 | PC704 | Register C++ tests under `tests/cpp/` in [tests.mk](../make/tests.mk). |
 
 For example, an immune system can prepare inputs in `simulation/immune/input/` and `setup/`, run local equations in `device/` and schedule kernels in `population/`. These directory names apply across systems. Keep Python composition functions on generated records. [Model](../src/python/physicell/model.py) handles YAML and binary output, [messages.py](../src/python/physicell/messages.py) translates field names and [runner.py](../src/python/physicell/runner.py) selects the backend.

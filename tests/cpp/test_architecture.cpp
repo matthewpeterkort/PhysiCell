@@ -458,20 +458,28 @@ class Repository : public testing::Test
 TEST_F(Repository, PythonExamples)
 {
     auto dir = root / "examples/glioblastoma";
-    fs::create_directories(dir);
+    fs::create_directories(dir / "nested");
     std::ofstream(dir / "model.yaml") << "";
+    std::ofstream(dir / "model.py") << "";
     Report r;
     examples(r, root);
     EXPECT_TRUE(r.errors.empty());
 
-    std::ofstream(dir / "prepare.py") << "";
-    std::ofstream(dir / "glioblastoma.ipynb") << "";
-    std::ofstream(root / "examples/new.py") << "";
+    const Names rejected = {"prepare.py", "view.py", "summarize.py", "model.ipynb", "nested/model.py",
+                            "nested/helper.py", "nested/analysis.ipynb"};
+    for (const auto& name : rejected)
+        std::ofstream(dir / name) << "";
+    std::ofstream(dir / "nested/model.yaml") << "";
+    std::ofstream(root / "examples/model.yaml") << "";
+    std::ofstream(root / "examples/model.py") << "";
+    fs::create_directory(root / "examples/unpaired");
+    std::ofstream(root / "examples/unpaired/model.py") << "";
     examples(r, root);
-    EXPECT_EQ(r.errors.size(), 3u);
-    EXPECT_TRUE(found(r, "examples/glioblastoma/prepare.py:1: PC703"));
-    EXPECT_TRUE(found(r, "examples/glioblastoma/glioblastoma.ipynb:1: PC703"));
-    EXPECT_TRUE(found(r, "examples/new.py:1: PC703"));
+    EXPECT_EQ(r.errors.size(), rejected.size() + 2);
+    for (const auto& name : rejected)
+        EXPECT_TRUE(found(r, "examples/glioblastoma/" + name + ":1: PC703"));
+    EXPECT_TRUE(found(r, "examples/model.py:1: PC703"));
+    EXPECT_TRUE(found(r, "examples/unpaired/model.py:1: PC703"));
 }
 TEST_F(Repository, TestRegistration)
 {

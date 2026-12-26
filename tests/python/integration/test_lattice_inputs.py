@@ -1,16 +1,31 @@
 """Exercise lattice preparation through YAML and Python FlatBuffers."""
 
 from pathlib import Path
+from runpy import run_path
 
 import pytest
 from physicell import Model
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
+EXTENDED = EXAMPLES / "tumor_immune_extended"
+
+
+@pytest.fixture
+def extended_python_model():
+    return run_path(str(EXTENDED / "model.py"))["build_model"]()
+
+
+def test_extended_model_equivalence(extended_python_model):
+    yaml_model = Model.from_yaml(EXTENDED / "model.yaml")
+    extended_python_model.validate()
+    yaml_model.validate()
+    assert extended_python_model.to_bytes() == yaml_model.to_bytes()
 
 
 @pytest.mark.native
-def test_extended_tissue(validate_input):
-    validate_input(EXAMPLES / "tumor_immune_extended/model.yaml")
+def test_extended_tissue(validate_input, extended_python_model):
+    validate_input(EXTENDED / "model.yaml")
+    validate_input(extended_python_model)
 
 
 @pytest.mark.native
@@ -60,7 +75,7 @@ def test_lattice_sources_are_exclusive(validate_input):
 
 @pytest.mark.native
 def test_planar_domain_rejects_stacked_layers(validate_input):
-    model = Model.from_yaml(EXAMPLES / "tumor_immune_extended/model.yaml")
+    model = Model.from_yaml(EXTENDED / "model.yaml")
     model.settings["initial_conditions"]["cell_positions"] = dict(
         enabled=True,
         lattice=dict(cell_type="tumor", counts=[2, 2, 2], origin_um=[0, 0, 0], spacing_um=[10, 10, 10]),
