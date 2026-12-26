@@ -66,6 +66,7 @@
 */
 
 #include "io/snapshot/observations.h"
+#include "io/snapshot/observations/sinks.h"
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "simulation/mechanics/contact/axial_extent.h"
@@ -91,12 +92,14 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
     const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
-    const Flux_Projection& projection)
+    const Snapshot_Schema& frame, std::span<const Snapshot_Label> labels)
 {
 	const auto& row = snapshot.cell(slot);
 	const auto& definition = definitions.ordered[row.type];
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
-	const auto& custom = definition->custom_data;
+	const Snapshot_Observations observations{frame};
+	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype};
+	const auto& projection = frame.flux;
 	const auto& volume = phenotype.volume;
 	const auto& motility = phenotype.motility;
 	const auto& mechanics = phenotype.mechanics;
@@ -115,21 +118,9 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	const auto& attack = !snapshot.attacks.empty() ? snapshot.attacks[slot] : no_attack;
 	const double zeros[3]{};
 	std::size_t index = 0;
-	const auto buffer_array = [&](const auto* values, std::size_t count) {
-		constexpr auto max_count = std::numeric_limits<std::ptrdiff_t>::max() / sizeof(real);
-		if (count > max_count || count > output.size() - index)
-			throw std::runtime_error("Cell snapshot column exceeds buffer");
-		if (count > 0)
-			std::copy_n(values, count, output.data() + index);
-		index += count;
-	};
-	const auto value = [&](double datum) {
-		if (index == output.size())
-			throw std::runtime_error("Cell snapshot column exceeds buffer");
-		output[index++] = datum;
-	};
+	const Row_Buffer value{output, labels, index};
 	const auto rule_rate = [&](resident_behavior behavior, unsigned int target, double rate) {
-		return snapshot.rule_rates.resolve(slot, row.type, {behavior, target}, rate);
+		return context.resolve(behavior, target, rate);
 	};
 
 	const auto axial = snapshot.tracks_vertical ?
@@ -159,9 +150,10 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(!initial_phenotype ? total - nuclear : volume.cytoplasmic);
 	value(!initial_phenotype ? row.phenotype.fluid / (total + 1e-16) : volume.fluid_fraction);
 	value(row.phenotype.calcified);
-	buffer_array(snapshot.orientation(slot), 3);
+	const Row_Sink emit{context, value};
+	observations.visit<observation_group::orientation>(emit);
 	value(types[row.geometry_type].polarity);
-	buffer_array(zeros, 3);
+	value.legacy_array(zeros, 3);
 	value(row.pressure);
 	value(static_cast<double>(row.nuclei));
 	value(attack.time);
@@ -174,7 +166,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(elapsed);
 	value(dead);
 	value(death_index);
-	buffer_array(row.death_rates, death_count);
+	value.legacy_array(row.death_rates, death_count);
 	value(row.phenotype.cytoplasmic_rate);
 	value(row.phenotype.nuclear_rate);
 	value(row.phenotype.fluid_rate);
@@ -206,9 +198,9 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(motility.is_motile && !dead);
 	value(rule_rate(resident_behavior::persistence_time, 0, motility.persistence_time));
 	value(row.speed);
-	buffer_array(row.bias_direction, 3);
+	value.legacy_array(row.bias_direction, 3);
 	value(rule_rate(resident_behavior::migration_bias, 0, motility.migration_bias));
-	buffer_array(row.motility, 3);
+	value.legacy_array(row.motility, 3);
 	value(motility.chemotaxis_index);
 	value(motility.chemotaxis_direction);
 	for (int s = 0; s < substrates; ++s)
@@ -236,7 +228,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		for (int s = 0; s < substrates; ++s)
 			value(0.0);
 	else
-		buffer_array(snapshot.internalized_substrates.data() + slot * substrates, substrates);
+		value.legacy_array(snapshot.internalized_substrates.data() + slot * substrates, substrates);
 	for (int s = 0; s < substrates; ++s)
 	{
 		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
@@ -275,8 +267,6 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(row.phenotype.damage);
 	value(row.phenotype.damage_rate);
 	value(row.phenotype.repair_rate);
-	const Snapshot_Observations observations{snapshot};
-	const auto emit = [&](auto, const char*, auto read) { value(read(slot)); };
 	observations.visit<observation_group::metabolism>(emit);
 	if (!snapshot.intracellular_substrates.empty())
 		for (const auto& column : snapshot.metabolic_columns)
@@ -447,10 +437,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	}
 	if (snapshot.tracks_contacts)
 		value(snapshot.membrane_contacts[slot]);
-	if (snapshot.tracks_protein_growth)
-		value(snapshot.pending_solid[slot]);
-	if (snapshot.tracks_maintenance)
-		value(snapshot.maintenance_history[slot]);
+	observations.visit<observation_group::protein>(emit);
 	if (snapshot.tracks_atp)
 		for (unsigned int i = 0; i < resident_atp_columns; ++i)
 			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);
@@ -511,22 +498,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		}
 	}
 
-	if (!snapshot.custom_values.empty())
-	{
-		const auto width = snapshot.custom_values.size() / snapshot.size();
-		buffer_array(snapshot.custom_values.data() + slot * width, width);
-	}
-	else
-	{
-		const auto& schema = definitions.ordered[snapshot.cell(0).type]->custom_data;
-		for (int k = 0; k < schema.scalar_count(); ++k)
-			value(custom[k]);
-		for (int k = 0; k < schema.vector_count(); ++k)
-		{
-			const auto& entry = custom.vector_value(k);
-			buffer_array(entry.data(), entry.size());
-		}
-	}
+	observations.visit<observation_group::custom>(emit);
 	return index;
 }
 
@@ -554,16 +526,16 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     int substrates, int type_count, int death_count, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, const Cell_Definitions& definitions,
     const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
-    const Flux_Projection& projection)
+    const Snapshot_Schema& frame, std::span<const Snapshot_Label> labels)
 {
     const auto count = snapshot.size();
     const auto shared_width = shared_columns.size();
     const auto dense_width = width - shared_width;
     const bool projected = !snapshot.profile_indices.empty();
-    const bool imported = shared_width && snapshot.imports_share_type_defaults();
+    const bool imported = shared_width && frame.imported;
     const auto projected_bytes = snapshot.dense_volume ? sizeof(Volume_Row) : sizeof(Projected_Row);
     if ((projected && dense_width * sizeof(real) != projected_bytes) ||
-        (imported && dense_width != 9))
+        (imported && dense_width != Imported_Row{}.size()))
         throw std::logic_error("Compact cell layout disagrees with the snapshot schema");
 
     constexpr std::size_t batch_bytes = 1U << 20;
@@ -586,7 +558,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
             const auto written = write_cell_snapshot_column(batch, substrates, type_count, death_count,
-                record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, projection);
+                record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell profile width in " + shared_path);
             for (auto column : shared_columns)
@@ -633,13 +605,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             const auto type = cell.type;
             if (imported)
             {
-                const auto& position = snapshot.locations[slot].position;
-                const auto* direction = snapshot.orientation(slot);
-                const std::array<real, 9> data{
-                    snapshot_id_matrix_value(snapshot.id(slot)), static_cast<real>(snapshot.frame.world(position[0], 0)),
-                    static_cast<real>(snapshot.frame.world(position[1], 1)), static_cast<real>(snapshot.frame.world(position[2], 2)),
-                    static_cast<real>(definitions.ordered[type]->type), static_cast<real>(direction[0]),
-                    static_cast<real>(direction[1]), static_cast<real>(direction[2]), static_cast<real>(cell.radius)};
+                const auto data = imported_row(snapshot, slot, definitions.ordered[type]->type);
                 std::memcpy(dense.data() + row * dense_width, data.data(), sizeof(data));
                 if (has_defaults[type])
                     continue;
@@ -647,7 +613,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
                 std::span<real>(values, width), substrates, type_count, death_count,
-                slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, projection);
+                slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);
             if (!shared_width)

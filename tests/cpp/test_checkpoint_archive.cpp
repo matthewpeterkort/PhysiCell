@@ -1,3 +1,4 @@
+#include "simulation/intracellular/storage/protein_synthesis.h"
 #include "simulation/intracellular/storage/chromatin.h"
 #include "simulation/intracellular/state/owners.h"
 #include "io/checkpoint/archive.h"
@@ -159,6 +160,7 @@ struct HostStream
     template<class T> void column(T* data, std::size_t count)
     {
         elements += count;
+        archive.expect<std::uint64_t>(count * sizeof(T), "column size");
         archive.transfer(std::as_writable_bytes(std::span(data, count)));
     }
 };
@@ -178,6 +180,7 @@ template<class Owner> struct Lifecycle;
 
 template<> struct Lifecycle<resident_chromatin>
 {
+    static void exercise();
     using Value = chromatin_state;
     static constexpr unsigned width = 3;
     static constexpr std::uint32_t format = 0x43485201;
@@ -270,66 +273,194 @@ TEST(StateOwners, DisabledAndPartialChromatinSkipAllocation)
     EXPECT_TRUE(fixture.rows.empty());
 }
 
-TEST(StateOwners, IntensiveInheritanceCompactionCaptureAndRestart)
+void Lifecycle<resident_chromatin>::exercise()
+{
+    Lifecycle fixture;
+    auto state = Binding::bind(fixture.program, fixture.storage, fixture, 3);
+    ASSERT_TRUE(state.enabled());
+    ASSERT_EQ(fixture.rows.size(), 3 * fixture.width);
+    state.seed(2, fixture.profiles[0]);
+    fixture.expect(state, 2, fixture.seeded);
+    fixture.mutate(state);
+    state.relocate(2, 0);
+    state.seed(2, fixture.profiles[0]);
+    fixture.expect(state, 2, fixture.seeded);
+    fixture.expect(state, 0, fixture.moved);
+    state.seed(1, fixture.profiles[1]);
+    state.divide(0, 1);
+    fixture.expect(state, 0, fixture.inherited);
+    fixture.expect(state, 1, fixture.inherited);
+    state.change_type(1, fixture.profiles, 0, 1);
+    fixture.expect(state, 1, fixture.changed);
+    state.row(0)[0].covered = .75;
+    state.retain_genome(0);
+    fixture.expect(state, 0, fixture.inherited);
+    fixture.before_save(state);
+    const Directory dir;
+    const auto path = dir.path / "owner";
+    for (auto mode : {Archive::Mode::write, Archive::Mode::read})
+    {
+        if (mode == Archive::Mode::read) std::ranges::fill(fixture.rows, Value{});
+        HostStream stream{{path, mode}};
+        state.check_format(stream.archive);
+        state.checkpoint(stream, 2);
+        EXPECT_EQ(stream.elements, 2 * fixture.width);
+        stream.archive.finish();
+    }
+    fixture.expect(state, 0, fixture.restored);
+    fixture.expect(state, 1, fixture.changed);
+    fixture.expect(state, 2, {});
+    std::vector<Value> captured;
+    state.capture(captured, 2, [](void* dst, const void* src, std::size_t n) { std::memcpy(dst, src, n); });
+    ASSERT_EQ(captured.size(), 2 * fixture.width);
+    EXPECT_EQ(std::memcmp(captured.data(), fixture.rows.data(), captured.size() * sizeof(captured[0])), 0);
+    {
+        Archive header{path, Archive::Mode::read};
+        header.expect<std::uint32_t>(fixture.format, "owner format");
+        header.expect<std::uint32_t>(fixture.width, "owner width");
+    }
+    const auto invalid = dir.path / "invalid";
+    {
+        Archive writer{invalid, Archive::Mode::write};
+        writer.expect<std::uint32_t>(fixture.format + 1, "incompatible owner format");
+        writer.finish();
+    }
+    Archive wrong_format{invalid, Archive::Mode::read};
+    EXPECT_THROW(state.check_format(wrong_format), std::runtime_error);
+    Archive reader{path, Archive::Mode::read};
+    auto incompatible = fixture.bind_incompatible();
+    EXPECT_THROW(incompatible.check_format(reader), std::runtime_error);
+}
+
+template<> struct Lifecycle<resident_protein_synthesis>
+{
+    using Binding = protein_synthesis_binding;
+    std::vector<protein_growth_state> growth;
+    std::vector<maintenance_history> memory;
+    int allocations{};
+
+    template<class T> T* allocate(cell_slot slots)
+    {
+        ++allocations;
+        if constexpr (std::same_as<T, protein_growth_state>)
+        {
+            growth.resize(slots);
+            return growth.data();
+        }
+        else
+        {
+            memory.resize(slots);
+            return memory.data();
+        }
+    }
+
+    static void exercise()
+    {
+        for (unsigned mask = 0; mask < 4; ++mask)
+        {
+            Lifecycle fixture;
+            chemical_profile profiles[2]{};
+            if (mask & 1) profiles[0].synthesis.solid_yield = 2;
+            if (mask & 2) profiles[1].synthesis.memory_min = 1;
+            const auto required = protein_synthesis_requirements::resolve(profiles);
+            const auto state = Binding::bind(required, fixture, 3);
+            EXPECT_EQ(fixture.allocations, int(bool(mask & 1)) + int(bool(mask & 2)));
+            EXPECT_EQ(state.enabled(), mask != 0);
+            resident_protein_synthesis_snapshot captured, initial;
+            initial.resize(required, 3);
+            const auto capture = [&] {
+                state.capture(captured, 3, [](void* dst, const void* src, std::size_t n) { std::memcpy(dst, src, n); });
+            };
+            for (cell_slot slot = 0; slot < 3; ++slot) state.seed(slot);
+            capture();
+            EXPECT_EQ(captured.pending_solid, initial.pending_solid);
+            EXPECT_EQ(captured.maintenance_history, initial.maintenance_history);
+            EXPECT_EQ(captured.tracks.growth, bool(mask & 1));
+            EXPECT_EQ(captured.tracks.maintenance, bool(mask & 2));
+            const atp_budget budget{.paid = 1, .unmet = 3};
+            ASSERT_TRUE(state.advance(2, profiles[0].synthesis, 4, budget, 1));
+            EXPECT_EQ(state.shortfall(2), 0);
+            ASSERT_TRUE(state.advance(2, profiles[1].synthesis, 4, budget, std::log(real(2))));
+            ASSERT_TRUE(state.advance(2, {}, 4, {}, 1));
+            capture();
+            if (mask & 1) EXPECT_EQ(captured.pending_solid.at(2), 8);
+            if (mask & 2) EXPECT_EQ(state.shortfall(2), .375);
+            state.divide(2, 1);
+            state.relocate(2, 0);
+            state.seed(2);
+            capture();
+            if (mask & 1) EXPECT_EQ(captured.pending_solid, (std::vector<real>{4, 4, 0}));
+            if (mask & 2) EXPECT_EQ(captured.maintenance_history, (std::vector<real>{.375, .375, 0}));
+
+            const Directory dir;
+            const auto path = dir.path / "protein";
+            const auto legacy = dir.path / "baseline";
+            {
+                HostStream writer{{path, Archive::Mode::write}};
+                state.check_format(writer.archive);
+                state.checkpoint(writer, 2);
+                writer.archive.finish();
+            }
+            // Independent de1a49a segment, including absence of the disabled header.
+            {
+                HostStream writer{{legacy, Archive::Mode::write}};
+                if (mask)
+                {
+                    writer.archive.expect<std::uint32_t>(0x50524f31, "format");
+                    writer.archive.expect<std::uint32_t>(mask, "columns");
+                }
+                real solid[]{4, 4}, history[]{.375, .375};
+                if (mask & 1) writer.column(solid, 2);
+                if (mask & 2) writer.column(history, 2);
+                writer.archive.finish();
+            }
+            const auto bytes = [](const auto& file) {
+                std::ifstream input(file, std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(input), {});
+            };
+            EXPECT_EQ(bytes(path), bytes(legacy));
+            state.seed(0);
+            state.seed(1);
+            HostStream reader{{legacy, Archive::Mode::read}};
+            state.check_format(reader.archive);
+            state.checkpoint(reader, 2);
+            reader.archive.finish();
+            capture();
+            if (mask & 1) EXPECT_EQ(captured.pending_solid, (std::vector<real>{4, 4, 0}));
+            if (mask & 2) EXPECT_EQ(captured.maintenance_history, (std::vector<real>{.375, .375, 0}));
+            if (mask)
+            {
+                Lifecycle other;
+                auto incompatible = Binding::bind({mask != 1, mask == 1}, other, 3);
+                Archive wrong{path, Archive::Mode::read};
+                EXPECT_THROW(incompatible.check_format(wrong), std::runtime_error);
+            }
+            real nuclear = 1, cytoplasm = 2;
+            EXPECT_TRUE(state.apply(0, nuclear, cytoplasm, .25));
+            EXPECT_FALSE(state.has_pending(0));
+            EXPECT_TRUE(state.apply(0, nuclear, cytoplasm, .25));
+            EXPECT_EQ(nuclear, mask & 1 ? 2 : 1);
+            EXPECT_EQ(cytoplasm, mask & 1 ? 5 : 2);
+        }
+    }
+};
+
+struct WrongColumns : protein_synthesis_binding
+{
+    static view_type bind(requirements_type, Lifecycle<resident_protein_synthesis>&, cell_slot);
+};
+static_assert(!ColumnBinding<WrongColumns, Lifecycle<resident_protein_synthesis>, cell_slot>);
+struct MissingRetention : resident_protein_synthesis { static constexpr bool retains_genome = true; };
+static_assert(!PersistentChemistryState<MissingRetention>);
+
+TEST(StateOwners, BindingInheritanceCompactionCaptureAndRestart)
 {
     chemistry_owners::each([]<class Owner> {
-        Lifecycle<Owner> fixture;
-        using Binding = typename Lifecycle<Owner>::Binding;
-        static_assert(PersistentBinding<Binding, Lifecycle<Owner>, cell_slot>);
+        using Fixture = Lifecycle<Owner>;
+        using Binding = typename Fixture::Binding;
+        static_assert(PersistentBinding<Binding, Fixture, cell_slot> || ColumnBinding<Binding, Fixture, cell_slot>);
         static_assert(std::same_as<typename Binding::view_type, Owner>);
-        auto state = Binding::bind(fixture.program, fixture.storage, fixture, 3);
-        ASSERT_TRUE(state.enabled());
-        ASSERT_EQ(fixture.rows.size(), 3 * fixture.width);
-        state.seed(2, fixture.profiles[0]);
-        fixture.expect(state, 2, fixture.seeded);
-        fixture.mutate(state);
-        state.relocate(2, 0);
-        state.seed(2, fixture.profiles[0]);
-        fixture.expect(state, 2, fixture.seeded);
-        fixture.expect(state, 0, fixture.moved);
-        state.seed(1, fixture.profiles[1]);
-        state.divide(0, 1);
-        fixture.expect(state, 0, fixture.inherited);
-        fixture.expect(state, 1, fixture.inherited);
-        state.change_type(1, fixture.profiles, 0, 1);
-        fixture.expect(state, 1, fixture.changed);
-
-        fixture.before_save(state);
-        const Directory dir;
-        const auto path = dir.path / "owner";
-        for (auto mode : {Archive::Mode::write, Archive::Mode::read})
-        {
-            if (mode == Archive::Mode::read) std::ranges::fill(fixture.rows, typename Lifecycle<Owner>::Value{});
-            HostStream stream{{path, mode}};
-            state.check_format(stream.archive);
-            state.checkpoint(stream, 2);
-            EXPECT_EQ(stream.elements, 2 * fixture.width);
-            stream.archive.finish();
-        }
-        fixture.expect(state, 0, fixture.restored);
-        fixture.expect(state, 1, fixture.changed);
-        fixture.expect(state, 2, {});
-        std::vector<typename Lifecycle<Owner>::Value> captured;
-        state.capture(captured, 2, [](void* dst, const void* src, std::size_t n) { std::memcpy(dst, src, n); });
-        ASSERT_EQ(captured.size(), 2 * fixture.width);
-        EXPECT_EQ(std::memcmp(captured.data(), fixture.rows.data(), captured.size() * sizeof(captured[0])), 0);
-
-        {
-            Archive header{path, Archive::Mode::read};
-            header.expect<std::uint32_t>(fixture.format, "owner format");
-            header.expect<std::uint32_t>(fixture.width, "owner width");
-        }
-        const auto invalid = dir.path / "invalid";
-        {
-            Archive writer{invalid, Archive::Mode::write};
-            writer.expect<std::uint32_t>(fixture.format + 1, "incompatible owner format");
-            writer.finish();
-        }
-        Archive wrong_format{invalid, Archive::Mode::read};
-        EXPECT_THROW(state.check_format(wrong_format), std::runtime_error);
-        Archive reader{path, Archive::Mode::read};
-        auto incompatible = fixture.bind_incompatible();
-        EXPECT_THROW(incompatible.check_format(reader), std::runtime_error);
+        Fixture::exercise();
     });
 }
 }

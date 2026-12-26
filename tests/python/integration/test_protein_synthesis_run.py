@@ -98,3 +98,32 @@ def test_generated_reaction_identity_without_flux_output(validate_input):
     validate_input(model, "Duplicate reaction readout synthesize_P")
     chemistry["reactions"][0]["name"] = "label"
     validate_input(model)
+
+
+@pytest.mark.native
+@pytest.mark.parametrize("growth,memory", [(False, False), (True, False), (False, True), (True, True)])
+def test_protein_column_requirements(growth, memory, validate_input):
+    model = protein_model(0)
+    phenotype = model.settings["cell_definitions"][0]["phenotype"]
+    synthesis = phenotype["protein_synthesis"]
+    synthesis["size_basis"] = "solid"
+    if growth:
+        synthesis["solid_growth"] = dict(proteins=["P"], solid_um3_per_fmol_residue=2, nuclear_fraction=0.25)
+    if memory:
+        substrates = model.settings["microenvironment_setup"]["substrates"]
+        for name in ("oxygen", "glucose", "lactate"):
+            substrates.append(dict(name=name, units="mM", initial_condition=0,
+                                   physical_parameter_set=dict(diffusion_coefficient=0, decay_rate=0)))
+        phenotype["metabolism"].update(
+            uptake=[dict(substrate=name, max_rate=1, half_saturation=1) for name in ("oxygen", "glucose")],
+            glycolysis=dict(glucose="glucose", lactate="lactate", lactate_per_glucose=2),
+            atp=dict(oxygen="oxygen", lactate="lactate", p_to_o2=5, leak_weight=0,
+                     atp_linked_fraction=1, leak_fraction=0, glycolytic_atp_per_lactate=1,
+                     coupling=dict(energy_pool="ATP", spent_energy_pool="ADP", size_basis="solid",
+                                   reference_volume_um3=1000, maintenance_fmol_per_min=1,
+                                   maintenance_memory_min=2, max_recharges_per_carrier_per_min=1)),
+        )
+        synthesis["capacity_regulators"] = [
+            dict(source="maintenance_shortfall", units="none", effect="inhibit", half=0.5, hill=1)
+        ]
+    validate_input(model)

@@ -65,7 +65,8 @@ $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
 
 $(BUILD)/test_matlab: $(BUILD)/$(CORE)/simulation/field/host/matlab.o
-$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/$(CORE)/io/snapshot/snapshot_ids.o $(HOST_LINK_STAMP)
+$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/$(CORE)/io/snapshot/snapshot_ids.o \
+    $(BUILD)/$(CORE)/io/snapshot/snapshot_projection.o $(BUILD)/$(CORE)/simulation/cell/model/custom.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
 $(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST) $(HOST_LINK_STAMP)
@@ -185,3 +186,18 @@ $(TEST_OBJECTS) $(KOKKOS_COMPONENTS): $(TEST_RULES)
 
 .SECONDARY: $(HOST) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS)
 -include $(patsubst %.o,%.d,$(HOST) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS) $(GTEST_OBJECTS))
+
+# Host calls into shared lifecycle code need the backend compiler and headers.
+.PHONY: check-resident
+check-resident: $(BUILD)/test_resident_protein
+	$< --gtest_fail_if_no_test_linked
+
+check-kokkos: check-resident
+$(BUILD)/test_resident_protein: $(BUILD)/tests/cpp/test_resident_protein.o $(GTEST_OBJECTS) $(DEVICE_LINK_STAMP)
+	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
+
+$(BUILD)/tests/cpp/test_resident_protein.o: tests/cpp/test_resident_protein.cpp $(DEVICE_STAMP) $(GTEST_HEADER) $(KOKKOS_CORE)
+	@mkdir -p $(@D)
+	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) $(GTEST_FLAGS) -I$(CORE) -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
+
+-include $(BUILD)/tests/cpp/test_resident_protein.d

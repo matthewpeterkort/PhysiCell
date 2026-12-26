@@ -241,11 +241,11 @@ def test_grouped_storage_needs_a_definition_and_live_view(tmp_path, storage):
 def test_parameter_binding_requires_one_assignment_and_no_row_callbacks(tmp_path):
     setup = tmp_path / "src/core/simulation/population/storage/column_setup.h"
     setup.parent.mkdir(parents=True)
-    contract = "static_assert(ParameterBinding<signal_binding<>>);\n"
+    contract = "void prepare_columns(){ static_assert(ParameterBinding<signal_binding<>>);\n"
     bind = "view.signal = signal_binding<>::bind(program.signal, p.signal);"
-    setup.write_text(contract + bind)
+    setup.write_text(contract + bind + "\n}")
     assert not list(check_state.check_wiring(tmp_path, ["signal"]))
     for bad in ("// " + bind, bind * 2, bind.replace("signal_binding", "wrong_binding")):
-        setup.write_text(contract + bad)
+        setup.write_text(contract + bad + "\n}")
         issue, = check_state.check_wiring(tmp_path, ["signal"])
         assert "PC402" in issue and "signal.bind" in issue

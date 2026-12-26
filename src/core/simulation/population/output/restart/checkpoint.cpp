@@ -162,12 +162,7 @@ class Checkpoint_Columns
     {
         if (state.forks || state.apoptosis || state.membrane_contacts)
             archive.expect<std::uint32_t>(0x43484d31, "molecular lifetime format");
-        if (state.growth || state.maintenance)
-        {
-            archive.expect<std::uint32_t>(0x50524f31, "protein synthesis format");
-            archive.expect<std::uint32_t>((state.growth ? 1u : 0u) | (state.maintenance ? 2u : 0u),
-                                          "protein synthesis columns");
-        }
+        state.persistent.protein_synthesis.check_format(archive);
         if (state.mitosis) archive.expect<std::uint32_t>(0x4d495401, "mitotic progression format");
         if (state.labels) archive.expect<std::uint32_t>(0x4c424c31, "labels format");
         if (state.response) archive.expect<std::uint32_t>(0x46525303, "response format");

@@ -3,7 +3,7 @@
 #include "simulation/mechanics/voronoi/parameters.h"
 
 #include "simulation/lineage/records.h"
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/protein_synthesis_program.h"
 
 #include "simulation/population_records.h"
 #include "simulation/production_target.h"
@@ -98,8 +98,7 @@ struct resident_snapshot
     bool tracks_fork_recovery = false, tracks_dormant_origins = false;
     std::vector<real> dormant_origins;
     std::vector<unsigned int> membrane_contacts;
-    bool tracks_protein_growth = false, tracks_maintenance = false;
-    std::vector<real> pending_solid, maintenance_history;
+    resident_protein_synthesis_snapshot protein_synthesis;
     std::vector<real> membrane_release;
     std::vector<real> membrane_transfer;
     bool tracks_atp = false;
@@ -135,7 +134,7 @@ struct resident_snapshot
             locus_names.empty() &&
             production_variation_targets.empty() &&
             !tracks_damage && !gates_entry && !tracks_forks && !tracks_apoptosis && !tracks_contacts &&
-            !tracks_protein_growth && !tracks_maintenance;
+            !protein_synthesis.tracks.growth && !protein_synthesis.tracks.maintenance;
     }
     std::size_t size() const
     {

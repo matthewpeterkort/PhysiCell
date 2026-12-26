@@ -120,15 +120,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             snapshot.fork_recovery.resize(snapshot.size());
         snapshot.tracks_apoptosis = chemistry.tracks_apoptosis;
         snapshot.tracks_contacts = chemistry.tracks_contacts;
-        for (const auto& profile : chemistry.profiles)
-        {
-            snapshot.tracks_protein_growth |= profile.synthesis.solid_yield > 0;
-            snapshot.tracks_maintenance |= profile.synthesis.memory_min > 0;
-        }
-        if (snapshot.tracks_protein_growth)
-            snapshot.pending_solid.resize(snapshot.size());
-        if (snapshot.tracks_maintenance)
-            snapshot.maintenance_history.resize(snapshot.size());
+        snapshot.protein_synthesis.resize(protein_synthesis_requirements::resolve(chemistry.profiles), snapshot.size());
         if (snapshot.tracks_contacts)
             snapshot.membrane_contacts.resize(snapshot.size());
         if (snapshot.tracks_forks) snapshot.forks.resize(snapshot.size());

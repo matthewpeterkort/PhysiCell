@@ -11,6 +11,9 @@ namespace BioFVM
 // high-water mark of first-pass coverage are dimensionless and persistent.
 struct resident_chromatin
 {
+    static constexpr bool changes_type = true;
+    static constexpr bool retains_genome = true;
+    using snapshot_type = std::vector<chromatin_state>;
     using parameters_type = chromatin_parameters;
   private:
     const chromatin_parameters* loci{};

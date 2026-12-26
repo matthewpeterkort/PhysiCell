@@ -19,8 +19,6 @@
       "replication_forks * forks",
       "intrinsic_apoptosis * apoptosis",
       "unsigned int * membrane_contacts",
-      "protein_growth_state * growth",
-      "maintenance_history * maintenance",
       "fork_recovery_state * fork_recovery",
       "const real * partition_shares",
       "production_variation_state * variation",
@@ -99,10 +97,6 @@
       "bool tracks_dormant_origins",
       "std :: vector < real > dormant_origins",
       "std :: vector < unsigned int > membrane_contacts",
-      "bool tracks_protein_growth",
-      "bool tracks_maintenance",
-      "std :: vector < real > pending_solid",
-      "std :: vector < real > maintenance_history",
       "std :: vector < real > membrane_release",
       "std :: vector < real > membrane_transfer",
       "bool tracks_atp",
@@ -400,8 +394,6 @@
       "view . chemistry . dormant_origins allocate < real > ( slots )",
       "view . chemistry . fork_recovery allocate < fork_recovery_state > ( slots )",
       "view . chemistry . variation allocate < production_variation_state > ( slots , false , view . chemistry . variation_width )",
-      "view . chemistry . growth allocate < protein_growth_state > ( slots )",
-      "view . chemistry . maintenance allocate < maintenance_history > ( slots )",
       "view . metabolism allocate < real > ( slots , false , width )",
       "view . atp_rates . valid allocate < std :: uint8_t > ( slots )",
       "view . biosynthesis . values allocate < real > ( slots , false , resident_biosynthesis_columns )",
@@ -471,8 +463,6 @@
       "column ( forks , count )",
       "column ( apoptosis , count )",
       "column ( membrane_contacts , count )",
-      "column ( growth , count )",
-      "column ( maintenance , count )",
       "column ( lesions , static_cast < std :: size_t > ( count ) * lesion_width )",
       "column ( labels , count )",
       "column ( response , count )",
@@ -487,8 +477,6 @@
       "mitosis [ to ] = { }",
       "roundoff [ to ] = roundoff [ from ] = { }",
       "roundoff [ from ] = { }",
-      "growth [ to ] = growth [ from ] . split ( )",
-      "maintenance [ to ] = maintenance [ from ]",
       "damage [ to ] = damage [ from ] . split ( reverse ? real ( 1 ) - share : share )",
       "forks [ to ] = forks [ from ] . split ( profiles [ type ] . forks , reverse )",
       "labels [ from ] = labels [ to ] = { }",
@@ -515,8 +503,6 @@
       "dormant_origins [ to ] = dormant_origins [ from ]",
       "fork_recovery [ to ] = fork_recovery [ from ]",
       "apoptosis [ to ] = apoptosis [ from ]",
-      "growth [ to ] = growth [ from ]",
-      "maintenance [ to ] = maintenance [ from ]",
       "membrane_contacts [ to ] = membrane_contacts [ from ]",
       "checkpoints [ to ] = checkpoints [ from ]"
     ],
@@ -537,8 +523,6 @@
       "dormant_origins [ slot ] = 0",
       "fork_recovery [ slot ] = { }",
       "apoptosis [ slot ] = { }",
-      "growth [ slot ] = { }",
-      "maintenance [ slot ] = { }",
       "damage [ slot ] = { profile . damage . initial }"
     ],
     "simulation/population/lifecycle/division/daughter.h resident_divide_cell": [
@@ -623,8 +607,6 @@
       "download_bytes ( snapshot . replication . data ( ) , chemistry . replication , snapshot . replication . size ( ) * sizeof ( replication_state ) )",
       "download_bytes ( snapshot . dna_damage . data ( ) , chemistry . damage , snapshot . dna_damage . size ( ) * sizeof ( dna_damage_state ) )",
       "download_bytes ( snapshot . checkpoints . data ( ) , chemistry . checkpoints , snapshot . checkpoints . size ( ) * sizeof ( molecular_checkpoint ) )",
-      "download_bytes ( snapshot . pending_solid . data ( ) , chemistry . growth , count * sizeof ( real ) )",
-      "download_bytes ( snapshot . maintenance_history . data ( ) , chemistry . maintenance , count * sizeof ( real ) )",
       "download_bytes ( snapshot . membrane_contacts . data ( ) , chemistry . membrane_contacts , count * sizeof ( unsigned int ) )",
       "download_bytes ( snapshot . labels . data ( ) , chemistry . labels , count * sizeof ( fork_label ) )",
       "download_bytes ( snapshot . response . data ( ) , chemistry . response , count * sizeof ( fork_response_state ) )",
@@ -763,7 +745,6 @@
       "add(\"cytoplasmic_volume\" , \"cubic microns\" , 1 , shared_volume)",
       "add(\"fluid_fraction\" , \"none\" , 1 , shared_volume)",
       "add(\"calcified_fraction\" , \"none\" , 1)",
-      "add(\"orientation\" , \"none\" , 3 , false)",
       "add(\"polarity\" , \"none\" , 1 , true)",
       "add(\"velocity\" , \"micron/min\" , 3 , true)",
       "add(\"pressure\" , \"none\" , 1 , imported)",
@@ -904,8 +885,6 @@
       "add(\"apoptosis_commitment_time\" , \"min\" , 1)",
       "add(\"apoptosis_pending\" , \"none\" , 1)",
       "add(\"membrane_contacts\" , \"cells\" , 1)",
-      "add(\"pending_protein_solid\" , \"um^3\" , 1)",
-      "add(\"maintenance_shortfall_history\" , \"none\" , 1)",
       "add(\"atp_oxidative\" , \"fmol/min\" , 1)",
       "add(\"atp_glycolytic\" , \"fmol/min\" , 1)",
       "add(\"atp_total\" , \"fmol/min\" , 1)",
@@ -940,9 +919,7 @@
       "add(\"sheet_isotropic_load_pN\" , \"pN\" , 1)",
       "add(\"sheet_substrate_reaction_pN\" , \"pN\" , 2)",
       "add(\"sheet_local_area_um2\" , \"micron^2\" , 1)",
-      "add(\"sheet_drag_pN_min_per_um\" , \"pN min/micron\" , 1)",
-      "add(entry . name , entry . units , 1)",
-      "add(entry . name , entry . units , custom . vector_value ( i ) . size ( ))"
+      "add(\"sheet_drag_pN_min_per_um\" , \"pN min/micron\" , 1)"
     ],
     "io/snapshot/snapshot_cells.cpp write_cell_snapshot_column": [
       "value(snapshot_id_matrix_value ( snapshot . id ( slot ) ))",
@@ -1104,8 +1081,6 @@
       "value(state . commitment_time)",
       "value(state . pending ( ))",
       "value(snapshot . membrane_contacts [ slot ])",
-      "value(snapshot . pending_solid [ slot ])",
-      "value(snapshot . maintenance_history [ slot ])",
       "value(snapshot . atp_rates . empty ( ) ? 0 : snapshot . atp_rates [ slot * resident_atp_columns + i ])",
       "value(snapshot . buffer_ph . empty ( ) ? 0 : snapshot . buffer_ph [ slot ])",
       "value(snapshot . biosynthesis_rates . empty ( ) ? 0 : snapshot . biosynthesis_rates [ slot * resident_biosynthesis_columns + i ])",
@@ -1138,8 +1113,7 @@
       "value(cell . substrate_reaction_pN . x)",
       "value(cell . substrate_reaction_pN . y)",
       "value(cell . local_area_um2)",
-      "value(cell . drag_pN_min_per_um)",
-      "value(custom [ k ])"
+      "value(cell . drag_pN_min_per_um)"
     ]
   }
 }

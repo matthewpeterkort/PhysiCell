@@ -39,8 +39,6 @@ struct resident_chemistry
     replication_forks* forks{};
     intrinsic_apoptosis* apoptosis{};
     unsigned int* membrane_contacts{};
-    protein_growth_state* growth{};
-    maintenance_history* maintenance{};
     fork_recovery_state* fork_recovery{};
     const real* partition_shares{};
     production_variation_state* variation{};
@@ -274,10 +272,7 @@ struct resident_chemistry
             fork_recovery[slot] = {};
         if (apoptosis)
             apoptosis[slot] = {};
-        if (growth)
-            growth[slot] = {};
-        if (maintenance)
-            maintenance[slot] = {};
+        persistent.protein_synthesis.seed(slot);
         begin_contacts(slot);
         start_lifetime(slot, type, seed, id, 0);
         if (damage)
@@ -399,10 +394,7 @@ struct resident_chemistry
             }
             if (roundoff) roundoff[to] = roundoff[from] = {};
         }
-        if (growth)
-            growth[to] = growth[from].split();
-        if (maintenance)
-            maintenance[to] = maintenance[from];
+        persistent.protein_synthesis.divide(from, to);
         const bool reverse = forks && profiles[type].forks.enabled() && cell_random(seed, 0, birth, 43, 0) < real(0.5);
         if (damage)
         {
@@ -484,10 +476,7 @@ struct resident_chemistry
             variation_at(to, col) = variation_at(from, col);
         if (apoptosis)
             apoptosis[to] = apoptosis[from];
-        if (growth)
-            growth[to] = growth[from];
-        if (maintenance)
-            maintenance[to] = maintenance[from];
+        persistent.protein_synthesis.relocate(from, to);
         if (membrane_contacts)
             membrane_contacts[to] = membrane_contacts[from];
         if (checkpoints)
@@ -515,10 +504,7 @@ struct resident_chemistry
             stream.column(apoptosis, count);
         if (membrane_contacts)
             stream.column(membrane_contacts, count);
-        if (growth)
-            stream.column(growth, count);
-        if (maintenance)
-            stream.column(maintenance, count);
+        persistent.protein_synthesis.checkpoint(stream, count);
         persistent.chromatin.checkpoint(stream, count);
         if (lesions) stream.column(lesions, static_cast<std::size_t>(count) * lesion_width);
         if (labels) stream.column(labels, count);
