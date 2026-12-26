@@ -12,7 +12,7 @@ struct resident_chemistry
     PC_HOST_DEVICE const chemical_profile* profiles() const { return persistent.reaction_tables.type_profiles(); }
     explicit operator bool() const { return profiles() != nullptr; }
 
-    PC_HOST_DEVICE real& internal(cell_slot slot, unsigned column) const
+    PC_HOST_DEVICE real& internal(cell_slot slot, unsigned column)
     {
         return persistent.pools.internal(slot, column);
     }
@@ -47,7 +47,7 @@ struct resident_chemistry
         record_removal(slot, type, membrane, persistent.removal_ledger.cumulative());
     }
 
-    PC_HOST_DEVICE real& pool(cell_slot slot, unsigned int index, const intracellular_pool_row& membrane) const
+    PC_HOST_DEVICE real& pool(cell_slot slot, unsigned int index, const intracellular_pool_row& membrane)
     {
         const auto& item = persistent.reaction_tables.species_at(index);
         return item.membrane ? membrane.at(item.column) : internal(slot, item.column);

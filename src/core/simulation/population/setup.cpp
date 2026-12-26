@@ -89,17 +89,15 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
     if (initial.observation.phase_times)
         std::clog << "CUDA volumes host_slots " << initial.host_volume_slots << " host_bytes "
                   << initial.host_volume_slots * sizeof(volume_components) << '\n';
-    auto* locations = p.execution.columns.allocate<gpu_cell_location>(plan.capacity);
-    if (!initial.locations.empty())
-        upload_bytes(locations, initial.locations.data(), initial.locations.size() * sizeof(*locations));
     resident_view view{
         .cells = resident_cell_rows(cells),
-        .locations = locations,
         .spatial = p.spatial.bind(),
         .runtime = p.execution.control.bind(plan.count, plan.capacity, initial.seed, p.execution.field.devices.multiple()),
         .cycle = p.cycle.bind(initial, types)
     };
     prepare_columns(p, view, initial, needs, {plan.spring_degree, plan.automatic_springs, initial.attacks_enabled});
+    if (!initial.locations.empty())
+        view.kinematics.import_locations(initial.locations, upload_bytes);
     return view;
 }
 

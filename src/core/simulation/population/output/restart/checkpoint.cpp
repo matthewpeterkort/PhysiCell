@@ -177,7 +177,7 @@ void checkpoint_columns(Archive& archive, Checkpoint_Columns& stream, gpu_reside
     auto& v = p.view;
     p.execution.checkpoint(stream);
     v.cells.checkpoint(stream, count);
-    v.kinematics.checkpoint_locations(stream, count, v.locations);
+    v.kinematics.checkpoint_locations(stream, count);
     v.volume.checkpoint_components(stream, count);
     v.cycle.checkpoint(stream, count);
     v.kinematics.checkpoint_motion(stream, count);
@@ -225,7 +225,7 @@ static void rebuild_attack_index(std::size_t work_items, resident_attack_graph g
         if (!graph.reconstruct(slot, count, [=](cell_slot* head, cell_slot source) {
                 return exchange_slot(head, source, distributed);
             }))
-            resident_set_bits(&control->exhausted, 1u, distributed);
+            set_bits(&control->exhausted, 1u, distributed);
     });
 }
 

@@ -47,7 +47,7 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
         maximum_reach(p.spatial.voxel_reach.data(), p.history.extent(), p.spatial.mechanics_voxels);
     if (compact)
         resident_build_index(p, p.keys.mechanics_index, p.spatial.mechanics_voxels, blocks);
-    const resident_pair_view view{p.execution.motion.mechanics_grid, p.spatial.pairs.data(), p.view.locations, p.spatial.centers.data(), p.spatial.voxel_reach.data(),
+    const resident_pair_view view{p.execution.motion.mechanics_grid, p.spatial.pairs.data(), p.view.kinematics.locations(), p.spatial.centers.data(), p.spatial.voxel_reach.data(),
         p.keys.mechanics_index.ranges, p.keys.mechanics_index.sorted_slots, p.spatial.neighbor_offsets.data(), p.spatial.neighbors.data(),
         p.adhesion.table(), p.view.adhesion.overrides(),
         p.view.cycle.types_count, p.spatial.heads.data(), p.spatial.members.data(), p.history.extent(), p.view.cycle.types, p.adhesion.pairs(), {},

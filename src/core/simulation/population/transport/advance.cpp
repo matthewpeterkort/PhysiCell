@@ -9,11 +9,6 @@
 
 namespace BioFVM
 {
-PC_HOST_DEVICE inline void resident_hypoxia_memory::advance(cell_slot slot, const hypoxia_response& response, real oxygen, real dt) const
-{
-    values[slot] = response.advance(values[slot], oxygen, dt);
-}
-
 static void resident_pack_diffusion_keys(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                                          resident_view view, unsigned int voxels, cell_slot* keys, cell_slot* slots)
 {
@@ -46,7 +41,7 @@ static void update_hypoxia(const ExecutionSpace& space, std::size_t work, unsign
         if (slot >= view.runtime.control->count)
             return;
         const auto& cell = view.cells[slot];
-        const auto voxel = view.locations[slot].diffusion_voxel;
+        const auto voxel = view.kinematics.location(slot).diffusion_voxel;
         if (!cell.active || cell.outside || cell.death >= 0 || voxel < 0)
             return;
         const auto response = view.cycle.types[cell.type].hypoxia;
@@ -68,7 +63,7 @@ static void update_buffer_ph(const ExecutionSpace& space, std::size_t work, unsi
             return;
         const auto slot_index = static_cast<cell_slot>(slot);
         view.buffer.update(slot_index, view.cells[slot_index],
-                           view.locations[slot_index].diffusion_voxel, density, voxels);
+                           view.kinematics.location(slot_index).diffusion_voxel, density, voxels);
     });
 }
 
@@ -197,7 +192,7 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
             });
         }
     }
-    if (p.view.hypoxia)
+    if (p.view.hypoxia.enabled())
         field.devices.dispatch(p.execution.cell_scope, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
             update_hypoxia(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
                            field.concentrations.data(), field.p.nv, diffusion_dt);

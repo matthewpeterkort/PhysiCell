@@ -21,7 +21,7 @@ class resident_production_variation final
     PC_HOST_DEVICE void seed(cell_slot slot, const seed_input& input) const
     {
         if (enabled())
-            seed_variation(row(slot), columns(), input.tables.reactions, input.tables.profiles[input.type],
+            seed_variation(write_row(slot), columns(), input.tables.reactions, input.tables.profiles[input.type],
                            input.seed, input.birth);
     }
 
@@ -38,8 +38,8 @@ class resident_production_variation final
                 if (column == no_chemical_index)
                     continue;
                 const auto old = row(from)[column];
-                auto& parent_state = row(from)[column];
-                auto& daughter_state = row(to)[column];
+                auto& parent_state = write_row(from)[column];
+                auto& daughter_state = write_row(to)[column];
                 parent_state.start(reaction.variation, seed, birth, 1, true, old.activity.active, true, old.capacity.z);
                 daughter_state.start(reaction.variation, seed, birth, 0, true, old.activity.active, true, old.capacity.z);
             }

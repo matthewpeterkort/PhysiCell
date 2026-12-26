@@ -18,7 +18,7 @@ class resident_mitosis final : public optional_column<resident_mitosis_snapshot>
 
     PC_HOST_DEVICE void seed(cell_slot slot, const seed_input& input) const
     {
-        if (enabled()) at(slot) = mitotic_progression::seed(input.profile.mitosis, input.phase);
+        if (enabled()) write(slot) = mitotic_progression::seed(input.profile.mitosis, input.phase);
     }
 
     PC_HOST_DEVICE real target(cell_slot slot, const mitosis_parameters& p, real reference) const
@@ -29,14 +29,14 @@ class resident_mitosis final : public optional_column<resident_mitosis_snapshot>
     PC_HOST_DEVICE void enter(cell_slot slot, const phase_entry& input) const
     {
         const auto& p = input.profile.mitosis;
-        if (enabled() && input.phase == p.phase) at(slot).enter(p);
+        if (enabled() && input.phase == p.phase) write(slot).enter(p);
     }
 
     PC_HOST_DEVICE genome_partition divide(cell_slot from, cell_slot to, const mitosis_parameters& p) const
     {
         if (!enabled()) return {};
-        if (p.enabled()) return {true, at(from).split(at(to))};
-        at(to) = {};
+        if (p.enabled()) return {true, write(from).split(write(to))};
+        write(to) = {};
         return {};
     }
 

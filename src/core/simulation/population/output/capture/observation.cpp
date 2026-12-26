@@ -39,7 +39,7 @@ static void observe_state(const ExecutionSpace& space, std::size_t work_items, u
         for (std::size_t i = row; i < view.runtime.control->count; i += stride)
         {
             const auto& cell = view.cells[i];
-            const auto& location = view.locations[i];
+            const auto& location = view.kinematics.location(i);
             result.live += cell.death < 0;
             result.dead += cell.death >= 0;
             result.outside += cell.outside;

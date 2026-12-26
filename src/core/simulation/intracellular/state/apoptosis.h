@@ -22,8 +22,8 @@ class resident_apoptosis final : public optional_column<resident_apoptosis_snaps
     {
         if (!enabled()) return;
         const auto bits = cell_random_bits(input.seed, 0, input.birth, 42, sister);
-        at(slot) = {};
-        at(slot).arm(input.tables.profiles[input.type].apoptosis, (double(bits >> 32) + 0.5) * 0x1.0p-32);
+        write(slot) = {};
+        write(slot).arm(input.tables.profiles[input.type].apoptosis, (double(bits >> 32) + 0.5) * 0x1.0p-32);
     }
 
     PC_HOST_DEVICE void seed(cell_slot slot, const seed_input& input) const { renew(slot, input, 0); }

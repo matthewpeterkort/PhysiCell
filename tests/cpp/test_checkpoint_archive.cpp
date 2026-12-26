@@ -209,6 +209,10 @@ static_assert(PersistentBinding<secretion_binding<HostBuffer>, PopulationRows, c
 static_assert(ColumnBinding<internalized_binding, PopulationRows, cell_slot>);
 static_assert(!PublicCustomValues<resident_metabolic_fluxes> && !PublicCustomValues<resident_biosynthesis_view>);
 static_assert(!PublicCustomValues<resident_hypoxia_memory>);
+static_assert(std::same_as<decltype(std::declval<const resident_mitosis&>().at(0)), const mitotic_progression&>);
+static_assert(std::same_as<decltype(std::declval<const resident_pools&>().row(0)), const real*>);
+static_assert(std::same_as<decltype(std::declval<const resident_pools&>().internal(0, 0)), const real&>);
+static_assert(std::same_as<decltype(std::declval<const resident_fluxes&>().flux(0, 0)), const chemical_flux&>);
 static_assert(std::same_as<decltype(resident_secretion_rates{}.column(0)), const real*>);
 
 TEST(PopulationRows, OptionalTablesValidateBeforeAllocation)

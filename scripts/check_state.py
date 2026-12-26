@@ -302,6 +302,7 @@ def sites(path, source, require_plan=False, methods=(), records=None):
     classes = []
     setup_inputs = []
     local_positions = []
+    aliases = [set()]
     visits = 0
     label_sink = False
     cell_writer = name == "io/snapshot/snapshot_cells.cpp"
@@ -351,6 +352,11 @@ def sites(path, source, require_plan=False, methods=(), records=None):
             j = i + 2
             while t[j] not in {"", ";", "{"}:
                 j += 1
+            # The only shared base is itself a checked packed record.
+            bases = t[i + 2:j]
+            if ":" in bases and not (record in {"resident_cell", "resident_cell_state"}
+                                     and bases == [":", "resident_cell_attributes"]):
+                yield site(i, "PC401", "unverified base " + " ".join(bases), "BioFVM::" + record)
             fields = list(declarations(t, spans, j + 1, spans.get(j, j)))
             if transport_layout(clean, record, fields):
                 continue
@@ -375,6 +381,7 @@ def sites(path, source, require_plan=False, methods=(), records=None):
             setup_inputs.append({parameters[k + 2] for k in range(len(parameters) - 2)
                                  if parameters[k:k + 2] == ["Population_Setup", "&"]})
             local_positions.append(set())
+            aliases.append(set())
             classes.append(declaring_type(t, spans, i))
             stack.append("" if fn in {"if", "for", "while", "switch", "]", "KOKKOS_LAMBDA"} else fn)
         elif word == "}" and stack:
@@ -382,9 +389,24 @@ def sites(path, source, require_plan=False, methods=(), records=None):
             classes.pop()
             setup_inputs.pop()
             local_positions.pop()
+            aliases.pop()
         if (lifecycle and local_positions and word == "gpu_cell_location" and t[i + 1].isidentifier()
                 and t[i + 2:i + 5] == ["{", "}", ";"] and t[i - 1] in {"{", ";", "}"}):
             local_positions[-1].add(t[i + 1])
+
+        # Track local names for borrowed columns and label collections across nested blocks.
+        if (scheduler or name.startswith("io/snapshot/")) and word.isidentifier() and t[i + 1] in {"=", "{"}:
+            start = i + 2
+            while t[start] in {"&", "*", "("}:
+                start += 1
+            if (any(t[start] in scope for scope in aliases)
+                    or (scheduler and t[start + 1] in {".", "->"}
+                        and (lifecycle or t[start] in {"view", "v", "persistent"} or t[start + 2] in private))
+                    or (not scheduler and (t[start] == "labels" or t[start + 2] == "labels"))):
+                aliases[-1].add(word)
+        aliased = t[i - 1] not in {".", "->"} and any(word in scope for scope in aliases)
+        if scheduler and aliased and t[i - 1] == "*" and t[i + 1] == "=" and not t[i - 2].isidentifier():
+            yield site(i, "PC402", f"write through column alias {word}")
 
         if name.startswith("simulation/") and word == "allocate" and t[i + 1] == "<":
             function = next(filter(None, reversed(stack)), "")
@@ -420,23 +442,24 @@ def sites(path, source, require_plan=False, methods=(), records=None):
                 elif ("/lifecycle/" in name or "/output/" in name
                       or name.endswith(("/cycle/type_change.h", "/storage/column_setup.h", "/state/resident.h"))):
                     yield site(i, "PC402", f"direct {word} storage access via {operation}")
-            # Existing per-slot writes may disappear during migration. New ones
-            # belong in the owner, even if they copy an existing column.
             chemistry = name == "simulation/intracellular/state/resident.h" and any(
                 fn in {"seed", "divide", "relocate", "retain_genome"} for fn in stack
             )
-            if (lifecycle or chemistry) and word == "[" and i in spans and t[i - 1].isidentifier():
+            if scheduler and word == "[" and i in spans and t[i - 1].isidentifier():
+                member = t[i - 2] in {".", "->"}
+                borrowed = not member and any(t[i - 1] in scope for scope in aliases)
                 end = spans[i] + 1
-                if t[end] in {"*", "/", "+", "-"}:
-                    end += 1
-                if t[end] == "=" and (chemistry or t[i - 2] in {".", "->"}):
+                start = i - 1
+                while start >= 2 and t[start - 1] in {".", "->"}:
+                    start -= 2
+                increment = (["+", "+"], ["-", "-"])
+                writing = (t[end] == "=" or (t[end] in {"+", "-", "*", "/", "%", "&", "|", "^"} and t[end + 1] == "=")
+                           or t[end:end + 2] in increment or t[start - 2:start] in increment)
+                if writing and (chemistry or (lifecycle and member) or borrowed):
                     # Value-initialized local coordinates have no resident backing.
                     if (t[i - 2:i] == [".", "position"] and t[i - 4] not in {".", "->"}
                             and any(t[i - 3] in names for names in local_positions)):
                         continue
-                    start = i - 1
-                    while t[start - 1] in {".", "->"}:
-                        start -= 2
                     while t[end] not in {";", ""}:
                         end += 1
                     yield site(i, "PC402", " ".join(t[start:end]))
@@ -464,8 +487,9 @@ def sites(path, source, require_plan=False, methods=(), records=None):
                 if function not in allowed or (kind, function) not in methods:
                     yield site(i, "PC402", " ".join(t[i:spans.get(i + 1, i + 1) + 1]))
         elif name != "io/snapshot/observations.h":
-            if word == "labels" and t[i + 1] == "." and t[i + 2] in {"push_back", "emplace_back", "insert"}:
-                if label_sink or not audited or t[i + 2] != "push_back":
+            if ((word == "labels" or aliased) and t[i + 1] in {".", "->"}
+                    and t[i + 2] in {"push_back", "emplace_back", "insert", "assign", "resize", "clear"}):
+                if word != "labels" or label_sink or not audited or t[i + 2] != "push_back":
                     yield site(i, "PC403", "label added directly to the output list")
                 label_sink = True
             if word in {"observation_plan", "observation_group"}:
@@ -917,9 +941,6 @@ def violations(path, source, *, owners=None, require_plan=False, snapshots=(), m
                 continue
             if key == "population_clocks clocks" and "void checkpoint(" in records.get("population_clocks", ""):
                 continue
-        if (records and scope.endswith(" BioFVM::resident_view") and key == "gpu_cell_location * locations"
-                and "checkpoint_locations(" in records.get("resident_kinematics", "")):
-            continue
         if (owners is not None and scope.endswith(" BioFVM::resident_view")
                 and re.fullmatch(r"resident_\w+ \w+", key)):
             owners.append((line, *key.split()))

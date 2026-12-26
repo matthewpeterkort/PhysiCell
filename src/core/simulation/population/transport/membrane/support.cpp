@@ -12,7 +12,7 @@ PC_HOST_DEVICE inline bool active_support_cell(const resident_view& view, cell_s
 {
     const auto& cell = view.cells[slot];
     return cell.death < 0 && cell.volume.total_volume > 0 && cell.active && !cell.outside &&
-           view.locations[slot].diffusion_voxel >= 0;
+           view.kinematics.location(slot).diffusion_voxel >= 0;
 }
 
 PC_HOST_DEVICE inline bool make_cell_support(const resident_view& view, cell_slot slot,
@@ -20,7 +20,7 @@ PC_HOST_DEVICE inline bool make_cell_support(const resident_view& view, cell_slo
 {
     double center[3];
     for (int axis = 0; axis < 3; ++axis)
-        center[axis] = local_real(view.locations[slot].position[axis]);
+        center[axis] = local_real(view.kinematics.location(slot).position[axis]);
     const double height = view.environment.axial_depth ? view.axial(slot).center : view.plate.gap(slot);
     if (is_planar(grid.dimension) && grid.extent[2] > 1)
         center[2] = grid.minimum[2] + height;

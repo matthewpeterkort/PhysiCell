@@ -70,7 +70,7 @@
 #include "physicell_api/model_generated.h"
 #include "physicell_api/run_generated.h"
 
-#include "simulation/population/setup/host_random.h"
+#include "simulation/model/host_random.h"
 
 #include "simulation/field/host/microenvironment.h"
 

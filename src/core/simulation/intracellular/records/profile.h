@@ -2,8 +2,8 @@
 
 #include "simulation/primitives/allocation/policy.h"
 
-#include "simulation/intracellular/device/species_binding.h"
-#include "simulation/intracellular/device/reaction.h"
+#include "simulation/intracellular/records/species_binding.h"
+#include "simulation/intracellular/records/reaction.h"
 #include "simulation/cell/replication/repair/parameters.h"
 #include "simulation/cell/replication/forks/parameters.h"
 #include "simulation/cell/fate/checkpoints/parameters.h"

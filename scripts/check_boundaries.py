@@ -20,11 +20,11 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 PRIMITIVES = "simulation/primitives/"
 BASE_HEADERS = {"simulation/precision.h", "gpu/host_device.h"}
 MATH_HEADERS = {"algorithm", "array", "bit", "cmath", "cstddef", "cstdint", "limits", "type_traits", "utility"}
-EXCEPTIONS = {}
-HEADER_LIMITS = {"simulation/population/state.h": 31}
-CELL_MECHANISMS = ("simulation/cell/", "simulation/intracellular/device/", "simulation/mechanics/contact/",
+# Composition root for by-value resident and storage owners. Count every include.
+HEADER_LIMITS = {"simulation/population/state.h": 25}
+CELL_MECHANISMS = ("simulation/cell/", "simulation/intracellular/records/", "simulation/intracellular/device/", "simulation/mechanics/contact/",
                    "simulation/mechanics/motion/", "simulation/mechanics/plate/", "simulation/mechanics/voronoi/")
-FIELD_MECHANISMS = ("simulation/field/device/", "simulation/field/device.h")
+FIELD_MECHANISMS = ("simulation/field/records/", "simulation/field/device/", "simulation/field/device.h")
 
 
 # Internal simulation roles. Unclassified headers still participate in traversal.
@@ -36,27 +36,6 @@ ROLE_DEPENDENCIES = {
     "device": {"device"},
     "state": {"state"},
 }
-
-# Portable records still located under device/. Keep traversing their includes.
-LEGACY_VALUES = {
-    "simulation/field/device/mesh/fiber.h",
-    "simulation/field/device/mesh/spacing.h",
-    "simulation/field/device/mesh/wet_column.h",
-    "simulation/field/device/chemistry/buffer_parameters.h",
-    "simulation/intracellular/device/index.h",
-    "simulation/intracellular/device/profile.h",
-    "simulation/intracellular/device/reaction.h",
-    "simulation/intracellular/device/reaction_inputs.h",
-    "simulation/intracellular/device/regulation.h",
-    "simulation/intracellular/device/species_binding.h",
-}
-LEGACY_ROLE_EDGES = {
-    ("simulation/population/input/initial_tissue.cpp", "simulation/population/setup/initial_tissue.h"),
-    ("simulation/run/input/settings.cpp", "simulation/population/setup/host_random.h"),
-    ("simulation/cell/input/metabolism/read.cpp", "simulation/cell/metabolism/setup/producers.h"),
-    ("simulation/cell/input/rules/load.cpp", "simulation/cell/metabolism/setup/producers.h"),
-}
-
 
 def role(path):
     if path.startswith("simulation/"):
@@ -154,18 +133,14 @@ def forbidden(owner, target):
         return "resident storage cannot import parsing or host setup"
     origin, dependency = role(owner), role(target)
     if origin and dependency and dependency not in ROLE_DEPENDENCIES[origin]:
-        if target not in LEGACY_VALUES and (owner, target) not in LEGACY_ROLE_EDGES:
-            return f"{origin}/ cannot depend on {dependency}/"
+        return f"{origin}/ cannot depend on {dependency}/"
     return None
 
 
-def violations(graph, exceptions=EXCEPTIONS):
-    unused = set(exceptions)
+def violations(graph):
     for owner in sorted(graph):
         limit = HEADER_LIMITS.get(owner, 20)
-        # Population composition includes one header per resident or storage owner.
-        dependencies = [line for header, line in graph[owner].items()
-                        if owner != "simulation/population/state.h" or not layer(header, "state", "storage")]
+        dependencies = graph[owner].values()
         if owner.endswith((".h", ".hpp", ".cuh", ".hh", ".hxx", ".inl", ".ipp")) and len(dependencies) > limit:
             line = sorted(dependencies)[limit]
             yield (f"src/core/{owner}:{line}: PC501 {len(dependencies)} direct project includes (limit {limit})\n"
@@ -175,10 +150,6 @@ def violations(graph, exceptions=EXCEPTIONS):
         while todo:
             source, chain = todo.popleft()
             for target, line in graph[source].items():
-                edge = source, target
-                if edge in exceptions and not owner.startswith(PRIMITIVES):
-                    unused.discard(edge)
-                    continue
                 trace = f"{chain}{source}:{line} -> "
                 if owner.startswith("io/checkpoint/") and target.startswith("simulation/"):
                     yield (f"src/core/{source}:{line}: PC402 checkpoint archive depends on simulation state ({trace}{target})\n"
@@ -202,8 +173,6 @@ def violations(graph, exceptions=EXCEPTIONS):
                 elif target not in seen:
                     seen.add(target)
                     todo.append((target, trace))
-    for edge in sorted(unused):
-        yield f"scripts/check_boundaries.py:1: PC501 unused boundary exception {edge}\nFix: Delete this entry from EXCEPTIONS."
 
 
 def source_errors(graph, host, device, backend):

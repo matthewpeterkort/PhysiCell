@@ -1,26 +1,20 @@
 #pragma once
 
-#include "simulation/cell/types.h"
-#include "simulation/contracts/binding.h"
+#include "simulation/contracts/slot_column.h"
 
 namespace BioFVM
 {
-// One optional record per slot. Relocation preserves it. Division belongs to the owner.
 template<class Snapshot>
-class optional_column
+class optional_column : public slot_column<typename Snapshot::row_type>
 {
-    template<class> friend struct column_binding;
     using Row = typename Snapshot::row_type;
-    static_assert(DeviceRecord<Row>);
-    Row* rows{};
+    using Base = slot_column<Row>;
 
   public:
-    using element_type = Row;
-
-    PC_HOST_DEVICE bool enabled() const { return rows != nullptr; }
-    PC_HOST_DEVICE Row& at(cell_slot slot) const { return rows[slot]; }
-    PC_HOST_DEVICE void seed(cell_slot slot) const { if (enabled()) at(slot) = {}; }
-    PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const { if (enabled()) at(to) = at(from); }
+    using Base::at;
+    using Base::enabled;
+    PC_HOST_DEVICE constexpr Row& at(cell_slot slot) noexcept { return this->write(slot); }
+    PC_HOST_DEVICE void seed(cell_slot slot) const { if (enabled()) this->write(slot) = {}; }
 
     template<class Archive> void check_format(Archive& archive) const
         requires requires { Snapshot::format; Snapshot::label; }
@@ -30,13 +24,13 @@ class optional_column
 
     template<class Stream> void checkpoint(Stream& stream, cell_slot count) const
     {
-        if (enabled()) stream.column(rows, count);
+        if (enabled()) stream.column(this->data(), count);
     }
 
     template<class Download> void capture(Snapshot& snapshot, cell_slot count, Download download) const
     {
         snapshot.resize(enabled(), count);
-        if (!snapshot.values.empty()) download(snapshot.values.data(), rows, count * sizeof(Row));
+        if (!snapshot.values.empty()) download(snapshot.values.data(), this->data(), count * sizeof(Row));
     }
 };
 
@@ -53,16 +47,21 @@ class column_matrix
   public:
     using element_type = T;
 
-    PC_HOST_DEVICE bool enabled() const { return rows != nullptr; }
-    PC_HOST_DEVICE unsigned columns() const { return width; }
-    PC_HOST_DEVICE T* row(cell_slot slot) const
+    PC_HOST_DEVICE constexpr bool enabled() const noexcept { return rows != nullptr; }
+    PC_HOST_DEVICE constexpr unsigned columns() const noexcept { return width; }
+    PC_HOST_DEVICE constexpr const T* row(cell_slot slot) const noexcept { return write_row(slot); }
+    PC_HOST_DEVICE constexpr T* row(cell_slot slot) noexcept { return write_row(slot); }
+
+  protected:
+    PC_HOST_DEVICE constexpr T* write_row(cell_slot slot) const noexcept
     {
         return width ? rows + static_cast<std::size_t>(slot) * width : nullptr;
     }
 
+  public:
     PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const
     {
-        for (unsigned i = 0; i < width; ++i) row(to)[i] = row(from)[i];
+        for (unsigned i = 0; i < width; ++i) write_row(to)[i] = row(from)[i];
     }
 
     template<class Stream> void checkpoint(Stream& stream, cell_slot count) const

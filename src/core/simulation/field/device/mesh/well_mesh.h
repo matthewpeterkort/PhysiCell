@@ -3,7 +3,7 @@
 #include "simulation/field/host/floor_grid.h"
 #include "gpu/device_buffer.h"
 #include "simulation/field/device.h"
-#include "simulation/field/device/mesh/wet_column.h"
+#include "simulation/field/records/mesh/wet_column.h"
 #include "simulation/coordinates.h"
 
 namespace BioFVM

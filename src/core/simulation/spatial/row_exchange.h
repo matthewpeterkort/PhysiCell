@@ -28,7 +28,7 @@ struct row_exchange
             pairs[index] = {active ? resident_force_input(view, slot) : resident_pair_cell{}, slot};
             if (active)
             {
-                const auto& xyz = view.locations[slot].position;
+                const auto& xyz = view.kinematics.location(slot).position;
                 positions[index] = {{xyz[0], xyz[1], xyz[2]}};
             }
         }

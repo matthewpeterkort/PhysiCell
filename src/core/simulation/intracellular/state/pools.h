@@ -21,11 +21,15 @@ class resident_pools final : public column_matrix<real, resident_pools_snapshot>
     using seed_input = chemical_birth;
     using division_input = chemical_birth;
 
-    PC_HOST_DEVICE real& internal(cell_slot slot, unsigned column) const { return row(slot)[column]; }
+    PC_HOST_DEVICE constexpr const real& internal(cell_slot slot, unsigned column) const noexcept
+    {
+        return row(slot)[column];
+    }
+    PC_HOST_DEVICE constexpr real& internal(cell_slot slot, unsigned column) noexcept { return row(slot)[column]; }
 
     PC_HOST_DEVICE void seed(cell_slot slot, const seed_input& input) const
     {
-        if (enabled()) seed_pools(row(slot), columns(), input.tables.species, input.tables.profiles[input.type]);
+        if (enabled()) seed_pools(write_row(slot), columns(), input.tables.species, input.tables.profiles[input.type]);
     }
 
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, const division_input& input) const
@@ -36,7 +40,7 @@ class resident_pools final : public column_matrix<real, resident_pools_snapshot>
         const auto* partition_shares = tables.partition_shares;
         for (unsigned int col = 0; col < columns(); ++col)
         {
-            internal(to, col) = primitives::split_equally(internal(from, col));
+            write_row(to)[col] = primitives::split_equally(write_row(from)[col]);
         }
         if (!profiles || !profiles[type].partitions) return;
         const auto& profile = profiles[type];
@@ -45,8 +49,8 @@ class resident_pools final : public column_matrix<real, resident_pools_snapshot>
             const auto& pool = species[profile.species_first + i];
             const auto& rule = pool.partition;
             if (!rule.group) continue;
-            auto& retained = internal(from, pool.column);
-            auto& daughter = internal(to, pool.column);
+            auto& retained = write_row(from)[pool.column];
+            auto& daughter = write_row(to)[pool.column];
             if (rule.mode == chemical_partition_mode::binomial || rule.mode == chemical_partition_mode::transcript)
             {
                 const auto total = retained + daughter;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/intracellular/storage/column.h"
+#include "simulation/contracts/slot_column.h"
 #include "simulation/contracts/binding.h"
 #include "simulation/intracellular/program.h"
 #include "simulation/intracellular/state/replication_forks.h"

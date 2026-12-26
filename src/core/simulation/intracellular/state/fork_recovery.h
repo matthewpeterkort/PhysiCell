@@ -19,15 +19,21 @@ struct fork_partition
     }
 };
 
-class resident_fork_labels final : public optional_column<resident_fork_labels_snapshot>
+// Transient fork markers expire on either division outcome.
+template<class Snapshot>
+class reset_on_division : public optional_column<Snapshot>
+{
+  public:
+    PC_HOST_DEVICE void retain_genome(cell_slot slot) const { this->seed(slot); }
+    PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const { this->seed(from); this->seed(to); }
+};
+
+class resident_fork_labels final : public reset_on_division<resident_fork_labels_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
     static constexpr bool retains_genome = true;
     using snapshot_type = resident_fork_labels_snapshot;
-
-    PC_HOST_DEVICE void retain_genome(cell_slot slot) const { seed(slot); }
-    PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const { seed(from); seed(to); }
 };
 
 class resident_fork_response final : public optional_column<resident_fork_response_snapshot>
@@ -40,13 +46,13 @@ class resident_fork_response final : public optional_column<resident_fork_respon
 
     PC_HOST_DEVICE void retain_genome(cell_slot slot) const
     {
-        if (enabled()) at(slot).retain_gaps();
+        if (enabled()) write(slot).retain_gaps();
     }
 
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, const division_input& input) const
     {
         if (enabled())
-            at(to) = at(from).split(input.parameters, [&](unsigned column) {
+            write(to) = write(from).split(input.parameters, [&](unsigned column) {
                 return input.share(from, to, column);
             });
     }
@@ -61,26 +67,20 @@ class resident_fork_response final : public optional_column<resident_fork_respon
     }
 };
 
-class resident_fork_handoff final : public optional_column<resident_fork_handoff_snapshot>
+class resident_fork_handoff final : public reset_on_division<resident_fork_handoff_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
     static constexpr bool retains_genome = true;
     using snapshot_type = resident_fork_handoff_snapshot;
-
-    PC_HOST_DEVICE void retain_genome(cell_slot slot) const { seed(slot); }
-    PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const { seed(from); seed(to); }
 };
 
-class resident_dormant_origins final : public optional_column<resident_dormant_origins_snapshot>
+class resident_dormant_origins final : public reset_on_division<resident_dormant_origins_snapshot>
 {
   public:
     static constexpr bool changes_type = false;
     static constexpr bool retains_genome = true;
     using snapshot_type = resident_dormant_origins_snapshot;
-
-    PC_HOST_DEVICE void retain_genome(cell_slot slot) const { seed(slot); }
-    PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const { seed(from); seed(to); }
 };
 
 class resident_fork_recovery final : public optional_column<resident_fork_recovery_snapshot>
@@ -93,16 +93,16 @@ class resident_fork_recovery final : public optional_column<resident_fork_recove
 
     PC_HOST_DEVICE void retain_genome(cell_slot slot) const
     {
-        if (enabled()) at(slot).finish();
+        if (enabled()) write(slot).finish();
     }
 
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, const division_input& input) const
     {
         if (!enabled()) return;
-        at(from).finish();
-        at(to) = {};
+        write(from).finish();
+        write(to) = {};
         const auto& repair = input.parameters.recovery;
-        at(to).residual = at(from).residual.split(
+        write(to).residual = write(from).residual.split(
             repair.membrane_free ? real(0.5) : input.share(from, to, repair.free_column),
             input.share(from, to, repair.product_column));
     }

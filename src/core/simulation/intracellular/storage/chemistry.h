@@ -5,7 +5,7 @@
 #include "simulation/contracts/binding.h"
 #include "simulation/intracellular/program.h"
 #include "simulation/intracellular/state/owners.h"
-#include "simulation/intracellular/storage/column.h"
+#include "simulation/contracts/slot_column.h"
 
 namespace BioFVM
 {

@@ -66,7 +66,7 @@
 */
 
 #include "io/input/initial_cell_csv.h"
-#include "simulation/population/setup/initial_tissue.h"
+#include "simulation/model/initial_tissue.h"
 #include "simulation/precision.h"
 
 #include "simulation/cell/model/cell_definitions.h"

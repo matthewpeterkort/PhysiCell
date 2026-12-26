@@ -1,7 +1,5 @@
 #pragma once
 
-#include "simulation/cell/metabolism/parameters.h"
-#include "simulation/metabolic_columns.h"
 #include "simulation/intracellular/storage/chemistry.h"
 #include "simulation/intracellular/storage/replication_forks.h"
 #include "simulation/intracellular/storage/workspace.h"
@@ -12,22 +10,13 @@
 #include "simulation/population/storage/lineage.h"
 #include "simulation/mechanics/population/relationships.h"
 #include "simulation/mechanics/population/contacts/history.h"
-#include "simulation/population/phenotype/metabolism/atp.h"
-#include "simulation/population/phenotype/metabolism/biosynthesis.h"
-#include "simulation/population/phenotype/metabolism/buffer.h"
 #include "simulation/population/storage/carbon_entry.h"
 #include "simulation/intracellular/storage/chromatin.h"
 #include "simulation/population/storage/transport_workspace.h"
 #include "simulation/population/storage/metabolism.h"
-#include "simulation/population/phenotype/cycle/profile_transition.h"
 #include "simulation/population/storage/rules.h"
 #include "simulation/population/storage/custom_data.h"
-#include "simulation/population/api.h"
 #include "simulation/mechanics/contact/forces.h"
-#include "simulation/field/device/storage.h"
-#include "storage/column_storage.h"
-#include "storage/control.h"
-#include "simulation/intracellular/state/membrane.h"
 #include "simulation/population/storage/exchange.h"
 #include "simulation/intracellular/state/resident.h"
 #include "simulation/mechanics/state/plate.h"
@@ -37,15 +26,6 @@
 #include "simulation/population/storage/volume.h"
 #include "simulation/population/storage/kinematics.h"
 #include "simulation/population/storage/cycle.h"
-
-#include <algorithm>
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <stdexcept>
-#include <string>
-#include <vector>
 
 namespace BioFVM
 {
@@ -59,7 +39,6 @@ struct resident_view
     resident_cell_rows cells;
     resident_volume volume;
     resident_kinematics kinematics;
-    gpu_cell_location* locations;
     resident_spatial_membership spatial;
     resident_runtime runtime;
     resident_spring_graph springs;
@@ -122,13 +101,6 @@ struct resident_view
                                              rule_state.rates_at(slot), base) : base;
     }
 };
-
-// A word may receive proposals from several devices in the same phase.
-// Device-scope atomics suffice when all proposals run on one GPU.
-static KOKKOS_FUNCTION void resident_set_bits(unsigned int* word, unsigned int bits, bool distributed)
-{
-    set_bits(word, bits, distributed);
-}
 
 static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {

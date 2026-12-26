@@ -11,7 +11,7 @@
 #include "simulation/cell/fate/checkpoints/entry.h"
 #include "simulation/cell/fate/apoptosis/intrinsic.h"
 #include "simulation/cell/expression/variation.h"
-#include "simulation/intracellular/device/profile.h"
+#include "simulation/intracellular/records/profile.h"
 #include "simulation/cell/replication/state.h"
 
 namespace BioFVM

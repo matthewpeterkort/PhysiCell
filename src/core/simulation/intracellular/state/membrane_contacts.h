@@ -17,8 +17,8 @@ class resident_membrane_contacts final : public optional_column<resident_membran
     PC_HOST_DEVICE unsigned* begin(cell_slot slot) const
     {
         if (!enabled()) return nullptr;
-        at(slot) = 0;
-        return &at(slot);
+        write(slot) = 0;
+        return &write(slot);
     }
 
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const

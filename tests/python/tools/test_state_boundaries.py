@@ -23,6 +23,14 @@ STEPS = "advance_plate(p); advance_transport(p); advance_intracellular_chemistry
     ("PC203", TICK, "void advance_resident_cells(){" + STEPS.replace("advance_transport(p);", "")
      + "advance_transport(p);}"),
     ("PC401", STATE, "struct resident_view { real* memory; };"),
+    ("PC401", STATE, "struct Base { real* raw; }; struct resident_view : public Base {};"),
+    ("PC401", STATE, "class gpu_resident_cells final : private Storage<int> {};"),
+    ("PC402", POP + "lifecycle/removal/relocate.h", "real* ptr = view.memory; ++ptr[i];"),
+    ("PC402", POP + "lifecycle/removal/relocate.h", "auto* ptr = view.memory; *ptr = 1;"),
+    ("PC402", POP + "lifecycle/removal/relocate.h", "auto* x = view.memory; x[to] = x[from];"),
+    ("PC402", POP + "lifecycle/division/daughter.h", "auto p = v->data; auto q = p; q[i] += 1;"),
+    ("PC403", WRITER + "snapshot.cpp", "auto& out = labels; out.emplace_back(name);"),
+    ("PC403", WRITER + "snapshot.cpp", "auto* out = &labels; out->push_back(label);"),
     ("PC401", STATE, "struct resident_view { real* pressure; };"),
     ("PC401", STATE, "struct resident_seed { real radius, memory[3]; };"),
     ("PC401", STATE, "struct gpu_resident_cells { device_buffer<real> memory{}; };"),
@@ -55,6 +63,8 @@ def test_rejected(rule, path, source):
 
 
 @pytest.mark.parametrize(("path", "source"), [
+    (POP + "lifecycle/removal/relocate.h", "real* ptr = view.memory; consume(ptr[i] + 1);"),
+    (POP + "output/capture/snapshot.cpp", "auto* dst = staging.data(); dst[i] = x;"),
     (TICK, "void advance_resident_cells(){" + STEPS + "}"),
     (TRANSPORT, "void advance_transport(){ exchange_metabolites(p); update_atp(p); update_biosynthesis(p); update_hypoxia(p); }"),
     (POP + "phases.h", "void advance_transport(gpu_resident_cells&, real, bool);"),
@@ -554,7 +564,7 @@ def test_checkpoint_segments_have_one_owner_and_fixed_order(tmp_path):
     calls = [
         "p.execution.checkpoint(stream);",
         "v.cells.checkpoint(stream, count);",
-        "v.kinematics.checkpoint_locations(stream, count, v.locations);",
+        "v.kinematics.checkpoint_locations(stream, count);",
         "v.volume.checkpoint_components(stream, count);",
         "v.cycle.checkpoint(stream, count);",
         "v.kinematics.checkpoint_motion(stream, count);",

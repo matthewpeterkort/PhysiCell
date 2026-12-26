@@ -14,13 +14,13 @@ namespace BioFVM
 {
 namespace
 {
-KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const chemical_profile& profile,
+KOKKOS_FUNCTION bool advance_substep(resident_chemistry& chemistry, const chemical_profile& profile,
                                      cell_slot slot, const intracellular_pool_row& membrane,
                                      reaction_inputs inputs, real dt, real inverse_step,
                                      replication_withdrawals& withdrawals, const chemistry_clock& clock,
                                      chemical_workspace w, reaction_environment environment)
 {
-    const auto& state = chemistry.persistent;
+    auto& state = chemistry.persistent;
     const auto& repair = profile.forks.recovery;
     if (repair.excised_analog != no_chemical_index)
         chemistry.persistent.fork_recovery.at(slot).residual.refresh(
@@ -89,7 +89,7 @@ struct local_environment
 
 template<bool large>
 void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin, cell_slot rows,
-                  resident_chemistry chemistry, resident_intracellular_pools pools, const resident_cell_state* cells,
+                  resident_chemistry handle, resident_intracellular_pools pools, const resident_cell_state* cells,
                   resident_control* control, bool distributed, local_environment environment, real dt,
                   resident_lineage lineage, double time, unsigned int seed, std::uint64_t event,
                   real* scratch, std::size_t stride)
@@ -98,7 +98,8 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         const auto slot = begin + flat;
         if (slot >= rows || slot >= control->count || control->exhausted)
             return;
-        const auto& state = chemistry.persistent;
+        auto chemistry = handle;
+        auto& state = chemistry.persistent;
         state.fluxes.clear_rates(slot);
         const auto& cell = cells[slot];
         if (cell.death >= 0 || cell.outside || !(cell.volume.total_volume > 0))
@@ -128,7 +129,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
             const real nuclear = environment.volumes[slot].nuclear;
             if (!(nuclear > 0 && nuclear < cell.volume.total_volume))
             {
-                resident_set_bits(&control->exhausted, invalid_chemistry_amount, distributed);
+                set_bits(&control->exhausted, invalid_chemistry_amount, distributed);
                 return;
             }
             inputs.nuclear_scale = real(1e3) / nuclear;
@@ -154,7 +155,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
             const chemistry_clock clock{lineage, time + double(i) * substep, cell.id, seed, event * profile.substeps + i};
             if (!advance_substep(chemistry, profile, slot, membrane, inputs, substep, real(1) / dt, withdrawals, clock, workspace, env))
             {
-                resident_set_bits(&control->exhausted, invalid_chemistry_amount, distributed);
+                set_bits(&control->exhausted, invalid_chemistry_amount, distributed);
                 return;
             }
         }
@@ -171,7 +172,7 @@ void advance_intracellular_chemistry(gpu_resident_cells& p, real dt, double time
     const auto rows = static_cast<std::size_t>(p.execution.work_rows);
     const auto stride = p.chemistry_workspace.width();
     const auto batch = p.chemistry_workspace.batch(rows);
-    const local_environment environment{view.locations, p.execution.field.concentrations.data(), p.execution.field.p.nv,
+    const local_environment environment{view.kinematics.locations(), p.execution.field.concentrations.data(), p.execution.field.p.nv,
                                         view.kinematics.pressure_values(), view.volume.layout(), view.atp_rates, view.metabolism, view.footprints};
     for (std::size_t base = 0; base < rows; base += batch)
     {

@@ -24,26 +24,25 @@ def test_include_direction(tmp_path):
         return includes(tmp_path)
 
     valid = graph('#include "simulation/precision.h"')
-    assert not list(violations(valid, {}))
+    assert not list(violations(valid))
     for include in (f'"{STORAGE}"', '"../../intracellular/state/resident.h"', '<simulation/primitives/helper.h>'):
-        issues = list(violations(graph(f"#include {include}"), {}))
+        issues = list(violations(graph(f"#include {include}")))
         assert any(f"{PRIMITIVE}:1" in issue and STORAGE in issue for issue in issues)
-    assert any("cycle" in issue for issue in violations(graph(f'#include "{PRIMITIVE}"'), {}))
-    assert any("unused" in issue for issue in violations(valid, {("x", "y"): "test"}))
+    assert any("cycle" in issue for issue in violations(graph(f'#include "{PRIMITIVE}"')))
     with pytest.raises(ValueError, match="Kokkos_Core"):
         graph("#include <Kokkos_Core.hpp>")
 
 
 def test_field_api_cannot_depend_on_cell_biology():
-    graph = {"simulation/field/device.h": {"simulation/field/device/mesh/fiber.h": 7},
-             "simulation/field/device/mesh/fiber.h": {"simulation/cell/fate/cycle/growth.h": 3}, "simulation/cell/fate/cycle/growth.h": {}}
+    graph = {"simulation/field/device.h": {"simulation/field/records/mesh/fiber.h": 7},
+             "simulation/field/records/mesh/fiber.h": {"simulation/cell/fate/cycle/growth.h": 3}, "simulation/cell/fate/cycle/growth.h": {}}
     assert any("simulation/field/device.h:7" in error and "field code" in error for error in violations(graph))
 
 
 @pytest.mark.parametrize(("owner", "target", "message"), (
     ("simulation/immune/model/signals.h", "simulation/immune/device/run.h", "model declarations"),
     ("simulation/intracellular/model/network.h", "simulation/intracellular/input/read.h", "model declarations"),
-    ("simulation/intracellular/device/reaction.h", STORAGE, "local mechanisms"),
+    ("simulation/intracellular/records/reaction.h", STORAGE, "local mechanisms"),
     ("simulation/mechanics/contact/forces.h", "simulation/mechanics/population/contacts/pair_geometry.h", "local mechanisms"),
     ("simulation/cell/rules/evaluate.h", "simulation/cell/rules/setup/pack.h", "local mechanisms"),
     ("simulation/cell/metabolism/oxidation.h", "simulation/cell/metabolism/setup/pack.h", "local mechanisms"),
@@ -73,7 +72,7 @@ def test_make_must_register_nested_sources_once(backend):
     assert list(source_errors(graph, device, host, backend))
 
 
-@pytest.mark.parametrize(("owner", "limit"), [("simulation/new.h", 20), ("simulation/population/state.h", 31)])
+@pytest.mark.parametrize(("owner", "limit"), [("simulation/new.h", 20), ("simulation/population/state.h", 25)])
 def test_direct_header_dependencies(tmp_path, owner, limit):
     header = tmp_path / owner
     header.parent.mkdir(parents=True)
@@ -277,3 +276,23 @@ def test_host_owner_needs_a_verified_lifetime(tmp_path, concept, lifetime, end):
         assert "PC401" in errors(bad)[0]
     setup.write_text("")
     assert "PC401" in errors(definition)[0]
+
+
+def test_composition_header_counts_storage_and_state():
+    owner = "simulation/population/state.h"
+    edges = {f"simulation/{role}/dep{i}.h": i + 1 for role in ("state", "storage") for i in range(13)}
+    graph = {target: {} for target in edges}
+    assert "26 direct project includes" in next(violations(graph | {owner: edges}))
+
+
+@pytest.mark.parametrize(("owner", "target"), [
+    ("population/input/initial_tissue.cpp", "population/setup/initial_tissue.h"),
+    ("run/input/settings.cpp", "population/setup/host_random.h"),
+    ("cell/input/metabolism/read.cpp", "cell/metabolism/setup/producers.h"),
+    ("cell/input/rules/load.cpp", "cell/metabolism/setup/producers.h"),
+    ("intracellular/setup/pack.h", "intracellular/device/profile.h"),
+    ("field/state/mesh.h", "field/device/mesh/fiber.h"),
+])
+def test_role_edges_have_no_path_bypass(owner, target):
+    target = "simulation/" + target
+    assert "cannot depend" in next(violations({"simulation/" + owner: {target: 1}, target: {}}))

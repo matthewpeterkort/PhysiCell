@@ -2,6 +2,8 @@
 
 #include "io/snapshot/observations/context.h"
 
+#include <functional>
+
 namespace PhysiCell
 {
 template<class Visit, class Name, class Read>
@@ -16,7 +18,7 @@ auto member_scalars(Visit visit, const Rows& rows)
 {
     return [visit, &rows](const char* name, std::string_view units, auto member) {
         scalar(visit, [name](const auto&) { return name; }, units,
-               [&](std::size_t slot) { return rows[slot].*member; });
+               [&](std::size_t slot) { return std::invoke(member, rows[slot]); });
     };
 }
 

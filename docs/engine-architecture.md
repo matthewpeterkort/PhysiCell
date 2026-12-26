@@ -352,7 +352,7 @@ For intracellular state, choose by row shape and lifecycle. Keep the owner name,
 
 | Shape | Shared implementation | What the owner still decides |
 | --- | --- | --- |
-| One optional record per slot | [`optional_column`](../src/core/simulation/intracellular/state/column.h) and [`column_binding<View>`](../src/core/simulation/intracellular/storage/column.h) | Mitosis, DNA damage, checkpoints, apoptosis, membrane contacts and the fork owners define renewal, splitting and retention. Replication forks also validate and retain profiles. |
+| One optional record per slot | [`optional_column`](../src/core/simulation/intracellular/state/column.h) and [`column_binding<View>`](../src/core/simulation/contracts/slot_column.h) | Mitosis, DNA damage, checkpoints, apoptosis, membrane contacts and the fork owners define renewal, splitting and retention. Replication forks also validate and retain profiles. |
 | Runtime number of elements per slot | `column_matrix` and [`named_columns_binding`](../src/core/simulation/intracellular/storage/chemistry.h) for named pools and fluxes | Pools partition amounts in fmol. Fluxes split extent in fmol and clear daughter rates in fmol/min. Production variation uses the matrix with its own target metadata and archive width. |
 | Multiple buffers, parameters or separate address spaces | A dedicated view and binder | Examples include replication roundoff, protein growth and maintenance, lesion routes, chromatin loci, packed cycle profiles and staged volumes. |
 | Relationships, events and scratch memory | Relationship, history, queue and workspace contracts | Graphs repair neighbors, contact history rotates, lineage emits events and Voronoi geometry expires after measurement. |
@@ -404,7 +404,7 @@ The reaction tables use `ParameterBinding`. The removal ledger uses `AccountingB
 
 At division, partition pools before computing the lesion carrier shares. Pass the mitotic partition to replication and use the same orientation draw for DNA damage, forks and lesions. Genome retention after failed division resets replication progress and roundoff while preserving the current lifetime. Replication roundoff precedes pool amounts in the archive.
 
-Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/setup/producers.h). PC203 checks only the shared scheduler order. Exercise allocation and release amounts in mechanism tests.
+Run `make check-resident` to exercise the shared lifecycle on the host with the backend compiler. Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/model/producers.h). PC203 checks only the shared scheduler order. Exercise allocation and release amounts in mechanism tests.
 
 The state checker evaluates every occurrence directly from the working tree. PC601 rejects the retired exception file regardless of its contents or Git history.
 

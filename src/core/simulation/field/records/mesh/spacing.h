@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/precision.h"
-#include "simulation/field/device/mesh/wet_column.h"
+#include "simulation/field/records/mesh/wet_column.h"
 
 namespace BioFVM
 {

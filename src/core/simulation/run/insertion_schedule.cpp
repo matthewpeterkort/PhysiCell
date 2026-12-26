@@ -7,7 +7,7 @@
 #include "io/input/initial_cell_csv.h"
 #include "simulation/field/host/microenvironment.h"
 #include "simulation/population/input/initial_tissue.h"
-#include "simulation/population/setup/initial_tissue.h"
+#include "simulation/model/initial_tissue.h"
 #include "simulation/population/setup/resident_population.h"
 #include "run_output.h"
 #include "simulation/population/setup/cell_measurements.h"

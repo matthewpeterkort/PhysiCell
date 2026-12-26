@@ -4,7 +4,9 @@
 #include "simulation/population/setup_data.h"
 
 #include <cmath>
+#include <map>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
