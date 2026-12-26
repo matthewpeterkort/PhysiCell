@@ -1,3 +1,4 @@
+#include "simulation/cell/metabolism/setup/producers.h"
 /*
 ###############################################################################
 # If you use PhysiCell in your project, please cite PhysiCell and the version #
@@ -142,11 +143,7 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     if (source->kind == Signal_Kind::metabolic_uptake && !metabolism.uptake.contains(source->target))
         throw std::invalid_argument("No " + signal + " configured for " + cell_type);
     if (source->kind == Signal_Kind::metabolic_release &&
-        (!metabolism.glycolysis ||
-         (metabolism.glycolysis->lactate != source->target &&
-          (!metabolism.glycolysis->has_acid || metabolism.glycolysis->acid != source->target))) &&
-        std::none_of(metabolism.conversions.begin(), metabolism.conversions.end(),
-                     [&](const auto& pathway) { return pathway.product == source->target; }))
+        !metabolic_producers(metabolism, cell_type).contains(source->target))
         throw std::invalid_argument("No " + signal + " configured for " + cell_type);
     if (source->kind == Signal_Kind::hypoxia_memory && !definition->phenotype.hypoxia.threshold)
         throw std::invalid_argument("No hypoxia response configured for " + cell_type);

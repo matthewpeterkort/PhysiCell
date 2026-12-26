@@ -1,3 +1,4 @@
+#include "simulation/cell/metabolism/setup/producers.h"
 #include "simulation/intracellular/setup/expression/packing.h"
 #include "simulation/intracellular/setup/inventory.h"
 #include "simulation/intracellular/setup/draw_key.h"
@@ -7,7 +8,6 @@
 #include "simulation/population/setup_data.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <map>
 #include <set>
@@ -128,10 +128,9 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
     {
         const auto& metabolism = definition.phenotype.metabolism;
         const auto& atp = *metabolism.atp;
+        const auto producers = metabolic_producers(metabolism, definition.name);
         if (atp.glycolytic_atp_per_lactate > 0 &&
-            (!metabolism.glycolysis || metabolism.glycolysis->lactate != atp.lactate ||
-             std::any_of(metabolism.conversions.begin(), metabolism.conversions.end(),
-                         [&](const auto& c) { return c.product == atp.lactate; })))
+            (!producers.contains(atp.lactate) || producers.at(atp.lactate).kind != Release_Kind::lactate))
             throw std::invalid_argument("ATP coupling requires lactate from glycolysis alone in " + definition.name);
         plan.energy = inputs.internal(coupling->energy_pool);
         plan.spent = inputs.internal(coupling->spent_energy_pool);
@@ -218,7 +217,6 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
     std::set<std::string> declared_targets;
     std::set<unsigned int> counted_keys;
     std::set<std::string> used_degradation_reactions;
-    std::set<std::string> generated_names;
     for (const auto& protein : packed.proteins)
     {
         const auto& p = *protein.source;
@@ -273,25 +271,6 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
                 throw std::invalid_argument("Immature and mature pools must carry the same protein identity: " +
                                             definition.name + "." + p.name);
         }
-        if (p.half_life_min)
-        {
-            const auto generated = "degrade_" + p.name;
-            if (std::any_of(chemistry.reactions.begin(), chemistry.reactions.end(),
-                            [&](const auto& reaction) { return reaction.name == generated; }) ||
-                !generated_names.insert(generated).second)
-                throw std::invalid_argument("Generated protein turnover reaction name collides: " + generated);
-        }
-        for (const auto& [prefix, enabled] : std::array{
-                 std::pair{"synthesize_", true}, std::pair{"mature_", bool(p.immature_pool)}})
-        {
-            if (!enabled) continue;
-            const auto generated = std::string(prefix) + p.name;
-            if (std::any_of(chemistry.reactions.begin(), chemistry.reactions.end(),
-                            [&](const auto& reaction) { return reaction.name == generated; }) ||
-                !generated_names.insert(generated).second)
-                throw std::invalid_argument("Generated protein reaction name collides: " + generated);
-        }
-
         const double recovered = static_cast<double>(p.residues_per_protein) * p.recycling_fraction.value_or(0);
         for (const auto& reaction_name : p.degradation_reactions)
         {
@@ -366,10 +345,10 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
     return packed;
 }
 
-void pack_gene_expression(chemistry_program& program, const Chemistry_Inputs& inputs,
-                          chemical_profile& profile)
+void pack_gene_expression(Reaction_Builder& builder, chemical_profile& profile)
 {
-    const auto& reactions = inputs.chemistry.reactions;
+    auto& program = builder.program;
+    const auto& inputs = builder.inputs;
     for (const auto& gene : inputs.chemistry.gene_expression)
     {
         const auto index = inputs.internal(gene.transcript);
@@ -381,17 +360,19 @@ void pack_gene_expression(chemistry_program& program, const Chemistry_Inputs& in
 
         const auto key = "transcription:" + gene.transcript;
         const auto stream = stable_partition_key(key);
+        const auto synthesis = builder.identities.find(gene.synthesis);
+        const auto degradation = builder.identities.find(gene.decay);
+        if (synthesis == builder.identities.end() || degradation == builder.identities.end())
+            throw std::invalid_argument("Unknown transcript reaction for " + gene.transcript);
         chemical_reaction* production = nullptr;
         chemical_reaction* decay = nullptr;
         for (std::size_t i = profile.reaction_first; i < program.reactions.size(); ++i)
         {
             auto& r = program.reactions[i];
-            const auto offset = i - profile.reaction_first;
             if (r.counted && r.count_key == stream)
                 throw std::invalid_argument("Counted molecule stream collision for " + gene.transcript);
-            const bool ordinary = offset < reactions.size() && r.action == production_action::none;
-            const bool makes = ordinary && reactions[offset].name == gene.synthesis;
-            const bool loses = ordinary && reactions[offset].name == gene.decay;
+            const bool makes = r.action == production_action::none && i == synthesis->second.index;
+            const bool loses = r.action == production_action::none && i == degradation->second.index;
             for (auto j = r.first; j < r.end; ++j)
             {
                 const auto& term = program.terms[j];
@@ -423,31 +404,9 @@ void pack_gene_expression(chemistry_program& program, const Chemistry_Inputs& in
     }
 }
 
-static void append_generated_reaction(chemistry_program& program, chemical_reaction reaction,
-                                            const std::vector<std::pair<unsigned int, real>>& reactants,
-                                            const std::vector<std::pair<unsigned int, real>>& products)
+void append_protein_reactions(Reaction_Builder& builder, Protein_Packing& proteins, chemical_profile& profile)
 {
-    reaction.first = checked_index(program.terms.size(), "Generated reaction term offset");
-    for (const auto& [species, coefficient] : reactants)
-    {
-        checked_index(program.terms.size(), "Generated reaction term count");
-        program.terms.push_back({species, coefficient});
-    }
-    reaction.products = checked_index(program.terms.size(), "Generated reaction product offset");
-    for (const auto& [species, coefficient] : products)
-    {
-        checked_index(program.terms.size(), "Generated reaction term count");
-        program.terms.push_back({species, coefficient});
-    }
-    reaction.end = checked_index(program.terms.size(), "Generated reaction term end");
-    checked_index(program.reactions.size(), "Generated reaction count");
-    program.reactions.push_back(reaction);
-}
-
-std::vector<std::string> append_protein_reactions(chemistry_program& program, const Chemistry_Inputs& inputs,
-                                                  Protein_Packing& proteins, chemical_profile& profile)
-{
-    std::vector<std::string> names;
+    const auto& inputs = builder.inputs;
     std::stable_sort(proteins.proteins.begin(), proteins.proteins.end(), [](const auto& lhs, const auto& rhs) {
         return lhs.source->priority < rhs.source->priority;
     });
@@ -470,11 +429,10 @@ std::vector<std::string> append_protein_reactions(chemistry_program& program, co
         reaction.counted = source.initial_molecules.has_value();
         reaction.count_key = reaction.counted ? stable_partition_key(source.name) : 0;
         const auto energy = real(source.energy_per_protein);
-        append_generated_reaction(program, reaction,
+        builder.emit("synthesize_" + source.name, reaction,
             {{profile.synthesis.amino, real(source.residues_per_protein)},
              {profile.synthesis.energy, energy}},
             {{protein.product, real(1)}, {profile.synthesis.spent, energy}});
-        names.push_back("synthesize_" + source.name);
     }
     for (const auto& protein : proteins.proteins)
     {
@@ -487,8 +445,7 @@ std::vector<std::string> append_protein_reactions(chemistry_program& program, co
         reaction.inhibitor = no_chemical_index;
         reaction.rate = real(*source.maturation_per_min);
         reaction.action = production_action::maturation;
-        append_generated_reaction(program, reaction, {{protein.immature, real(1)}}, {{protein.mature, real(1)}});
-        names.push_back("mature_" + source.name);
+        builder.emit("mature_" + source.name, reaction, {{protein.immature, real(1)}}, {{protein.mature, real(1)}});
     }
     for (const auto& protein : proteins.proteins)
     {
@@ -509,13 +466,11 @@ std::vector<std::string> append_protein_reactions(chemistry_program& program, co
         reaction.structural = protein.structural;
         reaction.counted = source.initial_molecules.has_value();
         reaction.count_key = reaction.counted ? stable_partition_key(source.name) : 0;
-        std::vector<std::pair<unsigned int, real>> products;
+        Reaction_Builder::Terms products;
         const double recovered = source.residues_per_protein * source.recycling_fraction.value_or(0);
         if (recovered > 0)
             products.emplace_back(profile.synthesis.amino, real(recovered));
-        append_generated_reaction(program, reaction, {{protein.mature, real(1)}}, products);
-        names.push_back("degrade_" + source.name);
+        builder.emit("degrade_" + source.name, reaction, {{protein.mature, real(1)}}, products);
     }
-    return names;
 }
 }

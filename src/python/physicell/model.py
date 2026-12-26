@@ -46,7 +46,7 @@ class Model:
 
     @property
     def settings(self):
-        """Editable YAML names over the live model."""
+        """Editable YAML view retaining scalar spellings. Use to_object() for typed values."""
         return messages.Settings(self._object)
 
     @property

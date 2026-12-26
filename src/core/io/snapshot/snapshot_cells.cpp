@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "io/snapshot/observations.h"
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "simulation/mechanics/contact/axial_extent.h"
@@ -274,8 +275,9 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(row.phenotype.damage);
 	value(row.phenotype.damage_rate);
 	value(row.phenotype.repair_rate);
-	for (std::size_t i = 0; i < snapshot.metabolic_columns.size(); ++i)
-		value(snapshot.metabolic_rates.empty() ? 0 : snapshot.metabolic_rates[slot * snapshot.metabolic_columns.size() + i]);
+	const Snapshot_Observations observations{snapshot};
+	const auto emit = [&](auto, const char*, auto read) { value(read(slot)); };
+	observations.metabolic_fluxes(emit);
 	if (!snapshot.intracellular_substrates.empty())
 		for (const auto& column : snapshot.metabolic_columns)
 			if (column.direction == metabolic_direction::consumption)
@@ -307,13 +309,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	}
 	for (std::size_t i = 0; i < snapshot.lesion_columns.size(); ++i)
 		value(snapshot.lesion_counts[slot * snapshot.lesion_columns.size() + i].count);
-	for (std::size_t i = 0; i < snapshot.locus_names.size(); ++i)
-	{
-		const auto& state = snapshot.chromatin[slot * snapshot.locus_names.size() + i];
-		value(state.accessible());
-		value(state.reversible);
-		value(state.persistent);
-	}
+	observations.chromatin(emit);
 	for (std::size_t i = 0; i < snapshot.production_variation_targets.size(); ++i)
 	{
 		const auto& state = snapshot.production_variation[slot * snapshot.production_variation_targets.size() + i];
@@ -464,8 +460,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		for (unsigned int i = 0; i < resident_biosynthesis_columns; ++i)
 			value(snapshot.biosynthesis_rates.empty() ? 0 :
 				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
-	if (snapshot.tracks_hypoxia)
-		value(snapshot.hypoxia_memory[slot]);
+	observations.hypoxia(emit);
 	if (snapshot.tracks_plate)
 	{
 		const auto& pose = snapshot.plate[slot];

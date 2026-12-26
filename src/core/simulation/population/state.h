@@ -267,6 +267,7 @@ struct gpu_resident_cells
     gpu_motion_step motion{};
     gpu_gradient_spacing spacing{};
     real voxel_volume = 0.0;
+    bool diffusion_emits_events{};
     std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
     column_storage columns;

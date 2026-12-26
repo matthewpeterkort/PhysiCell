@@ -2,7 +2,6 @@
 
 #include "simulation/intracellular/device/index.h"
 #include "simulation/intracellular/device/regulation.h"
-#include "simulation/primitives/allocation/policy.h"
 
 namespace BioFVM
 {
@@ -19,10 +18,6 @@ struct protein_synthesis_program
     bool counted{};
 
     PC_HOST_DEVICE bool enabled() const { return energy != no_chemical_index; }
-    PC_HOST_DEVICE primitives::AllocationPolicy policy() const
-    {
-        return enabled() || counted ? primitives::AllocationPolicy::redistribute : primitives::AllocationPolicy::proportional;
-    }
     PC_HOST_DEVICE bool coupled() const { return max_recharges > 0; }
     PC_HOST_DEVICE bool translates() const { return amino != no_chemical_index; }
 };

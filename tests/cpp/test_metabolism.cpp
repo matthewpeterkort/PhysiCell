@@ -1,3 +1,4 @@
+#include "simulation/cell/metabolism/setup/producers.h"
 #include "simulation/cell/metabolism/carbon.h"
 #include "simulation/cell/metabolism/uptake.h"
 #include "simulation/cell/metabolism/volume.h"
@@ -353,4 +354,37 @@ TEST(CarrierExchange, NamedCarriersSolveOneConcentration)
     EXPECT_GT(outward.x, 0);
     EXPECT_LT(outward.flux, 0);
     EXPECT_NEAR(outward.x, 1 + outward.flux, 1e-6);
+}
+
+
+TEST(MetabolicProducers, GlycolysisAgreesWithExplicitConversionsOnRealizedConsumption)
+{
+    using namespace PhysiCell;
+    Metabolism glycolysis;
+    glycolysis.membrane.push_back({.substrate = 0});
+    glycolysis.uptake[0] = {};
+    auto conversions = glycolysis;
+    glycolysis.glycolysis = Glycolysis{0, 1, 1, 2, true, 2, .5};
+    conversions.conversions = {{0, 1, 1, 2}, {0, 2, .5, 1}};
+    const auto derived = metabolic_producers(glycolysis, "derived");
+    const auto explicit_yields = metabolic_producers(conversions, "explicit");
+    const std::array uptake{0u}, consumption{1u};
+    EXPECT_TRUE(derived.at(1).accounts_for_lactate());
+    EXPECT_FALSE(derived.at(2).accounts_for_lactate());
+    for (auto field : {1u, 2u})
+    {
+        const auto a = derived.at(field).exchange(uptake, consumption);
+        const auto b = explicit_yields.at(field).exchange(uptake, consumption);
+        EXPECT_EQ(a.source_column, 1u);
+        EXPECT_EQ(a.source_column, b.source_column);
+        EXPECT_EQ(a.normal_yield, b.normal_yield);
+        EXPECT_EQ(a.hypoxic_yield, b.hypoxic_yield);
+        EXPECT_EQ(a.release(4, .25), field == 1 ? 5 : 2.5);
+    }
+    glycolysis.oxidation = Oxidation{0, 3, 4, 1, 2};
+    EXPECT_THROW(metabolic_producers(glycolysis, "late"), std::invalid_argument);
+    glycolysis.glycolysis.reset();
+    const auto oxidation = metabolic_producers(glycolysis, "oxidation").at(4);
+    EXPECT_FALSE(oxidation.accounts_for_lactate());
+    EXPECT_THROW(oxidation.exchange(uptake, consumption), std::logic_error);
 }

@@ -24,9 +24,7 @@ MODELS = sorted(
     for path in (ROOT / "examples").rglob("*")
     if path.suffix in {".yaml", ".yml"}
 )
-pytestmark = pytest.mark.skipif(
-    not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
-)
+pytestmark = pytest.mark.native_yaml
 
 
 def validate(*args, cwd=ROOT):

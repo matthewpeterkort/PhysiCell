@@ -1,4 +1,5 @@
 #include "simulation/intracellular/setup/network.h"
+#include "simulation/intracellular/setup/allocation.h"
 #include "simulation/intracellular/setup/inputs.h"
 #include "simulation/intracellular/setup/pack.h"
 #include "simulation/intracellular/setup/draw_key.h"
@@ -92,8 +93,7 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
         const Chemistry_Inputs inputs{field, *chemistry, indices, coupling, initial.types[type].live_phase,
                                       definition.phenotype.cycle.model().phases.size(),
                                       definition.phenotype.plate.spreading.traction_min > 0};
-        const auto generated_reaction_names = pack_cell_reactions(program, inputs, definition, profile);
-        pack_chromatin(program, inputs, profile);
+        const auto reaction_names = pack_cell_reactions(program, inputs, definition, profile);
         profile.reaction_count = checked_index(program.reactions.size() - profile.reaction_first,
                                                "Per-type chemical reaction count");
         for (auto r = profile.reaction_first; r < program.reactions.size(); ++r)
@@ -210,6 +210,7 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
         }
         if (chemistry->apoptosis && chemistry->apoptosis->pore_counting == Pore_Counting::stochastic)
             pack_pore_assembly(program, inputs, profile);
+        resolve_allocation(program, profile);
         pack_lesions(program, inputs, profile, definition.name);
         if (chemistry->dna_damage)
         {
@@ -230,9 +231,7 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
                 checked_index(program.flux_names.size(), "Chemical flux count");
                 program.flux_names.push_back(label);
             };
-            for (const auto& reaction : chemistry->reactions)
-                add_flux_name(definition.name + "." + reaction.name);
-            for (const auto& reaction_name : generated_reaction_names)
+            for (const auto& reaction_name : reaction_names)
                 add_flux_name(definition.name + "." + reaction_name);
             if (profile.synthesis.enabled())
                 for (const auto suffix : {"atp_recharged", "atp_unused", "maintenance_paid", "maintenance_unmet",

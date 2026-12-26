@@ -382,7 +382,7 @@ class TestPythonBindings:
         assert not (output / "run.json").exists()
 
 
-@pytest.mark.skipif(not os.environ.get("PHYSICELL_TEST_EXTENSION"), reason="requires native extension")
+@pytest.mark.native
 def test_native_validation(native_extension):
     model = load_model(ROOT / "examples/metabolism/model.yaml")
     with pytest.raises(ValueError, match="FlatBuffer"):

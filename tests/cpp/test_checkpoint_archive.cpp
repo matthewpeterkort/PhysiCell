@@ -1,3 +1,4 @@
+#include "simulation/intracellular/state/chromatin.h"
 #include "io/checkpoint/archive.h"
 #include "io/checkpoint/input_fingerprint.h"
 #include "io/input/model_config.h"
@@ -140,4 +141,48 @@ TEST(CheckpointArchive, NamedModelsShareAFileButHaveDistinctInputs)
     EXPECT_NE(baseline.fingerprint(), control.fingerprint());
     std::ofstream(path + "#control") << "seed: 42\n";
     EXPECT_TRUE(PhysiCell::model_location(path + "#control").second.empty());
+}
+
+TEST(Chromatin, SharedNamesSurviveTypeChangeRelocationAndRestart)
+{
+    using namespace BioFVM;
+    const chromatin_parameters loci[]{{0, .25, .5}, {1, .5, .25}, {2, .125, .25}, {0, .125, .125}};
+    const chemical_profile profiles[]{{.locus_first = 0, .locus_end = 2}, {.locus_first = 2, .locus_end = 4}, {}};
+    std::array<chromatin_state, 9> rows{};
+    const resident_chromatin owner{loci, rows.data(), 3};
+    owner.seed(2, profiles[0]);
+    owner.row(2)[0] = {.375, .25, .75};
+    owner.change_type(2, profiles, 0, 1);
+    owner.relocate(2, 0);
+    EXPECT_EQ(owner.row(0)[1].reversible, 0);
+    EXPECT_EQ(owner.row(0)[2].reversible, .125);
+    const Directory dir;
+    struct HostStream
+    {
+        Archive archive;
+        void column(chromatin_state* data, std::size_t count)
+        {
+            archive.transfer(std::as_writable_bytes(std::span(data, count)));
+        }
+    };
+    for (auto mode : {Archive::Mode::write, Archive::Mode::read})
+    {
+        if (mode == Archive::Mode::read) rows.fill({});
+        HostStream stream{{dir.path / "chromatin", mode}};
+        owner.check_format(stream.archive);
+        owner.checkpoint(stream, 1);
+        stream.archive.finish();
+    }
+    EXPECT_EQ(owner.row(0)[0].covered, .75);
+    EXPECT_EQ(owner.row(0)[0].reversible, .375);
+    owner.divide(0, 1);
+    EXPECT_EQ(owner.row(0)[0].covered, 0);
+    EXPECT_EQ(owner.row(1)[0].covered, 0);
+    EXPECT_EQ(owner.row(1)[0].persistent, .25);
+    EXPECT_EQ(owner.row(1)[0].reversible, .375);
+    owner.change_type(1, profiles, 1, 2);
+    EXPECT_EQ(owner.row(1)[0].persistent, 0);
+    owner.seed(1, profiles[0]);
+    EXPECT_EQ(owner.row(1)[0].persistent, .5);
+    resident_chromatin{}.change_type(0, nullptr, 0, 1);
 }

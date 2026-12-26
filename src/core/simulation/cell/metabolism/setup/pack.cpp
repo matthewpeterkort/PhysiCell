@@ -1,3 +1,4 @@
+#include "simulation/cell/metabolism/setup/producers.h"
 #include "simulation/cell/metabolism/setup/pack.h"
 #include "simulation/population/setup_data.h"
 #include "simulation/cell/model/cell_definitions.h"
@@ -90,14 +91,14 @@ static void check_oxygen_response(const Cell_Definition& cell, const Glycolysis&
         throw std::invalid_argument("Glycolysis requires distinct oxygen, glucose, lactate and acid fields for " + cell.name);
 }
 
-static void check_oxygen_response(const Cell_Definition& cell, const Conversion& conversion)
+static void check_oxygen_response(const Cell_Definition& cell, const Metabolic_Producer& conversion)
 {
     const auto& oxygen = cell.phenotype.hypoxia;
-    if (conversion.yield_per_uptake == conversion.hypoxic_yield_per_uptake)
+    if (conversion.yield == conversion.hypoxic_yield)
         return;
     if (!oxygen.threshold)
         throw std::invalid_argument("Hypoxic conversion requires a hypoxia response for " + cell.name);
-    if (oxygen.substrate == conversion.substrate || oxygen.substrate == conversion.product)
+    if (oxygen.substrate == conversion.source || oxygen.substrate == conversion.product)
         throw std::invalid_argument("Conversion requires distinct oxygen, substrate and product fields for " + cell.name);
 }
 
@@ -210,56 +211,27 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
             }
         }
 
-    // Resolve each source after all uptake and consumption columns exist.
+    std::vector<Metabolic_Producers> producers;
+    for (const auto& cell : definitions.ordered)
+        producers.push_back(metabolic_producers(cell->phenotype.metabolism, cell->name));
     for (unsigned int s = 0; s < substrates_count; ++s)
     {
-        const auto releases = [s](const Cell_Definition& cell) {
-            const auto& glycolysis = cell.phenotype.metabolism.glycolysis;
-            if (glycolysis && (glycolysis->lactate == s || (glycolysis->has_acid && glycolysis->acid == s)))
-                return true;
-            if (cell.phenotype.metabolism.oxidation && cell.phenotype.metabolism.oxidation->product == s)
-                return true;
-            return std::any_of(cell.phenotype.metabolism.conversions.begin(), cell.phenotype.metabolism.conversions.end(),
-                               [s](const auto& pathway) { return pathway.product == s; });
-        };
-        if (std::none_of(definitions.ordered.begin(), definitions.ordered.end(),
-                         [&](const auto& cell) { return releases(*cell); }))
+        if (std::none_of(producers.begin(), producers.end(), [s](const auto& row) { return row.contains(s); }))
             continue;
         program.columns.push_back(make_column(definitions, field, settings, s, metabolic_direction::release));
         for (unsigned int type = 0; type < types; ++type)
         {
             auto& product = program.yields.emplace_back();
+            const auto found = producers[type].find(s);
+            if (found == producers[type].end() || found->second.phase == Release_Phase::oxidation)
+                continue;
+            const auto& producer = found->second;
             const auto& cell = *definitions.ordered[type];
-            const auto& glycolysis = cell.phenotype.metabolism.glycolysis;
-            if (glycolysis && glycolysis->lactate == s)
-            {
-                check_oxygen_response(cell, *glycolysis);
-                const auto source = cell.phenotype.metabolism.has_membrane(glycolysis->glucose) ?
-                    consumption_column[glycolysis->glucose] : uptake_column[glycolysis->glucose];
-                product = {source, real(glycolysis->lactate_per_glucose),
-                           real(glycolysis->hypoxic_lactate_per_glucose)};
-                continue;
-            }
-            if (glycolysis && glycolysis->has_acid && glycolysis->acid == s)
-            {
-                check_oxygen_response(cell, *glycolysis);
-                const auto source = cell.phenotype.metabolism.has_membrane(glycolysis->glucose) ?
-                    consumption_column[glycolysis->glucose] : uptake_column[glycolysis->glucose];
-                product = {source, real(glycolysis->lactate_per_glucose * glycolysis->acid_per_lactate),
-                           real(glycolysis->hypoxic_lactate_per_glucose * glycolysis->acid_per_lactate)};
-                continue;
-            }
-            if (cell.phenotype.metabolism.oxidation && cell.phenotype.metabolism.oxidation->product == s)
-                continue;
-            const auto conversion = std::find_if(
-                cell.phenotype.metabolism.conversions.begin(), cell.phenotype.metabolism.conversions.end(),
-                [s](const auto& pathway) { return pathway.product == s; });
-            if (conversion == cell.phenotype.metabolism.conversions.end())
-                continue;
-            check_oxygen_response(cell, *conversion);
-            const auto source = cell.phenotype.metabolism.has_membrane(conversion->substrate) ?
-                consumption_column[conversion->substrate] : uptake_column[conversion->substrate];
-            product = {source, real(conversion->yield_per_uptake), real(conversion->hypoxic_yield_per_uptake)};
+            if (producer.kind == Release_Kind::conversion)
+                check_oxygen_response(cell, producer);
+            else
+                check_oxygen_response(cell, *cell.phenotype.metabolism.glycolysis);
+            product = producer.exchange(uptake_column, consumption_column);
         }
     }
     program.kinetics.resize(program.columns.size() * types, BioFVM::michaelis_menten{0, 0, 0});
@@ -319,17 +291,18 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         if (!cell.phenotype.metabolism.oxidation)
             continue;
         const auto& pathway = *cell.phenotype.metabolism.oxidation;
-        const auto uptake = cell.phenotype.metabolism.uptake.find(pathway.substrate);
-        const auto consumption = consumption_column[pathway.substrate];
+        const auto& producer = producers[type].at(pathway.product);
+        const auto uptake = cell.phenotype.metabolism.uptake.find(producer.source);
+        const auto consumption = consumption_column[producer.source];
         if (uptake == cell.phenotype.metabolism.uptake.end() || consumption == BioFVM::no_metabolic_column)
             throw std::invalid_argument("Oxidation requires uptake and membrane exchange for " +
                                         field.density_names[pathway.substrate] + " in " + cell.name);
-        oxidation[type] = {true, pathway.substrate, pathway.oxygen, pathway.product,
-            consumption, program.column_index(metabolic_direction::release, pathway.product),
-            real(pathway.oxygen_per_substrate), real(pathway.product_per_substrate),
+        oxidation[type] = {true, producer.source, pathway.oxygen, producer.product,
+            consumption, program.column_index(metabolic_direction::release, producer.product),
+            real(pathway.oxygen_per_substrate), real(producer.yield),
             real(uptake->second.max_rate), real(uptake->second.half_saturation),
             field_per_fmol(field, settings, pathway.oxygen),
-            field_per_fmol(field, settings, pathway.product)};
+            field_per_fmol(field, settings, producer.product)};
         has_oxidation = true;
     }
     if (has_oxidation)

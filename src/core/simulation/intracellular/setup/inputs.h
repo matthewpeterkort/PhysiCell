@@ -45,6 +45,7 @@ inline unsigned int checked_index(std::size_t value, std::string_view what)
     return static_cast<unsigned int>(value);
 }
 
+struct Reaction_Builder;
 std::vector<std::string> pack_cell_reactions(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs,
                                               const Cell_Definition& definition, BioFVM::chemical_profile& profile);
 }

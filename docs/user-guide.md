@@ -195,6 +195,8 @@ model.validate()
 
 The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.092 mM. See the [metabolism example](../examples/metabolism/README.md) for the corresponding output columns.
 
+YAML scalars in `model.settings` can retain their original spelling as strings, including `"false"` and `"0"`. For arithmetic and boolean tests, read the typed attributes on `model.to_object()`. Both views edit the same records.
+
 To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../scripts/check_gpu_wheel.py) constructs a complete five-cell model. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
 
 For a positions file, set `model.settings["initial_conditions"] = {"cell_positions": {"enabled": True, "type": "csv", "filename": "cells.csv"}}`. For inline plates, supply `cells` and optional `defaults` in place of `type` and `filename`. A model constructed in Python defaults to the current directory for relative inputs.

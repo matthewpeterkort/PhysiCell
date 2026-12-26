@@ -18,7 +18,7 @@ bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
         advance_phenotype(p, phenotype_dt, time);
     if (mechanics_dt > 0.0)
         advance_mechanics(p, mechanics_dt);
-    return phenotype_dt > 0 || mechanics_dt > 0 || p.view.extrusion || p.view.chemistry.forks || p.view.chemistry.apoptosis;
+    return phenotype_dt > 0 || mechanics_dt > 0 || p.diffusion_emits_events;
 }
 
 std::vector<lineage_event> drain_lineage_events(gpu_resident_cells& p)

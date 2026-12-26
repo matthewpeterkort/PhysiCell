@@ -42,18 +42,14 @@ def test_python_authored_branches_share_supply(tmp_path):
     assert actual == pytest.approx((0.4, 0, 0.5, 0.1), abs=2e-7)
 
 
-@pytest.mark.skipif(not CLI.is_file(), reason="build project_gpu to validate YAML")
-def test_native_validation_rejects_an_undeclared_inventory_sink(tmp_path):
+@pytest.mark.native
+def test_native_validation_rejects_an_undeclared_inventory_sink(tmp_path, validate_input):
     model = yaml.safe_load(branching_model().to_yaml())
     reaction = model["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["reactions"][0]
     reaction["products"]["P"] = 0.5
     path = tmp_path / "unbalanced.yaml"
     write_model(model, path)
-    result = launch(CLI, "--validate", path, timeout=30)
-    assert result.returncode != 0
-    assert "Reaction A_only does not conserve A" in result.stderr + result.stdout
-
+    validate_input(path, "Reaction A_only does not conserve A")
     reaction["external"] = True
     write_model(model, path)
-    result = launch(CLI, "--validate", path, timeout=30)
-    assert result.returncode == 0, result.stderr
+    validate_input(path)

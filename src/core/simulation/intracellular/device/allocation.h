@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/primitives/allocation/policy.h"
+
 #include "simulation/cell/replication/origins/licensing.h"
 
 #include "simulation/primitives/allocation/requests.h"
@@ -21,6 +23,7 @@ struct reaction_batch
     const chemical_term* terms;
     unsigned int count, species;
     origin_licensing loading{};
+    primitives::AllocationPolicy allocation = primitives::AllocationPolicy::redistribute;
 
     PC_HOST_DEVICE primitives::Requests<chemical_reaction> requests() const
     {
@@ -199,7 +202,7 @@ struct synthesis_step
                 return false;
         }
         batch.loading.constrain(w.opening, w.requests);
-        if (program.policy() == primitives::AllocationPolicy::proportional)
+        if (batch.allocation == primitives::AllocationPolicy::proportional)
             return batch.requests().legacy(w);
         if (program.coupled())
         {
@@ -215,6 +218,10 @@ struct synthesis_step
             if (!reserve_translation(batch.reactions, batch.count, w.requests, capacity))
                 return false;
         }
+        // Disconnected proportional consumers pay once. Negative extents
+        // remain frozen until share() restores all signs at completion.
+        if (batch.allocation == primitives::AllocationPolicy::mixed && !batch.requests().legacy<true>(w))
+            return false;
         if (!batch.requests().share(w))
             return false;
         return !program.counted || whole_counted_events(batch, w, program, seed, event, cell);
