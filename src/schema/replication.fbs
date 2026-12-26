@@ -134,7 +134,7 @@ table ForkRemodeling {
   atp_per_restoration:double = null;
   nuclease_turnover_per_min:double = null;
   obstruction:string;
-  products:[StringEntry];
+  products:[StringEntry] (preserve_empty);
   regulators:[ReactionRegulator];
 }
 
@@ -186,8 +186,8 @@ table LesionRepair {
   rate_per_min:double = null;
   turnover_per_min:double = null;
   phase:long = null;
-  energy_pool:string;
-  spent_energy_pool:string;
+  energy_pool:string (preserve_empty);
+  spent_energy_pool:string (preserve_empty);
   energy_per_lesion:double = null;
   regulators:[ReactionRegulator];
 }

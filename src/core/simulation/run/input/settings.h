@@ -69,16 +69,16 @@
 
 #include "simulation/run/run_settings.h"
 
+namespace physicell_api { struct ModelT; }
 
 namespace BioFVM { class Microenvironment; }
 
 namespace PhysiCell
 {
-class Config_Node;
 class Host_Random;
 
-void configure_schedule(Config_Node root, PhysiCell_Settings& settings);
-void configure_run(Config_Node root, PhysiCell_Settings& settings,
+void configure_schedule(const physicell_api::ModelT& root, PhysiCell_Settings& settings);
+void configure_run(const physicell_api::ModelT& root, PhysiCell_Settings& settings,
                    BioFVM::Microenvironment& field, Host_Random& random);
 
 } // namespace PhysiCell

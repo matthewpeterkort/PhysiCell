@@ -30,12 +30,13 @@ table Options {
   virtual_wall_at_domain_edge:bool = null;
   gpu_mechanics_bin_width:long = null;
   gpu_spring_degree:long = null;
-  gpu_mechanics_work:string;
+  gpu_mechanics_work:string (preserve_empty);
   random_seed:string;
+  legacy_cell_defaults_copy:bool = null;
 }
 
 table Save {
-  folder:string;
+  folder:string (preserve_empty);
   full_data:FullData;
   SVG:YamlValue;
   legacy_data:YamlValue;
@@ -44,7 +45,7 @@ table Save {
 table FullData {
   enable:bool = null;
   interval:double = null;
-  flux_columns:[string];
+  flux_columns:[string] (preserve_empty);
   lineage_columns:[string];
 }
 
@@ -78,7 +79,8 @@ table FieldOptions {
   calculate_gradients:bool = null;
   track_internalized_substrates_in_each_agent:bool = null;
   initial_condition:ExternalInput;
-  dirichlet_nodes:YamlValue;
+  legacy_dirichlet_nodes:YamlValue (deprecated);
+  dirichlet_nodes:ExternalInput;
 }
 
 table ExternalInput {
@@ -93,23 +95,23 @@ table MediumEvent {
   fraction:double = null;
   concentration:double = null;
   substrate:string;
-  action:string;
+  action:string (preserve_empty);
 }
 
 table BoundaryEvent {
   time:double = null;
   concentration:double = null;
   substrate:string;
-  face:string;
+  face:string (preserve_empty);
 }
 
 table Ruleset {
   version:double = null;
-  protocol:string;
-  format:string;
-  folder:string;
+  protocol:string (preserve_empty);
+  format:string (preserve_empty);
+  folder:string (preserve_empty);
   filename:string;
-  csv_data:string;
+  csv_data:string (preserve_empty);
   enabled:bool = null;
 }
 

@@ -1,8 +1,9 @@
 #pragma once
 
+namespace physicell_api { struct ExtracellularChemistryT; }
+
 namespace BioFVM { class Microenvironment; }
 namespace PhysiCell
 {
-class Config_Node;
-void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironment& field);
+void configure_extracellular_chemistry(const physicell_api::ExtracellularChemistryT* node, BioFVM::Microenvironment& field);
 }

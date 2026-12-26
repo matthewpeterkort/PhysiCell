@@ -195,6 +195,10 @@ struct CellSpreadingT : public ::flatbuffers::NativeTable {
   CellSpreadingT(const CellSpreadingT &o);
   CellSpreadingT(CellSpreadingT&&) FLATBUFFERS_NOEXCEPT = default;
   CellSpreadingT &operator=(CellSpreadingT o) FLATBUFFERS_NOEXCEPT;
+  bool division_present = false;
+  bool has_division() const { return division_present || !division.empty(); }
+  bool detachment_present = false;
+  bool has_detachment() const { return detachment_present || !detachment.empty(); }
 };
 
 struct CellSpreading FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -532,6 +536,10 @@ struct PlateAttachmentT : public ::flatbuffers::NativeTable {
   PlateAttachmentT(const PlateAttachmentT &o);
   PlateAttachmentT(PlateAttachmentT&&) FLATBUFFERS_NOEXCEPT = default;
   PlateAttachmentT &operator=(PlateAttachmentT o) FLATBUFFERS_NOEXCEPT;
+  bool division_present = false;
+  bool has_division() const { return division_present || !division.empty(); }
+  bool death_present = false;
+  bool has_death() const { return death_present || !death.empty(); }
 };
 
 struct PlateAttachment FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -863,6 +871,8 @@ struct WellFluidT : public ::flatbuffers::NativeTable {
   WellFluidT(const WellFluidT &o);
   WellFluidT(WellFluidT&&) FLATBUFFERS_NOEXCEPT = default;
   WellFluidT &operator=(WellFluidT o) FLATBUFFERS_NOEXCEPT;
+  bool events_present = false;
+  bool has_events() const { return events_present || !events.empty(); }
 };
 
 struct WellFluid FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1051,6 +1061,14 @@ struct LiquidEventT : public ::flatbuffers::NativeTable {
   LiquidEventT(const LiquidEventT &o);
   LiquidEventT(LiquidEventT&&) FLATBUFFERS_NOEXCEPT = default;
   LiquidEventT &operator=(LiquidEventT o) FLATBUFFERS_NOEXCEPT;
+  bool fresh_mM_present = false;
+  bool has_fresh_mM() const { return fresh_mM_present || !fresh_mM.empty(); }
+  bool withdrawal_mask_present = false;
+  bool has_withdrawal_mask() const { return withdrawal_mask_present || !withdrawal_mask.empty(); }
+  bool addition_mask_present = false;
+  bool has_addition_mask() const { return addition_mask_present || !addition_mask.empty(); }
+  bool evaporation_mask_present = false;
+  bool has_evaporation_mask() const { return evaporation_mask_present || !evaporation_mask.empty(); }
 };
 
 struct LiquidEvent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1479,6 +1497,10 @@ struct WellGeometryT : public ::flatbuffers::NativeTable {
   std::vector<double> center_um{};
   ::flatbuffers::Optional<double> radius_um = ::flatbuffers::nullopt;
   std::vector<double> depths_um{};
+  bool center_um_present = false;
+  bool has_center_um() const { return center_um_present || !center_um.empty(); }
+  bool depths_um_present = false;
+  bool has_depths_um() const { return depths_um_present || !depths_um.empty(); }
 };
 
 struct WellGeometry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1934,6 +1956,8 @@ struct SurfaceBindingT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> capacity_fmol = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> capacity_fmol_per_um2 = ::flatbuffers::nullopt;
   std::vector<double> site_weights{};
+  bool site_weights_present = false;
+  bool has_site_weights() const { return site_weights_present || !site_weights.empty(); }
 };
 
 struct SurfaceBinding FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2139,6 +2163,8 @@ struct ExtracellularConversionT : public ::flatbuffers::NativeTable {
   ExtracellularConversionT(const ExtracellularConversionT &o);
   ExtracellularConversionT(ExtracellularConversionT&&) FLATBUFFERS_NOEXCEPT = default;
   ExtracellularConversionT &operator=(ExtracellularConversionT o) FLATBUFFERS_NOEXCEPT;
+  bool products_present = false;
+  bool has_products() const { return products_present || !products.empty(); }
 };
 
 struct ExtracellularConversion FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2421,6 +2447,8 @@ struct BufferComponentT : public ::flatbuffers::NativeTable {
   std::string kind{};
   ::flatbuffers::Optional<double> total_mM = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> co2_mM = ::flatbuffers::nullopt;
+  bool kind_present = false;
+  bool has_kind() const { return kind_present || !kind.empty(); }
 };
 
 struct BufferComponent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -3189,6 +3217,8 @@ struct InventoryEntryT : public ::flatbuffers::NativeTable {
   InventoryEntryT(const InventoryEntryT &o);
   InventoryEntryT(InventoryEntryT&&) FLATBUFFERS_NOEXCEPT = default;
   InventoryEntryT &operator=(InventoryEntryT o) FLATBUFFERS_NOEXCEPT;
+  bool value_present = false;
+  bool has_value() const { return value_present || !value.empty(); }
 };
 
 struct InventoryEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -3320,6 +3350,8 @@ inline CellSpreadingT::CellSpreadingT(const CellSpreadingT &o)
         division(o.division),
         detachment(o.detachment),
         traction((o.traction) ? new physicell_api::BasalTractionT(*o.traction) : nullptr) {
+  detachment_present = o.detachment_present;
+  division_present = o.division_present;
 }
 
 inline CellSpreadingT &CellSpreadingT::operator=(CellSpreadingT o) FLATBUFFERS_NOEXCEPT {
@@ -3328,7 +3360,9 @@ inline CellSpreadingT &CellSpreadingT::operator=(CellSpreadingT o) FLATBUFFERS_N
   std::swap(relaxation_min, o.relaxation_min);
   std::swap(minimum_height_um, o.minimum_height_um);
   std::swap(maximum_height_um, o.maximum_height_um);
+  std::swap(division_present, o.division_present);
   std::swap(division, o.division);
+  std::swap(detachment_present, o.detachment_present);
   std::swap(detachment, o.detachment);
   std::swap(traction, o.traction);
   return *this;
@@ -3348,7 +3382,9 @@ inline void CellSpreading::UnPackTo(CellSpreadingT *_o, const ::flatbuffers::res
   { auto _e = relaxation_min(); _o->relaxation_min = _e; }
   { auto _e = minimum_height_um(); _o->minimum_height_um = _e; }
   { auto _e = maximum_height_um(); _o->maximum_height_um = _e; }
+  _o->division_present = division() != nullptr;
   { auto _e = division(); if (_e) _o->division = _e->str(); }
+  _o->detachment_present = detachment() != nullptr;
   { auto _e = detachment(); if (_e) _o->detachment = _e->str(); }
   { auto _e = traction(); if (_e) { if(_o->traction) { _e->UnPackTo(_o->traction.get(), _resolver); } else { _o->traction = std::unique_ptr<physicell_api::BasalTractionT>(_e->UnPack(_resolver)); } } else if (_o->traction) { _o->traction.reset(); } }
 }
@@ -3366,8 +3402,8 @@ inline ::flatbuffers::Offset<CellSpreading> CellSpreading::Pack(::flatbuffers::F
   auto _relaxation_min = _o->relaxation_min;
   auto _minimum_height_um = _o->minimum_height_um;
   auto _maximum_height_um = _o->maximum_height_um;
-  auto _division = _o->division.empty() ? 0 : _fbb.CreateString(_o->division);
-  auto _detachment = _o->detachment.empty() ? 0 : _fbb.CreateString(_o->detachment);
+  auto _division = !_o->has_division() ? 0 : _fbb.CreateString(_o->division);
+  auto _detachment = !_o->has_detachment() ? 0 : _fbb.CreateString(_o->detachment);
   auto _traction = _o->traction ? physicell_api::CreateBasalTraction(_fbb, _o->traction.get(), _rehasher) : 0;
   return physicell_api::CreateCellSpreading(
       _fbb,
@@ -3429,6 +3465,8 @@ inline PlateAttachmentT::PlateAttachmentT(const PlateAttachmentT &o)
         death(o.death),
         vertical_mobility(o.vertical_mobility),
         extrusion((o.extrusion) ? new physicell_api::LiveExtrusionT(*o.extrusion) : nullptr) {
+  death_present = o.death_present;
+  division_present = o.division_present;
 }
 
 inline PlateAttachmentT &PlateAttachmentT::operator=(PlateAttachmentT o) FLATBUFFERS_NOEXCEPT {
@@ -3437,7 +3475,9 @@ inline PlateAttachmentT &PlateAttachmentT::operator=(PlateAttachmentT o) FLATBUF
   std::swap(settling_um_per_min, o.settling_um_per_min);
   std::swap(attachment_per_min, o.attachment_per_min);
   std::swap(detachment_per_min, o.detachment_per_min);
+  std::swap(division_present, o.division_present);
   std::swap(division, o.division);
+  std::swap(death_present, o.death_present);
   std::swap(death, o.death);
   std::swap(vertical_mobility, o.vertical_mobility);
   std::swap(extrusion, o.extrusion);
@@ -3458,7 +3498,9 @@ inline void PlateAttachment::UnPackTo(PlateAttachmentT *_o, const ::flatbuffers:
   { auto _e = settling_um_per_min(); _o->settling_um_per_min = _e; }
   { auto _e = attachment_per_min(); _o->attachment_per_min = _e; }
   { auto _e = detachment_per_min(); _o->detachment_per_min = _e; }
+  _o->division_present = division() != nullptr;
   { auto _e = division(); if (_e) _o->division = _e->str(); }
+  _o->death_present = death() != nullptr;
   { auto _e = death(); if (_e) _o->death = _e->str(); }
   { auto _e = vertical_mobility(); _o->vertical_mobility = _e; }
   { auto _e = extrusion(); if (_e) { if(_o->extrusion) { _e->UnPackTo(_o->extrusion.get(), _resolver); } else { _o->extrusion = std::unique_ptr<physicell_api::LiveExtrusionT>(_e->UnPack(_resolver)); } } else if (_o->extrusion) { _o->extrusion.reset(); } }
@@ -3477,8 +3519,8 @@ inline ::flatbuffers::Offset<PlateAttachment> PlateAttachment::Pack(::flatbuffer
   auto _settling_um_per_min = _o->settling_um_per_min;
   auto _attachment_per_min = _o->attachment_per_min;
   auto _detachment_per_min = _o->detachment_per_min;
-  auto _division = _o->division.empty() ? 0 : _fbb.CreateString(_o->division);
-  auto _death = _o->death.empty() ? 0 : _fbb.CreateString(_o->death);
+  auto _division = !_o->has_division() ? 0 : _fbb.CreateString(_o->division);
+  auto _death = !_o->has_death() ? 0 : _fbb.CreateString(_o->death);
   auto _vertical_mobility = _o->vertical_mobility;
   auto _extrusion = _o->extrusion ? physicell_api::CreateLiveExtrusion(_fbb, _o->extrusion.get(), _rehasher) : 0;
   return physicell_api::CreatePlateAttachment(
@@ -3537,6 +3579,7 @@ inline WellFluidT::WellFluidT(const WellFluidT &o)
         layers(o.layers),
         geometry((o.geometry) ? new physicell_api::WellGeometryT(*o.geometry) : nullptr),
         chemistry((o.chemistry) ? new physicell_api::ExtracellularChemistryT(*o.chemistry) : nullptr) {
+  events_present = o.events_present;
   events.reserve(o.events.size());
   for (const auto &events_ : o.events) { events.emplace_back((events_) ? new physicell_api::LiquidEventT(*events_) : nullptr); }
   surface_gases.reserve(o.surface_gases.size());
@@ -3547,6 +3590,7 @@ inline WellFluidT::WellFluidT(const WellFluidT &o)
 
 inline WellFluidT &WellFluidT::operator=(WellFluidT o) FLATBUFFERS_NOEXCEPT {
   std::swap(initial_ml, o.initial_ml);
+  std::swap(events_present, o.events_present);
   std::swap(events, o.events);
   std::swap(layers, o.layers);
   std::swap(surface_gases, o.surface_gases);
@@ -3566,6 +3610,7 @@ inline void WellFluid::UnPackTo(WellFluidT *_o, const ::flatbuffers::resolver_fu
   (void)_o;
   (void)_resolver;
   { auto _e = initial_ml(); _o->initial_ml = _e; }
+  _o->events_present = events() != nullptr;
   { auto _e = events(); if (_e) { _o->events.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->events[_i]) { _e->Get(_i)->UnPackTo(_o->events[_i].get(), _resolver); } else { _o->events[_i] = std::unique_ptr<physicell_api::LiquidEventT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->events.resize(0); } }
   { auto _e = layers(); _o->layers = _e; }
   { auto _e = surface_gases(); if (_e) { _o->surface_gases.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->surface_gases[_i]) { _e->Get(_i)->UnPackTo(_o->surface_gases[_i].get(), _resolver); } else { _o->surface_gases[_i] = std::unique_ptr<physicell_api::SurfaceGasT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->surface_gases.resize(0); } }
@@ -3583,7 +3628,7 @@ inline ::flatbuffers::Offset<WellFluid> WellFluid::Pack(::flatbuffers::FlatBuffe
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const WellFluidT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _initial_ml = _o->initial_ml;
-  auto _events = _o->events.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LiquidEvent>> (_o->events.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLiquidEvent(*__va->__fbb, __va->__o->events[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _events = _o->has_events() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LiquidEvent>> (_o->events.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLiquidEvent(*__va->__fbb, __va->__o->events[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _layers = _o->layers;
   auto _surface_gases = _o->surface_gases.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SurfaceGas>> (_o->surface_gases.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSurfaceGas(*__va->__fbb, __va->__o->surface_gases[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _circulation = _o->circulation.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::LiquidFlow>> (_o->circulation.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateLiquidFlow(*__va->__fbb, __va->__o->circulation[i].get(), __va->__rehasher); }, &_va ) : 0;
@@ -3610,6 +3655,10 @@ inline LiquidEventT::LiquidEventT(const LiquidEventT &o)
         withdrawal_mask(o.withdrawal_mask),
         addition_mask(o.addition_mask),
         evaporation_mask(o.evaporation_mask) {
+  evaporation_mask_present = o.evaporation_mask_present;
+  addition_mask_present = o.addition_mask_present;
+  withdrawal_mask_present = o.withdrawal_mask_present;
+  fresh_mM_present = o.fresh_mM_present;
   fresh_mM.reserve(o.fresh_mM.size());
   for (const auto &fresh_mM_ : o.fresh_mM) { fresh_mM.emplace_back((fresh_mM_) ? new physicell_api::NumberEntryT(*fresh_mM_) : nullptr); }
 }
@@ -3619,11 +3668,15 @@ inline LiquidEventT &LiquidEventT::operator=(LiquidEventT o) FLATBUFFERS_NOEXCEP
   std::swap(withdraw_ml, o.withdraw_ml);
   std::swap(evaporate_ml, o.evaporate_ml);
   std::swap(add_ml, o.add_ml);
+  std::swap(fresh_mM_present, o.fresh_mM_present);
   std::swap(fresh_mM, o.fresh_mM);
   std::swap(return_sample, o.return_sample);
   std::swap(duration_min, o.duration_min);
+  std::swap(withdrawal_mask_present, o.withdrawal_mask_present);
   std::swap(withdrawal_mask, o.withdrawal_mask);
+  std::swap(addition_mask_present, o.addition_mask_present);
   std::swap(addition_mask, o.addition_mask);
+  std::swap(evaporation_mask_present, o.evaporation_mask_present);
   std::swap(evaporation_mask, o.evaporation_mask);
   return *this;
 }
@@ -3641,11 +3694,15 @@ inline void LiquidEvent::UnPackTo(LiquidEventT *_o, const ::flatbuffers::resolve
   { auto _e = withdraw_ml(); _o->withdraw_ml = _e; }
   { auto _e = evaporate_ml(); _o->evaporate_ml = _e; }
   { auto _e = add_ml(); _o->add_ml = _e; }
+  _o->fresh_mM_present = fresh_mM() != nullptr;
   { auto _e = fresh_mM(); if (_e) { _o->fresh_mM.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->fresh_mM[_i]) { _e->Get(_i)->UnPackTo(_o->fresh_mM[_i].get(), _resolver); } else { _o->fresh_mM[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->fresh_mM.resize(0); } }
   { auto _e = return_sample(); _o->return_sample = _e; }
   { auto _e = duration_min(); _o->duration_min = _e; }
+  _o->withdrawal_mask_present = withdrawal_mask() != nullptr;
   { auto _e = withdrawal_mask(); if (_e) { _o->withdrawal_mask.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->withdrawal_mask[_i] = _e->Get(_i); } } else { _o->withdrawal_mask.resize(0); } }
+  _o->addition_mask_present = addition_mask() != nullptr;
   { auto _e = addition_mask(); if (_e) { _o->addition_mask.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->addition_mask[_i] = _e->Get(_i); } } else { _o->addition_mask.resize(0); } }
+  _o->evaporation_mask_present = evaporation_mask() != nullptr;
   { auto _e = evaporation_mask(); if (_e) { _o->evaporation_mask.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->evaporation_mask[_i] = _e->Get(_i); } } else { _o->evaporation_mask.resize(0); } }
 }
 
@@ -3661,12 +3718,12 @@ inline ::flatbuffers::Offset<LiquidEvent> LiquidEvent::Pack(::flatbuffers::FlatB
   auto _withdraw_ml = _o->withdraw_ml;
   auto _evaporate_ml = _o->evaporate_ml;
   auto _add_ml = _o->add_ml;
-  auto _fresh_mM = _o->fresh_mM.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->fresh_mM.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->fresh_mM[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _fresh_mM = _o->has_fresh_mM() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->fresh_mM.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->fresh_mM[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _return_sample = _o->return_sample;
   auto _duration_min = _o->duration_min;
-  auto _withdrawal_mask = _o->withdrawal_mask.size() ? _fbb.CreateVector(_o->withdrawal_mask) : 0;
-  auto _addition_mask = _o->addition_mask.size() ? _fbb.CreateVector(_o->addition_mask) : 0;
-  auto _evaporation_mask = _o->evaporation_mask.size() ? _fbb.CreateVector(_o->evaporation_mask) : 0;
+  auto _withdrawal_mask = _o->has_withdrawal_mask() ? _fbb.CreateVector(_o->withdrawal_mask) : 0;
+  auto _addition_mask = _o->has_addition_mask() ? _fbb.CreateVector(_o->addition_mask) : 0;
+  auto _evaporation_mask = _o->has_evaporation_mask() ? _fbb.CreateVector(_o->evaporation_mask) : 0;
   return physicell_api::CreateLiquidEvent(
       _fbb,
       _time,
@@ -3755,8 +3812,10 @@ inline void WellGeometry::UnPackTo(WellGeometryT *_o, const ::flatbuffers::resol
   (void)_o;
   (void)_resolver;
   { auto _e = shape(); if (_e) _o->shape = _e->str(); }
+  _o->center_um_present = center_um() != nullptr;
   { auto _e = center_um(); if (_e) { _o->center_um.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->center_um[_i] = _e->Get(_i); } } else { _o->center_um.resize(0); } }
   { auto _e = radius_um(); _o->radius_um = _e; }
+  _o->depths_um_present = depths_um() != nullptr;
   { auto _e = depths_um(); if (_e) { _o->depths_um.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->depths_um[_i] = _e->Get(_i); } } else { _o->depths_um.resize(0); } }
 }
 
@@ -3769,9 +3828,9 @@ inline ::flatbuffers::Offset<WellGeometry> WellGeometry::Pack(::flatbuffers::Fla
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const WellGeometryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _shape = _o->shape.empty() ? 0 : _fbb.CreateString(_o->shape);
-  auto _center_um = _o->center_um.size() ? _fbb.CreateVector(_o->center_um) : 0;
+  auto _center_um = _o->has_center_um() ? _fbb.CreateVector(_o->center_um) : 0;
   auto _radius_um = _o->radius_um;
-  auto _depths_um = _o->depths_um.size() ? _fbb.CreateVector(_o->depths_um) : 0;
+  auto _depths_um = _o->has_depths_um() ? _fbb.CreateVector(_o->depths_um) : 0;
   return physicell_api::CreateWellGeometry(
       _fbb,
       _shape,
@@ -3897,6 +3956,7 @@ inline void SurfaceBinding::UnPackTo(SurfaceBindingT *_o, const ::flatbuffers::r
   { auto _e = loss_per_min(); _o->loss_per_min = _e; }
   { auto _e = capacity_fmol(); _o->capacity_fmol = _e; }
   { auto _e = capacity_fmol_per_um2(); _o->capacity_fmol_per_um2 = _e; }
+  _o->site_weights_present = site_weights() != nullptr;
   { auto _e = site_weights(); if (_e) { _o->site_weights.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->site_weights[_i] = _e->Get(_i); } } else { _o->site_weights.resize(0); } }
 }
 
@@ -3916,7 +3976,7 @@ inline ::flatbuffers::Offset<SurfaceBinding> SurfaceBinding::Pack(::flatbuffers:
   auto _loss_per_min = _o->loss_per_min;
   auto _capacity_fmol = _o->capacity_fmol;
   auto _capacity_fmol_per_um2 = _o->capacity_fmol_per_um2;
-  auto _site_weights = _o->site_weights.size() ? _fbb.CreateVector(_o->site_weights) : 0;
+  auto _site_weights = _o->has_site_weights() ? _fbb.CreateVector(_o->site_weights) : 0;
   return physicell_api::CreateSurfaceBinding(
       _fbb,
       _name,
@@ -3934,6 +3994,7 @@ inline ExtracellularConversionT::ExtracellularConversionT(const ExtracellularCon
       : name(o.name),
         reactant(o.reactant),
         rate_per_min(o.rate_per_min) {
+  products_present = o.products_present;
   products.reserve(o.products.size());
   for (const auto &products_ : o.products) { products.emplace_back((products_) ? new physicell_api::NumberEntryT(*products_) : nullptr); }
 }
@@ -3941,6 +4002,7 @@ inline ExtracellularConversionT::ExtracellularConversionT(const ExtracellularCon
 inline ExtracellularConversionT &ExtracellularConversionT::operator=(ExtracellularConversionT o) FLATBUFFERS_NOEXCEPT {
   std::swap(name, o.name);
   std::swap(reactant, o.reactant);
+  std::swap(products_present, o.products_present);
   std::swap(products, o.products);
   std::swap(rate_per_min, o.rate_per_min);
   return *this;
@@ -3957,6 +4019,7 @@ inline void ExtracellularConversion::UnPackTo(ExtracellularConversionT *_o, cons
   (void)_resolver;
   { auto _e = name(); if (_e) _o->name = _e->str(); }
   { auto _e = reactant(); if (_e) _o->reactant = _e->str(); }
+  _o->products_present = products() != nullptr;
   { auto _e = products(); if (_e) { _o->products.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->products[_i]) { _e->Get(_i)->UnPackTo(_o->products[_i].get(), _resolver); } else { _o->products[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->products.resize(0); } }
   { auto _e = rate_per_min(); _o->rate_per_min = _e; }
 }
@@ -3971,7 +4034,7 @@ inline ::flatbuffers::Offset<ExtracellularConversion> ExtracellularConversion::P
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ExtracellularConversionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
   auto _reactant = _o->reactant.empty() ? 0 : _fbb.CreateString(_o->reactant);
-  auto _products = _o->products.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->products.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->products[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _products = _o->has_products() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->products.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->products[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _rate_per_min = _o->rate_per_min;
   return physicell_api::CreateExtracellularConversion(
       _fbb,
@@ -4048,6 +4111,7 @@ inline void BufferComponent::UnPackTo(BufferComponentT *_o, const ::flatbuffers:
   (void)_resolver;
   { auto _e = name(); if (_e) _o->name = _e->str(); }
   { auto _e = pka(); _o->pka = _e; }
+  _o->kind_present = kind() != nullptr;
   { auto _e = kind(); if (_e) _o->kind = _e->str(); }
   { auto _e = total_mM(); _o->total_mM = _e; }
   { auto _e = co2_mM(); _o->co2_mM = _e; }
@@ -4063,7 +4127,7 @@ inline ::flatbuffers::Offset<BufferComponent> BufferComponent::Pack(::flatbuffer
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const BufferComponentT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
   auto _pka = _o->pka;
-  auto _kind = _o->kind.empty() ? 0 : _fbb.CreateString(_o->kind);
+  auto _kind = !_o->has_kind() ? 0 : _fbb.CreateString(_o->kind);
   auto _total_mM = _o->total_mM;
   auto _co2_mM = _o->co2_mM;
   return physicell_api::CreateBufferComponent(
@@ -4291,12 +4355,14 @@ inline ::flatbuffers::Offset<PlateWash> PlateWash::Pack(::flatbuffers::FlatBuffe
 
 inline InventoryEntryT::InventoryEntryT(const InventoryEntryT &o)
       : key(o.key) {
+  value_present = o.value_present;
   value.reserve(o.value.size());
   for (const auto &value_ : o.value) { value.emplace_back((value_) ? new physicell_api::NumberEntryT(*value_) : nullptr); }
 }
 
 inline InventoryEntryT &InventoryEntryT::operator=(InventoryEntryT o) FLATBUFFERS_NOEXCEPT {
   std::swap(key, o.key);
+  std::swap(value_present, o.value_present);
   std::swap(value, o.value);
   return *this;
 }
@@ -4311,6 +4377,7 @@ inline void InventoryEntry::UnPackTo(InventoryEntryT *_o, const ::flatbuffers::r
   (void)_o;
   (void)_resolver;
   { auto _e = key(); if (_e) _o->key = _e->str(); }
+  _o->value_present = value() != nullptr;
   { auto _e = value(); if (_e) { _o->value.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->value[_i]) { _e->Get(_i)->UnPackTo(_o->value[_i].get(), _resolver); } else { _o->value[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->value.resize(0); } }
 }
 
@@ -4323,7 +4390,7 @@ inline ::flatbuffers::Offset<InventoryEntry> InventoryEntry::Pack(::flatbuffers:
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const InventoryEntryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _key = _o->key.empty() ? 0 : _fbb.CreateString(_o->key);
-  auto _value = _o->value.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->value.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->value[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _value = _o->has_value() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->value.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->value[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateInventoryEntry(
       _fbb,
       _key,

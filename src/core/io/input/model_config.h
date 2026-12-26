@@ -1,28 +1,35 @@
 #pragma once
 
-#include "io/input/yaml_config.h"
+#include "physicell_api/model_generated.h"
 
-namespace physicell_api { struct ModelT; }
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace PhysiCell {
 
-// The caller keeps the YAML document alive for source locations, explicit empty collections,
-// unknown keys and the original spelling of values read as more than one type.
+std::pair<std::string, std::string> model_location(const std::string& path);
+
 class Model_Config
 {
 public:
-    explicit Model_Config(Config_Node source);
-    explicit Model_Config(std::span<const std::uint8_t> buffer);
-    ~Model_Config();
-    Config_Node root() const { return root_; }
-    const physicell_api::ModelT& object() const { return *model_; }
+    explicit Model_Config(const std::string& path, std::string_view record = {});
+    const physicell_api::ModelT& object() const { return model_; }
 
 private:
-    void bind(Config_Node source);
-    std::unique_ptr<physicell_api::ModelT> model_;
-    Config_Values values_;
-    std::unique_ptr<Binary_Node> binary_;
-    Config_Node root_;
+    physicell_api::ModelT model_;
+};
+
+class FlatBuffer_Model
+{
+public:
+    explicit FlatBuffer_Model(std::span<const std::uint8_t> buffer);
+    const physicell_api::ModelT& object() const { return model_; }
+
+private:
+    physicell_api::ModelT model_;
 };
 
 }

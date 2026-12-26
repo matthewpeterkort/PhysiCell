@@ -31,8 +31,8 @@ class CellTransformations(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.NamedRate import NamedRate
-            obj = NamedRate()
+            from physicell_api.NamedValue import NamedValue
+            obj = NamedValue()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -79,7 +79,7 @@ def CellTransformationsEnd(builder):
 def End(builder):
     return CellTransformationsEnd(builder)
 
-import physicell_api.NamedRate
+import physicell_api.NamedValue
 try:
     from typing import List
 except:
@@ -92,7 +92,7 @@ class CellTransformationsT(object):
         self,
         transformationRates = None,
     ):
-        self.transformationRates = transformationRates  # type: Optional[List[physicell_api.NamedRate.NamedRateT]]
+        self.transformationRates = transformationRates  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -121,8 +121,8 @@ class CellTransformationsT(object):
                 if cellTransformations.TransformationRates(i) is None:
                     self.transformationRates.append(None)
                 else:
-                    namedRate_ = physicell_api.NamedRate.NamedRateT.InitFromObj(cellTransformations.TransformationRates(i))
-                    self.transformationRates.append(namedRate_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellTransformations.TransformationRates(i))
+                    self.transformationRates.append(namedValue_)
 
     # CellTransformationsT
     def Pack(self, builder):

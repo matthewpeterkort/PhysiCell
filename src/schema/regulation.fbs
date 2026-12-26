@@ -4,7 +4,7 @@ namespace physicell_api;
 
 table ReactionRegulator {
   source:string (allowed: "species,substrate,pressure,replication_stress,dna_damage,lesion,stalled_forks,inherited_loci,membrane_contacts,maintenance_shortfall,basal_traction,unattached_units,chromosome_imbalance,missegregated_units");
-  name:string;
+  name:string (preserve_empty);
   effect:string (allowed: "activate,inhibit");
   half:double = null;
   units:string;

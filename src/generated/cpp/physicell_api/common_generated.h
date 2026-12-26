@@ -327,6 +327,12 @@ struct YamlValueT : public ::flatbuffers::NativeTable {
   YamlValueT(const YamlValueT &o);
   YamlValueT(YamlValueT&&) FLATBUFFERS_NOEXCEPT = default;
   YamlValueT &operator=(YamlValueT o) FLATBUFFERS_NOEXCEPT;
+  bool scalar_present = false;
+  bool has_scalar() const { return scalar_present || !scalar.empty(); }
+  bool sequence_present = false;
+  bool has_sequence() const { return sequence_present || !sequence.empty(); }
+  bool mapping_present = false;
+  bool has_mapping() const { return mapping_present || !mapping.empty(); }
 };
 
 struct YamlValue FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -638,6 +644,9 @@ inline ::flatbuffers::Offset<NumberMap> NumberMap::Pack(::flatbuffers::FlatBuffe
 
 inline YamlValueT::YamlValueT(const YamlValueT &o)
       : scalar(o.scalar) {
+  mapping_present = o.mapping_present;
+  sequence_present = o.sequence_present;
+  scalar_present = o.scalar_present;
   sequence.reserve(o.sequence.size());
   for (const auto &sequence_ : o.sequence) { sequence.emplace_back((sequence_) ? new physicell_api::YamlValueT(*sequence_) : nullptr); }
   mapping.reserve(o.mapping.size());
@@ -645,8 +654,11 @@ inline YamlValueT::YamlValueT(const YamlValueT &o)
 }
 
 inline YamlValueT &YamlValueT::operator=(YamlValueT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(scalar_present, o.scalar_present);
   std::swap(scalar, o.scalar);
+  std::swap(sequence_present, o.sequence_present);
   std::swap(sequence, o.sequence);
+  std::swap(mapping_present, o.mapping_present);
   std::swap(mapping, o.mapping);
   return *this;
 }
@@ -660,8 +672,11 @@ inline YamlValueT *YamlValue::UnPack(const ::flatbuffers::resolver_function_t *_
 inline void YamlValue::UnPackTo(YamlValueT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
+  _o->scalar_present = scalar() != nullptr;
   { auto _e = scalar(); if (_e) _o->scalar = _e->str(); }
+  _o->sequence_present = sequence() != nullptr;
   { auto _e = sequence(); if (_e) { _o->sequence.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->sequence[_i]) { _e->Get(_i)->UnPackTo(_o->sequence[_i].get(), _resolver); } else { _o->sequence[_i] = std::unique_ptr<physicell_api::YamlValueT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->sequence.resize(0); } }
+  _o->mapping_present = mapping() != nullptr;
   { auto _e = mapping(); if (_e) { _o->mapping.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->mapping[_i]) { _e->Get(_i)->UnPackTo(_o->mapping[_i].get(), _resolver); } else { _o->mapping[_i] = std::unique_ptr<physicell_api::YamlEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->mapping.resize(0); } }
 }
 
@@ -673,9 +688,9 @@ inline ::flatbuffers::Offset<YamlValue> YamlValue::Pack(::flatbuffers::FlatBuffe
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const YamlValueT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _scalar = _o->scalar.empty() ? 0 : _fbb.CreateString(_o->scalar);
-  auto _sequence = _o->sequence.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::YamlValue>> (_o->sequence.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateYamlValue(*__va->__fbb, __va->__o->sequence[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _mapping = _o->mapping.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::YamlEntry>> (_o->mapping.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateYamlEntry(*__va->__fbb, __va->__o->mapping[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _scalar = !_o->has_scalar() ? 0 : _fbb.CreateString(_o->scalar);
+  auto _sequence = _o->has_sequence() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::YamlValue>> (_o->sequence.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateYamlValue(*__va->__fbb, __va->__o->sequence[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _mapping = _o->has_mapping() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::YamlEntry>> (_o->mapping.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateYamlEntry(*__va->__fbb, __va->__o->mapping[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateYamlValue(
       _fbb,
       _scalar,

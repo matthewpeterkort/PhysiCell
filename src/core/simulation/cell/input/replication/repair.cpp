@@ -1,3 +1,4 @@
+#include "io/input/model_fields.h"
 #include "physicell_api/replication_generated.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
@@ -8,42 +9,36 @@
 
 namespace PhysiCell::chemistry_input
 {
-DNA_Damage_Config read_damage(Config_Node node, bool named)
+static DNA_Damage_Config damage_config(const auto& node)
 {
-    node.check_keys(physicell_api::LesionClass::Traits::field_names, "lesion class");
     DNA_Damage_Config result{
-        number(node, "initial_lesions"), number(node, "lesions_per_min"), number(node, "repair_per_min"),
-        number(node, "daughter_fraction", 0.5), number(node, "synthesis_lesions_per_fmol"),
-        number(node, "analog_lesions_per_fmol"), number(node, "shortage_lesions_per_fmol"),
-        read_regulators(node.get("induction_regulators")), read_regulators(node.get("repair_regulators")),
-        std::string(node.get("lesion_class").as_string()), number(node, "lesions_per_collapse")};
-    if (!named && (node.get("repair_routes") || node.get("lesions_per_cleavage")))
-        throw std::invalid_argument("Use lesion_classes for repair routes or cleavage");
-    if (named)
+        number(node.initial_lesions, "initial_lesions"), number(node.lesions_per_min, "lesions_per_min"), number(node.repair_per_min, "repair_per_min"),
+        number(node.daughter_fraction, "daughter_fraction", 0.5), number(node.synthesis_lesions_per_fmol, "synthesis_lesions_per_fmol"),
+        number(node.analog_lesions_per_fmol, "analog_lesions_per_fmol"), number(node.shortage_lesions_per_fmol, "shortage_lesions_per_fmol"),
+        read_regulators(node.induction_regulators), read_regulators(node.repair_regulators),
+        std::string(node.lesion_class), number(node.lesions_per_collapse, "lesions_per_collapse")};
+    if constexpr (requires { node.repair_routes; })
     {
-        result.lesion_class = name(node, "lesion_class");
-        node.require("daughter_fraction");
-        result.cleavage_yield = number(node, "lesions_per_cleavage");
+        result.lesion_class = name(node.lesion_class, "lesion_class");
+        required(node.daughter_fraction, "daughter_fraction");
+        result.cleavage_yield = number(node.lesions_per_cleavage, "lesions_per_cleavage");
         std::set<std::string> routes;
-        for (auto row : node.get("repair_routes").items())
+        for (const auto& row : node.repair_routes)
         {
-            row.check_keys(physicell_api::LesionRepair::Traits::field_names, "lesion repair");
             auto& route = result.routes.emplace_back();
-            route.name = name(row, "name");
-            route.enzyme = name(row, "enzyme");
-            row.require("rate_per_min");
-            row.require("turnover_per_min");
-            route.rate = number(row, "rate_per_min");
-            route.turnover = number(row, "turnover_per_min");
-            route.regulators = read_regulators(row.get("regulators"));
-            if (row.get("phase")) route.phase = integer(row, "phase", 0, 255);
+            route.name = name(row->name, "name");
+            route.enzyme = name(row->enzyme, "enzyme");
+            route.rate = required_rate(row->rate_per_min, "rate_per_min");
+            route.turnover = required_rate(row->turnover_per_min, "turnover_per_min");
+            route.regulators = read_regulators(row->regulators);
+            if (row->phase) route.phase = integer(row->phase, "phase", 0, 255);
             if (!routes.insert(route.name).second)
                 throw std::invalid_argument("Repeated repair route " + route.name);
-            if (row.get("energy_pool") || row.get("spent_energy_pool") || row.get("energy_per_lesion"))
+            if (row->has_energy_pool() || row->has_spent_energy_pool() || row->energy_per_lesion)
             {
-                route.energy_pool = name(row, "energy_pool");
-                route.spent_energy_pool = name(row, "spent_energy_pool");
-                route.cost = number(row, "energy_per_lesion");
+                route.energy_pool = name(row->energy_pool, "energy_pool");
+                route.spent_energy_pool = name(row->spent_energy_pool, "spent_energy_pool");
+                route.cost = number(row->energy_per_lesion, "energy_per_lesion");
                 if (!route.cost || route.energy_pool == route.spent_energy_pool)
                     throw std::invalid_argument("Repair requires distinct carriers and positive energy cost");
             }
@@ -56,4 +51,7 @@ DNA_Damage_Config read_damage(Config_Node node, bool named)
         throw std::invalid_argument("Invalid DNA damage partition or regulated rate");
     return result;
 }
+
+DNA_Damage_Config read_damage(const physicell_api::DNADamageT& node) { return damage_config(node); }
+DNA_Damage_Config read_damage(const physicell_api::LesionClassT& node) { return damage_config(node); }
 }

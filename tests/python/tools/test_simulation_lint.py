@@ -2,39 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from scripts.check_simulation import model_records, violations
+from scripts.check_simulation import violations
 
 
 def check(source):
-    return list(violations(Path("example.h"), source, {"Outer": {"rate"}, "Inner": {"time"}}))
-
-
-def test_native_reads_use_the_checked_record():
-    source = """
-    node.check_keys(physicell_api::Outer::Traits::field_names, "outer");
-    node.require("rate");
-    other.get("time");
-    {
-        node.check_keys(physicell_api::Inner::Traits::field_names, "inner");
-        node.get("time");
-        node.require("rate");
-    }
-    node.get(
-        "time");
-    """
-    assert check(source) == ["example.h:8: rate is not a field of Inner", "example.h:10: time is not a field of Outer"]
-
-
-def test_reader_matches_generated_fields():
-    source = """node.check_keys(physicell_api::LiveExtrusion::Traits::field_names, "extrusion");
-    node.require("initiation_per_min");
-    node.get("initiation_per_mim");
-    item.check_keys(physicell_api::Missing::Traits::field_names, "item");
-    """
-    assert list(violations(Path("input.cpp"), source, dict(model_records()))) == [
-        "input.cpp:3: initiation_per_mim is not a field of LiveExtrusion",
-        "input.cpp:4: unknown physicell_api::Missing",
-    ]
+    return list(violations(Path("example.h"), source))
 
 
 @pytest.mark.parametrize("source", [
@@ -87,8 +59,7 @@ def test_host_math_and_portable_device_calls():
 
 def test_ignore_comments_and_literals():
     assert not check(r'''
-        node.check_keys(physicell_api::Outer::Traits::field_names, "outer");
-        // node.get("typo");
+        // double decay_per_min = 2;
         PC_HOST_DEVICE void f() {
             /* } std::sqrt(x); */
             const char brace = '}';

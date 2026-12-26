@@ -23,15 +23,17 @@ print(result.cell_count)
 
 ## Configuration objects
 
-`Model.to_object()` returns the live `physicell_api.ModelT`. Edits through generated attributes and `model.settings` affect the same object. Use `copy.deepcopy` for an independent copy. Relative paths use the supplied input root.
+`Model.to_object()` returns the live `physicell_api.Model`. Edits through generated attributes and `model.settings` affect the same object. Use `copy.deepcopy` for an independent copy. Relative paths use the supplied input root.
 
 ```python
-from physicell_api import ModelT
+import physicell_api as api
 
 settings = model.to_object()
 settings.overall.maxTime = 120
 packed = model.to_bytes()
-updated = Model.from_object(ModelT.InitFromPackedBuf(packed))
+updated = Model.from_object(api.Model.InitFromPackedBuf(packed))
 ```
+
+Use the generated `physicell_api` classes for specialist inputs. For example, `MichaelisMenten` uses `maxRate` for the YAML key `max_rate`. The base package supports `model.validate()` for structural checks on partial models. With a matching backend installed, `model.validate_native()` checks a complete model using C++ preparation without starting a simulation.
 
 For changes to the configuration contract, edit `src/schema/*.fbs` and run `make flatbuffers`. This uses a matching `FLATC` or installs the pinned compiler under `build/flatbuffers/bin` when needed. The source fallback requires CMake and a C++ compiler. The generated object bindings ship in the wheel. Users loading YAML need no compiler.

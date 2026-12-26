@@ -73,8 +73,8 @@ class CellInteractions(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.NamedRate import NamedRate
-            obj = NamedRate()
+            from physicell_api.NamedValue import NamedValue
+            obj = NamedValue()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -98,8 +98,8 @@ class CellInteractions(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.NamedRate import NamedRate
-            obj = NamedRate()
+            from physicell_api.NamedValue import NamedValue
+            obj = NamedValue()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -123,8 +123,8 @@ class CellInteractions(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.NamedRate import NamedRate
-            obj = NamedRate()
+            from physicell_api.NamedValue import NamedValue
+            obj = NamedValue()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -243,7 +243,7 @@ def CellInteractionsEnd(builder):
 def End(builder):
     return CellInteractionsEnd(builder)
 
-import physicell_api.NamedRate
+import physicell_api.NamedValue
 try:
     from typing import List, Optional
 except:
@@ -270,9 +270,9 @@ class CellInteractionsT(object):
         self.otherDeadPhagocytosisRate = otherDeadPhagocytosisRate  # type: Optional[float]
         self.attackDamageRate = attackDamageRate  # type: Optional[float]
         self.attackDuration = attackDuration  # type: Optional[float]
-        self.livePhagocytosisRates = livePhagocytosisRates  # type: Optional[List[physicell_api.NamedRate.NamedRateT]]
-        self.attackRates = attackRates  # type: Optional[List[physicell_api.NamedRate.NamedRateT]]
-        self.fusionRates = fusionRates  # type: Optional[List[physicell_api.NamedRate.NamedRateT]]
+        self.livePhagocytosisRates = livePhagocytosisRates  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
+        self.attackRates = attackRates  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
+        self.fusionRates = fusionRates  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -307,24 +307,24 @@ class CellInteractionsT(object):
                 if cellInteractions.LivePhagocytosisRates(i) is None:
                     self.livePhagocytosisRates.append(None)
                 else:
-                    namedRate_ = physicell_api.NamedRate.NamedRateT.InitFromObj(cellInteractions.LivePhagocytosisRates(i))
-                    self.livePhagocytosisRates.append(namedRate_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.LivePhagocytosisRates(i))
+                    self.livePhagocytosisRates.append(namedValue_)
         if not cellInteractions.AttackRatesIsNone():
             self.attackRates = []
             for i in range(cellInteractions.AttackRatesLength()):
                 if cellInteractions.AttackRates(i) is None:
                     self.attackRates.append(None)
                 else:
-                    namedRate_ = physicell_api.NamedRate.NamedRateT.InitFromObj(cellInteractions.AttackRates(i))
-                    self.attackRates.append(namedRate_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.AttackRates(i))
+                    self.attackRates.append(namedValue_)
         if not cellInteractions.FusionRatesIsNone():
             self.fusionRates = []
             for i in range(cellInteractions.FusionRatesLength()):
                 if cellInteractions.FusionRates(i) is None:
                     self.fusionRates.append(None)
                 else:
-                    namedRate_ = physicell_api.NamedRate.NamedRateT.InitFromObj(cellInteractions.FusionRates(i))
-                    self.fusionRates.append(namedRate_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(cellInteractions.FusionRates(i))
+                    self.fusionRates.append(namedValue_)
 
     # CellInteractionsT
     def Pack(self, builder):

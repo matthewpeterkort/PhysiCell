@@ -1,152 +1,154 @@
 """Generated host configuration objects."""
 
-from .ATPAccounting import ATPAccountingT
-from .ATPCoupling import ATPCouplingT
-from .AdhesionAffinity import AdhesionAffinityT
-from .AdvancedChemotaxis import AdvancedChemotaxisT
-from .BasalFibers import BasalFibersT
-from .BasalTraction import BasalTractionT
-from .BiomassStoichiometry import BiomassStoichiometryT
-from .Biosynthesis import BiosynthesisT
-from .BoundaryEvent import BoundaryEventT
-from .BufferComponent import BufferComponentT
-from .BufferModel import BufferModelT
-from .CarbonEntry import CarbonEntryT
-from .CarbonReaction import CarbonReactionT
-from .CarbonSpecies import CarbonSpeciesT
-from .CarbonTerm import CarbonTermT
-from .Caspase9Timer import Caspase9TimerT
-from .CellDefinition import CellDefinitionT
-from .CellIntegrity import CellIntegrityT
-from .CellInteractions import CellInteractionsT
-from .CellPositions import CellPositionsT
-from .CellSpreading import CellSpreadingT
-from .CellTransformations import CellTransformationsT
-from .CellVolume import CellVolumeT
-from .Chemotaxis import ChemotaxisT
-from .ChromatinLocus import ChromatinLocusT
-from .CoatingDisk import CoatingDiskT
-from .ContactGuidance import ContactGuidanceT
-from .Conversion import ConversionT
-from .CountedProtein import CountedProteinT
-from .CustomDatum import CustomDatumT
-from .CustomDatumEntry import CustomDatumEntryT
-from .Cycle import CycleT
-from .DNADamage import DNADamageT
-from .Death import DeathT
-from .DeathParameters import DeathParametersT
-from .Distribution import DistributionT
-from .DivisionPartition import DivisionPartitionT
-from .DivisionProbabilities import DivisionProbabilitiesT
-from .Domain import DomainT
-from .DormantOrigins import DormantOriginsT
-from .ExpressionCapacity import ExpressionCapacityT
-from .ExternalInput import ExternalInputT
-from .ExtracellularChemistry import ExtracellularChemistryT
-from .ExtracellularConversion import ExtracellularConversionT
-from .FiberMatrix import FiberMatrixT
-from .FieldOptions import FieldOptionsT
-from .FiniteVoronoi import FiniteVoronoiT
-from .FixedBoundary import FixedBoundaryT
-from .ForkCleavage import ForkCleavageT
-from .ForkPolymerase import ForkPolymeraseT
-from .ForkRecovery import ForkRecoveryT
-from .ForkRemodeling import ForkRemodelingT
-from .ForkRepriming import ForkReprimingT
-from .ForkTermination import ForkTerminationT
-from .ForkTolerance import ForkToleranceT
-from .FounderField import FounderFieldT
-from .FounderFieldEntry import FounderFieldEntryT
-from .FullData import FullDataT
-from .GeneExpression import GeneExpressionT
-from .Glycolysis import GlycolysisT
-from .GrowthControl import GrowthControlT
-from .HypoxiaResponse import HypoxiaResponseT
-from .InitialConditions import InitialConditionsT
-from .Insertion import InsertionT
-from .IntracellularChemistry import IntracellularChemistryT
-from .IntracellularReaction import IntracellularReactionT
-from .IntracellularSpecies import IntracellularSpeciesT
-from .IntrinsicApoptosis import IntrinsicApoptosisT
-from .InventoryEntry import InventoryEntryT
-from .LesionClass import LesionClassT
-from .LesionRepair import LesionRepairT
-from .LiquidEvent import LiquidEventT
-from .LiquidFlow import LiquidFlowT
-from .LiveExtrusion import LiveExtrusionT
-from .MaintenanceDemand import MaintenanceDemandT
-from .Mechanics import MechanicsT
-from .MediumEvent import MediumEventT
-from .MembraneExchange import MembraneExchangeT
-from .Metabolism import MetabolismT
-from .MichaelisMenten import MichaelisMentenT
-from .Microenvironment import MicroenvironmentT
-from .MinimumBiomass import MinimumBiomassT
-from .MinimumSupply import MinimumSupplyT
-from .Mitosis import MitosisT
-from .MitoticSlippage import MitoticSlippageT
-from .MobileBinding import MobileBindingT
-from .Model import ModelT
-from .MolecularCheckpoint import MolecularCheckpointT
-from .Motility import MotilityT
-from .MotilityOptions import MotilityOptionsT
-from .NamedRate import NamedRateT
-from .NumberEntry import NumberEntryT
-from .NumberMap import NumberMapT
-from .Options import OptionsT
-from .OriginLicensing import OriginLicensingT
-from .Overall import OverallT
-from .Oxidation import OxidationT
-from .ParameterDistributions import ParameterDistributionsT
-from .PerfusedVessels import PerfusedVesselsT
-from .PhaseDuration import PhaseDurationT
-from .PhaseTransition import PhaseTransitionT
-from .Phenotype import PhenotypeT
-from .Physical import PhysicalT
-from .Plate import PlateT
-from .PlateAttachment import PlateAttachmentT
-from .PlateCell import PlateCellT
-from .PlateDefaults import PlateDefaultsT
-from .PlateEntry import PlateEntryT
-from .PlateSurface import PlateSurfaceT
-from .PlateWash import PlateWashT
-from .Positions import PositionsT
-from .PressureInhibition import PressureInhibitionT
-from .ProteinProduction import ProteinProductionT
-from .ProteinSynthesis import ProteinSynthesisT
-from .Protocol import ProtocolT
-from .ReactionRegulator import ReactionRegulatorT
-from .ReplicateInput import ReplicateInputT
-from .ReplicateInputEntry import ReplicateInputEntryT
-from .Replication import ReplicationT
-from .ReplicationForks import ReplicationForksT
-from .ReversibleCarrier import ReversibleCarrierT
-from .ReversibleCarrierEntry import ReversibleCarrierEntryT
-from .Ruleset import RulesetT
-from .Save import SaveT
-from .Secretion import SecretionT
-from .Sensitivity import SensitivityT
-from .SheetAnchorage import SheetAnchorageT
-from .SolidGrowth import SolidGrowthT
-from .StringEntry import StringEntryT
-from .Study import StudyT
-from .StudyArm import StudyArmT
-from .StudyArmEntry import StudyArmEntryT
-from .StudyInitialConditions import StudyInitialConditionsT
-from .StudyRecord import StudyRecordT
-from .StudyRecordEntry import StudyRecordEntryT
-from .Substrate import SubstrateT
-from .SurfaceBinding import SurfaceBindingT
-from .SurfaceGas import SurfaceGasT
-from .TranslationActivity import TranslationActivityT
-from .UserParameter import UserParameterT
-from .UserParameterEntry import UserParameterEntryT
-from .VesselExchange import VesselExchangeT
-from .WellFluid import WellFluidT
-from .WellGeometry import WellGeometryT
-from .YamlEntry import YamlEntryT
-from .YamlValue import YamlValueT
-from .CountedProtein import CountedProtein
-CountedProtein.CountedProteinT = CountedProteinT
-from .TranslationActivity import TranslationActivity
-TranslationActivity.TranslationActivityT = TranslationActivityT
+from .ATPAccounting import ATPAccountingT as ATPAccounting
+from .ATPCoupling import ATPCouplingT as ATPCoupling
+from .AdvancedChemotaxis import AdvancedChemotaxisT as AdvancedChemotaxis
+from .BasalFibers import BasalFibersT as BasalFibers
+from .BasalTraction import BasalTractionT as BasalTraction
+from .Biosynthesis import BiosynthesisT as Biosynthesis
+from .BoundaryEvent import BoundaryEventT as BoundaryEvent
+from .BufferComponent import BufferComponentT as BufferComponent
+from .BufferModel import BufferModelT as BufferModel
+from .CarbonEntry import CarbonEntryT as CarbonEntry
+from .CarbonReaction import CarbonReactionT as CarbonReaction
+from .CarbonSpecies import CarbonSpeciesT as CarbonSpecies
+from .Caspase9Timer import Caspase9TimerT as Caspase9Timer
+from .CellDefinition import CellDefinitionT as CellDefinition
+from .CellIntegrity import CellIntegrityT as CellIntegrity
+from .CellInteractions import CellInteractionsT as CellInteractions
+from .CellPositions import CellPositionsT as CellPositions
+from .CellSpreading import CellSpreadingT as CellSpreading
+from .CellTransformations import CellTransformationsT as CellTransformations
+from .CellVolume import CellVolumeT as CellVolume
+from .Chemotaxis import ChemotaxisT as Chemotaxis
+from .ChromatinLocus import ChromatinLocusT as ChromatinLocus
+from .CoatingDisk import CoatingDiskT as CoatingDisk
+from .ContactGuidance import ContactGuidanceT as ContactGuidance
+from .Conversion import ConversionT as Conversion
+from .CountedProtein import CountedProteinT as CountedProtein
+from .CustomDatum import CustomDatumT as CustomDatum
+from .CustomDatumEntry import CustomDatumEntryT as CustomDatumEntry
+from .Cycle import CycleT as Cycle
+from .DNADamage import DNADamageT as DNADamage
+from .Death import DeathT as Death
+from .DeathParameters import DeathParametersT as DeathParameters
+from .Distribution import DistributionT as Distribution
+from .DivisionPartition import DivisionPartitionT as DivisionPartition
+from .DivisionProbabilities import DivisionProbabilitiesT as DivisionProbabilities
+from .Domain import DomainT as Domain
+from .DormantOrigins import DormantOriginsT as DormantOrigins
+from .EquilibriumDistance import EquilibriumDistanceT as EquilibriumDistance
+from .ExpressionCapacity import ExpressionCapacityT as ExpressionCapacity
+from .ExternalInput import ExternalInputT as ExternalInput
+from .ExtracellularChemistry import ExtracellularChemistryT as ExtracellularChemistry
+from .ExtracellularConversion import ExtracellularConversionT as ExtracellularConversion
+from .FiberMatrix import FiberMatrixT as FiberMatrix
+from .FieldOptions import FieldOptionsT as FieldOptions
+from .FiniteVoronoi import FiniteVoronoiT as FiniteVoronoi
+from .FixedBoundary import FixedBoundaryT as FixedBoundary
+from .ForkCleavage import ForkCleavageT as ForkCleavage
+from .ForkPolymerase import ForkPolymeraseT as ForkPolymerase
+from .ForkRecovery import ForkRecoveryT as ForkRecovery
+from .ForkRemodeling import ForkRemodelingT as ForkRemodeling
+from .ForkRepriming import ForkReprimingT as ForkRepriming
+from .ForkTermination import ForkTerminationT as ForkTermination
+from .ForkTolerance import ForkToleranceT as ForkTolerance
+from .FounderField import FounderFieldT as FounderField
+from .FounderFieldEntry import FounderFieldEntryT as FounderFieldEntry
+from .FullData import FullDataT as FullData
+from .GeneExpression import GeneExpressionT as GeneExpression
+from .Glycolysis import GlycolysisT as Glycolysis
+from .GrowthControl import GrowthControlT as GrowthControl
+from .HypoxiaResponse import HypoxiaResponseT as HypoxiaResponse
+from .InitialConditions import InitialConditionsT as InitialConditions
+from .Insertion import InsertionT as Insertion
+from .IntracellularChemistry import IntracellularChemistryT as IntracellularChemistry
+from .IntracellularReaction import IntracellularReactionT as IntracellularReaction
+from .IntracellularSpecies import IntracellularSpeciesT as IntracellularSpecies
+from .IntrinsicApoptosis import IntrinsicApoptosisT as IntrinsicApoptosis
+from .InventoryEntry import InventoryEntryT as InventoryEntry
+from .LesionClass import LesionClassT as LesionClass
+from .LesionRepair import LesionRepairT as LesionRepair
+from .LiquidEvent import LiquidEventT as LiquidEvent
+from .LiquidFlow import LiquidFlowT as LiquidFlow
+from .LiveExtrusion import LiveExtrusionT as LiveExtrusion
+from .MaintenanceDemand import MaintenanceDemandT as MaintenanceDemand
+from .Mechanics import MechanicsT as Mechanics
+from .MechanicsOptions import MechanicsOptionsT as MechanicsOptions
+from .MediumEvent import MediumEventT as MediumEvent
+from .MembraneExchange import MembraneExchangeT as MembraneExchange
+from .Metabolism import MetabolismT as Metabolism
+from .MichaelisMenten import MichaelisMentenT as MichaelisMenten
+from .Microenvironment import MicroenvironmentT as Microenvironment
+from .MinimumSupply import MinimumSupplyT as MinimumSupply
+from .Mitosis import MitosisT as Mitosis
+from .MitoticSlippage import MitoticSlippageT as MitoticSlippage
+from .MobileBinding import MobileBindingT as MobileBinding
+from .Model import ModelT as Model
+from .MolecularCheckpoint import MolecularCheckpointT as MolecularCheckpoint
+from .Motility import MotilityT as Motility
+from .MotilityOptions import MotilityOptionsT as MotilityOptions
+from .NamedValue import NamedValueT as NamedValue
+from .NumberEntry import NumberEntryT as NumberEntry
+from .NumberMap import NumberMapT as NumberMap
+from .Options import OptionsT as Options
+from .OriginLicensing import OriginLicensingT as OriginLicensing
+from .Overall import OverallT as Overall
+from .Oxidation import OxidationT as Oxidation
+from .ParameterDistributions import ParameterDistributionsT as ParameterDistributions
+from .PerfusedVessels import PerfusedVesselsT as PerfusedVessels
+from .PhaseDuration import PhaseDurationT as PhaseDuration
+from .PhaseTransition import PhaseTransitionT as PhaseTransition
+from .Phenotype import PhenotypeT as Phenotype
+from .Physical import PhysicalT as Physical
+from .Plate import PlateT as Plate
+from .PlateAttachment import PlateAttachmentT as PlateAttachment
+from .PlateCell import PlateCellT as PlateCell
+from .PlateDefaults import PlateDefaultsT as PlateDefaults
+from .PlateEntry import PlateEntryT as PlateEntry
+from .PlateSurface import PlateSurfaceT as PlateSurface
+from .PlateWash import PlateWashT as PlateWash
+from .Positions import PositionsT as Positions
+from .ProteinProduction import ProteinProductionT as ProteinProduction
+from .ProteinSynthesis import ProteinSynthesisT as ProteinSynthesis
+from .Protocol import ProtocolT as Protocol
+from .ReactionRegulator import ReactionRegulatorT as ReactionRegulator
+from .ReplicateInput import ReplicateInputT as ReplicateInput
+from .ReplicateInputEntry import ReplicateInputEntryT as ReplicateInputEntry
+from .Replication import ReplicationT as Replication
+from .ReplicationForks import ReplicationForksT as ReplicationForks
+from .ResponseCurve import ResponseCurveT as ResponseCurve
+from .ReversibleCarrier import ReversibleCarrierT as ReversibleCarrier
+from .ReversibleCarrierEntry import ReversibleCarrierEntryT as ReversibleCarrierEntry
+from .Ruleset import RulesetT as Ruleset
+from .Save import SaveT as Save
+from .Secretion import SecretionT as Secretion
+from .Sensitivity import SensitivityT as Sensitivity
+from .SheetAnchorage import SheetAnchorageT as SheetAnchorage
+from .SolidGrowth import SolidGrowthT as SolidGrowth
+from .StringEntry import StringEntryT as StringEntry
+from .Study import StudyT as Study
+from .StudyArm import StudyArmT as StudyArm
+from .StudyArmEntry import StudyArmEntryT as StudyArmEntry
+from .StudyRecord import StudyRecordT as StudyRecord
+from .StudyRecordEntry import StudyRecordEntryT as StudyRecordEntry
+from .Substrate import SubstrateT as Substrate
+from .SubstrateCoefficient import SubstrateCoefficientT as SubstrateCoefficient
+from .SurfaceBinding import SurfaceBindingT as SurfaceBinding
+from .SurfaceGas import SurfaceGasT as SurfaceGas
+from .TranslationActivity import TranslationActivityT as TranslationActivity
+from .UserParameter import UserParameterT as UserParameter
+from .UserParameterEntry import UserParameterEntryT as UserParameterEntry
+from .VesselExchange import VesselExchangeT as VesselExchange
+from .WellFluid import WellFluidT as WellFluid
+from .WellGeometry import WellGeometryT as WellGeometry
+from .YamlEntry import YamlEntryT as YamlEntry
+from .YamlValue import YamlValueT as YamlValue
+
+# The public classes shadow flatc's same-named modules. Its nested unpackers
+# still resolve physicell_api.Child.ChildT through the package attribute.
+from ._contract import FIELDS as _FIELDS
+
+for _name in _FIELDS:
+    _cls = globals()[_name]
+    setattr(_cls, _cls.__name__, _cls)

@@ -1,6 +1,6 @@
+#include "io/input/model_fields.h"
 #include "well_geometry.h"
 #include "physicell_api/well_generated.h"
-#include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
 
 #include <algorithm>
@@ -12,7 +12,7 @@
 
 namespace PhysiCell
 {
-void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& field, double initial_ml)
+void configure_well_geometry(const physicell_api::WellGeometryT* geometry, BioFVM::Microenvironment& field, double initial_ml)
 {
     const auto& mesh = field.mesh;
     auto& p = field.options.fluid;
@@ -25,12 +25,12 @@ void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& fie
     double capacity = plane * depth;
     if (geometry)
     {
-        const std::string_view kind = geometry.require("shape").as_string();
+        const std::string_view kind = required(geometry->shape, "shape");
         if (kind != "disk" && kind != "measured") throw std::invalid_argument("Unknown well geometry shape");
-        geometry.check_keys(physicell_api::WellGeometry::Traits::field_names, "well geometry");
-        if (kind == "disk" && geometry.get("depths_um"))
+
+        if (kind == "disk" && geometry->has_depths_um())
             throw std::invalid_argument("Disk geometry cannot specify measured depths_um");
-        if (kind == "measured" && (geometry.get("center_um") || geometry.get("radius_um")))
+        if (kind == "measured" && (geometry->has_center_um() || geometry->radius_um))
             throw std::invalid_argument("Measured geometry cannot specify disk center_um or radius_um");
         if (std::abs(box[3] - box[0] - nx * mesh.dx) > mesh.dx * 1e-8 ||
             std::abs(box[4] - box[1] - ny * mesh.dy) > mesh.dy * 1e-8)
@@ -44,11 +44,11 @@ void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& fie
         p.column_fraction.resize(nx * ny);
         if (kind == "disk")
         {
-            const auto center = geometry.require("center_um").items();
+            const auto& center = geometry->center_um;
             if (center.size() != 2) throw std::invalid_argument("Disk center_um requires x and y");
-            p.floor.center_x = center[0].as_double();
-            p.floor.center_y = center[1].as_double();
-            p.floor.radius = geometry.require("radius_um").as_double();
+            p.floor.center_x = center[0];
+            p.floor.center_y = center[1];
+            p.floor.radius = required(geometry->radius_um, "radius_um");
             if (!(p.floor.radius > 0) || p.floor.center_x - p.floor.radius < box[0] || p.floor.center_y - p.floor.radius < box[1] ||
                 p.floor.center_x + p.floor.radius > box[3] || p.floor.center_y + p.floor.radius > box[4])
                 throw std::invalid_argument("Disk must fit inside the well grid");
@@ -61,11 +61,11 @@ void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& fie
         }
         else
         {
-            const auto values = geometry.require("depths_um").items();
+            const auto& values = geometry->depths_um;
             if (values.size() != nx * ny) throw std::invalid_argument("One depth required per lateral voxel");
             for (std::size_t i = 0; i < values.size(); ++i)
             {
-                const auto h = values[i].as_double();
+                const auto h = values[i];
                 if (h < 0) throw std::invalid_argument("Well depths must be nonnegative");
                 p.column_fraction[i] = h;
             }

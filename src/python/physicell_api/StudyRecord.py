@@ -76,8 +76,8 @@ class StudyRecord(object):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.StudyInitialConditions import StudyInitialConditions
-            obj = StudyInitialConditions()
+            from physicell_api.InitialConditions import InitialConditions
+            obj = InitialConditions()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -130,10 +130,10 @@ def StudyRecordEnd(builder):
 def End(builder):
     return StudyRecordEnd(builder)
 
+import physicell_api.InitialConditions
 import physicell_api.Protocol
 import physicell_api.StudyArm
 import physicell_api.StudyArmEntry
-import physicell_api.StudyInitialConditions
 try:
     from typing import List, Optional
 except:
@@ -152,7 +152,7 @@ class StudyRecordT(object):
         self.protocol = protocol  # type: Optional[physicell_api.Protocol.ProtocolT]
         self.common = common  # type: Optional[physicell_api.StudyArm.StudyArmT]
         self.arms = arms  # type: Optional[List[physicell_api.StudyArmEntry.StudyArmEntryT]]
-        self.initialConditions = initialConditions  # type: Optional[physicell_api.StudyInitialConditions.StudyInitialConditionsT]
+        self.initialConditions = initialConditions  # type: Optional[physicell_api.InitialConditions.InitialConditionsT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -188,7 +188,7 @@ class StudyRecordT(object):
                     studyArmEntry_ = physicell_api.StudyArmEntry.StudyArmEntryT.InitFromObj(studyRecord.Arms(i))
                     self.arms.append(studyArmEntry_)
         if studyRecord.InitialConditions() is not None:
-            self.initialConditions = physicell_api.StudyInitialConditions.StudyInitialConditionsT.InitFromObj(studyRecord.InitialConditions())
+            self.initialConditions = physicell_api.InitialConditions.InitialConditionsT.InitFromObj(studyRecord.InitialConditions())
 
     # StudyRecordT
     def Pack(self, builder):

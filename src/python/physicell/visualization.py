@@ -1,4 +1,4 @@
-"""PyVista datasets for saved simulations. Install with pip install -e '.[viz]'."""
+"""PyVista datasets for saved simulations. Install with pip install 'physicell[viz]'."""
 
 import pyvista as pv
 

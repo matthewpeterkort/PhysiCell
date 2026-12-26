@@ -105,3 +105,14 @@ def test_flatbuffers_cannot_reach_device_sources(tmp_path, header):
     device.parent.mkdir(parents=True)
     device.write_text('#include "io/input/adapter.h"')
     assert any(header in error and "host-only" in error for error in violations(includes(tmp_path)))
+
+
+def test_yaml_stays_in_loader(tmp_path):
+    host = tmp_path / "io/input/loader.cpp"
+    host.parent.mkdir(parents=True)
+    host.write_text("#include <yaml.h>")
+    assert not list(violations(includes(tmp_path)))
+    reader = tmp_path / "simulation/run/input/settings.cpp"
+    reader.parent.mkdir(parents=True)
+    reader.write_text("#include <yaml.h>")
+    assert any("libyaml" in error for error in violations(includes(tmp_path)))

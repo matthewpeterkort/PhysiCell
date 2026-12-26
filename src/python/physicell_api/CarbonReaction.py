@@ -38,8 +38,8 @@ class CarbonReaction(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.CarbonTerm import CarbonTerm
-            obj = CarbonTerm()
+            from physicell_api.SubstrateCoefficient import SubstrateCoefficient
+            obj = SubstrateCoefficient()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -63,8 +63,8 @@ class CarbonReaction(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.CarbonTerm import CarbonTerm
-            obj = CarbonTerm()
+            from physicell_api.SubstrateCoefficient import SubstrateCoefficient
+            obj = SubstrateCoefficient()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -148,7 +148,7 @@ def CarbonReactionEnd(builder):
 def End(builder):
     return CarbonReactionEnd(builder)
 
-import physicell_api.CarbonTerm
+import physicell_api.SubstrateCoefficient
 try:
     from typing import List, Optional
 except:
@@ -165,8 +165,8 @@ class CarbonReactionT(object):
         requestedRate = None,
     ):
         self.name = name  # type: Optional[str]
-        self.inputs = inputs  # type: Optional[List[physicell_api.CarbonTerm.CarbonTermT]]
-        self.outputs = outputs  # type: Optional[List[physicell_api.CarbonTerm.CarbonTermT]]
+        self.inputs = inputs  # type: Optional[List[physicell_api.SubstrateCoefficient.SubstrateCoefficientT]]
+        self.outputs = outputs  # type: Optional[List[physicell_api.SubstrateCoefficient.SubstrateCoefficientT]]
         self.requestedRate = requestedRate  # type: Optional[float]
 
     @classmethod
@@ -197,16 +197,16 @@ class CarbonReactionT(object):
                 if carbonReaction.Inputs(i) is None:
                     self.inputs.append(None)
                 else:
-                    carbonTerm_ = physicell_api.CarbonTerm.CarbonTermT.InitFromObj(carbonReaction.Inputs(i))
-                    self.inputs.append(carbonTerm_)
+                    substrateCoefficient_ = physicell_api.SubstrateCoefficient.SubstrateCoefficientT.InitFromObj(carbonReaction.Inputs(i))
+                    self.inputs.append(substrateCoefficient_)
         if not carbonReaction.OutputsIsNone():
             self.outputs = []
             for i in range(carbonReaction.OutputsLength()):
                 if carbonReaction.Outputs(i) is None:
                     self.outputs.append(None)
                 else:
-                    carbonTerm_ = physicell_api.CarbonTerm.CarbonTermT.InitFromObj(carbonReaction.Outputs(i))
-                    self.outputs.append(carbonTerm_)
+                    substrateCoefficient_ = physicell_api.SubstrateCoefficient.SubstrateCoefficientT.InitFromObj(carbonReaction.Outputs(i))
+                    self.outputs.append(substrateCoefficient_)
         self.requestedRate = carbonReaction.RequestedRate()
 
     # CarbonReactionT

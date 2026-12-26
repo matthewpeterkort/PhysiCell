@@ -38,8 +38,8 @@ class DivisionProbabilities(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.NamedRate import NamedRate
-            obj = NamedRate()
+            from physicell_api.NamedValue import NamedValue
+            obj = NamedValue()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -92,7 +92,7 @@ def DivisionProbabilitiesEnd(builder):
 def End(builder):
     return DivisionProbabilitiesEnd(builder)
 
-import physicell_api.NamedRate
+import physicell_api.NamedValue
 try:
     from typing import List, Optional
 except:
@@ -107,7 +107,7 @@ class DivisionProbabilitiesT(object):
         probabilities = None,
     ):
         self.enabled = enabled  # type: Optional[bool]
-        self.probabilities = probabilities  # type: Optional[List[physicell_api.NamedRate.NamedRateT]]
+        self.probabilities = probabilities  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -137,8 +137,8 @@ class DivisionProbabilitiesT(object):
                 if divisionProbabilities.Probabilities(i) is None:
                     self.probabilities.append(None)
                 else:
-                    namedRate_ = physicell_api.NamedRate.NamedRateT.InitFromObj(divisionProbabilities.Probabilities(i))
-                    self.probabilities.append(namedRate_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(divisionProbabilities.Probabilities(i))
+                    self.probabilities.append(namedValue_)
 
     # DivisionProbabilitiesT
     def Pack(self, builder):

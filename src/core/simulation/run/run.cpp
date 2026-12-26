@@ -111,25 +111,22 @@ struct Run_Model
         run_started = phase_start = clock::now();
         if (const auto* buffer = std::get_if<std::span<const std::uint8_t>>(&source))
         {
-            const Model_Config input(*buffer);
+            const FlatBuffer_Model input(*buffer);
             if (inputs) inputs->add_model(*buffer);
-            return configure(input.root(), inputs);
+            return configure(input.object(), inputs);
         }
         const auto [filename, record] = model_location(std::get<std::string>(source));
         if (inputs) inputs->add(filename, record);
-        Config_File config(filename);
-        const Model_Config input(config.root(record));
-        return configure(input.root(), inputs);
+        const Model_Config input(filename, record);
+        return configure(input.object(), inputs);
     }
 
-    Prepared_Model configure(Config_Node model, checkpoint::Inputs* inputs)
+    Prepared_Model configure(const physicell_api::ModelT& model, checkpoint::Inputs* inputs)
     {
         const auto before_read = [inputs](const std::filesystem::path& input) {
             if (inputs)
                 inputs->add(input);
         };
-        if (model.get("extensions"))
-            throw std::invalid_argument("Compiled model extensions have been removed. Remove extensions and use built-in model settings.");
         configure_run(model, settings, field, random);
         auto tissue = configure_initial_tissue(model, settings.cells_per_type);
         // Preserve the checkpoint fingerprint's established input order.
@@ -145,8 +142,8 @@ struct Run_Model
                 field.mesh, field.options.fixed_faces, *vessels, settings.time_steps.diffusion);
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
-        setup_cell_rules(model.get("cell_rules"), signals, definitions, before_read);
-        auto insertions = Insertion_Schedule::load(model.get("cell_insertions"), field, definitions, settings, inputs);
+        setup_cell_rules(model.cell_rules, signals, definitions, before_read);
+        auto insertions = Insertion_Schedule::load(model.cell_insertions, field, definitions, settings, inputs);
         finish_phase("cell_types");
         return {std::move(signals), std::move(tissue), std::move(insertions)};
     }
@@ -417,16 +414,26 @@ void run_simulation(std::span<const std::uint8_t> buffer, const Run_Options& opt
     complete(Simulation(buffer, options), options);
 }
 
-void validate_model(const std::string& path, const Run_Options& options)
+static void validate_source(const Model_Source& source, const Run_Options& options)
 {
     if (options.resume_from || options.checkpoint_path || options.checkpoint_interval)
         throw std::invalid_argument("Checkpoint and resume options require a simulation run");
     Run_Model model(gpu_options(options, false));
-    const auto prepared = model.prepare_model(path);
+    const auto prepared = model.prepare_model(source);
     apply_output_options(model.settings, options);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
     validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,
                         model.runtime_options, options.snapshot_format, prepared.insertions.requirements());
+}
+
+void validate_model(std::span<const std::uint8_t> buffer)
+{
+    validate_source(buffer, {});
+}
+
+void validate_model(const std::string& path, const Run_Options& options)
+{
+    validate_source(path, options);
     std::cout << "Validated " << path << " (fp" << sizeof(BioFVM::real) * 8 << ")\n";
 }
 

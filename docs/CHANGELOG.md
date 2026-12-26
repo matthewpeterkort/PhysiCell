@@ -6,7 +6,7 @@
 
 - Install the Python interface and [optional CUDA and XPU backends](user-guide.md#install) separately. When both are installed, `Model.simulate()` prefers CUDA. Set `PHYSICELL_BACKEND=xpu` to require Intel. Source installs now use `PHYSICELL_BACKEND=cuda python -m pip install . ./src/python/native` or the equivalent with `xpu`.
 - [Inspect saved simulations in 3D](user-guide.md#inspect-a-snapshot-in-3d) with optional PyVista support for cells and concentration fields.
-- Run the [3D glioblastoma example](../examples/glioblastoma/README.md) with a compiled model extension, fixed field boundaries and scheduled cell insertion.
+- Run the [3D glioblastoma example](../examples/glioblastoma/README.md) with fixed field boundaries and scheduled cell insertion.
 - [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) from a local copy of Figure 2. The notebook compares two schedules and a spatial control across ten seeds.
 - Load scalar CSV overrides directly into packed cell data. Cache medium-length FP32 diffusion lines in shared memory and skip distant pairs without changing contact order.
 - [Save and resume a run](user-guide.md#checkpoint-and-restart) from the command line or Python, or step a simulation directly in C++.
@@ -20,7 +20,7 @@
 - Compact snapshots use schema version 4 and omit the duplicate elapsed phase time column. The legacy writer and older readers remain supported.
 
 - Use `Snapshot.cell_column("ID")` and `Snapshot.cell_column("attack_target")` for exact IDs. The separate ID accessors have been removed.
-- Pass the starting population through `InitialConditions(cells_per_type=...)`. The duplicate `Model(cells_per_type=...)` argument has been removed.
+- [Migrate Python configuration](user-guide.md#edit-model-inputs-in-python) to generated `physicell_api` objects or `Model.settings`. The domain dataclasses, composition estimates, XML loader and detached cell editors have been removed. Set the starting count through `user_parameters.number_of_cells`. Use `Model.validate_native()` for engine preparation checks.
 - Removed unused C++ phase lookup methods, the rate-taking `Cycle_Model::add_phase_link` overload, the unused `Phenotype::sync_to_microenvironment` wrapper, and the unimplemented declaration of `Phenotype::sync_to_default_functions`.
 - Removed unused C++ phase constants `G0_phase`, `G1_phase`, `G1a_phase`, `G1b_phase`, `G1c_phase`, `G1pm_phase`, `G1ps_phase`, and `custom_phase`.
 - Removed the unused host molecular vectors. Existing snapshot columns still carry their fixed placeholder values.

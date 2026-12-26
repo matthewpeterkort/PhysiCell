@@ -6,32 +6,30 @@
 namespace PhysiCell::plate
 {
 inline constexpr auto& names = physicell_api::PlateCell::Traits::field_names;
-struct Field { std::string_view name, native_label; };
+template<class T> struct Field { std::string_view name, native_label; T member; };
 inline constexpr std::string_view position = names[0];
 inline constexpr std::string_view cell_type = names[1];
 inline constexpr std::size_t coordinate_count = 3;
-inline constexpr std::string_view number_characters = "0123456789+-.eE";
-inline constexpr std::array native_keys{std::string_view{"enabled"}, std::string_view{"defaults"}, std::string_view{"cells"}};
-inline constexpr std::array<Field, 15> scalars{{
-    {names[2], "phase_index"},
-    {names[3], "phase_elapsed"},
-    {names[4], "volume"},
-    {names[5], "motility_angle_rad"},
-    {names[6], "plate_area_um2"},
-    {names[7], "plate_traction_pN"},
-    {names[8], "plate_gap_um"},
-    {names[9], "plate_attached"},
-    {names[10], "replication_fraction"},
-    {names[11], "dna_lesions"},
-    {names[12], "chromosome_units"},
-    {names[13], "unattached_units"},
-    {names[14], "merotelic_units"},
-    {names[15], "dna_nucleotide_fmol"},
-    {names[16], "dna_analog_fmol"},
+inline constexpr std::array<Field<decltype(&physicell_api::PlateCellT::phase_index)>, 15> scalars{{
+    {names[2], "phase_index", &physicell_api::PlateCellT::phase_index},
+    {names[3], "phase_elapsed", &physicell_api::PlateCellT::phase_elapsed_min},
+    {names[4], "volume", &physicell_api::PlateCellT::volume_um3},
+    {names[5], "motility_angle_rad", &physicell_api::PlateCellT::motility_angle_rad},
+    {names[6], "plate_area_um2", &physicell_api::PlateCellT::plate_area_um2},
+    {names[7], "plate_traction_pN", &physicell_api::PlateCellT::plate_traction_pN},
+    {names[8], "plate_gap_um", &physicell_api::PlateCellT::plate_gap_um},
+    {names[9], "plate_attached", &physicell_api::PlateCellT::plate_attached},
+    {names[10], "replication_fraction", &physicell_api::PlateCellT::replication_fraction},
+    {names[11], "dna_lesions", &physicell_api::PlateCellT::dna_lesions},
+    {names[12], "chromosome_units", &physicell_api::PlateCellT::chromosome_units},
+    {names[13], "unattached_units", &physicell_api::PlateCellT::unattached_units},
+    {names[14], "merotelic_units", &physicell_api::PlateCellT::merotelic_units},
+    {names[15], "dna_nucleotide_fmol", &physicell_api::PlateCellT::dna_nucleotide_fmol},
+    {names[16], "dna_analog_fmol", &physicell_api::PlateCellT::dna_analog_fmol},
 }};
-inline constexpr std::array<Field, 3> groups{{
-    {names[17], "pool_fmol."},
-    {names[18], "dna_lesions."},
-    {names[19], ""},
+inline constexpr std::array<Field<decltype(&physicell_api::PlateCellT::pools_fmol)>, 3> groups{{
+    {names[17], "pool_fmol.", &physicell_api::PlateCellT::pools_fmol},
+    {names[18], "dna_lesions.", &physicell_api::PlateCellT::lesions_by_class},
+    {names[19], "", &physicell_api::PlateCellT::behaviors},
 }};
 }

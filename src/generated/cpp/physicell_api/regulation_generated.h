@@ -29,6 +29,8 @@ struct ReactionRegulatorT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> half = ::flatbuffers::nullopt;
   std::string units{};
   ::flatbuffers::Optional<double> hill = ::flatbuffers::nullopt;
+  bool name_present = false;
+  bool has_name() const { return name_present || !name.empty(); }
 };
 
 struct ReactionRegulator FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -194,6 +196,7 @@ inline void ReactionRegulator::UnPackTo(ReactionRegulatorT *_o, const ::flatbuff
   (void)_o;
   (void)_resolver;
   { auto _e = source(); if (_e) _o->source = _e->str(); }
+  _o->name_present = name() != nullptr;
   { auto _e = name(); if (_e) _o->name = _e->str(); }
   { auto _e = effect(); if (_e) _o->effect = _e->str(); }
   { auto _e = half(); _o->half = _e; }
@@ -210,7 +213,7 @@ inline ::flatbuffers::Offset<ReactionRegulator> ReactionRegulator::Pack(::flatbu
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ReactionRegulatorT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _source = _o->source.empty() ? 0 : _fbb.CreateString(_o->source);
-  auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
+  auto _name = !_o->has_name() ? 0 : _fbb.CreateString(_o->name);
   auto _effect = _o->effect.empty() ? 0 : _fbb.CreateString(_o->effect);
   auto _half = _o->half;
   auto _units = _o->units.empty() ? 0 : _fbb.CreateString(_o->units);

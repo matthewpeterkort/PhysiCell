@@ -71,13 +71,16 @@
 #include <string_view>
 #include <vector>
 
+#include "io/input/model_fields.h"
+
+namespace physicell_api { struct ModelT; struct PlateCellT; struct PlateDefaultsT; }
+
 namespace PhysiCell
 {
-class Config_Node;
 struct Initial_Tissue;
 struct Initial_Cell_Record;
 
-std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::string_view path);
+std::vector<Initial_Cell_Record> read_named_cells(const Model_List<physicell_api::PlateCellT>& entries, const physicell_api::PlateDefaultsT* defaults, std::string_view path);
 
-Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_type);
+Initial_Tissue configure_initial_tissue(const physicell_api::ModelT& root, std::size_t cells_per_type);
 }

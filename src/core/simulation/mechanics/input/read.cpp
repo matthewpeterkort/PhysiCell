@@ -65,6 +65,8 @@
 ###############################################################################
 */
 
+#include "io/input/model_fields.h"
+#include "physicell_api/cell_generated.h"
 #include "simulation/field/host/microenvironment.h"
 #include "simulation/cell/input/cell_config.h"
 #include "simulation/cell/model/constants.h"
@@ -80,53 +82,33 @@ using namespace BioFVM;
 
 namespace PhysiCell {
 
-void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_node,
+void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_api::PhenotypeT& phenotype,
                                          Microenvironment& microenvironment, const Cell_Definitions& definitions)
 {
-    Config_Node node;
 	// volume
-	node = cd_node.get( "phenotype" );
-	node = node.get( "volume" );
-	if( node )
+	if (const auto& node = phenotype.volume)
 	{
 		Volume* pV = &(cell.phenotype.volume);
 
-		Config_Node node_vol = node.get( "total" );
-		if( node_vol )
-		{ pV->total = node_vol.as_double(); }
+		if (node->total) pV->total = *node->total;
 
-		node_vol = node.get( "fluid_fraction" );
-		if( node_vol )
-		{ pV->fluid_fraction = node_vol.as_double(); }
+		if (node->fluid_fraction) pV->fluid_fraction = *node->fluid_fraction;
 
-		node_vol = node.get( "nuclear" );
-		if( node_vol )
-		{ pV->nuclear = node_vol.as_double(); }
+		if (node->nuclear) pV->nuclear = *node->nuclear;
 
 		auto rates = pV->rates();
-		bool has_rate_override = false;
-		const auto read_rate = [&](const char* name, double& rate) {
-			const auto field = node.get(name);
-			if (field)
-			{
-				rate = field.as_double();
-				has_rate_override = true;
-			}
-		};
-		read_rate("fluid_change_rate", rates.fluid_change_rate);
-		read_rate("cytoplasmic_biomass_change_rate", rates.cytoplasmic_biomass_change_rate);
-		read_rate("nuclear_biomass_change_rate", rates.nuclear_biomass_change_rate);
-		read_rate("calcification_rate", rates.calcification_rate);
-		if (has_rate_override)
+		if (node->fluid_change_rate || node->cytoplasmic_biomass_change_rate ||
+		    node->nuclear_biomass_change_rate || node->calcification_rate)
+		{
+			if (node->fluid_change_rate) rates.fluid_change_rate = *node->fluid_change_rate;
+			if (node->cytoplasmic_biomass_change_rate) rates.cytoplasmic_biomass_change_rate = *node->cytoplasmic_biomass_change_rate;
+			if (node->nuclear_biomass_change_rate) rates.nuclear_biomass_change_rate = *node->nuclear_biomass_change_rate;
+			if (node->calcification_rate) rates.calcification_rate = *node->calcification_rate;
 			pV->set_rates(std::make_shared<Volume_Rates>(rates));
+		}
 
-		node_vol = node.get("calcified_fraction");
-		if (node_vol)
-			pV->calcified_fraction = node_vol.as_double();
-
-		node_vol = node.get("relative_rupture_volume");
-		if (node_vol)
-			cell.relative_rupture_volume = node_vol.as_double();
+		if (node->calcified_fraction) pV->calcified_fraction = *node->calcified_fraction;
+		if (node->relative_rupture_volume) cell.relative_rupture_volume = *node->relative_rupture_volume;
 
 		// set all the parameters to be self-consistent
 
@@ -139,7 +121,6 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 		pV->cytoplasmic_fluid = pV->fluid_fraction*pV->cytoplasmic;
 		pV->cytoplasmic_solid = pV->cytoplasmic - pV->cytoplasmic_fluid;
 
-
 		pV->target_solid_cytoplasmic = pV->cytoplasmic_solid;
 		pV->target_solid_nuclear = pV->nuclear_solid;
 		pV->target_fluid_fraction = pV->fluid_fraction;
@@ -147,136 +128,71 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 		pV->target_cytoplasmic_to_nuclear_ratio = pV->cytoplasmic / (1e-16 + pV->nuclear);
 		pV->rupture_volume = cell.relative_rupture_volume * pV->total;
 
-
         // update the geometry (radius, etc.) for consistency
 
         cell.phenotype.geometry.update(cell.phenotype.volume);
 	}
 
 	// mechanics
-	node = cd_node.get( "phenotype" );
-	node = node.get( "mechanics" );
-	if( node )
+	if (const auto& node = phenotype.mechanics)
 	{
 		Mechanics* pM = &(cell.phenotype.mechanics);
 
-		Config_Node node_mech = node.get( "cell_cell_adhesion_strength" );
-		if( node_mech )
-		{ pM->cell_cell_adhesion_strength = node_mech.as_double(); }
+		if (node->cell_cell_adhesion_strength) pM->cell_cell_adhesion_strength = *node->cell_cell_adhesion_strength;
 
-		node_mech = node.get( "cell_BM_adhesion_strength" );
-		if( node_mech )
-		{ pM->cell_BM_adhesion_strength = node_mech.as_double(); }
+		if (node->cell_BM_adhesion_strength) pM->cell_BM_adhesion_strength = *node->cell_BM_adhesion_strength;
 
-		node_mech = node.get( "cell_cell_repulsion_strength" );
-		if( node_mech )
-		{ pM->cell_cell_repulsion_strength = node_mech.as_double(); }
+		if (node->cell_cell_repulsion_strength) pM->cell_cell_repulsion_strength = *node->cell_cell_repulsion_strength;
 
-		node_mech = node.get( "cell_BM_repulsion_strength" );
-		if( node_mech )
-		{ pM->cell_BM_repulsion_strength = node_mech.as_double(); }
+		if (node->cell_BM_repulsion_strength) pM->cell_BM_repulsion_strength = *node->cell_BM_repulsion_strength;
 
-		node_mech = node.get( "relative_maximum_adhesion_distance" );
-		if( node_mech )
-		{ pM->relative_maximum_adhesion_distance = node_mech.as_double(); }
+		if (node->relative_maximum_adhesion_distance) pM->relative_maximum_adhesion_distance = *node->relative_maximum_adhesion_distance;
 
-		// cell adhesion affinities
-		node_mech = node.get( "cell_adhesion_affinities" );
-		if( node_mech )
+		for (const auto& affinity : node->cell_adhesion_affinities)
 		{
-			for (const auto node_mech : node_mech.items())
-			{
-				std::string target = node_mech.get("name").as_string();
-				double value = node_mech.get("value").as_double() ;
-
-				// find the target
-				// if found, assign taht affinity
-				int ind = definitions.declared_index(target);
-				if( ind > -1 )
-				{ pM->cell_adhesion_affinities[ind] = value; }
-				else
-				{ std::cout << "what?!?" << std::endl; }
-
-			}
+			const int index = definitions.declared_index(affinity->name);
+			if (index >= 0)
+				pM->cell_adhesion_affinities[index] = affinity->value.value_or(0);
+			else
+				std::cout << "Unknown adhesion target " << affinity->name << std::endl;
 		}
 
-		node_mech = node.get( "options" );
-		if( node_mech )
+		if (const auto& options = node->options)
 		{
-			Config_Node node_mech1 = node_mech.get( "set_relative_equilibrium_distance" );
-			if( node_mech1 )
-			{
-				if( node_mech1.get("enabled").as_bool() )
-				{
-					double temp = node_mech1.get("value").as_double();
-					pM->set_relative_equilibrium_distance( temp );
-				}
-			}
-
-			node_mech1 = node_mech.get( "set_absolute_equilibrium_distance" );
-			if( node_mech1 )
-			{
-				if( node_mech1.get("enabled").as_bool() )
-				{
-					double temp = node_mech1.get("value").as_double();
-					pM->set_absolute_equilibrium_distance( cell.phenotype , temp );
-				}
-			}
+			const auto& relative = options->set_relative_equilibrium_distance;
+			if (relative && relative->enabled.value_or(false))
+				pM->set_relative_equilibrium_distance(relative->value.value_or(0));
+			const auto& absolute = options->set_absolute_equilibrium_distance;
+			if (absolute && absolute->enabled.value_or(false))
+				pM->set_absolute_equilibrium_distance(cell.phenotype, absolute->value.value_or(0));
 		}
 
-        node_mech = node.get( "attachment_elastic_constant" );
-		if( node_mech )
-		{ pM->attachment_elastic_constant = node_mech.as_double(); }
+        if (node->attachment_elastic_constant) pM->attachment_elastic_constant = *node->attachment_elastic_constant;
 		std::cout << "  --------- attachment_elastic_constant = " << pM->attachment_elastic_constant << std::endl;
 
-        node_mech = node.get( "attachment_rate" );
-		if( node_mech )
-		{ pM->attachment_rate = node_mech.as_double(); }
+        if (node->attachment_rate) pM->attachment_rate = *node->attachment_rate;
 
-        node_mech = node.get( "detachment_rate" );
-		if( node_mech )
-		{ pM->detachment_rate = node_mech.as_double(); }
+        if (node->detachment_rate) pM->detachment_rate = *node->detachment_rate;
 
-		node_mech = node.get( "maximum_number_of_attachments" );
-		if ( node_mech )
-		{ pM->maximum_number_of_attachments = node_mech.as_int(); }
+		if (node->maximum_number_of_attachments)
+			pM->maximum_number_of_attachments = checked_integer(*node->maximum_number_of_attachments);
 	}
 
 	// motility
-	node = cd_node.get( "phenotype" );
-	node = node.get( "motility" );
-	if( node )
+	if (const auto& node = phenotype.motility)
 	{
 		Motility* pMot = &(cell.phenotype.motility);
 
-		Config_Node node_mot = node.get( "speed" );
-		if( node_mot )
-		{ pMot->migration_speed = node_mot.as_double(); }
+		if (node->speed) pMot->migration_speed = *node->speed;
 
-		node_mot = node.get( "migration_bias" );
-		if( node_mot )
-		{ pMot->migration_bias = node_mot.as_double(); }
+		if (node->migration_bias) pMot->migration_bias = *node->migration_bias;
 
-		node_mot = node.get( "persistence_time" );
-		if( node_mot )
-		{ pMot->persistence_time = node_mot.as_double(); }
+		if (node->persistence_time) pMot->persistence_time = *node->persistence_time;
 
-		node_mot = node.get( "options" );
-		if( node_mot )
+		if (const auto& options = node->options)
 		{
-			// enable motility?
-			Config_Node node_mot1 = node_mot.get( "enabled" );
-			if( node_mot1 )
-			{
-				pMot->is_motile = node_mot1.as_bool();
-			}
-
-			// restrict to 2D?
-			node_mot1 = node_mot.get( "use_2D" );
-			if( node_mot1 )
-			{
-				pMot->restrict_to_2D = node_mot1.as_bool();
-			}
+			if (options->enabled) pMot->is_motile = *options->enabled;
+			if (options->use_2D) pMot->restrict_to_2D = *options->use_2D;
 
 			if( microenvironment.options.simulate_2D && pMot->restrict_to_2D == false )
 			{
@@ -286,18 +202,17 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 			}
 
 			// automated chemotaxis setup
-			node_mot1 = node_mot.get( "chemotaxis" );
-			if( node_mot1 )
+			if (const auto& node_mot1 = options->chemotaxis)
 			{
 				// enabled? if so, set the standard chemotaxis function
-				if( node_mot1.get("enabled").as_bool() )
+				if( node_mot1->enabled.value_or(false) )
 				{
 					cell.behavior.motility_bias = Motility_Bias::single;
 				}
 
 				// search for the right chemo index
 
-				std::string substrate_name = node_mot1.get("substrate").as_string();
+				std::string substrate_name = node_mot1->substrate;
 				pMot->chemotaxis_index = microenvironment.find_density_index( substrate_name );
 				if( pMot->chemotaxis_index < 0)
 				{
@@ -321,18 +236,17 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 
 				// set the direction
 
-				pMot->chemotaxis_direction = node_mot1.get("direction").as_int();
+				pMot->chemotaxis_direction = checked_integer(node_mot1->direction.value_or(0));
 
 				// std::cout << pMot->chemotaxis_direction << " * grad( " << actual_name << " )" << std::endl;
 
 			}
 
 			// automated advanced chemotaxis setup
-			node_mot1 = node_mot.get( "advanced_chemotaxis" );
-			if( node_mot1 )
+			if (const auto& node_mot1 = options->advanced_chemotaxis)
 			{
 				// enabled? if so, set the standard chemotaxis function
-				if( node_mot1.get("enabled").as_bool() )
+				if( node_mot1->enabled.value_or(false) )
 				{
 					if( cell.behavior.motility_bias == Motility_Bias::single )
 					{
@@ -341,18 +255,17 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 						          << "\tThe settings for advanced_chemotaxis override those of chemotaxis." << std::endl;
 					}
 					cell.behavior.motility_bias = Motility_Bias::weighted;
-					if( node_mot1.get("normalize_each_gradient").as_bool() )
+					if( node_mot1->normalize_each_gradient.value_or(false) )
 					{ cell.behavior.motility_bias = Motility_Bias::normalized_weighted; }
 				}
 
 				// now process the chemotactic sensitivities
 
-				Config_Node node_cs = node_mot1.get( "chemotactic_sensitivities");
-				if( node_cs  )
+				if (!node_mot1->chemotactic_sensitivities.empty())
 				{
-					for (const auto node_cs : node_cs.items())
+					for (const auto& node_cs : node_mot1->chemotactic_sensitivities)
 					{
-						std::string substrate_name = node_cs.get( "substrate").as_string();
+						std::string substrate_name = node_cs->substrate;
 						int index = microenvironment.find_density_index( substrate_name );
 						std::string actual_name = "";
 						if( index > -1 )
@@ -366,7 +279,7 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 							  << "\tIgnoring this invalid substrate in the chemotaxis function .. " << std::endl;
 						}
 						else
-						{ cell.phenotype.motility.chemotactic_sensitivities[index] = node_cs.get("value").as_double(); }
+						{ cell.phenotype.motility.chemotactic_sensitivities[index] = node_cs->value.value_or(0); }
 					}
 
 				}
@@ -378,8 +291,6 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 				}
 
 			}
-
-
 
 		}
 
@@ -423,7 +334,5 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 	}
 
 }
-
-
 
 } // namespace PhysiCell

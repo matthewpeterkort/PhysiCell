@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
-from physicell import InitialConditions, Model
+from physicell import Model
 
 from examples.glioblastoma.prepare import prepare
 
@@ -120,9 +120,8 @@ def write_model(directory: Path, levels: np.ndarray, schedule: str, seed: int) -
     if schedule == "shuffled":
         levels = np.random.default_rng(1701).permutation(levels)
     prepare(inputs, marker_map=levels.tolist())
-    original = Model.from_yaml(EXAMPLE / "model.yaml", input_root=Path.cwd())
-    model = Model(settings=original.settings, input_root=original.input_root, seed=seed)
-    model.configure_initial_conditions(InitialConditions(positions=inputs / "tumor.csv"))
+    model = Model.from_yaml(EXAMPLE / "model.yaml", input_root=Path.cwd(), seed=seed)
+    model.settings["initial_conditions"]["cell_positions"] = dict(enabled=True, type="csv", filename=inputs / "tumor.csv")
     model.settings["save"]["folder"] = str(directory / "run")
     model.settings["cell_insertions"] = [{"time": 0, "positions": str(inputs / "dose.csv")}]
     if schedule == "sequential":

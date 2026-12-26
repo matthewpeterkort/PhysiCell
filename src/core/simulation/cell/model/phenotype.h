@@ -358,7 +358,7 @@ struct ATP_Accounting
     std::optional<ATP_Coupling_Config> coupling;
 };
 
-struct Biomass_Stoichiometry
+struct Substrate_Coefficient
 {
     unsigned int substrate;
     double coefficient;
@@ -372,7 +372,7 @@ struct Maintenance_Demand
 
 struct Biosynthesis
 {
-    std::vector<Biomass_Stoichiometry> stoichiometry;
+    std::vector<Substrate_Coefficient> stoichiometry;
     std::vector<Maintenance_Demand> maintenance;
     double requested_biomass_rate;
     double volume_per_biomass_fmol{};
@@ -390,16 +390,10 @@ struct Carbon_Entry_Species
     int carbon_atoms;
 };
 
-struct Carbon_Entry_Term
-{
-    unsigned int substrate;
-    double coefficient;
-};
-
 struct Carbon_Entry_Reaction
 {
     std::string name;
-    std::vector<Carbon_Entry_Term> inputs, outputs;
+    std::vector<Substrate_Coefficient> inputs, outputs;
     double requested_rate;
 };
 

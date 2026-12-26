@@ -361,6 +361,8 @@ struct IntracellularSpeciesT : public ::flatbuffers::NativeTable {
   IntracellularSpeciesT(const IntracellularSpeciesT &o);
   IntracellularSpeciesT(IntracellularSpeciesT&&) FLATBUFFERS_NOEXCEPT = default;
   IntracellularSpeciesT &operator=(IntracellularSpeciesT o) FLATBUFFERS_NOEXCEPT;
+  bool compartment_present = false;
+  bool has_compartment() const { return compartment_present || !compartment.empty(); }
 };
 
 struct IntracellularSpecies FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -525,6 +527,12 @@ struct IntracellularReactionT : public ::flatbuffers::NativeTable {
   IntracellularReactionT(const IntracellularReactionT &o);
   IntracellularReactionT(IntracellularReactionT&&) FLATBUFFERS_NOEXCEPT = default;
   IntracellularReactionT &operator=(IntracellularReactionT o) FLATBUFFERS_NOEXCEPT;
+  bool law_present = false;
+  bool has_law() const { return law_present || !law.empty(); }
+  bool driver_present = false;
+  bool has_driver() const { return driver_present || !driver.empty(); }
+  bool cycle_state_present = false;
+  bool has_cycle_state() const { return cycle_state_present || !cycle_state.empty(); }
 };
 
 struct IntracellularReaction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1035,6 +1043,8 @@ struct IntrinsicApoptosisT : public ::flatbuffers::NativeTable {
   IntrinsicApoptosisT(const IntrinsicApoptosisT &o);
   IntrinsicApoptosisT(IntrinsicApoptosisT&&) FLATBUFFERS_NOEXCEPT = default;
   IntrinsicApoptosisT &operator=(IntrinsicApoptosisT o) FLATBUFFERS_NOEXCEPT;
+  bool pore_counting_present = false;
+  bool has_pore_counting() const { return pore_counting_present || !pore_counting.empty(); }
 };
 
 struct IntrinsicApoptosis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1540,6 +1550,12 @@ struct DivisionPartitionT : public ::flatbuffers::NativeTable {
   DivisionPartitionT(const DivisionPartitionT &o);
   DivisionPartitionT(DivisionPartitionT&&) FLATBUFFERS_NOEXCEPT = default;
   DivisionPartitionT &operator=(DivisionPartitionT o) FLATBUFFERS_NOEXCEPT;
+  bool shares_present = false;
+  bool has_shares() const { return shares_present || !shares.empty(); }
+  bool mode_present = false;
+  bool has_mode() const { return mode_present || !mode.empty(); }
+  bool orientation_present = false;
+  bool has_orientation() const { return orientation_present || !orientation.empty(); }
 };
 
 struct DivisionPartition FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2709,6 +2725,7 @@ inline IntracellularSpeciesT::IntracellularSpeciesT(const IntracellularSpeciesT 
         substrate(o.substrate),
         initial_fmol(o.initial_fmol),
         compartment(o.compartment) {
+  compartment_present = o.compartment_present;
   inventory.reserve(o.inventory.size());
   for (const auto &inventory_ : o.inventory) { inventory.emplace_back((inventory_) ? new physicell_api::NumberEntryT(*inventory_) : nullptr); }
 }
@@ -2718,6 +2735,7 @@ inline IntracellularSpeciesT &IntracellularSpeciesT::operator=(IntracellularSpec
   std::swap(substrate, o.substrate);
   std::swap(initial_fmol, o.initial_fmol);
   std::swap(inventory, o.inventory);
+  std::swap(compartment_present, o.compartment_present);
   std::swap(compartment, o.compartment);
   return *this;
 }
@@ -2735,6 +2753,7 @@ inline void IntracellularSpecies::UnPackTo(IntracellularSpeciesT *_o, const ::fl
   { auto _e = substrate(); if (_e) _o->substrate = _e->str(); }
   { auto _e = initial_fmol(); _o->initial_fmol = _e; }
   { auto _e = inventory(); if (_e) { _o->inventory.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->inventory[_i]) { _e->Get(_i)->UnPackTo(_o->inventory[_i].get(), _resolver); } else { _o->inventory[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->inventory.resize(0); } }
+  _o->compartment_present = compartment() != nullptr;
   { auto _e = compartment(); if (_e) _o->compartment = _e->str(); }
 }
 
@@ -2750,7 +2769,7 @@ inline ::flatbuffers::Offset<IntracellularSpecies> IntracellularSpecies::Pack(::
   auto _substrate = _o->substrate.empty() ? 0 : _fbb.CreateString(_o->substrate);
   auto _initial_fmol = _o->initial_fmol;
   auto _inventory = _o->inventory.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->inventory.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->inventory[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _compartment = _o->compartment.empty() ? 0 : _fbb.CreateString(_o->compartment);
+  auto _compartment = !_o->has_compartment() ? 0 : _fbb.CreateString(_o->compartment);
   return physicell_api::CreateIntracellularSpecies(
       _fbb,
       _name,
@@ -2774,6 +2793,9 @@ inline IntracellularReactionT::IntracellularReactionT(const IntracellularReactio
         phase(o.phase),
         generation(o.generation),
         cycle_state(o.cycle_state) {
+  cycle_state_present = o.cycle_state_present;
+  driver_present = o.driver_present;
+  law_present = o.law_present;
   reactants.reserve(o.reactants.size());
   for (const auto &reactants_ : o.reactants) { reactants.emplace_back((reactants_) ? new physicell_api::NumberEntryT(*reactants_) : nullptr); }
   products.reserve(o.products.size());
@@ -2786,8 +2808,10 @@ inline IntracellularReactionT &IntracellularReactionT::operator=(IntracellularRe
   std::swap(name, o.name);
   std::swap(reactants, o.reactants);
   std::swap(products, o.products);
+  std::swap(law_present, o.law_present);
   std::swap(law, o.law);
   std::swap(rate, o.rate);
+  std::swap(driver_present, o.driver_present);
   std::swap(driver, o.driver);
   std::swap(half_mM, o.half_mM);
   std::swap(inhibitor, o.inhibitor);
@@ -2797,6 +2821,7 @@ inline IntracellularReactionT &IntracellularReactionT::operator=(IntracellularRe
   std::swap(external, o.external);
   std::swap(phase, o.phase);
   std::swap(generation, o.generation);
+  std::swap(cycle_state_present, o.cycle_state_present);
   std::swap(cycle_state, o.cycle_state);
   std::swap(regulators, o.regulators);
   return *this;
@@ -2814,8 +2839,10 @@ inline void IntracellularReaction::UnPackTo(IntracellularReactionT *_o, const ::
   { auto _e = name(); if (_e) _o->name = _e->str(); }
   { auto _e = reactants(); if (_e) { _o->reactants.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->reactants[_i]) { _e->Get(_i)->UnPackTo(_o->reactants[_i].get(), _resolver); } else { _o->reactants[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->reactants.resize(0); } }
   { auto _e = products(); if (_e) { _o->products.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->products[_i]) { _e->Get(_i)->UnPackTo(_o->products[_i].get(), _resolver); } else { _o->products[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->products.resize(0); } }
+  _o->law_present = law() != nullptr;
   { auto _e = law(); if (_e) _o->law = _e->str(); }
   { auto _e = rate(); _o->rate = _e; }
+  _o->driver_present = driver() != nullptr;
   { auto _e = driver(); if (_e) _o->driver = _e->str(); }
   { auto _e = half_mM(); _o->half_mM = _e; }
   { auto _e = inhibitor(); if (_e) _o->inhibitor = _e->str(); }
@@ -2825,6 +2852,7 @@ inline void IntracellularReaction::UnPackTo(IntracellularReactionT *_o, const ::
   { auto _e = external(); _o->external = _e; }
   { auto _e = phase(); _o->phase = _e; }
   { auto _e = generation(); _o->generation = _e; }
+  _o->cycle_state_present = cycle_state() != nullptr;
   { auto _e = cycle_state(); if (_e) _o->cycle_state = _e->str(); }
   { auto _e = regulators(); if (_e) { _o->regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->regulators[_i]) { _e->Get(_i)->UnPackTo(_o->regulators[_i].get(), _resolver); } else { _o->regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->regulators.resize(0); } }
 }
@@ -2840,9 +2868,9 @@ inline ::flatbuffers::Offset<IntracellularReaction> IntracellularReaction::Pack(
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
   auto _reactants = _o->reactants.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->reactants.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->reactants[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _products = _o->products.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->products.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->products[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _law = _o->law.empty() ? 0 : _fbb.CreateString(_o->law);
+  auto _law = !_o->has_law() ? 0 : _fbb.CreateString(_o->law);
   auto _rate = _o->rate;
-  auto _driver = _o->driver.empty() ? 0 : _fbb.CreateString(_o->driver);
+  auto _driver = !_o->has_driver() ? 0 : _fbb.CreateString(_o->driver);
   auto _half_mM = _o->half_mM;
   auto _inhibitor = _o->inhibitor.empty() ? 0 : _fbb.CreateString(_o->inhibitor);
   auto _catalyst = _o->catalyst.empty() ? 0 : _fbb.CreateString(_o->catalyst);
@@ -2851,7 +2879,7 @@ inline ::flatbuffers::Offset<IntracellularReaction> IntracellularReaction::Pack(
   auto _external = _o->external;
   auto _phase = _o->phase;
   auto _generation = _o->generation;
-  auto _cycle_state = _o->cycle_state.empty() ? 0 : _fbb.CreateString(_o->cycle_state);
+  auto _cycle_state = !_o->has_cycle_state() ? 0 : _fbb.CreateString(_o->cycle_state);
   auto _regulators = _o->regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateIntracellularReaction(
       _fbb,
@@ -2940,6 +2968,7 @@ inline IntrinsicApoptosisT::IntrinsicApoptosisT(const IntrinsicApoptosisT &o)
         target_sites(o.target_sites),
         pore_counting(o.pore_counting),
         caspase9_timer((o.caspase9_timer) ? new physicell_api::Caspase9TimerT(*o.caspase9_timer) : nullptr) {
+  pore_counting_present = o.pore_counting_present;
 }
 
 inline IntrinsicApoptosisT &IntrinsicApoptosisT::operator=(IntrinsicApoptosisT o) FLATBUFFERS_NOEXCEPT {
@@ -2963,6 +2992,7 @@ inline IntrinsicApoptosisT &IntrinsicApoptosisT::operator=(IntrinsicApoptosisT o
   std::swap(cleavage_per_mM_min, o.cleavage_per_mM_min);
   std::swap(mode, o.mode);
   std::swap(target_sites, o.target_sites);
+  std::swap(pore_counting_present, o.pore_counting_present);
   std::swap(pore_counting, o.pore_counting);
   std::swap(caspase9_timer, o.caspase9_timer);
   return *this;
@@ -2997,6 +3027,7 @@ inline void IntrinsicApoptosis::UnPackTo(IntrinsicApoptosisT *_o, const ::flatbu
   { auto _e = cleavage_per_mM_min(); _o->cleavage_per_mM_min = _e; }
   { auto _e = mode(); if (_e) _o->mode = _e->str(); }
   { auto _e = target_sites(); _o->target_sites = _e; }
+  _o->pore_counting_present = pore_counting() != nullptr;
   { auto _e = pore_counting(); if (_e) _o->pore_counting = _e->str(); }
   { auto _e = caspase9_timer(); if (_e) { if(_o->caspase9_timer) { _e->UnPackTo(_o->caspase9_timer.get(), _resolver); } else { _o->caspase9_timer = std::unique_ptr<physicell_api::Caspase9TimerT>(_e->UnPack(_resolver)); } } else if (_o->caspase9_timer) { _o->caspase9_timer.reset(); } }
 }
@@ -3029,7 +3060,7 @@ inline ::flatbuffers::Offset<IntrinsicApoptosis> IntrinsicApoptosis::Pack(::flat
   auto _cleavage_per_mM_min = _o->cleavage_per_mM_min;
   auto _mode = _o->mode.empty() ? 0 : _fbb.CreateString(_o->mode);
   auto _target_sites = _o->target_sites;
-  auto _pore_counting = _o->pore_counting.empty() ? 0 : _fbb.CreateString(_o->pore_counting);
+  auto _pore_counting = !_o->has_pore_counting() ? 0 : _fbb.CreateString(_o->pore_counting);
   auto _caspase9_timer = _o->caspase9_timer ? physicell_api::CreateCaspase9Timer(_fbb, _o->caspase9_timer.get(), _rehasher) : 0;
   return physicell_api::CreateIntrinsicApoptosis(
       _fbb,
@@ -3092,6 +3123,9 @@ inline DivisionPartitionT::DivisionPartitionT(const DivisionPartitionT &o)
         fraction(o.fraction),
         mode(o.mode),
         orientation(o.orientation) {
+  orientation_present = o.orientation_present;
+  mode_present = o.mode_present;
+  shares_present = o.shares_present;
   shares.reserve(o.shares.size());
   for (const auto &shares_ : o.shares) { shares.emplace_back((shares_) ? new physicell_api::NumberMapT(*shares_) : nullptr); }
 }
@@ -3100,8 +3134,11 @@ inline DivisionPartitionT &DivisionPartitionT::operator=(DivisionPartitionT o) F
   std::swap(name, o.name);
   std::swap(pools, o.pools);
   std::swap(fraction, o.fraction);
+  std::swap(shares_present, o.shares_present);
   std::swap(shares, o.shares);
+  std::swap(mode_present, o.mode_present);
   std::swap(mode, o.mode);
+  std::swap(orientation_present, o.orientation_present);
   std::swap(orientation, o.orientation);
   return *this;
 }
@@ -3118,8 +3155,11 @@ inline void DivisionPartition::UnPackTo(DivisionPartitionT *_o, const ::flatbuff
   { auto _e = name(); if (_e) _o->name = _e->str(); }
   { auto _e = pools(); if (_e) { _o->pools.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->pools[_i] = _e->Get(_i)->str(); } } else { _o->pools.resize(0); } }
   { auto _e = fraction(); _o->fraction = _e; }
+  _o->shares_present = shares() != nullptr;
   { auto _e = shares(); if (_e) { _o->shares.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->shares[_i]) { _e->Get(_i)->UnPackTo(_o->shares[_i].get(), _resolver); } else { _o->shares[_i] = std::unique_ptr<physicell_api::NumberMapT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->shares.resize(0); } }
+  _o->mode_present = mode() != nullptr;
   { auto _e = mode(); if (_e) _o->mode = _e->str(); }
+  _o->orientation_present = orientation() != nullptr;
   { auto _e = orientation(); if (_e) _o->orientation = _e->str(); }
 }
 
@@ -3134,9 +3174,9 @@ inline ::flatbuffers::Offset<DivisionPartition> DivisionPartition::Pack(::flatbu
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
   auto _pools = _o->pools.size() ? _fbb.CreateVectorOfStrings(_o->pools) : 0;
   auto _fraction = _o->fraction;
-  auto _shares = _o->shares.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberMap>> (_o->shares.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberMap(*__va->__fbb, __va->__o->shares[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _mode = _o->mode.empty() ? 0 : _fbb.CreateString(_o->mode);
-  auto _orientation = _o->orientation.empty() ? 0 : _fbb.CreateString(_o->orientation);
+  auto _shares = _o->has_shares() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberMap>> (_o->shares.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberMap(*__va->__fbb, __va->__o->shares[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _mode = !_o->has_mode() ? 0 : _fbb.CreateString(_o->mode);
+  auto _orientation = !_o->has_orientation() ? 0 : _fbb.CreateString(_o->orientation);
   return physicell_api::CreateDivisionPartition(
       _fbb,
       _name,

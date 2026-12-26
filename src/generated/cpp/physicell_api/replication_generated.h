@@ -2031,6 +2031,8 @@ struct ForkRemodelingT : public ::flatbuffers::NativeTable {
   ForkRemodelingT(const ForkRemodelingT &o);
   ForkRemodelingT(ForkRemodelingT&&) FLATBUFFERS_NOEXCEPT = default;
   ForkRemodelingT &operator=(ForkRemodelingT o) FLATBUFFERS_NOEXCEPT;
+  bool products_present = false;
+  bool has_products() const { return products_present || !products.empty(); }
 };
 
 struct ForkRemodeling FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -3147,6 +3149,10 @@ struct LesionRepairT : public ::flatbuffers::NativeTable {
   LesionRepairT(const LesionRepairT &o);
   LesionRepairT(LesionRepairT&&) FLATBUFFERS_NOEXCEPT = default;
   LesionRepairT &operator=(LesionRepairT o) FLATBUFFERS_NOEXCEPT;
+  bool energy_pool_present = false;
+  bool has_energy_pool() const { return energy_pool_present || !energy_pool.empty(); }
+  bool spent_energy_pool_present = false;
+  bool has_spent_energy_pool() const { return spent_energy_pool_present || !spent_energy_pool.empty(); }
 };
 
 struct LesionRepair FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -4021,6 +4027,7 @@ inline ForkRemodelingT::ForkRemodelingT(const ForkRemodelingT &o)
         atp_per_restoration(o.atp_per_restoration),
         nuclease_turnover_per_min(o.nuclease_turnover_per_min),
         obstruction(o.obstruction) {
+  products_present = o.products_present;
   products.reserve(o.products.size());
   for (const auto &products_ : o.products) { products.emplace_back((products_) ? new physicell_api::StringEntryT(*products_) : nullptr); }
   regulators.reserve(o.regulators.size());
@@ -4046,6 +4053,7 @@ inline ForkRemodelingT &ForkRemodelingT::operator=(ForkRemodelingT o) FLATBUFFER
   std::swap(atp_per_restoration, o.atp_per_restoration);
   std::swap(nuclease_turnover_per_min, o.nuclease_turnover_per_min);
   std::swap(obstruction, o.obstruction);
+  std::swap(products_present, o.products_present);
   std::swap(products, o.products);
   std::swap(regulators, o.regulators);
   return *this;
@@ -4078,6 +4086,7 @@ inline void ForkRemodeling::UnPackTo(ForkRemodelingT *_o, const ::flatbuffers::r
   { auto _e = atp_per_restoration(); _o->atp_per_restoration = _e; }
   { auto _e = nuclease_turnover_per_min(); _o->nuclease_turnover_per_min = _e; }
   { auto _e = obstruction(); if (_e) _o->obstruction = _e->str(); }
+  _o->products_present = products() != nullptr;
   { auto _e = products(); if (_e) { _o->products.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->products[_i]) { _e->Get(_i)->UnPackTo(_o->products[_i].get(), _resolver); } else { _o->products[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->products.resize(0); } }
   { auto _e = regulators(); if (_e) { _o->regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->regulators[_i]) { _e->Get(_i)->UnPackTo(_o->regulators[_i].get(), _resolver); } else { _o->regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->regulators.resize(0); } }
 }
@@ -4108,7 +4117,7 @@ inline ::flatbuffers::Offset<ForkRemodeling> ForkRemodeling::Pack(::flatbuffers:
   auto _atp_per_restoration = _o->atp_per_restoration;
   auto _nuclease_turnover_per_min = _o->nuclease_turnover_per_min;
   auto _obstruction = _o->obstruction.empty() ? 0 : _fbb.CreateString(_o->obstruction);
-  auto _products = _o->products.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->products.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->products[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _products = _o->has_products() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->products.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->products[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _regulators = _o->regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateForkRemodeling(
       _fbb,
@@ -4408,6 +4417,8 @@ inline LesionRepairT::LesionRepairT(const LesionRepairT &o)
         energy_pool(o.energy_pool),
         spent_energy_pool(o.spent_energy_pool),
         energy_per_lesion(o.energy_per_lesion) {
+  spent_energy_pool_present = o.spent_energy_pool_present;
+  energy_pool_present = o.energy_pool_present;
   regulators.reserve(o.regulators.size());
   for (const auto &regulators_ : o.regulators) { regulators.emplace_back((regulators_) ? new physicell_api::ReactionRegulatorT(*regulators_) : nullptr); }
 }
@@ -4418,7 +4429,9 @@ inline LesionRepairT &LesionRepairT::operator=(LesionRepairT o) FLATBUFFERS_NOEX
   std::swap(rate_per_min, o.rate_per_min);
   std::swap(turnover_per_min, o.turnover_per_min);
   std::swap(phase, o.phase);
+  std::swap(energy_pool_present, o.energy_pool_present);
   std::swap(energy_pool, o.energy_pool);
+  std::swap(spent_energy_pool_present, o.spent_energy_pool_present);
   std::swap(spent_energy_pool, o.spent_energy_pool);
   std::swap(energy_per_lesion, o.energy_per_lesion);
   std::swap(regulators, o.regulators);
@@ -4439,7 +4452,9 @@ inline void LesionRepair::UnPackTo(LesionRepairT *_o, const ::flatbuffers::resol
   { auto _e = rate_per_min(); _o->rate_per_min = _e; }
   { auto _e = turnover_per_min(); _o->turnover_per_min = _e; }
   { auto _e = phase(); _o->phase = _e; }
+  _o->energy_pool_present = energy_pool() != nullptr;
   { auto _e = energy_pool(); if (_e) _o->energy_pool = _e->str(); }
+  _o->spent_energy_pool_present = spent_energy_pool() != nullptr;
   { auto _e = spent_energy_pool(); if (_e) _o->spent_energy_pool = _e->str(); }
   { auto _e = energy_per_lesion(); _o->energy_per_lesion = _e; }
   { auto _e = regulators(); if (_e) { _o->regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->regulators[_i]) { _e->Get(_i)->UnPackTo(_o->regulators[_i].get(), _resolver); } else { _o->regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->regulators.resize(0); } }
@@ -4458,8 +4473,8 @@ inline ::flatbuffers::Offset<LesionRepair> LesionRepair::Pack(::flatbuffers::Fla
   auto _rate_per_min = _o->rate_per_min;
   auto _turnover_per_min = _o->turnover_per_min;
   auto _phase = _o->phase;
-  auto _energy_pool = _o->energy_pool.empty() ? 0 : _fbb.CreateString(_o->energy_pool);
-  auto _spent_energy_pool = _o->spent_energy_pool.empty() ? 0 : _fbb.CreateString(_o->spent_energy_pool);
+  auto _energy_pool = !_o->has_energy_pool() ? 0 : _fbb.CreateString(_o->energy_pool);
+  auto _spent_energy_pool = !_o->has_spent_energy_pool() ? 0 : _fbb.CreateString(_o->spent_energy_pool);
   auto _energy_per_lesion = _o->energy_per_lesion;
   auto _regulators = _o->regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateLesionRepair(

@@ -163,58 +163,47 @@ Use `gpus=2` to request two connected devices of the selected backend for one ru
 
 ### Simulate a model
 
-Define a small model in Python and simulate it.
+Load an existing model and edit its duration before running it. Relative input paths default to the YAML file's directory. This example uses paths relative to the repository root. For legacy XML, [convert the file to YAML](settings-reference.md#convert-an-xml-model) first.
 
 ```python
-from physicell import CellType, Domain, InitialConditions, Model, Substrate, TimeSettings
+from physicell import Model
 
-model = Model(
-    domain=Domain(use_2d=True),
-    time=TimeSettings(duration=10),
-    substrates=[Substrate(name="nutrient", initial_concentration=1)],
-    cell_types=[CellType(name="default", id=0)],
-    initial_conditions=InitialConditions(cells_per_type=5),
-    seed=42,
-)
-
+model = Model.from_yaml("examples/tumor_immune/model.yaml", input_root=".")
+model.duration = 2
 result = model.simulate(output_dir="output/python-demo", snapshots=True)
 print(result.simulation_time, result.time_units, result.cell_count)
 final = result.final_snapshot
 ```
 
-Load a YAML or legacy XML model if you already have one. You can inspect or edit the model before simulating it.
+### Edit model inputs in Python
+
+Use the [settings reference](settings-reference.md) for YAML keys. The editable `model.settings` mapping and the generated object returned by `model.to_object()` share one model. Imported YAML scalar text stays available through the mapping. Generated attributes use native numbers and booleans. FlatBuffers decodes packed strings as bytes, which the mapping reads as text.
 
 ```python
-# This bundled model has CSV paths relative to the repository root.
-model = Model.from_yaml("examples/tumor_immune/model.yaml", input_root=".")
-model.duration = 2
-result = model.simulate(output_dir="output/python-import", snapshots=True)
+import physicell_api as api
+from physicell import Model
+
+model = Model.from_yaml("examples/metabolism/model.yaml")
+settings = model.to_object()
+controls = settings.cellDefinitions[0].phenotype.metabolism
+controls.uptake[0] = api.MichaelisMenten(
+    substrate="glucose", maxRate=6.0, halfSaturation=0.092
+)
+assert model.settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"][0]["max_rate"] == 6
+model.validate()
 ```
 
-Use `Model.from_xml("path/to/PhysiCell_settings.xml")` for a legacy file. Both loaders resolve relative input paths from the file's directory by default. Pass `input_root` if the project uses a different base directory. A model built in Python defaults to the directory where you construct it. XML import uses the [existing converter](settings-reference.md#convert-an-xml-model) and follows the [settings reference](settings-reference.md).
+The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.092 mM. See the [metabolism example](../examples/metabolism/README.md) for the corresponding output columns.
 
-A `CellType` you create in Python can be configured before or after you pass it to `Model`. Loaded models expose the same `CellType` interface. Browse their cell types, then select one to edit.
+To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../scripts/check_gpu_wheel.py) constructs a complete five-cell model. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
 
-```python
-from physicell import Motility
+For a positions file, set `model.settings["initial_conditions"] = {"cell_positions": {"enabled": True, "type": "csv", "filename": "cells.csv"}}`. For inline plates, supply `cells` and optional `defaults` in place of `type` and `filename`. A model constructed in Python defaults to the current directory for relative inputs.
 
-for cell_type in model.cell_types:
-    print(cell_type.name)
-
-tumor = model.get_cell_type("tumor")
-print(tumor.phenotype.motility.speed)
-tumor.configure(motility=Motility(enabled=True, speed=0.2))
-```
-
-Typed reads describe explicitly configured fields. They return detached values and do not resolve inheritance or engine defaults. Call `configure()` to apply changes. Typed settings also cover death, volume, mechanics, secretion, and chemotaxis. A supplied cycle or sequence replaces the previous value. Other phenotype fields are kept unless you supply an update. Choose one chemotaxis mode and one way to specify adhesion. Specify each phase exit by rate or by duration. Use `model.configure_initial_conditions(InitialConditions(positions="examples/tumor_immune/cells.csv"))` to select a positions file relative to the model's input root.
-
-For nutrient uptake, configure `Metabolism` with a `MichaelisMenten` value for each named nutrient. The [metabolism examples](../examples/metabolism/README.md) show how to change the uptake maximum, keep other kinetics and read each cell's uptake from a snapshot. Add `Glycolysis` with explicit substrate names to couple product release to uptake, or use `Conversion` for a generic ratio. All rates, names and stoichiometry are caller inputs.
-
-The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
+`model.validate()` checks schema structure, scalar types, required fields and enumerated choices. It accepts partial models and works with the base package. With a matching backend installed, `model.validate_native()` runs the C++ preparation checks with default run options, including input files, inheritance and cross-references. No visible GPU is required for that check. Simulation performs native preparation with the requested options. You can also export YAML and run `./project_gpu --validate model.yaml`.
 
 Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Python checkpoints now fingerprint the packed bytes. Resume older YAML-based runs with their original inputs and runner.
 
-To inspect a saved run, use `Model.from_object(physicell_api.ModelT.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
+To inspect a saved run, use `Model.from_object(api.Model.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
 
 For a native YAML model with cycle gates, hypoxia memory, lineage, fiber guidance and perfused vessels, see the [coupled tumor biology example](../examples/tumor_biology/README.md).
 

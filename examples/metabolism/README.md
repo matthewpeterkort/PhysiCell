@@ -7,16 +7,11 @@ The model author chooses the fields, rates and couplings. The simulator computes
 The fixture has one cell type and two uptake curves in a closed voxel. Run from the repository root with the Python package and native backend available.
 
 ```python
-from dataclasses import replace
 from physicell import Model
 
 model = Model.from_yaml("examples/metabolism/model.yaml")
-cell = model.cell_types[0]
-controls = cell.phenotype.metabolism
-glucose, oxygen = controls.uptake
-cell.configure(metabolism=replace(
-    controls, uptake=[replace(glucose, max_rate=6.0), oxygen]
-))
+controls = model.to_object().cellDefinitions[0].phenotype.metabolism
+controls.uptake[0].maxRate = 6.0
 run = model.simulate(output_dir="output/metabolism/edited", snapshots=True)
 print(run.final_snapshot.cell_column("metabolic_uptake_glucose"))
 ```
@@ -40,16 +35,16 @@ The example rate is in fmol/cell/min. The corresponding YAML entry has `substrat
 | `Oxidation` and `CarbonEntry` | Explicit reaction stoichiometry and intracellular pools | Pool, oxygen and product balances |
 | `ATPAccounting` and `BufferModel` | Explicit energy partition and extracellular buffering inputs | ATP production rate and pH readouts |
 
-Leaving out the metabolism block allows inheritance. Pass `Metabolism()` or `metabolism: {uptake: []}` to clear it. [Settings and units](../../docs/settings-reference.md#saturable-uptake) cover dependencies and snapshot columns.
+Leaving out the metabolism block allows inheritance. Assign `physicell_api.Metabolism(uptake=[])` or `metabolism: {uptake: []}` to clear it. [Settings and units](../../docs/settings-reference.md#saturable-uptake) cover dependencies and snapshot columns.
 
 ### Updating older models
 
 - Supply both `glucose` and `lactate` field names in the glycolysis block.
 - Move `glycolysis.hypoxic_uptake_factor` to the corresponding `uptake` entry. This single control scales uptake with or without glycolysis.
-- Set `ingestion_transfer_fraction=1` for the earlier full transfer behavior. Membrane ingestion and lysis fractions now default to zero.
+- Set `ingestion_transfer_fraction: 1` for the earlier full transfer behavior. Membrane ingestion and lysis fractions now default to zero.
 
 ## GPU options
 
-Both options default to off. Set `share_voxel_response=True` to reuse identical membrane responses within a voxel. Set `support_footprint=True` to distribute exchange over the cell volume. The footprint option requires a single CUDA device and all cell types participating. Pick at most one of these two metabolism options.
+Both options default to off. Set `share_voxel_response: true` to reuse identical membrane responses within a voxel. Set `support_footprint: true` to distribute exchange over the cell volume. The footprint option requires a single CUDA device and all cell types participating. Pick at most one of these two metabolism options.
 
 Run [the test suite](../../tests/python/api/test_metabolism.py) to verify the model controls. The [tissue example](../tumor_biology/README.md) combines metabolism with growth and cell interactions. Use [glucose_report.py](glucose_report.py) to summarize glucose in a saved run.
