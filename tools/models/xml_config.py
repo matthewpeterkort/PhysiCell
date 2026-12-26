@@ -514,15 +514,25 @@ def read_xml(root):
                 converted[names[name]]["units"] = parameter["units"]
         model["parameters"] = converted
 
-    for old, new in (("cell_rules", "rules"), ("cell_insertions", "insertions")):
-        if old in model:
-            model[new] = model.pop(old)
-    for rules in model.get("rules", ()):
-        if "folder" in rules:
-            folder = rules.pop("folder")
-            if rules.get("filename"):
-                rules["filename"] = str(Path(folder) / rules["filename"])
-        rules.setdefault("enabled", False)
+    if "cell_rules" in model:
+        model["rule_files"] = []
+        for ruleset in model.pop("cell_rules"):
+            enabled = boolean(ruleset.get("enabled", False))
+            filename = ruleset.get("filename")
+            if enabled:
+                if (ruleset.get("protocol", "CBHG") != "CBHG"
+                        or ruleset.get("format", "csv").lower() != "csv"
+                        or float(ruleset.get("version", "3.0")) != 3.0):
+                    raise ValueError("Enabled XML cell rules require CBHG v3 CSV")
+                if not filename:
+                    raise ValueError("Enabled XML cell rules require a filename")
+            if filename:
+                entry = {"filename": str(Path(ruleset.get("folder", "")) / filename)}
+                if not enabled:
+                    entry["enabled"] = False
+                model["rule_files"].append(entry)
+    if "cell_insertions" in model:
+        model["insertions"] = model.pop("cell_insertions")
     if "save" in model:
         save = model["save"]
         save.pop("legacy_data", None)

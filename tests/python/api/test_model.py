@@ -99,15 +99,15 @@ class TestModel(unittest.TestCase):
     def test_input_root_overrides_the_config_directory(self):
         source = self.root / "model.yaml"
         source.write_text(
-            "rules: [{filename: config/rules.csv, enabled: true}]\n"
-            "insertions: [{time: 1, positions: extra.csv}]\n"
-            "field_options: {initial_condition: {filename: field.csv, enabled: true}}\n",
+            "rule_files:\n  - filename: config/rules.csv\n"
+            "insertions:\n  - time: 1\n    positions: extra.csv\n"
+            "field_options:\n  initial_condition:\n    filename: field.csv\n",
             encoding="utf-8",
         )
         root = self.root / "project"
         root.mkdir()
         settings = yaml.safe_load(Model.from_yaml(source, input_root=root).to_yaml())
-        self.assertEqual(settings["rules"][0]["filename"], str(root / "config/rules.csv"))
+        self.assertEqual(settings["rule_files"][0]["filename"], str(root / "config/rules.csv"))
         self.assertEqual(settings["insertions"][0]["positions"], str(root / "extra.csv"))
         field = settings["field_options"]["initial_condition"]
         self.assertEqual(field["filename"], str(root / "field.csv"))
@@ -131,7 +131,7 @@ class TestModel(unittest.TestCase):
             initial=api.InitialPopulation(filename="cells/initial.csv"),
             matrix=api.FiberMatrix(geometry="matrix.csv"),
             vascular_supply=api.PerfusedVessels(geometry="vessels.csv"),
-            rules=[api.Ruleset(filename="rules/rules.csv")],
+            rule_files=[api.RuleFile(filename="rules/rules.csv")],
             insertions=[api.Insertion(time=0, positions="dose.csv")],
             field_options=api.FieldOptions(initial_condition=api.ExternalInput(filename="field.csv")),
         ))
@@ -143,7 +143,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(resolved.initial.filename.decode(), str(self.root / "cells/initial.csv"))
         self.assertEqual(resolved.matrix.geometry.decode(), str(self.root / "matrix.csv"))
         self.assertEqual(resolved.vascularSupply.geometry.decode(), str(self.root / "vessels.csv"))
-        self.assertEqual(resolved.rules[0].filename.decode(), str(self.root / "rules/rules.csv"))
+        self.assertEqual(resolved.ruleFiles[0].filename.decode(), str(self.root / "rules/rules.csv"))
         self.assertEqual(resolved.insertions[0].positions.decode(), str(self.root / "dose.csv"))
         initial = resolved.fieldOptions.initialCondition
         self.assertEqual(initial.filename.decode(), str(self.root / "field.csv"))

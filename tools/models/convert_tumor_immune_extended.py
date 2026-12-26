@@ -91,8 +91,8 @@ def prepare(settings: Path, rules: Path, output: Path) -> None:
     seed_positions(upstream, positions, cell_names)
     destination_rules = output / "cell_rules.csv"
     convert_rules(rules, destination_rules, cell_names, substrates, custom_data)
-    ruleset, = model["rules"]
-    ruleset.update(filename=str(destination_rules.resolve()))
+    rule_file, = model["rule_files"]
+    rule_file.update(filename=str(destination_rules.resolve()))
     model["initial"] = {"enabled": True, "filename": str(positions.resolve())}
     model["save"]["folder"] = str(output / "run")
     write_model(model, output / "model.yaml", input_root=settings.parent)

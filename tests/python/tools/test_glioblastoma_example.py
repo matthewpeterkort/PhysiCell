@@ -52,7 +52,7 @@ def test_demo_uses_builtin_attacks_and_damage_rules():
         interaction = model["cell_profiles"][actor["profile"]]["interactions"]
         assert set(interaction["attack"]) == {"cancer_cell"}
         assert interaction["attack"]["cancer_cell"] > 0
-    rows = model["rules"][0]["rows"]
+    rows = model["rules"]
     assert [(rule["cell"], rule["signal"], rule["behavior"]) for rule in rows] == [
         ("cancer_cell", {"substrate": "oxygen"}, "necrosis"),
         ("cancer_cell", "damage", "apoptosis"),
@@ -83,8 +83,7 @@ def test_reconstructed_schedule_preserves_the_dose_and_engine_settings(tmp_path)
     original = Model.from_yaml(EXAMPLE / "model.yaml").settings
     for section in ("domain", "overall", "cells", "substrates"):
         assert model[section] == original[section]
-    [rule] = model["rules"]
-    assert rule["rows"] == original["rules"][0]["rows"]
+    assert model["rules"] == original["rules"]
     assert int(model["options"]["seed"]) == 108
     inputs = tmp_path / "input"
     assert sha256((inputs / "dose.csv").read_bytes()).hexdigest() == DOSE_SHA256

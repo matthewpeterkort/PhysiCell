@@ -224,24 +224,34 @@ Blank or `skip` CSV entries leave values unchanged. Distributions apply after CS
 
 ## Cell behavior rules
 
-Use `rules[].rows` for a typed program. Each row specifies a cell, signal, response, behavior, limit, half-max and Hill power. Set `apply_to_dead: true` where appropriate.
+Put typed rules directly in `rules`. Each row specifies a cell, signal, response, behavior, limit, half-max and Hill power. Set `apply_to_dead: true` where appropriate.
 
 ```yaml
 rules:
-  - rows:
-      - cell: tumor
-        signal:
-          substrate: oxygen
-        response: decreases
-        behavior: necrosis
-        limit: 0
-        half_max: 5
-        hill: 4
+  - cell: tumor
+    signal:
+      substrate: oxygen
+    response: decreases
+    behavior: necrosis
+    limit: 0
+    half_max: 5
+    hill: 4
 ```
 
 A selector with no target is a string such as `pressure` or `cycle_entry`. Use a block mapping for a targeted selector, such as `contact: tumor` under `signal`. In Python, construct the corresponding typed record, such as `api.Signal(kind="contact", cell="tumor")`. The `Signal` and `Behavior` records list supported selectors and their target fields. [Rule schema](../src/schema/run.fbs)
 
-An external CBHG v3 program uses `filename`. For inline CSV, `csv_data` is a separate source option. Use one source per ruleset. CSV columns are cell, signal, response, behavior, limit, half-max, Hill power and the numeric apply-to-dead flag. Use canonical model identifiers in all selectors.
+List external CBHG v3 CSV files under `rule_files`. The engine loads typed rules first, then enabled files, keeping the order of entries in each list. Resolve relative filenames from the YAML file’s directory or the Python model’s input root. A file is enabled by default. Set `enabled: false` to skip it.
+
+```yaml
+rule_files:
+  - filename: cell_rules.csv
+```
+
+In Python, use `api.Model(rule_files=[api.RuleFile(filename="cell_rules.csv")])`.
+
+CSV columns are cell, signal, response, behavior, limit, half-max, Hill power and the numeric apply-to-dead flag. Use canonical model identifiers in all selectors.
+
+To migrate a draft PCM2 model, move entries from enabled `rows` wrappers directly into `rules`. Move external CSV entries to `rule_files`, keeping `filename` and any `enabled: false` setting. Move inline CSV into a file or express it as typed rules. Regenerate binary inputs from the updated model.
 
 Rules evaluate during phenotype updates in signal order for each cell type and target. Pressure and contacts come from the most recent mechanics pass. A type-specific contact count includes live and dead neighbors. Cycle rates affect the current live-cycle update, substrate rates take effect at the next field exchange, attack rates apply at subsequent mechanics passes, and transformation rates apply at the next phenotype update. See the [paired tumor–immune example](python-and-yaml-example.md#compare-the-inputs).
 

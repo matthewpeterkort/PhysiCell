@@ -164,8 +164,6 @@ def authored(root, mode):
             return scalar, scalar
         raw, obj = {}, getattr(api, kind)()
         for key, (attr, child) in messages.members(kind).items():
-            if kind == "Ruleset" and key in {"filename", "csv_data"} and mode not in {"empty", "nested-empty"}:
-                continue
             preserve = key in PRESENCE.get(kind, ())
             identifier = (kind, key) in IDENTIFIERS or (kind, key) in REFERENCES
             # Keep outer vectors populated in the nested pass so their
@@ -320,7 +318,6 @@ def test_python_parity(root, mode):
     if mode == "full":
         messages.validate(converted)
         covered = set(witnessed(obj, root)) | set(SELECTOR_TARGETS)
-        covered.update({("Ruleset", "filename"), ("Ruleset", "csv_data")})
         for name in reachable(FIELDS, root):
             for key in FIELDS[name]:
                 if (name, key) not in covered:

@@ -124,7 +124,7 @@ from .ResponseCurve import ResponseCurveT as ResponseCurve
 from .ReversibleCarrier import ReversibleCarrierT as ReversibleCarrier
 from .ReversibleCarrierEntry import ReversibleCarrierEntryT as ReversibleCarrierEntry
 from .Rule import RuleT as Rule
-from .Ruleset import RulesetT as Ruleset
+from .RuleFile import RuleFileT as RuleFile
 from .Save import SaveT as Save
 from .Secretion import SecretionT as Secretion
 from .Sensitivity import SensitivityT as Sensitivity

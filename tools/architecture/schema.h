@@ -312,9 +312,7 @@ inline void check_schema(Report& r)
     if (auto override_ref = std::getenv("PHYSICELL_SCHEMA_BASE"); override_ref && *override_ref)
         ref = override_ref;
     const auto previous = previous_schemas(ref, git);
-    auto original = previous.inventory;
-    if (!original && !git({"ls-tree", "--name-only", "HEAD", baseline}).empty())
-        original = git({"show", "HEAD:" + baseline});
+    const auto& original = previous.inventory;
     if (original && original->empty())
         throw std::runtime_error("PC002 empty committed PCM2 wire inventory");
 

@@ -1,9 +1,6 @@
-rules:
-  - protocol: CBHG
-    version: 3.0
-    format: csv
+rule_files:
+  - filename: ../../examples/tumor_immune/cell_rules.csv
     enabled: false
-    filename: ../../examples/tumor_immune/cell_rules.csv
 domain:
   x: [0, 4680]
   y: [0, 4680]

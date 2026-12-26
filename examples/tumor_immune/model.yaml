@@ -154,7 +154,7 @@ cells:
       tumor_molecule:
         rate: 0.0
 
-rules:
+rule_files:
   - filename: cell_rules.csv
 
 initial:

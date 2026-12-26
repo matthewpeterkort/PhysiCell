@@ -52,7 +52,8 @@ table Model {
   vascular_supply:PerfusedVessels;
   plate_surface:PlateSurface;
   finite_voronoi:FiniteVoronoi;
-  rules:[Ruleset] (preserve_empty);
+  rules:[Rule] (preserve_empty, sequence_role: "ordered_program");
+  rule_files:[RuleFile] (preserve_empty, sequence_role: "ordered_program");
   insertions:[Insertion] (preserve_empty);
   medium_schedule:[MediumEvent];
   boundary_schedule:[BoundaryEvent];

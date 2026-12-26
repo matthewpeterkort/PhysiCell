@@ -87,7 +87,7 @@ MinimumSupply substrate:string half_response:double source:string:preserve_empty
 Mitosis phase:long reference_units:long attachment_per_min:double detachment_per_min:double merotelic_probability:double correction_per_min:double nondisjunction_probability:double daughter_gain_probability:double cytokinesis_failure_probability:double attachment_regulators:[ReactionRegulator] merotely_regulators:[ReactionRegulator] correction_regulators:[ReactionRegulator] failure_regulators:[ReactionRegulator] slippage:MitoticSlippage
 MitoticSlippage cyclin:string below_mm:double
 MobileBinding name:string solute:string partner:string complex:string association_per_mm_min:double dissociation_per_min:double
-Model domain:Domain overall:Overall options:Options save:Save substrates:[Substrate]:preserve_empty field_options:FieldOptions initial:InitialPopulation cell_profiles:[CellProfile]:preserve_empty cells:[Cell]:preserve_empty parameters:[ParameterEntry] buffer_model:BufferModel matrix:FiberMatrix vascular_supply:PerfusedVessels plate_surface:PlateSurface finite_voronoi:FiniteVoronoi rules:[Ruleset]:preserve_empty insertions:[Insertion]:preserve_empty medium_schedule:[MediumEvent] boundary_schedule:[BoundaryEvent] plate_washes:[PlateWash] well_fluid:WellFluid track_lineage:bool track_medium:bool custom_metadata:YamlValue settings:YamlValue
+Model domain:Domain overall:Overall options:Options save:Save substrates:[Substrate]:preserve_empty field_options:FieldOptions initial:InitialPopulation cell_profiles:[CellProfile]:preserve_empty cells:[Cell]:preserve_empty parameters:[ParameterEntry] buffer_model:BufferModel matrix:FiberMatrix vascular_supply:PerfusedVessels plate_surface:PlateSurface finite_voronoi:FiniteVoronoi rules:[Rule]:preserve_empty rule_files:[RuleFile]:preserve_empty insertions:[Insertion]:preserve_empty medium_schedule:[MediumEvent] boundary_schedule:[BoundaryEvent] plate_washes:[PlateWash] well_fluid:WellFluid track_lineage:bool track_medium:bool custom_metadata:YamlValue settings:YamlValue
 MolecularCheckpoint phase:long next_phase:long activity:string pause_mm:double resume_mm:double commit_mm:double mode:string
 Motility speed:double persistence_time:double migration_bias:double enabled:bool planar:bool chemotaxis:Chemotaxis advanced_chemotaxis:AdvancedChemotaxis
 NamedValue value:double name:string
@@ -122,7 +122,7 @@ ResponseCurve half_response:double power:double
 ReversibleCarrier capacity_fmol_per_min:double half_mm:double competitor:string:preserve_empty competitor_half_mm:double
 ReversibleCarrierEntry key:string value:ReversibleCarrier
 Rule cell:string:mandatory signal:Signal:mandatory response:string:mandatory behavior:Behavior:mandatory limit:double:mandatory half_max:double:mandatory hill:double:mandatory apply_to_dead:bool
-Ruleset enabled:bool rows:[Rule]:preserve_empty filename:string:preserve_empty csv_data:string:preserve_empty protocol:string:preserve_empty version:double format:string:preserve_empty
+RuleFile filename:string:mandatory enabled:bool
 Save folder:string:preserve_empty full_data:FullData svg:YamlValue:deprecated
 Secretion rate:double target:double uptake:double export_rate:double name:string
 Sensitivity value:double substrate:string

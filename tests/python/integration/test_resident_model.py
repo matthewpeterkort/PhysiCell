@@ -291,9 +291,8 @@ def test_generated_cells(tmp_path):
 def set_rules(model, directory, rules):
     path = directory / "rules.csv"
     path.write_text(rules)
-    model["rules"] = [
-        {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
-         "folder": str(directory), "filename": path.name}
+    model["rule_files"] = [
+        {"filename": str(path)}
     ]
 
 

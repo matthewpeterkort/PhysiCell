@@ -490,86 +490,19 @@ class CompactConfig
         }
     }
 
-    static bool matches_selector(const string& value, const Names& names,
-                                 std::string_view prefix, std::string_view suffix = "")
+    void rule_sources()
     {
-        return value.starts_with(prefix) && value.ends_with(suffix) && value.size() >= prefix.size() + suffix.size() &&
-               names.contains(value.substr(prefix.size(), value.size() - prefix.size() - suffix.size()));
-    }
-
-    void typed_rules()
-    {
-        const Names cell_names(cells.keys.begin(), cells.keys.end());
-        const Names field_names(substrates.keys.begin(), substrates.keys.end());
-        Names custom;
-        for (std::size_t i = 0; i < cells.keys.size(); ++i)
-            if (const auto* data = trait(i, "custom_data"))
-                custom.insert(data->keys.begin(), data->keys.end());
-        const auto signal = [&](const string& value) {
-            if (one(value, {"pressure", "volume", "damage", "dead", "contact with live cell", "contact with dead cell",
-                            "contact with apoptotic cell", "contact with necrotic cell", "contact with other dead cell",
-                            "contact with basement membrane", "time", "attacking", "damage delivered", "total attack time",
-                            "apoptotic", "necrotic", "hypoxia memory", "oxidative ATP production", "glycolytic ATP production",
-                            "total ATP production", "extracellular pH", "biomass production"}))
-                return true;
-            if (matches_selector(value, cell_names, "contact with ") || matches_selector(value, custom, "custom:"))
-                return true;
-            for (auto prefix : {"", "internalized ", "gradient of ", "metabolic uptake of ",
-                                "metabolic consumption of ", "metabolic release of ", "intracellular concentration of "})
-                if (matches_selector(value, field_names, prefix))
-                    return true;
-            return false;
-        };
-        const auto behavior = [&](const string& value) {
-            if (one(value, {"cycle entry", "apoptosis", "necrosis", "migration speed", "migration bias",
-                            "migration persistence time", "is_movable", "damage rate", "damage repair rate", "cell-cell adhesion",
-                            "cell-cell adhesion elastic constant", "relative maximum adhesion distance", "cell-cell repulsion",
-                            "cell-BM adhesion", "cell-BM repulsion", "phagocytose apoptotic cell", "phagocytose necrotic cell",
-                            "phagocytose other dead cell", "cell attachment rate", "cell detachment rate",
-                            "maximum number of cell attachments", "volume", "attack damage rate", "attack duration"}))
-                return true;
-            for (auto prefix : {"attack ", "transform to ", "adhesive affinity to ", "phagocytose ", "fuse to ",
-                                "asymmetric division to ", "immunogenicity to "})
-                if (matches_selector(value, cell_names, prefix))
-                    return true;
-            for (auto suffix : {" secretion", " secretion target", " uptake", " export"})
-                if (matches_selector(value, field_names, "", suffix))
-                    return true;
-            constexpr std::string_view phase = "exit from cycle phase ";
-            return matches_selector(value, field_names, "chemotactic sensitivity to ") ||
-                   matches_selector(value, custom, "custom:") ||
-                   (value.starts_with(phase) && value.size() > phase.size() &&
-                    value.find_first_not_of("0123456789", phase.size()) == string::npos);
-        };
-        for (const auto& program : model.at("rules").children)
+        for (const auto& rule : model.at("rules").children)
         {
-            const auto& csv = program.at("csv_data");
-            if (csv.str().empty() || (program.get("enabled") && program.at("enabled").flag() != true))
-                continue;
-            std::istringstream input(csv.value);
-            string line;
-            bool convertible = true, saw_rule = false;
-            while (std::getline(input, line))
-            {
-                if (line.ends_with('\r')) line.pop_back();
-                const auto first = line.find_first_not_of(" \t");
-                if (first == string::npos || line.compare(first, 2, "//") == 0)
-                    continue;
-                auto fields = split_csv(line);
-                if (fields.size() != 8)
-                    fields = split_csv(line, '\t');
-                convertible = fields.size() == 8 && cell_names.contains(fields[0]) &&
-                    signal(fields[1]) && one(fields[2], {"increases", "decreases"}) && behavior(fields[3]) &&
-                    std::ranges::all_of(fields.begin() + 4, fields.end(), [](const auto& token) {
-                        return ConfigNode(ConfigNode::number, 1, token).numeric().has_value();
-                    });
-                if (!convertible)
-                    break;
-                saw_rule = true;
-            }
-            if (convertible && saw_rule)
-                issue(csv.line, "PC715", "Inline rule CSV hides typed signals and behaviors.",
-                      "Use rules[].rows with cell, signal, response, behavior, limit, half_max and hill.");
+            if (const auto* rows = rule.get("rows"))
+                issue(rows->line, "PC715", "Typed rules use the removed rows wrapper.",
+                      "Move each row directly into rules.");
+            if (const auto* filename = rule.get("filename"))
+                issue(filename->line, "PC715", "A rule file appears in the typed rules list.",
+                      "Move the file entry to rule_files.");
+            if (const auto* csv = rule.get("csv_data"))
+                issue(csv->line, "PC715", "Inline rule CSV has been removed.",
+                      "Use typed rules or move the CSV into a rule_files entry.");
         }
     }
 
@@ -681,6 +614,7 @@ public:
     void check()
     {
         boundaries();
+        rule_sources();
         if (!cells.known_mapping())
             return;
         for (std::size_t i = 0; i < cells.keys.size(); ++i)
@@ -720,7 +654,6 @@ public:
         regular_placement(model.at("initial"), "initial", "filename");
         for (const auto& event : model.at("insertions").children)
             regular_placement(event, "insertions[]", "positions");
-        typed_rules();
         repeated_traits();
     }
 };

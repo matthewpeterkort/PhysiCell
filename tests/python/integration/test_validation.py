@@ -243,7 +243,7 @@ def test_atp_rule_requires_accounting(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
     rules = tmp_path / "rules.csv"
     rules.write_text("hct116,total ATP production,increases,cycle entry,1,1,1,0\n")
-    settings["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    settings["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     path = tmp_path / "model.yaml"
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
@@ -402,11 +402,11 @@ def test_conflicting_metabolism(tmp_path, source):
         error = "cannot combine"
     elif source == "rule":
         (tmp_path / "rules.csv").write_text("hct116,oxygen,increases,glucose uptake,1,0.5,1,0\n")
-        model["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+        model["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     elif source == "signal":
         del cell["metabolism"]["uptake"]["oxygen"]
         (tmp_path / "rules.csv").write_text("hct116,metabolic uptake of oxygen,increases,cycle entry,1,0.5,1,0\n")
-        model["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+        model["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
         error = "no metabolic uptake of oxygen configured for hct116"
     elif source == "csv":
         (tmp_path / "cells.csv").write_text("x,y,z,type,glucose uptake\n0,0,0,hct116,1\n")
@@ -536,7 +536,7 @@ def test_rejects_missing_phase_links(tmp_path, start, end, death):
 def test_rule_aliases_share_one_target(tmp_path):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["initial"]["enabled"] = False
-    model.settings["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    model.settings["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     source = tmp_path / "model.yaml"
     source.write_text(model.to_yaml(), encoding="utf-8")
     rules = tmp_path / "rules.csv"
@@ -694,9 +694,8 @@ def test_asymmetric_division_rule_rejects_negative_probability(tmp_path):
     }
     rules = tmp_path / "rules.csv"
     rules.write_text("spheroid,volume,decreases,asymmetric division to spheroid,-0.25,1,1,0\n")
-    model["rules"] = [
-        {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
-         "filename": str(rules)},
+    model["rule_files"] = [
+        {"filename": str(rules)},
     ]
     path.write_text(yaml.safe_dump(model, sort_keys=False))
 

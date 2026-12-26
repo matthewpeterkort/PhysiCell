@@ -37,7 +37,7 @@ The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys
 
 Run `make check-schema` to compare the generated C++ reflection slots, YAML visitors and Python metadata, then exercise both native readers on synthetic inputs. The probe stops before model preparation. Study records use the Python adapter. The check also runs through `make check-boundaries` and `make lint`.
 
-PC002 protects wire slots and presence attributes using the [pinned PCM2 inventory](wire-baseline-pcm2.txt) and the PCM2 schema at the Git merge base. Append optional fields and retain reserved wire slots. Set `PHYSICELL_SCHEMA_BASE` to compare against another ref. Binary model inputs require the `PCM2` identifier. Regenerate binaries written with the draft v2 schema from canonical YAML or Python sources.
+PC002 protects wire slots and presence attributes using the [pinned PCM2 inventory](wire-baseline-pcm2.txt) and the PCM2 schema at the Git merge base. Append optional fields and retain reserved wire slots. Set `PHYSICELL_SCHEMA_BASE` to compare against another ref. When that merge base predates PCM2, PC002 checks that the proposed PCM2 inventory exactly matches the schema. Binary model inputs require the `PCM2` identifier. Regenerate binaries written with the draft v2 schema from canonical YAML or Python sources.
 
 The [configuration reference](../../docs/settings-reference.md) describes authoring and runtime behavior. Keep schema annotations such as `units`, `authoring_default`, `inheritance` and `empty_clears` consistent with native preparation.
 

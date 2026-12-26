@@ -91,14 +91,9 @@ table BoundaryEvent {
   face:string (preserve_empty, text_role: "user_text");
 }
 
-table Ruleset {
+table RuleFile {
+  filename:string (mandatory, text_role: "path");
   enabled:bool = null (authoring_default: "true");
-  rows:[Rule] (choice_group: "source", preserve_empty, sequence_role: "ordered_program");
-  filename:string (choice_group: "source", preserve_empty, text_role: "path");
-  csv_data:string (choice_group: "source", preserve_empty, text_role: "csv");
-  protocol:string (preserve_empty, text_role: "protocol", authoring_default: "CBHG");
-  version:double = null (authoring_default: "3.0");
-  format:string (preserve_empty, text_role: "format", authoring_default: "csv");
 }
 
 table Rule {

@@ -510,7 +510,8 @@ struct ModelT : public ::flatbuffers::NativeTable {
   std::unique_ptr<physicell_api::PerfusedVesselsT> vascular_supply{};
   std::unique_ptr<physicell_api::PlateSurfaceT> plate_surface{};
   std::unique_ptr<physicell_api::FiniteVoronoiT> finite_voronoi{};
-  std::vector<std::unique_ptr<physicell_api::RulesetT>> rules{};
+  std::vector<std::unique_ptr<physicell_api::RuleT>> rules{};
+  std::vector<std::unique_ptr<physicell_api::RuleFileT>> rule_files{};
   std::vector<std::unique_ptr<physicell_api::InsertionT>> insertions{};
   std::vector<std::unique_ptr<physicell_api::MediumEventT>> medium_schedule{};
   std::vector<std::unique_ptr<physicell_api::BoundaryEventT>> boundary_schedule{};
@@ -532,6 +533,8 @@ struct ModelT : public ::flatbuffers::NativeTable {
   bool has_cells() const { return cells_present || !cells.empty(); }
   bool rules_present = false;
   bool has_rules() const { return rules_present || !rules.empty(); }
+  bool rule_files_present = false;
+  bool has_rule_files() const { return rule_files_present || !rule_files.empty(); }
   bool insertions_present = false;
   bool has_insertions() const { return insertions_present || !insertions.empty(); }
 };
@@ -557,15 +560,16 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_PLATE_SURFACE = 30,
     VT_FINITE_VORONOI = 32,
     VT_RULES = 34,
-    VT_INSERTIONS = 36,
-    VT_MEDIUM_SCHEDULE = 38,
-    VT_BOUNDARY_SCHEDULE = 40,
-    VT_PLATE_WASHES = 42,
-    VT_WELL_FLUID = 44,
-    VT_TRACK_LINEAGE = 46,
-    VT_TRACK_MEDIUM = 48,
-    VT_CUSTOM_METADATA = 50,
-    VT_SETTINGS = 52
+    VT_RULE_FILES = 36,
+    VT_INSERTIONS = 38,
+    VT_MEDIUM_SCHEDULE = 40,
+    VT_BOUNDARY_SCHEDULE = 42,
+    VT_PLATE_WASHES = 44,
+    VT_WELL_FLUID = 46,
+    VT_TRACK_LINEAGE = 48,
+    VT_TRACK_MEDIUM = 50,
+    VT_CUSTOM_METADATA = 52,
+    VT_SETTINGS = 54
   };
   const physicell_api::Domain *domain() const {
     return GetPointer<const physicell_api::Domain *>(VT_DOMAIN);
@@ -612,8 +616,11 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::FiniteVoronoi *finite_voronoi() const {
     return GetPointer<const physicell_api::FiniteVoronoi *>(VT_FINITE_VORONOI);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>> *rules() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>> *>(VT_RULES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>> *rules() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>> *>(VT_RULES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::RuleFile>> *rule_files() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::RuleFile>> *>(VT_RULE_FILES);
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>> *insertions() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>> *>(VT_INSERTIONS);
@@ -660,15 +667,16 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 13) return plate_surface();
     else if constexpr (Index == 14) return finite_voronoi();
     else if constexpr (Index == 15) return rules();
-    else if constexpr (Index == 16) return insertions();
-    else if constexpr (Index == 17) return medium_schedule();
-    else if constexpr (Index == 18) return boundary_schedule();
-    else if constexpr (Index == 19) return plate_washes();
-    else if constexpr (Index == 20) return well_fluid();
-    else if constexpr (Index == 21) return track_lineage();
-    else if constexpr (Index == 22) return track_medium();
-    else if constexpr (Index == 23) return custom_metadata();
-    else if constexpr (Index == 24) return settings();
+    else if constexpr (Index == 16) return rule_files();
+    else if constexpr (Index == 17) return insertions();
+    else if constexpr (Index == 18) return medium_schedule();
+    else if constexpr (Index == 19) return boundary_schedule();
+    else if constexpr (Index == 20) return plate_washes();
+    else if constexpr (Index == 21) return well_fluid();
+    else if constexpr (Index == 22) return track_lineage();
+    else if constexpr (Index == 23) return track_medium();
+    else if constexpr (Index == 24) return custom_metadata();
+    else if constexpr (Index == 25) return settings();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -711,6 +719,9 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_RULES) &&
            verifier.VerifyVector(rules()) &&
            verifier.VerifyVectorOfTables(rules()) &&
+           VerifyOffset(verifier, VT_RULE_FILES) &&
+           verifier.VerifyVector(rule_files()) &&
+           verifier.VerifyVectorOfTables(rule_files()) &&
            VerifyOffset(verifier, VT_INSERTIONS) &&
            verifier.VerifyVector(insertions()) &&
            verifier.VerifyVectorOfTables(insertions()) &&
@@ -787,8 +798,11 @@ struct ModelBuilder {
   void add_finite_voronoi(::flatbuffers::Offset<physicell_api::FiniteVoronoi> finite_voronoi) {
     fbb_.AddOffset(Model::VT_FINITE_VORONOI, finite_voronoi);
   }
-  void add_rules(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>>> rules) {
+  void add_rules(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>>> rules) {
     fbb_.AddOffset(Model::VT_RULES, rules);
+  }
+  void add_rule_files(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::RuleFile>>> rule_files) {
+    fbb_.AddOffset(Model::VT_RULE_FILES, rule_files);
   }
   void add_insertions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>>> insertions) {
     fbb_.AddOffset(Model::VT_INSERTIONS, insertions);
@@ -845,7 +859,8 @@ inline ::flatbuffers::Offset<Model> CreateModel(
     ::flatbuffers::Offset<physicell_api::PerfusedVessels> vascular_supply = 0,
     ::flatbuffers::Offset<physicell_api::PlateSurface> plate_surface = 0,
     ::flatbuffers::Offset<physicell_api::FiniteVoronoi> finite_voronoi = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>>> rules = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Rule>>> rules = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::RuleFile>>> rule_files = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>>> insertions = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::MediumEvent>>> medium_schedule = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::BoundaryEvent>>> boundary_schedule = 0,
@@ -863,6 +878,7 @@ inline ::flatbuffers::Offset<Model> CreateModel(
   builder_.add_boundary_schedule(boundary_schedule);
   builder_.add_medium_schedule(medium_schedule);
   builder_.add_insertions(insertions);
+  builder_.add_rule_files(rule_files);
   builder_.add_rules(rules);
   builder_.add_finite_voronoi(finite_voronoi);
   builder_.add_plate_surface(plate_surface);
@@ -889,7 +905,7 @@ struct Model::Traits {
   static auto constexpr Create = CreateModel;
   static constexpr auto name = "Model";
   static constexpr auto fully_qualified_name = "physicell_api.Model";
-  static constexpr size_t fields_number = 25;
+  static constexpr size_t fields_number = 26;
   static constexpr std::array<const char *, fields_number> field_names = {
     "domain",
     "overall",
@@ -907,6 +923,7 @@ struct Model::Traits {
     "plate_surface",
     "finite_voronoi",
     "rules",
+    "rule_files",
     "insertions",
     "medium_schedule",
     "boundary_schedule",
@@ -938,7 +955,8 @@ inline ::flatbuffers::Offset<Model> CreateModelDirect(
     ::flatbuffers::Offset<physicell_api::PerfusedVessels> vascular_supply = 0,
     ::flatbuffers::Offset<physicell_api::PlateSurface> plate_surface = 0,
     ::flatbuffers::Offset<physicell_api::FiniteVoronoi> finite_voronoi = 0,
-    const std::vector<::flatbuffers::Offset<physicell_api::Ruleset>> *rules = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::Rule>> *rules = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::RuleFile>> *rule_files = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::Insertion>> *insertions = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::MediumEvent>> *medium_schedule = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::BoundaryEvent>> *boundary_schedule = nullptr,
@@ -952,7 +970,8 @@ inline ::flatbuffers::Offset<Model> CreateModelDirect(
   auto cell_profiles__ = cell_profiles ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CellProfile>>(*cell_profiles) : 0;
   auto cells__ = cells ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Cell>>(*cells) : 0;
   auto parameters__ = parameters ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ParameterEntry>>(*parameters) : 0;
-  auto rules__ = rules ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Ruleset>>(*rules) : 0;
+  auto rules__ = rules ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Rule>>(*rules) : 0;
+  auto rule_files__ = rule_files ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::RuleFile>>(*rule_files) : 0;
   auto insertions__ = insertions ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Insertion>>(*insertions) : 0;
   auto medium_schedule__ = medium_schedule ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MediumEvent>>(*medium_schedule) : 0;
   auto boundary_schedule__ = boundary_schedule ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BoundaryEvent>>(*boundary_schedule) : 0;
@@ -975,6 +994,7 @@ inline ::flatbuffers::Offset<Model> CreateModelDirect(
       plate_surface,
       finite_voronoi,
       rules__,
+      rule_files__,
       insertions__,
       medium_schedule__,
       boundary_schedule__,
@@ -1169,6 +1189,7 @@ inline ModelT::ModelT(const ModelT &o)
         custom_metadata((o.custom_metadata) ? new physicell_api::YamlValueT(*o.custom_metadata) : nullptr),
         settings((o.settings) ? new physicell_api::YamlValueT(*o.settings) : nullptr) {
   insertions_present = o.insertions_present;
+  rule_files_present = o.rule_files_present;
   rules_present = o.rules_present;
   cells_present = o.cells_present;
   cell_profiles_present = o.cell_profiles_present;
@@ -1182,7 +1203,9 @@ inline ModelT::ModelT(const ModelT &o)
   parameters.reserve(o.parameters.size());
   for (const auto &parameters_ : o.parameters) { parameters.emplace_back((parameters_) ? new physicell_api::ParameterEntryT(*parameters_) : nullptr); }
   rules.reserve(o.rules.size());
-  for (const auto &rules_ : o.rules) { rules.emplace_back((rules_) ? new physicell_api::RulesetT(*rules_) : nullptr); }
+  for (const auto &rules_ : o.rules) { rules.emplace_back((rules_) ? new physicell_api::RuleT(*rules_) : nullptr); }
+  rule_files.reserve(o.rule_files.size());
+  for (const auto &rule_files_ : o.rule_files) { rule_files.emplace_back((rule_files_) ? new physicell_api::RuleFileT(*rule_files_) : nullptr); }
   insertions.reserve(o.insertions.size());
   for (const auto &insertions_ : o.insertions) { insertions.emplace_back((insertions_) ? new physicell_api::InsertionT(*insertions_) : nullptr); }
   medium_schedule.reserve(o.medium_schedule.size());
@@ -1214,6 +1237,8 @@ inline ModelT &ModelT::operator=(ModelT o) FLATBUFFERS_NOEXCEPT {
   std::swap(finite_voronoi, o.finite_voronoi);
   std::swap(rules_present, o.rules_present);
   std::swap(rules, o.rules);
+  std::swap(rule_files_present, o.rule_files_present);
+  std::swap(rule_files, o.rule_files);
   std::swap(insertions_present, o.insertions_present);
   std::swap(insertions, o.insertions);
   std::swap(medium_schedule, o.medium_schedule);
@@ -1255,7 +1280,9 @@ inline void Model::UnPackTo(ModelT *_o, const ::flatbuffers::resolver_function_t
   { auto _e = plate_surface(); if (_e) { if(_o->plate_surface) { _e->UnPackTo(_o->plate_surface.get(), _resolver); } else { _o->plate_surface = std::unique_ptr<physicell_api::PlateSurfaceT>(_e->UnPack(_resolver)); } } else if (_o->plate_surface) { _o->plate_surface.reset(); } }
   { auto _e = finite_voronoi(); if (_e) { if(_o->finite_voronoi) { _e->UnPackTo(_o->finite_voronoi.get(), _resolver); } else { _o->finite_voronoi = std::unique_ptr<physicell_api::FiniteVoronoiT>(_e->UnPack(_resolver)); } } else if (_o->finite_voronoi) { _o->finite_voronoi.reset(); } }
   _o->rules_present = rules() != nullptr;
-  { auto _e = rules(); if (_e) { _o->rules.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->rules[_i]) { _e->Get(_i)->UnPackTo(_o->rules[_i].get(), _resolver); } else { _o->rules[_i] = std::unique_ptr<physicell_api::RulesetT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->rules.resize(0); } }
+  { auto _e = rules(); if (_e) { _o->rules.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->rules[_i]) { _e->Get(_i)->UnPackTo(_o->rules[_i].get(), _resolver); } else { _o->rules[_i] = std::unique_ptr<physicell_api::RuleT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->rules.resize(0); } }
+  _o->rule_files_present = rule_files() != nullptr;
+  { auto _e = rule_files(); if (_e) { _o->rule_files.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->rule_files[_i]) { _e->Get(_i)->UnPackTo(_o->rule_files[_i].get(), _resolver); } else { _o->rule_files[_i] = std::unique_ptr<physicell_api::RuleFileT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->rule_files.resize(0); } }
   _o->insertions_present = insertions() != nullptr;
   { auto _e = insertions(); if (_e) { _o->insertions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->insertions[_i]) { _e->Get(_i)->UnPackTo(_o->insertions[_i].get(), _resolver); } else { _o->insertions[_i] = std::unique_ptr<physicell_api::InsertionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->insertions.resize(0); } }
   { auto _e = medium_schedule(); if (_e) { _o->medium_schedule.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->medium_schedule[_i]) { _e->Get(_i)->UnPackTo(_o->medium_schedule[_i].get(), _resolver); } else { _o->medium_schedule[_i] = std::unique_ptr<physicell_api::MediumEventT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->medium_schedule.resize(0); } }
@@ -1291,7 +1318,8 @@ inline ::flatbuffers::Offset<Model> Model::Pack(::flatbuffers::FlatBufferBuilder
   auto _vascular_supply = _o->vascular_supply ? physicell_api::CreatePerfusedVessels(_fbb, _o->vascular_supply.get(), _rehasher) : 0;
   auto _plate_surface = _o->plate_surface ? physicell_api::CreatePlateSurface(_fbb, _o->plate_surface.get(), _rehasher) : 0;
   auto _finite_voronoi = _o->finite_voronoi ? physicell_api::CreateFiniteVoronoi(_fbb, _o->finite_voronoi.get(), _rehasher) : 0;
-  auto _rules = _o->has_rules() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Ruleset>> (_o->rules.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateRuleset(*__va->__fbb, __va->__o->rules[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _rules = _o->has_rules() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Rule>> (_o->rules.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateRule(*__va->__fbb, __va->__o->rules[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _rule_files = _o->has_rule_files() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::RuleFile>> (_o->rule_files.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateRuleFile(*__va->__fbb, __va->__o->rule_files[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _insertions = _o->has_insertions() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Insertion>> (_o->insertions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateInsertion(*__va->__fbb, __va->__o->insertions[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _medium_schedule = _o->medium_schedule.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MediumEvent>> (_o->medium_schedule.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMediumEvent(*__va->__fbb, __va->__o->medium_schedule[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _boundary_schedule = _o->boundary_schedule.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BoundaryEvent>> (_o->boundary_schedule.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateBoundaryEvent(*__va->__fbb, __va->__o->boundary_schedule[i].get(), __va->__rehasher); }, &_va ) : 0;
@@ -1319,6 +1347,7 @@ inline ::flatbuffers::Offset<Model> Model::Pack(::flatbuffers::FlatBufferBuilder
       _plate_surface,
       _finite_voronoi,
       _rules,
+      _rule_files,
       _insertions,
       _medium_schedule,
       _boundary_schedule,

@@ -103,27 +103,23 @@ def build_model() -> Model:
             "immune_cell_her2": api.Cell(parent="cancer_cell", profile="car_t"),
         },
         rules=[
-            api.Ruleset(
-                rows=[
-                    api.Rule(
-                        cell="cancer_cell",
-                        signal=api.Signal(kind="substrate", substrate="oxygen"),
-                        response="decreases",
-                        behavior=api.Behavior(kind="necrosis"),
-                        limit=0,
-                        half_max=5,
-                        hill=4,
-                    ),
-                    api.Rule(
-                        cell="cancer_cell",
-                        signal=api.Signal(kind="damage"),
-                        response="increases",
-                        behavior=api.Behavior(kind="apoptosis"),
-                        limit=0.1,
-                        half_max=1,
-                        hill=4,
-                    ),
-                ],
+            api.Rule(
+                cell="cancer_cell",
+                signal=api.Signal(kind="substrate", substrate="oxygen"),
+                response="decreases",
+                behavior=api.Behavior(kind="necrosis"),
+                limit=0,
+                half_max=5,
+                hill=4,
+            ),
+            api.Rule(
+                cell="cancer_cell",
+                signal=api.Signal(kind="damage"),
+                response="increases",
+                behavior=api.Behavior(kind="apoptosis"),
+                limit=0.1,
+                half_max=1,
+                hill=4,
             ),
         ],
         initial=api.InitialPopulation(

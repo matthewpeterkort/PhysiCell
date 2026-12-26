@@ -65,10 +65,49 @@ def test_conversion(tmp_path):
     substrates = config["substrates"]
     assert list(substrates) == ["on", "off"]
     assert substrates["on"]["units"] == "mmHg"
-    assert config["rules"] == [{"version": 3.0, "enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    assert config["rule_files"] == [{"filename": str(tmp_path / "rules.csv")}]
     cycle = config["cells"]["tumor"]["cycle"]
     assert cycle["transitions"] == [{"start": 0, "end": 0, "rate": 0.1}]
     assert config["parameters"]["threshold"] == {"units": "mmHg", "number": 0.5}
+
+
+@pytest.mark.parametrize("attributes", [
+    'protocol="other"', 'version="2.0"', 'version="4.0"', 'format="json"',
+])
+def test_xml_rejects_unsupported_enabled_rules(attributes):
+    root = ET.fromstring(f"""
+        <PhysiCell_settings><cell_rules><rulesets>
+          <ruleset enabled="true" {attributes}><filename>rules.csv</filename></ruleset>
+        </rulesets></cell_rules></PhysiCell_settings>
+    """)
+    with pytest.raises(ValueError, match="Enabled XML cell rules require CBHG v3 CSV"):
+        read_xml(root)
+
+
+def test_xml_enabled_rule_file_requires_filename():
+    root = ET.fromstring("""
+        <PhysiCell_settings><cell_rules><rulesets>
+          <ruleset enabled="true"/>
+        </rulesets></cell_rules></PhysiCell_settings>
+    """)
+    with pytest.raises(ValueError, match="Enabled XML cell rules require a filename"):
+        read_xml(root)
+
+
+def test_xml_rule_files_keep_order_paths_and_disabled_entries():
+    root = ET.fromstring("""
+        <PhysiCell_settings><cell_rules><rulesets>
+          <ruleset enabled="true" format="CSV"><filename>first.csv</filename></ruleset>
+          <ruleset protocol="other"><folder>config</folder><filename>disabled.csv</filename></ruleset>
+          <ruleset enabled="true" version="3"><folder>config</folder><filename>second.csv</filename></ruleset>
+          <ruleset enabled="false"/>
+        </rulesets></cell_rules></PhysiCell_settings>
+    """)
+    assert read_xml(root)["rule_files"] == [
+        {"filename": "first.csv"},
+        {"filename": "config/disabled.csv", "enabled": False},
+        {"filename": "config/second.csv"},
+    ]
 
 
 def test_xml_run_control_precedence():
@@ -223,6 +262,8 @@ def test_extended_converter_writes_canonical_csv_inputs(tmp_path):
     )
     output = tmp_path / "converted"
     prepare(xml, rules, output)
+    config = yaml.safe_load((output / "model.yaml").read_text())
+    assert config["rule_files"] == [{"filename": str(output / "cell_rules.csv")}]
     assert (output / "cell_rules.csv").read_text() == (
         "// retain rule order\n"
         "cd8_t_cell,ifn_gamma,increases,attack tumor,1,0.5,2,0\n"

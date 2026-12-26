@@ -129,8 +129,8 @@ class Model:
         if obj.fieldOptions:
             obj.fieldOptions = copy(obj.fieldOptions)
             obj.fieldOptions.initialCondition = resolve(obj.fieldOptions.initialCondition)
-        if obj.rules:
-            obj.rules = [resolve(rule) for rule in obj.rules]
+        if obj.ruleFiles:
+            obj.ruleFiles = [resolve(rule_file) for rule_file in obj.ruleFiles]
         obj.matrix = resolve(obj.matrix, "geometry")
         obj.vascularSupply = resolve(obj.vascularSupply, "geometry")
         if obj.insertions:

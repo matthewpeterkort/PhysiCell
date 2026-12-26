@@ -1421,26 +1421,28 @@ TEST(ConfigurationExamples, RequiresAnExactLatticeWithTheSameRowsAndOrder)
     EXPECT_TRUE(compact_example(header + "initial: {lattice: {counts: [20, 20, 1], cell_type: a}}\n").errors.empty());
 }
 
-TEST(ConfigurationExamples, TypedRulesPreserveCsvAliasSemantics)
+TEST(ConfigurationExamples, RuleSourcesRejectLegacyWrappers)
 {
-    const string cells = "cells: {tumor: {}, effector: {}}\nsubstrates: {oxygen: {}}\n";
-    const auto inline_csv = compact_example(cells + R"(rules:
+    const auto legacy = compact_example(R"(rules:
+  - rows: []
+  - filename: historical-rules.csv
   - csv_data: |
       tumor,oxygen,decreases,necrosis,3,5,4,0
-      effector,contact with tumor,increases,attack tumor,1,0.25,2,0
 )");
-    EXPECT_TRUE(found(inline_csv, "model.yaml:4: PC715"));
-    EXPECT_TRUE(found(inline_csv, "Use rules[].rows with cell, signal, response"));
-    EXPECT_TRUE(compact_example(cells + R"(rules:
-  - rows:
-      - {cell: tumor, signal: {substrate: oxygen}, response: decreases, behavior: necrosis, limit: 3, half_max: 5, hill: 4}
-      - {cell: tumor, signal: pressure, response: increases, behavior: cycle_entry, limit: 1, half_max: 5, hill: 4}
-      - {cell: effector, signal: pressure, response: increases, behavior: {attack: tumor}, limit: 1, half_max: 5, hill: 4}
+    EXPECT_TRUE(found(legacy, "model.yaml:2: PC715"));
+    EXPECT_TRUE(found(legacy, "model.yaml:3: PC715"));
+    EXPECT_TRUE(found(legacy, "model.yaml:4: PC715"));
+    EXPECT_TRUE(compact_example(R"(rules:
+  - cell: tumor
+    signal:
+      substrate: oxygen
+    response: decreases
+    behavior: necrosis
+    limit: 3
+    half_max: 5
+    hill: 4
+rule_files:
   - filename: historical-rules.csv
-)").errors.empty());
-    EXPECT_TRUE(compact_example(cells + R"(rules:
-  - csv_data: |
-      tumor,oxygen,promotes,necrosis,3,5,4,0
 )").errors.empty());
 }
 

@@ -803,15 +803,16 @@ void visit(ModelT& object, Reader& read)
     read(keys[13], object.plate_surface);
     read(keys[14], object.finite_voronoi);
     object.rules_present = read(keys[15], object.rules);
-    object.insertions_present = read(keys[16], object.insertions);
-    read(keys[17], object.medium_schedule);
-    read(keys[18], object.boundary_schedule);
-    read(keys[19], object.plate_washes);
-    read(keys[20], object.well_fluid);
-    read(keys[21], object.track_lineage);
-    read(keys[22], object.track_medium);
-    read(keys[23], object.custom_metadata);
-    read(keys[24], object.settings);
+    object.rule_files_present = read(keys[16], object.rule_files);
+    object.insertions_present = read(keys[17], object.insertions);
+    read(keys[18], object.medium_schedule);
+    read(keys[19], object.boundary_schedule);
+    read(keys[20], object.plate_washes);
+    read(keys[21], object.well_fluid);
+    read(keys[22], object.track_lineage);
+    read(keys[23], object.track_medium);
+    read(keys[24], object.custom_metadata);
+    read(keys[25], object.settings);
 }
 
 template<class Reader>
@@ -1296,16 +1297,11 @@ void visit(BoundaryEventT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(RulesetT& object, Reader& read)
+void visit(RuleFileT& object, Reader& read)
 {
-    constexpr auto& keys = Ruleset::Traits::field_names;
-    read(keys[0], object.enabled);
-    object.rows_present = read(keys[1], object.rows);
-    object.filename_present = read(keys[2], object.filename);
-    object.csv_data_present = read(keys[3], object.csv_data);
-    object.protocol_present = read(keys[4], object.protocol);
-    read(keys[5], object.version);
-    object.format_present = read(keys[6], object.format);
+    constexpr auto& keys = RuleFile::Traits::field_names;
+    read(keys[0], object.filename);
+    read(keys[1], object.enabled);
 }
 
 template<class Reader>
@@ -1780,7 +1776,6 @@ template<class Check> void inspect(const ReplicationForksT&, Check&, const std::
 template<class Check> void inspect(const ReversibleCarrierT&, Check&, const std::string&);
 template<class Check> void inspect(const ReversibleCarrierEntryT&, Check&, const std::string&);
 template<class Check> void inspect(const RuleT&, Check&, const std::string&);
-template<class Check> void inspect(const RulesetT&, Check&, const std::string&);
 template<class Check> void inspect(const SecretionT&, Check&, const std::string&);
 template<class Check> void inspect(const SensitivityT&, Check&, const std::string&);
 template<class Check> void inspect(const SignalT&, Check&, const std::string&);
@@ -2656,14 +2651,6 @@ void inspect(const RuleT& row, Check& check, const std::string& path)
     if (!row.cell.empty()) check.identifier(path + ".cell", row.cell);
     if (row.signal) inspect(*row.signal, check, path + ".signal");
     if (row.behavior) inspect(*row.behavior, check, path + ".behavior");
-}
-
-template<class Check>
-void inspect(const RulesetT& row, Check& check, const std::string& path)
-{
-    for (const auto& item : row.rows) {
-        inspect(*item, check, path + ".rows");
-    }
 }
 
 template<class Check>

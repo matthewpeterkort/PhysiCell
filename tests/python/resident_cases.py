@@ -34,9 +34,9 @@ def read_model(filename):
     initial = model.get("initial", {})
     if initial.get("filename"):
         initial["filename"] = str(root / initial["filename"])
-    for ruleset in model.get("rules", ()):
-        if ruleset.get("filename"):
-            ruleset["filename"] = str(root / ruleset["filename"])
+    for rule_file in model.get("rule_files", ()):
+        if rule_file.get("filename"):
+            rule_file["filename"] = str(root / rule_file["filename"])
     return model
 
 
@@ -69,7 +69,7 @@ def configure(directory, case):
                 "value": int(definition.get("id", index)) + 1,
             }
     if case != "parity":
-        config["rules"][0]["enabled"] = "false"
+        config["rule_files"][0]["enabled"] = "false"
         config["overall"]["max_time"] = "0"
     if case in ("division", "asymmetric"):
         tumor["cycle"]["transitions"][0]["rate"] = "1"

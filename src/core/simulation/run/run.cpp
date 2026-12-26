@@ -143,7 +143,7 @@ struct Run_Model
                 field.mesh, field.options.fixed_faces, *vessels, settings.time_steps.diffusion);
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
-        setup_cell_rules(model.rules, signals, definitions, before_read);
+        setup_cell_rules(model.rules, model.rule_files, signals, definitions, before_read);
         auto insertions = Insertion_Schedule::load(model.insertions, field, definitions, settings, inputs);
         finish_phase("cell_types");
         return {std::move(signals), std::move(tissue), std::move(insertions)};

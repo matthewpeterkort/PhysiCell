@@ -288,7 +288,7 @@ def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
             mechanics = definition["mechanics"]
             mechanics.update(maximum_number_of_attachments="2", detachment_rate="0",
                              attachment_rate="100" if name == "actor" else "0")
-    model["rules"] = [{"enabled": "true", "filename": str(tmp_path / "rules.csv")}]
+    model["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     (tmp_path / "rules.csv").write_text(
         "actor,nutrient,increases,transform to converted,100,0.1,1,0\n"
     )

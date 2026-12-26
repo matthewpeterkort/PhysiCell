@@ -32,7 +32,26 @@ ACCESSIBLE = "chromatin_accessible_site"
 def rule(model, directory, cell, signal):
     path = directory / "rules.csv"
     path.write_text(f"{cell},{signal},increases,cycle entry,1,1,1,0\n")
-    model.settings["rules"] = [{"enabled": True, "filename": str(path)}]
+    model.settings["rule_files"] = [{"filename": str(path)}]
+
+
+@pytest.mark.native
+def test_typed_rules_load_before_enabled_files(tmp_path, validate_input):
+    model = one_voxel()
+    duplicate = tmp_path / "duplicate.csv"
+    duplicate.write_text("hct116,pressure,increases,cycle entry,1,1,1,0\n")
+    model.settings["rules"] = [
+        dict(cell="hct116", signal="pressure", response="increases", behavior="cycle_entry",
+             limit=1, half_max=1, hill=1),
+    ]
+    model.settings["rule_files"] = [
+        dict(filename=str(tmp_path / "disabled.csv"), enabled=False),
+        dict(filename=str(duplicate)),
+        dict(filename=str(tmp_path / "later.csv")),
+    ]
+    validate_input(model, "duplicate.csv:1: Duplicate signal")
+    del model.settings["rule_files"][1:]
+    validate_input(model)
 
 
 @pytest.mark.native
@@ -62,7 +81,7 @@ def test_inherit_replace_or_clear_metabolism(tmp_path, validate_input):
     validate_input(model)
     child.traits = api.CellTraits(metabolism=api.Metabolism(uptake=[]))
     validate_input(model, "No metabolic uptake of glucose configured")
-    del model.settings["rules"]
+    del model.settings["rule_files"]
     validate_input(model)
     child.traits.metabolism = api.Metabolism()
     validate_input(model, "missing required field uptake")

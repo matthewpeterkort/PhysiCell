@@ -123,22 +123,21 @@ cells:
     profile: car_t
 
 rules:
-  - rows:
-      - cell: cancer_cell
-        signal:
-          substrate: oxygen
-        response: decreases
-        behavior: necrosis
-        limit: 0
-        half_max: 5
-        hill: 4
-      - cell: cancer_cell
-        signal: damage
-        response: increases
-        behavior: apoptosis
-        limit: 0.1
-        half_max: 1
-        hill: 4
+  - cell: cancer_cell
+    signal:
+      substrate: oxygen
+    response: decreases
+    behavior: necrosis
+    limit: 0
+    half_max: 5
+    hill: 4
+  - cell: cancer_cell
+    signal: damage
+    response: increases
+    behavior: apoptosis
+    limit: 0.1
+    half_max: 1
+    hill: 4
 
 initial:
   lattice:
