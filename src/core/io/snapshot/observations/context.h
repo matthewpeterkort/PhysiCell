@@ -55,6 +55,8 @@ struct Snapshot_Schema
     bool imported = snapshot.imports_share_type_defaults();
     bool projected = imported || !snapshot.profile_indices.empty();
     Custom_Layout layout{custom, snapshot};
+    bool concentrations = snapshot.intracellular.configured(fields.size(),
+        snapshot.profile_indices.empty() ? snapshot.size() : snapshot.cells.size(), snapshot.metabolism.columns);
 
     bool shared(Sharing policy) const
     {

@@ -86,7 +86,7 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int death_count,
+static std::size_t write_cell_snapshot_column(std::span<real> output, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
     const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
@@ -97,7 +97,6 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const Snapshot_Observations observations{frame};
 	const Snapshot_Row context{frame, slot, definition->custom_data, &phenotype, bool(initial_phenotype), types};
-	const auto& secretion = phenotype.secretion;
 	const auto dead = row.death >= 0;
 	const auto death_index = dead ? row.death : phenotype.death.current_death_model_index;
 	auto& model = dead ? phenotype.death.model(death_index) : phenotype.cycle.model();
@@ -105,7 +104,6 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	const auto phase = row.phase - (dead ? types[row.type].deaths[death_index].first_phase :
 	    types[row.type].live_phase);
 	const auto elapsed = row.elapsed;
-	const double total = row.phenotype.total;
 	std::size_t index = 0;
 	const Row_Buffer value{output, labels, index};
 	const auto rule_rate = [&](resident_behavior behavior, unsigned int target, double rate) {
@@ -148,52 +146,10 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 
 	// Motility, secretion, and molecular state
 	observations.visit<observation_group::motility>(emit);
-	for (int s = 0; s < substrates; ++s)
-	{
-		const auto base = real(secretion.secretion_rates[s]);
-		const bool dynamic = !snapshot.secretion_rates.empty() && !snapshot.secretion_rates[s].empty();
-		value(dynamic ? snapshot.secretion_rates[s][slot] : dead ? real(0) : base);
-	}
-	const auto* exchange = !initial_phenotype && row.substrate_profile ?
-	    snapshot.substrate_profiles->data() + static_cast<std::size_t>(row.substrate_profile - 1) * substrates : nullptr;
-	for (int s = 0; s < substrates; ++s)
-	{
-		const double uptake = exchange ? double(exchange[s].uptake) : secretion.uptake_rates[s];
-		value(rule_rate(resident_behavior::uptake, s, dead ? uptake * 0.10 : uptake));
-	}
-	for (int s = 0; s < substrates; ++s)
-		value(rule_rate(resident_behavior::secretion_target, s,
-		    exchange ? double(exchange[s].saturation) : secretion.saturation_densities[s]));
-	for (int s = 0; s < substrates; ++s)
-		value(rule_rate(resident_behavior::export_rate, s,
-		    dead ? 0.0 : exchange ? double(exchange[s].export_rate) : secretion.net_export_rates[s]));
-	if (snapshot.internalized_substrates.empty())
-		for (int s = 0; s < substrates; ++s)
-			value(0.0);
-	else
-		value.legacy_array(snapshot.internalized_substrates.data() + slot * substrates, substrates);
-	for (int s = 0; s < substrates; ++s)
-	{
-		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
-		value(index < snapshot.membrane_release.size() ? snapshot.membrane_release[index] : 0.0);
-	}
-	for (int s = 0; s < substrates; ++s)
-	{
-		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
-		value(index < snapshot.membrane_transfer.size() ? snapshot.membrane_transfer[index] : 0.0);
-	}
-
-	// Interactions, transitions, and integrity
+	observations.visit<observation_group::exchange>(emit);
 	observations.visit<observation_group::interactions>(emit);
 	observations.visit<observation_group::metabolism>(emit);
-	if (!snapshot.intracellular_substrates.empty())
-		for (const auto& column : snapshot.metabolic_columns)
-			if (column.direction == metabolic_direction::consumption)
-			{
-				const auto amount = snapshot.intracellular_substrates[
-					slot * static_cast<std::size_t>(substrates) + column.substrate];
-				value(total > 0 ? amount / (total * 1e-3) : 0);
-			}
+	observations.visit<observation_group::concentrations>(emit);
 	const auto pool_width = snapshot.pools.names.size();
 	observations.visit<observation_group::chemicals>(emit);
 	observations.visit<observation_group::expression>(emit);
@@ -289,15 +245,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	}
 	observations.visit<observation_group::lifetime>(emit);
 	observations.visit<observation_group::protein>(emit);
-	if (snapshot.tracks_atp)
-		for (unsigned int i = 0; i < resident_atp_columns; ++i)
-			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);
-	if (snapshot.tracks_buffer)
-		value(snapshot.buffer_ph.empty() ? 0 : snapshot.buffer_ph[slot]);
-	if (snapshot.tracks_biosynthesis)
-		for (unsigned int i = 0; i < resident_biosynthesis_columns; ++i)
-			value(snapshot.biosynthesis_rates.empty() ? 0 :
-				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
+	observations.visit<observation_group::energy>(emit);
 	observations.visit<observation_group::adaptation>(emit);
 	observations.visit<observation_group::plate>(emit);
 	observations.visit<observation_group::sheet>(emit);
@@ -326,7 +274,7 @@ void add_column(std::vector<Column_Run>& runs, std::size_t column)
 
 std::size_t write_cell_snapshot(const std::string& cell_path, const std::string& shared_path,
     std::size_t width, std::span<const std::size_t> shared_columns,
-    int substrates, int type_count, int death_count, const resident_snapshot& snapshot,
+    int type_count, int death_count, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, const Cell_Definitions& definitions,
     const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
     const Snapshot_Schema& frame, std::span<const Snapshot_Label> labels)
@@ -360,7 +308,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         values.reserve(batch_rows * shared_width);
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
-            const auto written = write_cell_snapshot_column(batch, substrates, death_count,
+            const auto written = write_cell_snapshot_column(batch, death_count,
                 record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell profile width in " + shared_path);
@@ -415,7 +363,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             }
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
-                std::span<real>(values, width), substrates, death_count,
+                std::span<real>(values, width), death_count,
                 slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, frame, labels);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);

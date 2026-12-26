@@ -36,8 +36,8 @@ static void distribute_population(gpu_resident_cells& p)
     p.springs.distribute(spread);
     p.attacks.distribute(spread);
     p.arbitration.distribute(spread);
-    spread(p.hybrid_group_rows, p.hybrid_group_x, p.hybrid_group_slope,
-        p.hybrid_metabolism_stats, p.buffer_shared_stats);
+    p.transport_workspace.distribute(spread);
+    p.diagnostics.distribute(spread);
     p.history.distribute(spread);
     for (auto* index : {&p.diffusion_index, &p.mechanics_index})
         spread(index->offsets, index->masks, index->prefixes);
@@ -142,14 +142,12 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .members = p.members.data(),
         .control = p.control.data(),
         .types = p.types.upload(types),
-        .substrates = p.substrates.upload(initial.substrates),
         .types_count = p.types_count,
         .transformations = initial.transformations_enabled ? p.transformations.upload(initial.transformations) : nullptr,
         .asymmetric_probabilities = initial.asymmetric_enabled ?
             p.asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
         .phases = p.phases.upload(initial.phases),
         .links = p.links.upload(initial.links),
-        .substrates_count = p.field.p.ns,
         .capacity = plan.capacity,
         .seed = initial.seed,
         .distributed = p.field.devices.multiple()
@@ -160,30 +158,10 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
 
 static void reserve_hybrid_scratch(gpu_resident_cells& p, const Population_Setup& initial)
 {
-    const bool metabolism = initial.metabolism.hybrid_metabolism && !initial.metabolism.membrane.empty();
-    const bool buffer = p.field.buffer.active && p.field.buffer.share_voxel_response;
-    if (!metabolism && !buffer)
-        return;
-    const auto capacity = static_cast<std::size_t>(p.view.capacity);
-    if (metabolism)
-    {
-        p.hybrid_group_rows.reserve(capacity);
-        p.hybrid_group_x.reserve(capacity);
-        p.hybrid_group_slope.reserve(capacity);
-    }
-    if (p.report_shared_counters)
-    {
-        if (metabolism)
-        {
-            p.hybrid_metabolism_stats.reserve(1);
-            fill_bytes(p.hybrid_metabolism_stats.data(), 0, sizeof(hybrid_metabolism_diagnostics));
-        }
-        if (buffer)
-        {
-            p.buffer_shared_stats.reserve(1);
-            fill_bytes(p.buffer_shared_stats.data(), 0, sizeof(buffer_shared_diagnostics));
-        }
-    }
+    const bool metabolism = initial.metabolism.uses_hybrid_workspace();
+    const bool buffer = p.field.buffer.shared_response();
+    p.transport_workspace.reserve(metabolism ? p.view.capacity : 0, p.support_footprint ? p.field.p.nv : 0);
+    if (p.report_shared_counters) p.diagnostics.reserve(metabolism, buffer);
 }
 
 static void reserve_event_scratch(gpu_resident_cells& p, const Population_Setup& initial)

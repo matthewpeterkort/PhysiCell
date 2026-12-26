@@ -9,15 +9,10 @@
 #include "simulation/population/storage/lineage.h"
 #include "simulation/mechanics/population/relationships.h"
 #include "simulation/mechanics/population/contacts/history.h"
-#include "simulation/population/phenotype/metabolism/atp.h"
-#include "simulation/population/phenotype/metabolism/biosynthesis.h"
-#include "simulation/population/phenotype/metabolism/buffer.h"
 #include "simulation/population/storage/carbon_entry.h"
 #include "simulation/intracellular/storage/chromatin.h"
-#include "transport/diagnostics.h"
-#include "simulation/population/phenotype/metabolism/hypoxia.h"
-#include "simulation/population/phenotype/metabolism/fluxes.h"
-#include "simulation/population/phenotype/metabolism/oxidation.h"
+#include "simulation/population/storage/transport_workspace.h"
+#include "simulation/population/storage/metabolism.h"
 #include "simulation/population/phenotype/cycle/profile_transition.h"
 #include "simulation/population/storage/rules.h"
 #include "simulation/population/storage/custom_data.h"
@@ -27,7 +22,7 @@
 #include "storage/column_storage.h"
 #include "storage/control.h"
 #include "simulation/intracellular/state/membrane.h"
-#include "simulation/population/storage/profiles/rate_writer.h"
+#include "simulation/population/storage/exchange.h"
 #include "simulation/intracellular/state/resident.h"
 #include "simulation/mechanics/state/plate.h"
 #include "simulation/mechanics/storage/plate_environment.h"
@@ -66,7 +61,6 @@ struct resident_seed
     volume_seed volume;
     kinematics_seed kinematics;
     real death_rates[resident_death_models];
-    unsigned int substrate_profile;
     adhesion_parameters adhesion;
     damage_seed cell_damage;
 };
@@ -95,29 +89,25 @@ struct resident_view
     resident_attack_graph attacks;
     resident_custom_data custom_data;
     const resident_type* types;
-    const resident_substrate* substrates;
-    unsigned int* substrate_profiles;
+    resident_substrates substrates;
+    resident_secretion_rates secretion;
     resident_adhesion adhesion;
     resident_attachment_limits attachment_limits;
-    real* internalized_substrates;
-    intracellular_pools intracellular;
+    resident_internalized internalized;
+    resident_intracellular_pools intracellular;
     resident_chemistry chemistry;
-    metabolic_fluxes metabolism;
-    atp_fluxes atp_rates;
+    resident_metabolic_fluxes metabolism;
+    resident_atp_fluxes atp_rates;
     resident_buffer_readout buffer;
     resident_biosynthesis_view biosynthesis;
     resident_oxidation_view oxidation;
     resident_carbon_entry_view carbon_entry;
-    hypoxia_memory hypoxia;
+    resident_hypoxia_memory hypoxia;
     resident_plate_environment environment{};
     resident_plate_attachment plate{};
     resident_extrusion extrusion{};
     resident_footprints footprints{};
     resident_lineage lineage;
-    KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
-    {
-        return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
-    }
     resident_interaction_rates interaction_rates;
     unsigned int types_count;
     const real* transformations;
@@ -130,7 +120,6 @@ struct resident_view
     const resident_profile_ids* phase_profiles;
     resident_profile_ids* slot_profiles;
     resident_cell_damage cell_damage;
-    unsigned int substrates_count;
     cell_slot capacity;
     unsigned int seed;
     resident_rates rates{};
@@ -235,14 +224,10 @@ struct gpu_resident_cells
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_profile_ids> profiles;
     device_buffer<resident_seed> insertion_seeds;
-    device_buffer<resident_substrate> substrates;
-    std::vector<rate_column> secretion_columns;
-    device_buffer<rate_column> secretion_table;
-    std::vector<metabolic_column> metabolic_columns;
-    device_buffer<michaelis_menten> metabolic_kinetics;
-    device_buffer<product_release> metabolic_yields;
-    device_buffer<resident_membrane> membrane_parameters;
-    device_buffer<primitives::membrane_carrier> membrane_carriers;
+    substrates_storage<> substrates;
+    secretion_storage<> secretion;
+    metabolism_storage<> metabolism;
+    intracellular_storage<> intracellular;
     reaction_tables_storage<> reaction_tables;
     std::vector<chemical_profile> fork_profiles;
     lesions_storage<> lesions;
@@ -253,21 +238,15 @@ struct gpu_resident_cells
     chemistry_workspace_storage<> chemistry_workspace;
     chromatin_storage<> chromatin;
     carbon_entry_storage<> carbon_entry;
-    device_buffer<resident_atp> atp_parameters;
-    device_buffer<resident_biosynthesis_type> biosynthesis_types;
-    device_buffer<resident_biosynthesis_term> biosynthesis_terms;
-    device_buffer<resident_oxidation_type> oxidation_parameters;
-    device_buffer<resident_buffer_component> buffer_components;
-    device_buffer<cell_slot> hybrid_group_rows;
-    device_buffer<real> hybrid_group_x, hybrid_group_slope;
-    device_buffer<real> support_demand;
+    atp_rates_storage<> atp_rates;
+    biosynthesis_storage<> biosynthesis;
+    oxidation_storage<> oxidation;
+    buffer_storage<> buffer;
+    transport_workspace_storage<> transport_workspace;
+    transport_diagnostics_storage<> diagnostics;
     bool support_footprint = false;
-    device_buffer<hybrid_metabolism_diagnostics> hybrid_metabolism_stats;
-    device_buffer<buffer_shared_diagnostics> buffer_shared_stats;
-    std::vector<resident_membrane> membrane_layout;
     bool membrane_lysis_release = false;
     lineage_event_storage<> lineage_events;
-    std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;
     adhesion_storage adhesion;
     interaction_rates_storage interaction_rates;
     arbitration_storage arbitration;

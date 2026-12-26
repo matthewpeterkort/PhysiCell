@@ -83,7 +83,6 @@ struct resident_profile_tables
     resident_seed pack(const resident_cell& cell)
     {
         resident_seed result{};
-        result.substrate_profile = cell.substrate_profile;
         result.adhesion = cell.adhesion;
         static_cast<resident_cell_attributes&>(result.state) = cell;
         result.state.volume.radius = cell.volume.radius;

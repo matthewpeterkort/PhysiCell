@@ -1,6 +1,7 @@
 #pragma once
 
 #include "io/snapshot/observations/chemistry.h"
+#include "io/snapshot/observations/exchange.h"
 #include "io/snapshot/observations/geometry.h"
 #include "io/snapshot/observations/mechanics.h"
 #include "io/snapshot/observations/plate.h"
@@ -12,7 +13,7 @@ namespace PhysiCell
 enum class observation_group
 {
     position, total, components, orientation, motion, nuclei, contact, geometry, mechanics, motility,
-    interactions, metabolism, chemicals, expression, genome, lifetime, protein, adaptation, plate, sheet, custom, count
+    exchange, interactions, metabolism, concentrations, chemicals, expression, genome, lifetime, protein, energy, adaptation, plate, sheet, custom, count
 };
 
 template<observation_group Group, class Family> struct registration
@@ -53,14 +54,17 @@ using Snapshot_Observations = observation_plan<
     registration<observation_group::geometry, geometry_observations>,
     registration<observation_group::mechanics, mechanics_observations>,
     registration<observation_group::motility, motility_observations>,
+    registration<observation_group::exchange, exchange_observations>,
     registration<observation_group::interactions, interactions_observations>,
     registration<observation_group::metabolism, metabolic_observations>,
+    registration<observation_group::concentrations, concentrations_observations>,
     registration<observation_group::chemicals, chemical_observations>,
     registration<observation_group::expression, chromatin_observations>,
     registration<observation_group::genome, production_observations>,
     registration<observation_group::genome, genome_observations>,
     registration<observation_group::lifetime, lifetime_observations>,
     registration<observation_group::protein, protein_observations>,
+    registration<observation_group::energy, energy_observations>,
     registration<observation_group::adaptation, hypoxia_observations>,
     registration<observation_group::plate, plate_observations>,
     registration<observation_group::sheet, sheet_observations>,

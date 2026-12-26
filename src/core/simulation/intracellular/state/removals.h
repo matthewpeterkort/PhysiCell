@@ -44,7 +44,7 @@ class resident_removal_ledger
     PC_HOST_DEVICE removal_destination cumulative() const { return {totals, distributed}; }
 
     template<class Credit>
-    PC_HOST_DEVICE void inventory(cell_slot slot, unsigned type, const intracellular_pools& membrane,
+    PC_HOST_DEVICE void inventory(cell_slot slot, unsigned type, const resident_intracellular_pools& membrane,
                                    const resident_pools& pools, const resident_fluxes& fluxes,
                                    const resident_lesions& lesions, const resident_replication& replication,
                                    const chemical_profile* profiles, const fork_recovery_state* fork_recovery,
@@ -52,7 +52,7 @@ class resident_removal_ledger
     {
         if (!enabled()) return;
         const auto width = pools.columns();
-        const auto membrane_width = membrane.width;
+        const auto membrane_width = membrane.columns();
         for (unsigned int i = 0; i < width; ++i)
             if (const auto amount = pools.internal(slot, i); amount > 0)
                 credit_removal(i, amount);

@@ -9,7 +9,8 @@
 #include "simulation/intracellular/protein_synthesis_program.h"
 
 #include "simulation/mechanics/contact/records.h"
-#include "simulation/metabolic_columns.h"
+#include "simulation/population_records.h"
+#include "simulation/population/metabolic_snapshot.h"
 #include "simulation/rule_program.h"
 #include "simulation/mechanics/plate/records.h"
 #include "simulation/field/host/well_fluid.h"
@@ -57,11 +58,11 @@ struct resident_snapshot
     attack_snapshot attacks;
     adhesion_snapshot adhesion;
     resident_custom_data_snapshot custom_data;
-    std::vector<real> internalized_substrates;
-    std::vector<std::vector<real>> secretion_rates;
-    std::vector<metabolic_column> metabolic_columns;
-    std::vector<real> metabolic_rates;
-    std::vector<real> intracellular_substrates;
+    internalized_snapshot internalized;
+    secretion_snapshot secretion;
+    substrate_snapshot substrates;
+    metabolism_snapshot metabolism;
+    membrane_snapshot intracellular;
     resident_pools_snapshot pools;
     resident_fluxes_snapshot fluxes;
     resident_lesions_snapshot lesions;
@@ -87,16 +88,10 @@ struct resident_snapshot
     bool tracks_fork_recovery = false, tracks_dormant_origins = false;
     std::vector<real> dormant_origins;
     resident_protein_synthesis_snapshot protein_synthesis;
-    std::vector<real> membrane_release;
-    std::vector<real> membrane_transfer;
-    bool tracks_atp = false;
-    std::vector<real> atp_rates;
-    bool tracks_buffer = false;
-    std::vector<real> buffer_ph;
-    bool tracks_biosynthesis = false;
-    std::vector<real> biosynthesis_rates;
-    bool tracks_hypoxia = false;
-    std::vector<real> hypoxia_memory;
+    atp_snapshot atp_rates;
+    buffer_snapshot buffer;
+    biosynthesis_snapshot biosynthesis;
+    hypoxia_snapshot hypoxia;
     attachment_snapshot plate;
     extrusion_snapshot extrusion;
     footprint_snapshot footprints;
@@ -104,7 +99,6 @@ struct resident_snapshot
     void measure_sheet(const voronoi::parameters& law, const gpu_motion_grid& grid,
                        std::span<const resident_type> types, std::span<const real> affinities);
     resident_lineage_snapshot lineage;
-    std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
     snapshot_rule_rates rule_state;
 
     bool imports_share_type_defaults() const

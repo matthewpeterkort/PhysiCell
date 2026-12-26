@@ -1,6 +1,7 @@
 #include "simulation/population/lifecycle/removal/wash.h"
 #include "simulation/population/phases.h"
 #include "simulation/population/lifecycle/commit.h"
+#include "simulation/population/output/transfer.h"
 #include "gpu/algorithms.h"
 
 #include <algorithm>
@@ -97,7 +98,7 @@ void capture_cargo(gpu_resident_cells& p, std::span<const std::string> substrate
             view.chemistry.record_removal(slot, view.cells[slot].type, view.intracellular,
                                           {scratch + i * width, false});
         });
-        download_bytes(host.data(), scratch, n * width * sizeof(double));
+        download_span<double>(std::span{host}.first(n * width), {scratch, n * width});
         for (std::size_t i = 0; i < n; ++i)
             std::copy_n(host.data() + i * width, columns, receipt.amounts.data() + (start + i) * columns);
     }

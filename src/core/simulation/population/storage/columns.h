@@ -20,38 +20,23 @@ static constexpr unsigned int resident_transfer_rows = 65536;
 
 static KOKKOS_FUNCTION real resident_secretion_rate(const resident_view& view, cell_slot slot, unsigned int substrate)
 {
-    if (const auto* column = view.rates.column(substrate))
-        return column[slot];
     const auto& cell = view.cells[slot];
-    return cell.death < 0 ? view.substrates[std::size_t(cell.type) * view.substrates_count + substrate].secretion : real(0);
+    return view.secretion.rate(slot, cell.type, substrate, cell.death < 0, view.substrates);
 }
 
 static KOKKOS_FUNCTION real resident_death_rate(const resident_view& view, cell_slot slot, unsigned int model)
 {
-    if (const auto* column = view.rates.death[model])
-        return column[slot];
-    return view.types[view.cells[slot].type].death_rates[model];
-}
-
-static KOKKOS_FUNCTION void resident_store_rates(const resident_view& view, cell_slot slot,
-                                                  unsigned int type, const real* death)
-{
-    for (unsigned int s = 0; s < view.rates.width; ++s)
-        if (auto* column = view.rates.column(s))
-            column[slot] = view.substrates[std::size_t(type) * view.substrates_count + s].secretion;
-    for (unsigned int d = 0; d < resident_death_models; ++d)
-        view.rates.set_death(slot, d, death[d]);
+    return view.rates.read(slot, model, view.types[view.cells[slot].type].death_rates[model]);
 }
 
 template <class Transfer>
 static KOKKOS_FUNCTION void resident_inherited_columns(const resident_view& view, Transfer transfer)
 {
     transfer(view.slot_profiles, &resident_seed::profiles);
-    transfer(view.substrate_profiles, &resident_seed::substrate_profile);
 }
 
 static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cell_slot slot, const resident_seed& seed,
-                                                 custom_seed source)
+                                                 custom_seed source, substrate_seed profiles = substrate_seed::defaults)
 {
     resident_inherited_columns(view, [&](auto* column, auto member) {
         if (column)
@@ -59,14 +44,15 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     });
     view.volume.seed(slot, seed.volume);
     view.kinematics.seed(slot, seed.kinematics);
-    resident_store_rates(view, slot, seed.state.type, seed.death_rates);
-    if (view.internalized_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            view.internalized_at(slot)[s] = real(0);
+    view.substrates.seed(slot, profiles);
+    view.secretion.seed(slot, seed.state.type, view.substrates);
+    view.rates.seed(slot, seed.death_rates);
+    view.hypoxia.seed(slot, view.types[seed.state.type].hypoxia);
+    view.internalized.seed(slot);
     view.intracellular.seed(slot, seed.state.type, seed.state.volume.total_volume);
     view.chemistry.seed(slot, seed.state.type, seed.state.phase, seed.state.volume.total_volume,
                         view.seed, view.cells[slot].id, seed.volume.components.nuclear);
-    view.metabolism.clear(slot);
+    view.metabolism.seed(slot);
     view.atp_rates.seed(slot);
     view.buffer.seed(slot);
     view.biosynthesis.seed(slot);
@@ -88,9 +74,5 @@ static KOKKOS_FUNCTION void resident_copy_columns(const resident_view& view, cel
             column[to] = column[from];
     });
     view.rates.copy(from, to);
-    if (view.internalized_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            view.internalized_at(to)[s] = view.internalized_at(from)[s];
-    view.hypoxia.copy(from, to);
 }
 } // namespace BioFVM

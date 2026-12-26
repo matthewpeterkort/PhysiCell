@@ -195,6 +195,37 @@ def private_members(records):
     return private | queues, queues
 
 
+def archive_column(tokens, spans, i):
+    """Archives transfer a pointer and a count. A one-index domain lookup is a read."""
+    if tokens[i - 1] not in {".", "->"} or tokens[i + 1] != "(":
+        return False
+    if tokens[i - 2] in {"stream", "archive"}:
+        return True
+    end = spans.get(i + 1, i + 1)
+    j = i + 2
+    while j < end:
+        if tokens[j] == ",":
+            return True
+        j = spans.get(j, j) + 1 if tokens[j] in {"(", "[", "{"} else j + 1
+    return False
+
+
+def bounded_transfer(tokens, spans, i):
+    """Only a same-element, extent-checked span copy may perform a raw output transfer."""
+    signature = "void download_span ( std :: span < T > destination , std :: span < const T > source )".split()
+    call = "download_bytes ( destination . data ( ) , source . data ( ) , destination . size_bytes ( ) ) ;".split()
+    guard = "if ( destination . size ( ) != source . size ( ) ) throw std :: length_error (".split()
+    body = "if ( ! destination . empty ( ) )".split()
+    if tokens[i:i + len(call)] != call or tokens[i - len(body):i] != body:
+        return False
+    close = i - len(body) - 2
+    opening = spans.get(close, -1)
+    start = opening - len(guard)
+    return (tokens[close + 1] == ";" and tokens[start + 1:opening + 1] == guard
+            and tokens[start - len(signature):start] == signature
+            and spans.get(start) == i + len(call))
+
+
 def sites(path, source, groups_expected=None, methods=(), records=None):
     """Yield (line, rule, scope, normalized declaration or operation)."""
     name = str(path).split("src/core/")[-1]
@@ -357,10 +388,13 @@ def sites(path, source, groups_expected=None, methods=(), records=None):
                     yield site(i, "PC402", f"direct access to {word}")
             if scheduler and word in {"events", "ancestry"} and t[i - 1] in {".", "->"} and t[i + 1] == "[":
                 yield site(i, "PC402", f"direct access to {word}")
-            transfer = word == "download_bytes" or (word in {"column", "tagged_column"} and t[i - 1] in {".", "->"})
+            transfer = word == "download_bytes" or (word in {"column", "tagged_column"} and archive_column(t, spans, i))
             if transfer and t[i + 1] == "(" and (shared or "advance_resident_cells" in stack or "drain_lineage_events" in stack):
                 kind = next(filter(None, reversed(classes)), "")
                 function = next(filter(None, reversed(stack)), "")
+                if (word == "download_bytes" and name.startswith("simulation/population/output/")
+                        and bounded_transfer(t, spans, i)):
+                    continue
                 allowed = {"checkpoint"} if word in {"column", "tagged_column"} else {"capture", "drain"}
                 if function not in allowed or (kind, function) not in methods:
                     yield site(i, "PC402", " ".join(t[i:spans.get(i + 1, i + 1) + 1]))

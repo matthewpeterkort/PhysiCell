@@ -9,7 +9,7 @@
 
 namespace BioFVM
 {
-PC_HOST_DEVICE inline void hypoxia_memory::advance(cell_slot slot, const hypoxia_response& response, real oxygen, real dt) const
+PC_HOST_DEVICE inline void resident_hypoxia_memory::advance(cell_slot slot, const hypoxia_response& response, real oxygen, real dt) const
 {
     values[slot] = response.advance(values[slot], oxygen, dt);
 }
@@ -168,7 +168,7 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
     {
         if (p.field.buffer.share_voxel_response)
         {
-            auto* diagnostics = p.report_shared_counters ? p.buffer_shared_stats.data() : nullptr;
+            auto* diagnostics = p.diagnostics.buffer_counters();
             const auto& index = p.diffusion_index;
             const bool sorted = index.layout == bin_layout::sorted_keys;
             const auto rows = static_cast<std::size_t>(sorted ? p.work_rows : field.p.nv + 1);

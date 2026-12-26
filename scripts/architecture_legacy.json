@@ -23,11 +23,6 @@
       "resident_imports imports",
       "std :: vector < resident_cell > seed_types",
       "std :: vector < gpu_cell_location > locations",
-      "std :: vector < real > internalized_substrates",
-      "std :: vector < std :: vector < real > > secretion_rates",
-      "std :: vector < metabolic_column > metabolic_columns",
-      "std :: vector < real > metabolic_rates",
-      "std :: vector < real > intracellular_substrates",
       "std :: vector < replication_forks > forks",
       "std :: vector < fork_recovery_state > fork_recovery",
       "std :: vector < chemical_profile > fork_profiles",
@@ -40,18 +35,7 @@
       "std :: vector < fork_handoff_state > handoff",
       "bool tracks_fork_recovery",
       "bool tracks_dormant_origins",
-      "std :: vector < real > dormant_origins",
-      "std :: vector < real > membrane_release",
-      "std :: vector < real > membrane_transfer",
-      "bool tracks_atp",
-      "std :: vector < real > atp_rates",
-      "bool tracks_buffer",
-      "std :: vector < real > buffer_ph",
-      "bool tracks_biosynthesis",
-      "std :: vector < real > biosynthesis_rates",
-      "bool tracks_hypoxia",
-      "std :: vector < real > hypoxia_memory",
-      "std :: shared_ptr < const std :: vector < resident_substrate > > substrate_profiles"
+      "std :: vector < real > dormant_origins"
     ],
     "simulation/population/snapshot.h BioFVM::resident_snapshot_row": [
       "gpu_cell_id id",
@@ -83,28 +67,7 @@
       "device_buffer < resident_phenotype_profile > phenotype_profiles",
       "device_buffer < resident_profile_ids > profiles",
       "device_buffer < resident_seed > insertion_seeds",
-      "device_buffer < resident_substrate > substrates",
-      "std :: vector < rate_column > secretion_columns",
-      "device_buffer < rate_column > secretion_table",
-      "std :: vector < metabolic_column > metabolic_columns",
-      "device_buffer < michaelis_menten > metabolic_kinetics",
-      "device_buffer < product_release > metabolic_yields",
-      "device_buffer < resident_membrane > membrane_parameters",
-      "device_buffer < primitives :: membrane_carrier > membrane_carriers",
       "std :: vector < chemical_profile > fork_profiles",
-      "device_buffer < resident_atp > atp_parameters",
-      "device_buffer < resident_biosynthesis_type > biosynthesis_types",
-      "device_buffer < resident_biosynthesis_term > biosynthesis_terms",
-      "device_buffer < resident_oxidation_type > oxidation_parameters",
-      "device_buffer < resident_buffer_component > buffer_components",
-      "device_buffer < cell_slot > hybrid_group_rows",
-      "device_buffer < real > hybrid_group_x",
-      "device_buffer < real > hybrid_group_slope",
-      "device_buffer < real > support_demand",
-      "device_buffer < hybrid_metabolism_diagnostics > hybrid_metabolism_stats",
-      "device_buffer < buffer_shared_diagnostics > buffer_shared_stats",
-      "std :: vector < resident_membrane > membrane_layout",
-      "std :: shared_ptr < const std :: vector < resident_substrate > > snapshot_substrate_profiles",
       "device_buffer < real > voxel_reach",
       "device_buffer < real > transformations",
       "device_buffer < real > asymmetric_probabilities",
@@ -143,8 +106,7 @@
     "simulation/population/state.h BioFVM::resident_seed": [
       "resident_profile_ids profiles",
       "resident_cell_state state",
-      "real death_rates [ resident_death_models ]",
-      "unsigned int substrate_profile"
+      "real death_rates [ resident_death_models ]"
     ],
     "simulation/population/state.h BioFVM::resident_view": [
       "resident_cell_state * cells",
@@ -154,16 +116,6 @@
       "mechanics_membership_link * members",
       "resident_control * control",
       "const resident_type * types",
-      "const resident_substrate * substrates",
-      "unsigned int * substrate_profiles",
-      "real * internalized_substrates",
-      "intracellular_pools intracellular",
-      "metabolic_fluxes metabolism",
-      "atp_fluxes atp_rates",
-      "resident_buffer_readout buffer",
-      "resident_biosynthesis_view biosynthesis",
-      "resident_oxidation_view oxidation",
-      "hypoxia_memory hypoxia",
       "unsigned int types_count",
       "const real * transformations",
       "const real * asymmetric_probabilities",
@@ -172,35 +124,23 @@
       "const resident_phenotype_profile * phenotype_profiles",
       "const resident_profile_ids * phase_profiles",
       "resident_profile_ids * slot_profiles",
-      "unsigned int substrates_count",
       "cell_slot capacity",
       "unsigned int seed",
       "resident_rates rates",
       "bool distributed"
     ],
     "simulation/population/storage/column_setup.h prepare_columns": [
-      "view . hypoxia allocate < real > ( slots )",
-      "view . internalized_substrates allocate < real > ( slots , false , view . substrates_count )",
-      "view . intracellular allocate < real > ( slots , false , view . substrates_count )",
       "view . chemistry allocate < replication_forks > ( slots )",
       "view . chemistry . labels allocate < fork_label > ( slots )",
       "view . chemistry . response allocate < fork_response_state > ( slots )",
       "view . chemistry . handoff allocate < fork_handoff_state > ( slots )",
       "view . chemistry . dormant_origins allocate < real > ( slots )",
-      "view . chemistry . fork_recovery allocate < fork_recovery_state > ( slots )",
-      "view . metabolism allocate < real > ( slots , false , width )",
-      "view . atp_rates . valid allocate < std :: uint8_t > ( slots )",
-      "view . biosynthesis . values allocate < real > ( slots , false , resident_biosynthesis_columns )",
-      "view . buffer . ph allocate < real > ( slots )",
-      "{ view . substrate_profiles allocate < unsigned int > ( slots )",
-      "p . secretion_columns [ s ] . values allocate < real > ( slots )",
-      "view . rates . death [ d ] allocate < real > ( slots , initial . host_columns )"
+      "view . chemistry . fork_recovery allocate < fork_recovery_state > ( slots )"
     ],
     "simulation/population_records.h BioFVM::resident_cell": [
       "gpu_phenotype_input phenotype",
       "real elapsed",
-      "real death_rates [ resident_death_models ]",
-      "unsigned int substrate_profile"
+      "real death_rates [ resident_death_models ]"
     ],
     "simulation/population_records.h BioFVM::resident_cell_attributes": [
       "gpu_cell_id id",
@@ -261,9 +201,6 @@
     "simulation/population/lifecycle/removal/relocate.h resident_move_tail": [
       "view . cells [ slot ] = view . cells [ tail ]"
     ],
-    "simulation/population/lifecycle/removal/wash.cpp capture_cargo": [
-      "download_bytes ( host . data ( ) , scratch , n * width * sizeof ( double ) )"
-    ],
     "simulation/population/lifecycle/removal/wash.cpp wash_plate": [
       "download_bytes ( & removed , p . moved_count . data ( ) , sizeof ( removed ) )"
     ],
@@ -273,31 +210,13 @@
     "simulation/population/lifecycle/seeding/initialize.cpp resident_generate_cells": [
       "view . members [ slot ] = { gpu_no_contact , gpu_no_contact , mechanics }"
     ],
-    "simulation/population/output/capture/observation.cpp report_resident_state": [
-      "download_bytes ( & stats , p . hybrid_metabolism_stats . data ( ) , sizeof ( stats ) )",
-      "download_bytes ( & stats , p . buffer_shared_stats . data ( ) , sizeof ( stats ) )"
-    ],
     "simulation/population/output/capture/snapshot.cpp capture_resident_cells": [
-      "download_bytes ( snapshot . internalized_substrates . data ( ) , p . view . internalized_substrates , snapshot . internalized_substrates . size ( ) * sizeof ( real ) )",
-      "download_bytes ( snapshot . intracellular_substrates . data ( ) , pools . amounts , snapshot . intracellular_substrates . size ( ) * sizeof ( real ) )",
       "download_bytes ( snapshot . labels . data ( ) , chemistry . labels , count * sizeof ( fork_label ) )",
       "download_bytes ( snapshot . response . data ( ) , chemistry . response , count * sizeof ( fork_response_state ) )",
       "download_bytes ( snapshot . handoff . data ( ) , chemistry . handoff , count * sizeof ( fork_handoff_state ) )",
       "download_bytes ( snapshot . dormant_origins . data ( ) , chemistry . dormant_origins , count * sizeof ( real ) )",
       "download_bytes ( snapshot . fork_recovery . data ( ) , chemistry . fork_recovery , count * sizeof ( fork_recovery_state ) )",
-      "download_bytes ( snapshot . forks . data ( ) , chemistry . forks , snapshot . forks . size ( ) * sizeof ( replication_forks ) )",
-      "download_bytes ( snapshot . atp_rates . data ( ) + static_cast < std :: size_t > ( offset ) * resident_atp_columns , staging . data ( ) , static_cast < std :: size_t > ( rows ) * resident_atp_columns * sizeof ( real ) )",
-      "download_bytes ( snapshot . buffer_ph . data ( ) , p . view . buffer . data ( ) , snapshot . buffer_ph . size ( ) * sizeof ( real ) )",
-      "download_bytes ( snapshot . biosynthesis_rates . data ( ) , p . view . biosynthesis . data ( ) , snapshot . biosynthesis_rates . size ( ) * sizeof ( real ) )",
-      "download_bytes ( snapshot . hypoxia_memory . data ( ) , p . view . hypoxia . values , count * sizeof ( real ) )",
-      "download_bytes ( snapshot . metabolic_rates . data ( ) , p . view . metabolism . values , snapshot . metabolic_rates . size ( ) * sizeof ( real ) )"
-    ],
-    "simulation/population/output/capture/snapshot.cpp capture_secretion": [
-      "download_bytes ( saved . data ( ) , rates , records * sizeof ( real ) )",
-      "download_bytes ( saved . data ( ) + offset , output , rows * sizeof ( real ) )"
-    ],
-    "simulation/population/output/capture/snapshot.cpp representative": [
-      "column ( s )"
+      "download_bytes ( snapshot . forks . data ( ) , chemistry . forks , snapshot . forks . size ( ) * sizeof ( replication_forks ) )"
     ],
     "simulation/population/output/capture/snapshot.cpp resident_capture_cell_records": [
       "download_bytes ( snapshot . cells . data ( ) + offset , staging . data ( ) , bytes )",
@@ -312,31 +231,21 @@
     "simulation/population/output/capture/snapshot.cpp select_profiles": [
       "download_bytes ( & selected , p . moved_count . data ( ) , sizeof ( selected ) )"
     ],
-    "simulation/population/output/restart/checkpoint.cpp atp": [
-      "download_bytes ( buffer . data ( ) + ( copy_start - batch_start ) , gpu_bytes + ( copy_start - rows_start ) , copy_end - copy_start )"
-    ],
     "simulation/population/output/restart/checkpoint.cpp checkpoint_columns": [
       "column ( p . field . concentrations . data ( ) , p . field . concentrations . capacity ( ) )",
       "column ( v . cells , count )",
       "column ( v . slot_profiles , count )",
-      "column ( s < p . secretion_columns . size ( ) ? p . secretion_columns [ s ] . values : nullptr , count )",
       "column ( rates , count )",
       "column ( v . heads , p . mechanics_voxels )",
       "column ( v . tails , p . mechanics_voxels )",
       "column ( v . members , count )",
-      "column ( p . voxel_reach . data ( ) , p . mechanics_voxels )",
-      "column ( v . substrate_profiles , count )",
-      "column ( v . internalized_substrates , static_cast < std :: size_t > ( count ) * v . substrates_count )",
-      "column ( v . metabolism . values , static_cast < std :: size_t > ( count ) * v . metabolism . width )"
+      "column ( p . voxel_reach . data ( ) , p . mechanics_voxels )"
     ],
     "simulation/population/output/restart/checkpoint.cpp range": [
       "download_bytes ( batch . data ( ) , reinterpret_cast < const std :: byte * > ( source ) + offset , size )"
     ],
     "simulation/population/output/restart/checkpoint.cpp read_scalar": [
       "download_bytes ( & result , device , sizeof ( T ) )"
-    ],
-    "simulation/population/phenotype/cycle/type_change.h resident_change_type": [
-      "view . substrate_profiles [ slot ] = 0"
     ]
   },
   "PC403": {
@@ -346,19 +255,11 @@
       "add(\"cycle_model\" , \"none\" , 1)",
       "add(\"current_phase\" , \"none\" , 1)",
       "add(\"elapsed_time_in_phase\" , \"min\" , 1)",
-      "add(\"current_cycle_phase_exit_rate\" , \"1/min\" , 1)",
       "add(\"elapsed_time_in_phase\" , \"min\" , 1)",
+      "add(\"current_cycle_phase_exit_rate\" , \"1/min\" , 1)",
       "add(\"dead\" , \"none\" , 1)",
       "add(\"current_death_model\" , \"none\" , 1)",
       "add(\"death_rates\" , \"1/min\" , nd , imported)",
-      "add(\"secretion_rates\" , \"1/min\" , m)",
-      "add(\"uptake_rates\" , \"1/min\" , m)",
-      "add(\"saturation_densities\" , \"stuff/cubic micron\" , m , true)",
-      "add(\"net_export_rates\" , \"stuff/min\" , m)",
-      "add(\"internalized_total_substrates\" , \"stuff\" , m , true)",
-      "add(\"fraction_released_at_death\" , \"none\" , m , true)",
-      "add(\"fraction_transferred_when_ingested\" , \"none\" , m , true)",
-      "add(\"intracellular_\" + field . density_names [ column . substrate ] , \"mM\" , 1)",
       "add(\"mcm_phosphorylated_fraction\" , \"none\" , 1)",
       "add(\"fired_origins\" , \"origins\" , 1)",
       "add(name , \"forks\" , 1)",
@@ -408,17 +309,7 @@
       "add(\"analog_blocked_forks\" , \"forks\" , 1)",
       "add(name , \"fmol\" , 1)",
       "add(\"repair_free_index\" , \"none\" , 1)",
-      "add(\"repair_product_index\" , \"none\" , 1)",
-      "add(\"atp_oxidative\" , \"fmol/min\" , 1)",
-      "add(\"atp_glycolytic\" , \"fmol/min\" , 1)",
-      "add(\"atp_total\" , \"fmol/min\" , 1)",
-      "add(\"oxygen_atp_linked\" , \"fmol/min\" , 1)",
-      "add(\"oxygen_leak\" , \"fmol/min\" , 1)",
-      "add(\"oxygen_unassigned\" , \"fmol/min\" , 1)",
-      "add(\"extracellular_ph\" , \"none\" , 1)",
-      "add(\"biomass_produced\" , \"fmol/min\" , 1)",
-      "add(\"biomass_maintenance_satisfied\" , \"none\" , 1)",
-      "add(\"biomass_maintenance_shortfall\" , \"fmol/min\" , 1)"
+      "add(\"repair_product_index\" , \"none\" , 1)"
     ],
     "io/snapshot/snapshot_cells.cpp write_cell_snapshot_column": [
       "value(snapshot_id_matrix_value ( snapshot . id ( slot ) ))",
@@ -426,18 +317,10 @@
       "value(model . code)",
       "value(model . phases [ phase ] . code)",
       "value(elapsed)",
-      "value(! dead ? rule_rate ( resident_behavior :: cycle_entry , phase , cycle_rate ) : cycle_rate)",
       "value(elapsed)",
+      "value(! dead ? rule_rate ( resident_behavior :: cycle_entry , phase , cycle_rate ) : cycle_rate)",
       "value(dead)",
       "value(death_index)",
-      "value(dynamic ? snapshot . secretion_rates [ s ] [ slot ] : dead ? real ( 0 ) : base)",
-      "value(rule_rate ( resident_behavior :: uptake , s , dead ? uptake * 0 . 10 : uptake ))",
-      "value(rule_rate ( resident_behavior :: secretion_target , s , exchange ? double ( exchange [ s ] . saturation ) : secretion . saturation_densities [ s ] ))",
-      "value(rule_rate ( resident_behavior :: export_rate , s , dead ? 0 . 0 : exchange ? double ( exchange [ s ] . export_rate ) : secretion . net_export_rates [ s ] ))",
-      "value(0 . 0)",
-      "value(index < snapshot . membrane_release . size ( ) ? snapshot . membrane_release [ index ] : 0 . 0)",
-      "value(index < snapshot . membrane_transfer . size ( ) ? snapshot . membrane_transfer [ index ] : 0 . 0)",
-      "value(total > 0 ? amount / ( total * 1e - 3 ) : 0)",
       "value(sites . phosphorylated)",
       "value(sites . fired)",
       "value(sites . active)",
@@ -497,10 +380,7 @@
       "value(recovery . residual . incorporated)",
       "value(recovery . residual . analog)",
       "value(p . free_column == no_chemical_index ? - 1 . 0 : p . free_column + ( p . membrane_free ? pool_width : 0 ))",
-      "value(p . product_column == no_chemical_index ? - 1 . 0 : double ( p . product_column ))",
-      "value(snapshot . atp_rates . empty ( ) ? 0 : snapshot . atp_rates [ slot * resident_atp_columns + i ])",
-      "value(snapshot . buffer_ph . empty ( ) ? 0 : snapshot . buffer_ph [ slot ])",
-      "value(snapshot . biosynthesis_rates . empty ( ) ? 0 : snapshot . biosynthesis_rates [ slot * resident_biosynthesis_columns + i ])"
+      "value(p . product_column == no_chemical_index ? - 1 . 0 : double ( p . product_column ))"
     ]
   }
 }
