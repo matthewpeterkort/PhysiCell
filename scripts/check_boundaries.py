@@ -55,7 +55,6 @@ LEGACY_ROLE_EDGES = {
     ("simulation/run/input/settings.cpp", "simulation/population/setup/host_random.h"),
     ("simulation/cell/input/metabolism/read.cpp", "simulation/cell/metabolism/setup/producers.h"),
     ("simulation/cell/input/rules/load.cpp", "simulation/cell/metabolism/setup/producers.h"),
-    ("simulation/population/setup/initial_snapshot.cpp", "simulation/intracellular/state/chromatin.h"),
 }
 
 

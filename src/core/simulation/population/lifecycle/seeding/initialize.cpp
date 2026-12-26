@@ -250,15 +250,10 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                 seed_footprint(view, slot, area);
                 if (traction >= 0) view.footprints[slot].traction = traction;
             }
-            if (!chemistry.profiles)
+            if (!chemistry.profiles())
                 return;
-            chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,
-                chemistry.width ? &chemistry.internal(slot, 0) : nullptr,
-                view.intracellular.width ? view.intracellular.row(slot).data() : nullptr,
-                chemistry.replication ? chemistry.replication + slot : nullptr,
-                chemistry.damage ? chemistry.damage + slot : nullptr,
-                chemistry.classes, chemistry.lesions ? chemistry.counts(slot) : nullptr,
-                chemistry.mitosis ? chemistry.mitosis + slot : nullptr};
+            auto seed = chemical_seed::borrow(chemistry.persistent, slot, cell.type,
+                view.intracellular.width ? view.intracellular.row(slot).data() : nullptr);
             for (auto j = i; j < end; ++j)
                 seed.assign(values[j]);
             seed.finish(cell.phase);

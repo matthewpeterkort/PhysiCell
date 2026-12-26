@@ -83,18 +83,18 @@ struct discarded_rows
 void capture_cargo(gpu_resident_cells& p, std::span<const std::string> substrates, cell_slot count, wash_receipt& receipt)
 {
     const auto view = p.view;
-    const auto width = view.chemistry.removed_width();
+    const auto width = view.chemistry.persistent.removal_ledger.columns();
     if (!width || !count) return;
-    for (const auto& name : p.chemical_pool_names) receipt.quantities.push_back("chemical_pool_" + name);
+    for (const auto& name : p.pools.names) receipt.quantities.push_back("chemical_pool_" + name);
     if (view.intracellular)
         for (const auto& name : substrates) receipt.quantities.push_back("membrane_" + name);
-    if (view.chemistry.replication)
+    if (view.chemistry.persistent.replication.enabled())
     {
         receipt.quantities.emplace_back("dna_nucleotide");
         receipt.quantities.emplace_back("dna_analog");
     }
     const auto columns = receipt.quantities.size();
-    if (columns + view.chemistry.flux_width != width || count > receipt.amounts.max_size() / width)
+    if (columns + view.chemistry.persistent.fluxes.columns() != width || count > receipt.amounts.max_size() / width)
         throw std::length_error("Invalid plate wash cargo layout");
     if (!columns) return;
     receipt.amounts.resize(columns * count);
@@ -111,10 +111,8 @@ void capture_cargo(gpu_resident_cells& p, std::span<const std::string> substrate
         fill_bytes(scratch, 0, n * width * sizeof(double));
         Kokkos::parallel_for("wash_inventory", RowRange(ExecutionSpace{}, 0, n), KOKKOS_LAMBDA(std::size_t i) {
             const auto slot = selected[start + i];
-            auto ledger = view.chemistry;
-            ledger.removed = scratch + i * width;
-            ledger.distributed = false;
-            ledger.record_removal(slot, view.cells[slot].type, view.intracellular);
+            view.chemistry.record_removal(slot, view.cells[slot].type, view.intracellular,
+                                          {scratch + i * width, false});
         });
         download_bytes(host.data(), scratch, n * width * sizeof(double));
         for (std::size_t i = 0; i < n; ++i)

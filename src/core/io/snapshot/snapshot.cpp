@@ -200,7 +200,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto& schema =
         *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
     const int nd = schema.phenotype.death.rates.size();
-    const Flux_Projection projection(snapshot.chemical_flux_names, flux_columns);
+    const Flux_Projection projection(snapshot.fluxes.names, flux_columns);
     const Snapshot_Schema frame{snapshot, schema.custom_data, field.density_names, format, projection};
     const Snapshot_Observations observations{frame};
     const bool imported = frame.imported;
@@ -292,58 +292,9 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         for (const auto& column : snapshot.metabolic_columns)
             if (column.direction == metabolic_direction::consumption)
                 add("intracellular_" + field.density_names[column.substrate], "mM", 1);
-    for (const auto& name : snapshot.chemical_pool_names)
-        add("chemical_pool_" + name, "fmol", 1);
-    if (projection.selected)
-    {
-        for (const auto& column : projection.columns)
-            add(column.label, column.rate ? "fmol/min" : "fmol", 1);
-    }
-    else
-    {
-        for (const auto& name : snapshot.chemical_flux_names)
-        {
-            add("chemical_rate_" + name, "fmol/min", 1);
-            add("chemical_extent_" + name, "fmol", 1);
-        }
-    }
-    for (const auto& column : snapshot.lesion_columns)
-        add(column, column.starts_with("repair_carrier_") ? "fmol" : "lesions", 1);
+    observations.visit<observation_group::chemicals>(label);
     observations.visit<observation_group::expression>(label);
-    for (const auto& target : snapshot.production_variation_targets)
-    {
-        if (target.transcript_column != no_chemical_index)
-        {
-            add("transcription_active_time_" + target.name + "_min", "min", 1);
-            add("transcription_requested_" + target.name + "_fmol", "fmol", 1);
-            add("promoter_on_" + target.name, "none", 1);
-            add("transcript_molecules_" + target.name, "molecules", 1);
-            continue;
-        }
-        add("translation_active_time_" + target.name + "_min", "min", 1);
-        add("translation_requested_" + target.name + "_fmol", "fmol", 1);
-        add("expression_capacity_" + target.name, "none", 1);
-    }
-    if (snapshot.tracks_replication)
-    {
-        add("replication_progress", "fmol", 1);
-        add("dna_nucleotide", "fmol", 1);
-        add("dna_analog", "fmol", 1);
-        add("replication_stress", "none", 1);
-        add("replication_arrested", "none", 1);
-    }
-    if (snapshot.tracks_mitosis)
-    {
-        for (const auto* label : {"chromosome_units", "unattached_units", "merotelic_units",
-                                  "missegregated_units", "chromosome_imbalance"})
-            add(label, "groups", 1);
-        add("mitotic_outcome", "none", 1);
-        add("replication_target", "fmol", 1);
-    }
-    if (snapshot.tracks_damage)
-        add("dna_lesions", "lesions", 1);
-    if (snapshot.gates_entry)
-        add("quiescent", "none", 1);
+    observations.visit<observation_group::genome>(label);
     if (snapshot.tracks_forks)
     {
         add("mcm_phosphorylated_fraction", "none", 1);
@@ -417,14 +368,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("repair_free_index", "none", 1);
         add("repair_product_index", "none", 1);
     }
-    if (snapshot.tracks_apoptosis)
-    {
-        add("cleaved_target_fraction", "none", 1);
-        add("apoptosis_commitment_time", "min", 1);
-        add("apoptosis_pending", "none", 1);
-    }
-    if (snapshot.tracks_contacts)
-        add("membrane_contacts", "cells", 1);
+    observations.visit<observation_group::lifetime>(label);
     observations.visit<observation_group::protein>(label);
     if (snapshot.tracks_atp)
     {
@@ -633,12 +577,12 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     if (projection.selected)
     {
         struct Total { double rate{}, extent{}; };
-        const auto width = snapshot.chemical_flux_names.size();
+        const auto width = snapshot.fluxes.names.size();
         std::vector<Total> sums(width);
         for (std::size_t slot = 0; slot < snapshot.size(); ++slot)
             for (std::size_t i = 0; i < width; ++i)
             {
-                const auto& flux = snapshot.chemical_fluxes[slot * width + i];
+                const auto& flux = snapshot.fluxes.values[slot * width + i];
                 sums[i].rate += flux.rate;
                 sums[i].extent += flux.extent;
             }
@@ -646,13 +590,13 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         for (std::size_t i = 0; i < width; ++i)
         {
             if (i) output << ", ";
-            string(snapshot.chemical_flux_names[i]);
+            string(snapshot.fluxes.names[i]);
             output << ": {\"rate_fmol_per_min\": " << sums[i].rate
                    << ", \"extent_fmol\": " << sums[i].extent << '}';
         }
         output << "},\n";
     }
-    if (!snapshot.chemical_removed.empty())
+    if (!snapshot.removal_ledger.values.empty())
     {
         output << "  \"removed_chemistry_fmol\": {";
         std::size_t i = 0;
@@ -660,19 +604,19 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             if (i > 0)
                 output << ", ";
             string(name);
-            output << ": " << snapshot.chemical_removed[i++];
+            output << ": " << snapshot.removal_ledger.values[i++];
         };
-        for (const auto& name : snapshot.chemical_pool_names)
+        for (const auto& name : snapshot.pools.names)
             amount("chemical_pool_" + name);
         if (!snapshot.membrane_release.empty())
             for (const auto& name : field.density_names)
                 amount("membrane_" + name);
-        if (snapshot.tracks_replication)
+        if (snapshot.replication.enabled)
         {
             amount("dna_nucleotide");
             amount("dna_analog");
         }
-        for (const auto& name : snapshot.chemical_flux_names)
+        for (const auto& name : snapshot.fluxes.names)
             amount("chemical_extent_" + name);
         output << "},\n";
     }

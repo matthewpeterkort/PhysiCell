@@ -16,18 +16,19 @@ KOKKOS_INLINE_FUNCTION bool react(const resident_chemistry& chemistry, const che
                            real dt, real inverse_step, chemical_workspace w, reaction_environment environment,
                            unsigned int seed, std::uint64_t event, gpu_cell_id cell)
 {
+    const auto& tables = chemistry.persistent.reaction_tables;
     const auto& program = profile.synthesis;
-    const reaction_batch batch{profile.reaction_count ? chemistry.reactions + profile.reaction_first : nullptr,
-                               chemistry.terms, profile.reaction_count, profile.species_count, profile.forks.loading,
+    const reaction_batch batch{profile.reaction_count ? tables.reactions + profile.reaction_first : nullptr,
+                               tables.terms, profile.reaction_count, profile.species_count, profile.forks.loading,
                                profile.allocation};
     synthesis_step step;
-    auto* variation = chemistry.variation ? chemistry.variation + static_cast<std::size_t>(slot) * chemistry.variation_width : nullptr;
-    if (!step.allocate(batch, w, program, inputs, chemistry.regulators, dt, environment.volume, environment.atp_rate,
-                       seed, event, cell, variation, chemistry.variation_width) ||
+    auto* variation = chemistry.persistent.production_variation.row(slot);
+    if (!step.allocate(batch, w, program, inputs, tables.regulators, dt, environment.volume, environment.atp_rate,
+                       seed, event, cell, variation, chemistry.persistent.production_variation.columns()) ||
         !step.products(batch, w, program))
         return false;
     for (unsigned int i = 0; program.counted && i < profile.species_count; ++i)
-        if (chemistry.species[profile.species_first + i].counted)
+        if (tables.species[profile.species_first + i].counted)
         {
             std::uint64_t count{};
             if (!molecule_events::molecules(w.remaining[i], count) ||
@@ -37,7 +38,7 @@ KOKKOS_INLINE_FUNCTION bool react(const resident_chemistry& chemistry, const che
     if (profile.flux_first != no_chemical_index)
     {
         for (unsigned int r = 0; r < batch.count; ++r)
-            if (!chemistry.record_extent(slot, profile.flux_first + r, w.requests[r], inverse_step))
+            if (!chemistry.persistent.fluxes.record_extent(slot, profile.flux_first + r, w.requests[r], inverse_step))
                 return false;
         if (program.enabled())
         {
@@ -45,7 +46,7 @@ KOKKOS_INLINE_FUNCTION bool react(const resident_chemistry& chemistry, const che
             const real amounts[]{budget.recharged, budget.potential - budget.recharged,
                                  budget.paid, budget.unmet, step.capacity};
             for (unsigned int i = 0; i < 5; ++i)
-                if (!chemistry.record_extent(slot, profile.flux_first + batch.count + i, amounts[i], inverse_step))
+                if (!chemistry.persistent.fluxes.record_extent(slot, profile.flux_first + batch.count + i, amounts[i], inverse_step))
                     return false;
         }
     }

@@ -505,51 +505,25 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     if (!snapshot.intracellular_substrates.empty())
         download_bytes(snapshot.intracellular_substrates.data(), pools.amounts,
                        snapshot.intracellular_substrates.size() * sizeof(real));
-    snapshot.chemical_pool_names = p.chemical_pool_names;
     const auto& chemistry = p.view.chemistry;
-    snapshot.chemical_amounts.resize(static_cast<std::size_t>(count) * chemistry.width);
-    if (!snapshot.chemical_amounts.empty())
-        download_bytes(snapshot.chemical_amounts.data(), chemistry.amounts, snapshot.chemical_amounts.size() * sizeof(real));
-    snapshot.chemical_flux_names = p.chemical_flux_names;
-    snapshot.chemical_fluxes.resize(static_cast<std::size_t>(count) * chemistry.flux_width);
-    if (!snapshot.chemical_fluxes.empty())
-        download_bytes(snapshot.chemical_fluxes.data(), chemistry.fluxes, snapshot.chemical_fluxes.size() * sizeof(chemical_flux));
-    snapshot.lesion_columns = p.lesion_columns;
-    snapshot.lesion_counts.resize(static_cast<std::size_t>(count) * chemistry.lesion_width);
-    if (!snapshot.lesion_counts.empty())
-        download_bytes(snapshot.lesion_counts.data(), chemistry.lesions,
-                       snapshot.lesion_counts.size() * sizeof(lesion_value));
-    snapshot.locus_names = p.chromatin.names;
+    snapshot.pools.names = p.pools.names;
+    chemistry.persistent.pools.capture(snapshot.pools, count, download_bytes);
+    snapshot.fluxes.names = p.fluxes.names;
+    chemistry.persistent.fluxes.capture(snapshot.fluxes, count, download_bytes);
+    snapshot.lesions.names = p.lesions.names;
+    chemistry.persistent.lesions.capture(snapshot.lesions, count, download_bytes);
+    snapshot.production_variation.targets = p.production_variation.targets;
+    chemistry.persistent.production_variation.capture(snapshot.production_variation, count, download_bytes);
+    snapshot.chromatin.names = p.chromatin.names;
     chemistry.persistent.chromatin.capture(snapshot.chromatin, count, download_bytes);
-    snapshot.production_variation_targets = p.production_variation_targets;
-    snapshot.production_variation.resize(static_cast<std::size_t>(count) * chemistry.variation_width);
-    if (!snapshot.production_variation.empty())
-        download_bytes(snapshot.production_variation.data(), chemistry.variation,
-                       snapshot.production_variation.size() * sizeof(production_variation_state));
-    snapshot.chemical_removed.resize(chemistry.removed_width());
-    if (!snapshot.chemical_removed.empty())
-        download_bytes(snapshot.chemical_removed.data(), chemistry.removed, snapshot.chemical_removed.size() * sizeof(double));
-    snapshot.tracks_mitosis = chemistry.mitosis != nullptr;
-    snapshot.mitosis.resize(snapshot.tracks_mitosis ? count : 0);
-    if (!snapshot.mitosis.empty())
-        download_bytes(snapshot.mitosis.data(), chemistry.mitosis, snapshot.mitosis.size() * sizeof(mitotic_progression));
-    snapshot.tracks_replication = chemistry.replication != nullptr;
-    snapshot.replication.resize(snapshot.tracks_replication ? count : 0);
-    if (!snapshot.replication.empty())
-        download_bytes(snapshot.replication.data(), chemistry.replication, snapshot.replication.size() * sizeof(replication_state));
-    snapshot.tracks_damage = chemistry.damage != nullptr;
-    snapshot.dna_damage.resize(snapshot.tracks_damage ? count : 0);
-    if (!snapshot.dna_damage.empty())
-        download_bytes(snapshot.dna_damage.data(), chemistry.damage, snapshot.dna_damage.size() * sizeof(dna_damage_state));
-    snapshot.gates_entry = chemistry.checkpoints != nullptr;
-    snapshot.checkpoints.resize(snapshot.gates_entry ? count : 0);
-    if (!snapshot.checkpoints.empty())
-        download_bytes(snapshot.checkpoints.data(), chemistry.checkpoints, snapshot.checkpoints.size() * sizeof(molecular_checkpoint));
+    chemistry.persistent.removal_ledger.capture(snapshot.removal_ledger, download_bytes);
+    chemistry.persistent.replication.capture(snapshot.replication, count, download_bytes);
+    chemistry.persistent.mitosis.capture(snapshot.mitosis, count, download_bytes);
+    chemistry.persistent.dna_damage.capture(snapshot.dna_damage, count, download_bytes);
+    chemistry.persistent.checkpoints.capture(snapshot.checkpoints, count, download_bytes);
+    chemistry.persistent.apoptosis.capture(snapshot.apoptosis, count, download_bytes);
+    chemistry.persistent.membrane_contacts.capture(snapshot.membrane_contacts, count, download_bytes);
     chemistry.persistent.protein_synthesis.capture(snapshot.protein_synthesis, count, download_bytes);
-    snapshot.tracks_contacts = chemistry.membrane_contacts != nullptr;
-    snapshot.membrane_contacts.resize(snapshot.tracks_contacts ? count : 0);
-    if (!snapshot.membrane_contacts.empty())
-        download_bytes(snapshot.membrane_contacts.data(), chemistry.membrane_contacts, count * sizeof(unsigned int));
     snapshot.tracks_forks = chemistry.forks != nullptr;
     snapshot.tracks_labels = chemistry.labels != nullptr;
     snapshot.labels.resize(snapshot.tracks_labels ? count : 0);
@@ -575,10 +549,6 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     snapshot.forks.resize(snapshot.tracks_forks ? count : 0);
     if (!snapshot.forks.empty())
         download_bytes(snapshot.forks.data(), chemistry.forks, snapshot.forks.size() * sizeof(replication_forks));
-    snapshot.tracks_apoptosis = chemistry.apoptosis != nullptr;
-    snapshot.apoptosis.resize(snapshot.tracks_apoptosis ? count : 0);
-    if (!snapshot.apoptosis.empty())
-        download_bytes(snapshot.apoptosis.data(), chemistry.apoptosis, snapshot.apoptosis.size() * sizeof(intrinsic_apoptosis));
     snapshot.membrane_release.resize(p.membrane_layout.size());
     snapshot.membrane_transfer.resize(p.membrane_layout.size());
     for (std::size_t i = 0; i < p.membrane_layout.size(); ++i)

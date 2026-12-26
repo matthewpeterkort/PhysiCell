@@ -71,7 +71,7 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
     auto input = resident_phenotype_input(view, slot);
     if (cell.death < 0 && view.chemistry.persistent.protein_synthesis.tracks_growth())
     {
-        const auto& program = view.chemistry.profiles[cell.type].synthesis;
+        const auto& program = view.chemistry.profiles()[cell.type].synthesis;
         if (program.solid_yield > 0)
         {
             input.nuclear_rate = input.cytoplasmic_rate = 0;
@@ -247,7 +247,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             if (view.attacks)
                 stop_attack = view.attacks[slot].target != gpu_no_contact;
         }
-        if (result.divide && view.chemistry.mitosis &&
+        if (result.divide && view.chemistry.persistent.mitosis.enabled() &&
             !resolve_mitotic_exit(view.chemistry, view.lineage, view.nuclei, slot, cell.type, cell.id, view.seed, epoch, result))
         {
             resident_set_bits(&view.control->exhausted, invalid_chemistry_amount, view.distributed);

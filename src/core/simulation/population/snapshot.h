@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/intracellular/snapshots.h"
+
 #include "simulation/mechanics/voronoi/parameters.h"
 
 #include "simulation/lineage/records.h"
@@ -7,19 +9,12 @@
 #include "simulation/intracellular/protein_synthesis_program.h"
 
 #include "simulation/population_records.h"
-#include "simulation/production_target.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/rule_program.h"
-#include "simulation/cell/expression/chromatin.h"
-#include "simulation/cell/fate/mitosis/progression.h"
 #include "simulation/mechanics/plate/extrusion.h"
 #include "simulation/mechanics/plate/footprint.h"
 #include "simulation/field/host/well_fluid.h"
-#include "simulation/cell/replication/repair/damage.h"
-#include "simulation/cell/fate/checkpoints/entry.h"
 #include "simulation/cell/replication/forks/progress.h"
-#include "simulation/cell/fate/apoptosis/intrinsic.h"
-#include "simulation/cell/expression/variation.h"
 
 #include <memory>
 #include <span>
@@ -68,28 +63,22 @@ struct resident_snapshot
     std::vector<metabolic_column> metabolic_columns;
     std::vector<real> metabolic_rates;
     std::vector<real> intracellular_substrates;
-    std::vector<std::string> chemical_pool_names, chemical_flux_names;
-    std::vector<chemical_flux> chemical_fluxes;
-    std::vector<std::string> lesion_columns;
-    std::vector<lesion_value> lesion_counts;
-    std::vector<chromatin_state> chromatin;
-    std::vector<std::string> locus_names;
-    std::vector<production_target> production_variation_targets;
-    std::vector<production_variation_state> production_variation;
-    std::vector<real> chemical_amounts;
-    std::vector<double> chemical_removed;
-    bool tracks_mitosis{};
-    std::vector<mitotic_progression> mitosis;
-    std::vector<replication_state> replication;
-    bool tracks_replication = false;
-    std::vector<dna_damage_state> dna_damage;
-    std::vector<molecular_checkpoint> checkpoints;
-    bool tracks_damage = false, gates_entry = false;
+    resident_pools_snapshot pools;
+    resident_fluxes_snapshot fluxes;
+    resident_lesions_snapshot lesions;
+    resident_production_variation_snapshot production_variation;
+    resident_replication_snapshot replication;
+    resident_mitosis_snapshot mitosis;
+    resident_dna_damage_snapshot dna_damage;
+    resident_checkpoints_snapshot checkpoints;
+    resident_apoptosis_snapshot apoptosis;
+    resident_membrane_contacts_snapshot membrane_contacts;
+    resident_chromatin_snapshot chromatin;
+    resident_removal_ledger_snapshot removal_ledger;
     std::vector<replication_forks> forks;
     std::vector<fork_recovery_state> fork_recovery;
-    std::vector<intrinsic_apoptosis> apoptosis;
     std::vector<chemical_profile> fork_profiles;
-    bool tracks_forks = false, tracks_apoptosis = false, tracks_contacts = false;
+    bool tracks_forks = false;
     bool tracks_labels = false;
     std::vector<fork_label> labels;
     bool tracks_response = false;
@@ -98,7 +87,6 @@ struct resident_snapshot
     std::vector<fork_handoff_state> handoff;
     bool tracks_fork_recovery = false, tracks_dormant_origins = false;
     std::vector<real> dormant_origins;
-    std::vector<unsigned int> membrane_contacts;
     resident_protein_synthesis_snapshot protein_synthesis;
     std::vector<real> membrane_release;
     std::vector<real> membrane_transfer;
@@ -130,11 +118,11 @@ struct resident_snapshot
     bool imports_share_type_defaults() const
     {
         return !imports.empty() && !tracks_sheet && !tracks_plate && custom_data.values.empty() && rule_state.values.empty() &&
-            chemical_pool_names.empty() && chemical_flux_names.empty() && !tracks_replication &&
-            lesion_columns.empty() &&
-            locus_names.empty() &&
-            production_variation_targets.empty() &&
-            !tracks_damage && !gates_entry && !tracks_forks && !tracks_apoptosis && !tracks_contacts &&
+            pools.names.empty() && fluxes.names.empty() && !replication.enabled &&
+            lesions.names.empty() &&
+            chromatin.names.empty() &&
+            production_variation.targets.empty() &&
+            !dna_damage.enabled && !checkpoints.enabled && !tracks_forks && !apoptosis.enabled && !membrane_contacts.enabled &&
             !protein_synthesis.tracks.growth && !protein_synthesis.tracks.maintenance;
     }
     std::size_t size() const

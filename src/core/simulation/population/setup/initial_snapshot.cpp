@@ -1,5 +1,6 @@
 #include "simulation/population/setup/initial_snapshot.h"
-#include "simulation/intracellular/state/chromatin.h"
+#include "simulation/intracellular/chromatin_program.h"
+#include "simulation/intracellular/initial.h"
 #include "simulation/population/setup_data.h"
 #include "simulation/population/lifecycle/seeding/chemical_seed.h"
 #include "simulation/population/snapshot.h"
@@ -81,30 +82,32 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         }
     }
     if (snapshot.tracks_plate && !initial.metabolism.membrane.empty())
-        snapshot.chemical_removed.resize(initial.metabolism.membrane.size() / initial.types.size());
+        snapshot.removal_ledger.values.resize(initial.metabolism.membrane.size() / initial.types.size());
     const auto& chemistry = initial.chemistry;
     if (!chemistry.profiles.empty())
     {
-        snapshot.chemical_pool_names = chemistry.pool_names;
-        snapshot.chemical_flux_names = chemistry.flux_names();
-        snapshot.chemical_fluxes.resize(snapshot.size() * chemistry.flux_names().size());
-        snapshot.lesion_columns = chemistry.lesion_columns;
-        snapshot.lesion_counts.resize(snapshot.size() * chemistry.lesion_columns.size());
-        snapshot.locus_names = chemistry.chromatin.names;
-        const resident_chromatin chromatin{chemistry.chromatin, snapshot.chromatin, snapshot.size()};
-        snapshot.production_variation_targets = chemistry.variation_targets;
-        snapshot.production_variation.resize(snapshot.size() * chemistry.variation_targets.size());
-        const auto width = chemistry.pool_names.size();
-        snapshot.chemical_amounts.resize(snapshot.size() * width);
-        snapshot.tracks_replication = chemistry.replicates;
-        snapshot.tracks_mitosis = chemistry.tracks_mitosis;
-        if (snapshot.tracks_mitosis) snapshot.mitosis.resize(snapshot.size());
+        snapshot.pools.names = chemistry.pool_names;
+        snapshot.fluxes.names = chemistry.flux_names();
+        snapshot.fluxes.values.resize(snapshot.size() * chemistry.flux_names().size());
+        snapshot.lesions.names = chemistry.lesion_columns;
+        snapshot.lesions.values.resize(snapshot.size() * chemistry.lesion_columns.size());
+        snapshot.chromatin.names = chemistry.chromatin.names;
+        const auto loci = chemistry.chromatin.width();
+        snapshot.chromatin.values.resize(snapshot.size() * loci);
+        snapshot.production_variation.targets = chemistry.variation_targets;
+        snapshot.production_variation.values.resize(snapshot.size() * chemistry.variation_targets.size());
+        const auto width = checked_range(0, chemistry.pool_names.size()).count;
+        const auto targets = checked_range(0, chemistry.variation_targets.size()).count;
+        snapshot.pools.values.resize(snapshot.size() * width);
+        snapshot.replication.enabled = chemistry.replicates;
+        snapshot.mitosis.enabled = chemistry.tracks_mitosis;
+        if (snapshot.mitosis.enabled) snapshot.mitosis.values.resize(snapshot.size());
         const auto membrane_width = initial.metabolism.membrane.size() / initial.types.size();
-        snapshot.chemical_removed.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names().size());
-        if (snapshot.tracks_replication)
-            snapshot.replication.resize(snapshot.size());
-        snapshot.tracks_damage = chemistry.tracks_damage;
-        snapshot.gates_entry = chemistry.gates_entry;
+        snapshot.removal_ledger.values.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names().size());
+        if (snapshot.replication.enabled)
+            snapshot.replication.values.resize(snapshot.size());
+        snapshot.dna_damage.enabled = chemistry.tracks_damage;
+        snapshot.checkpoints.enabled = chemistry.gates_entry;
         snapshot.tracks_forks = chemistry.tracks_forks;
         snapshot.tracks_labels = chemistry.tracks_labels;
         if (snapshot.tracks_labels) snapshot.labels.resize(snapshot.size());
@@ -118,19 +121,19 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         snapshot.tracks_fork_recovery = chemistry.tracks_fork_recovery;
         if (snapshot.tracks_fork_recovery)
             snapshot.fork_recovery.resize(snapshot.size());
-        snapshot.tracks_apoptosis = chemistry.tracks_apoptosis;
-        snapshot.tracks_contacts = chemistry.tracks_contacts;
+        snapshot.apoptosis.enabled = chemistry.tracks_apoptosis;
+        snapshot.membrane_contacts.enabled = chemistry.tracks_contacts;
         snapshot.protein_synthesis.resize(protein_synthesis_requirements::resolve(chemistry.profiles), snapshot.size());
-        if (snapshot.tracks_contacts)
-            snapshot.membrane_contacts.resize(snapshot.size());
+        if (snapshot.membrane_contacts.enabled)
+            snapshot.membrane_contacts.values.resize(snapshot.size());
         if (snapshot.tracks_forks) snapshot.forks.resize(snapshot.size());
-        if (snapshot.tracks_forks || snapshot.tracks_mitosis) snapshot.fork_profiles = chemistry.profiles;
-        if (snapshot.tracks_apoptosis)
-            snapshot.apoptosis.resize(snapshot.size());
-        if (snapshot.tracks_damage)
-            snapshot.dna_damage.resize(snapshot.size());
-        if (snapshot.gates_entry)
-            snapshot.checkpoints.resize(snapshot.size());
+        if (snapshot.tracks_forks || snapshot.mitosis.enabled) snapshot.fork_profiles = chemistry.profiles;
+        if (snapshot.apoptosis.enabled)
+            snapshot.apoptosis.values.resize(snapshot.size());
+        if (snapshot.dna_damage.enabled)
+            snapshot.dna_damage.values.resize(snapshot.size());
+        if (snapshot.checkpoints.enabled)
+            snapshot.checkpoints.values.resize(snapshot.size());
         auto measured = initial.measurements.begin();
         for (std::size_t row = 0; row < snapshot.size(); ++row)
         {
@@ -139,45 +142,37 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             for (auto i = profile.lesion_first; i < profile.lesion_end; ++i)
             {
                 const auto& p = chemistry.lesion_classes[i];
-                snapshot.lesion_counts[row * chemistry.lesion_columns.size() + p.column].count = p.kinetics.initial;
+                snapshot.lesions.values[row * chemistry.lesion_columns.size() + p.column].count = p.kinetics.initial;
             }
-            chromatin.seed(row, profile);
-            for (unsigned int r = 0; !chemistry.variation_targets.empty() && r < profile.reaction_count; ++r)
-            {
-                const auto& reaction = chemistry.reactions()[profile.reaction_first + r];
-                if (reaction.variation.column == no_chemical_index)
-                    continue;
-                snapshot.production_variation[row * chemistry.variation_targets.size() + reaction.variation.column]
-                    .start(reaction.variation, initial.seed, cell.id, 0, false, false, false, 0);
-            }
-            for (unsigned int i = 0; i < profile.species_count; ++i)
-            {
-                const auto& species = chemistry.species[profile.species_first + i];
-                if (!species.membrane)
-                    snapshot.chemical_amounts[row * width + species.column] = species.initial;
-            }
-            if (snapshot.tracks_mitosis)
-                snapshot.mitosis[row] = mitotic_progression::seed(profile.mitosis, cell.phase);
-            if (snapshot.tracks_replication)
-                snapshot.replication[row] = replication_state::seed(profile.replication, cell.phase);
-            if (snapshot.tracks_damage)
-                snapshot.dna_damage[row] = {profile.damage.initial};
+            if (loci)
+                seed_chromatin(snapshot.chromatin.values.data() + row * loci, loci, chemistry.chromatin.loci.data(), profile);
+            if (targets)
+                seed_variation(snapshot.production_variation.values.data() + row * targets, targets,
+                               chemistry.reactions().data(), profile, initial.seed, cell.id);
+            if (width)
+                seed_pools(snapshot.pools.values.data() + row * width, width, chemistry.species.data(), profile);
+            if (snapshot.mitosis.enabled)
+                snapshot.mitosis.values[row] = mitotic_progression::seed(profile.mitosis, cell.phase);
+            if (snapshot.replication.enabled)
+                snapshot.replication.values[row] = replication_state::seed(profile.replication, cell.phase);
+            if (snapshot.dna_damage.enabled)
+                snapshot.dna_damage.values[row] = {profile.damage.initial};
             if (snapshot.tracks_forks)
                 snapshot.forks[row] = replication_forks::seed(profile.forks, profile.replication.phase == cell.phase);
             chemical_seed seed{profile, chemistry.species.data(),
-                width ? snapshot.chemical_amounts.data() + row * width : nullptr,
+                width ? snapshot.pools.values.data() + row * width : nullptr,
                 membrane_width ? snapshot.intracellular_substrates.data() + row * membrane_width : nullptr,
-                snapshot.tracks_replication ? snapshot.replication.data() + row : nullptr,
-                snapshot.tracks_damage ? snapshot.dna_damage.data() + row : nullptr, chemistry.lesion_classes.data(),
-                snapshot.lesion_counts.empty() ? nullptr : snapshot.lesion_counts.data() + row * snapshot.lesion_columns.size(),
-                snapshot.tracks_mitosis ? snapshot.mitosis.data() + row : nullptr};
+                snapshot.replication.enabled ? snapshot.replication.values.data() + row : nullptr,
+                snapshot.dna_damage.enabled ? snapshot.dna_damage.values.data() + row : nullptr, chemistry.lesion_classes.data(),
+                snapshot.lesions.values.empty() ? nullptr : snapshot.lesions.values.data() + row * snapshot.lesions.names.size(),
+                snapshot.mitosis.enabled ? snapshot.mitosis.values.data() + row : nullptr};
             while (measured != initial.measurements.end() && measured->row == row)
                 seed.assign(*measured++);
             seed.finish(cell.phase);
             const auto& gate = profile.checkpoint;
-            if (snapshot.gates_entry && gate.phase == cell.phase)
-                snapshot.checkpoints[row] = molecular_checkpoint::seed(
-                    gate, snapshot.chemical_amounts[row * width + gate.activity_column], cell.phenotype.total, cell.phenotype.nuclear);
+            if (snapshot.checkpoints.enabled && gate.phase == cell.phase)
+                snapshot.checkpoints.values[row] = molecular_checkpoint::seed(
+                    gate, snapshot.pools.values[row * width + gate.activity_column], cell.phenotype.total, cell.phenotype.nuclear);
         }
     }
     snapshot.tracks_atp = std::any_of(initial.metabolism.atp.begin(), initial.metabolism.atp.end(),

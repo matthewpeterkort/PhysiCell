@@ -236,49 +236,44 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     p.diffusion_emits_events = needs.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
     if (!chemistry.profiles.empty())
     {
-        p.chemical_pool_names = chemistry.pool_names;
-        p.chemical_flux_names = chemistry.flux_names();
-        p.production_variation_targets = chemistry.variation_targets;
-        p.chemical_profiles.upload(chemistry.profiles);
         if (chemistry.tracks_forks || chemistry.tracks_mitosis)
             p.fork_profiles = chemistry.profiles;
-        p.chemical_species_records.upload(chemistry.species);
-        p.chemical_reactions.upload(chemistry.reactions());
-        p.chemical_regulators.upload(chemistry.regulators);
-        p.chemical_terms.upload(chemistry.terms());
-        p.chemical_partition_shares.upload(chemistry.partition_shares);
-        const auto width = static_cast<unsigned int>(p.chemical_pool_names.size());
-        const auto flux_width = static_cast<unsigned int>(chemistry.flux_names().size());
-        view.chemistry = {p.chemical_profiles.data(), p.chemical_species_records.data(), p.chemical_reactions.data(),
-                          p.chemical_terms.data(), width ? columns.allocate<real>(slots, false, width) : nullptr,
-                          chemistry.replicates ? columns.allocate<replication_state>(slots) : nullptr, width,
-                          flux_width ? columns.allocate<chemical_flux>(slots, false, flux_width) : nullptr, flux_width,
-                          nullptr, view.intracellular.width, view.distributed, p.chemical_regulators.data(),
-                          chemistry.tracks_damage ? columns.allocate<dna_damage_state>(slots) : nullptr,
-                          chemistry.gates_entry ? columns.allocate<molecular_checkpoint>(slots) : nullptr,
-                          chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr,
-                          chemistry.tracks_apoptosis ? columns.allocate<intrinsic_apoptosis>(slots) : nullptr,
-                          chemistry.tracks_contacts ? columns.allocate<unsigned int>(slots) : nullptr};
-        if (std::any_of(chemistry.profiles.begin(), chemistry.profiles.end(), [](const auto& profile) {
-                return profile.replication.target > 0 && !profile.forks.enabled();
-            }))
-            view.chemistry.roundoff = columns.allocate<replication_roundoff>(slots);
-        if (chemistry.tracks_mitosis)
-            view.chemistry.mitosis = columns.allocate<mitotic_progression>(slots);
-        p.lesion_columns = chemistry.lesion_columns;
-        if (!p.lesion_columns.empty())
-        {
-            p.lesion_classes.upload(chemistry.lesion_classes);
-            p.repairs.upload(chemistry.repairs);
-            view.chemistry.classes = p.lesion_classes.data();
-            view.chemistry.routes = p.repairs.data();
-            view.chemistry.lesion_width = static_cast<unsigned int>(p.lesion_columns.size());
-            view.chemistry.lesions = columns.allocate<lesion_value>(slots, false, view.chemistry.lesion_width);
-        }
+        view.chemistry = {chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr};
+        static_assert(ParameterBinding<reaction_tables_binding<>>);
+        view.chemistry.persistent.reaction_tables = reaction_tables_binding<>::bind(chemistry, p.reaction_tables);
+        static_assert(PersistentBinding<pools_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.pools = pools_binding::bind(
+            {chemistry.pool_names}, p.pools, columns, slots);
+        static_assert(ColumnBinding<replication_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.replication = replication_binding::bind(
+            replication_requirements::resolve(chemistry), columns, slots);
+        static_assert(PersistentBinding<fluxes_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.fluxes = fluxes_binding::bind(
+            {chemistry.flux_names()}, p.fluxes, columns, slots);
+        static_assert(ColumnBinding<dna_damage_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.dna_damage = dna_damage_binding::bind(
+            chemistry.tracks_damage, columns, slots);
+        static_assert(ColumnBinding<checkpoints_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.checkpoints = checkpoints_binding::bind(
+            chemistry.gates_entry, columns, slots);
+        static_assert(ColumnBinding<apoptosis_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.apoptosis = apoptosis_binding::bind(
+            chemistry.tracks_apoptosis, columns, slots);
+        static_assert(ColumnBinding<membrane_contacts_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.membrane_contacts = membrane_contacts_binding::bind(
+            chemistry.tracks_contacts, columns, slots);
+        static_assert(ColumnBinding<mitosis_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.mitosis = mitosis_binding::bind(
+            chemistry.tracks_mitosis, columns, slots);
+        static_assert(PersistentBinding<lesions_binding<>, column_storage, cell_slot>);
+        view.chemistry.persistent.lesions = lesions_binding<>::bind(
+            {chemistry.lesion_classes, chemistry.repairs, chemistry.lesion_columns}, p.lesions, columns, slots);
+        static_assert(PersistentBinding<production_variation_binding, column_storage, cell_slot>);
+        view.chemistry.persistent.production_variation = production_variation_binding::bind(
+            {chemistry.variation_targets}, p.production_variation, columns, slots);
         static_assert(PersistentBinding<chromatin_binding<>, column_storage, cell_slot>);
         view.chemistry.persistent.chromatin =
             chromatin_binding<>::bind(chemistry.chromatin, p.chromatin, columns, slots);
-        view.chemistry.partition_shares = p.chemical_partition_shares.data();
         if (chemistry.tracks_labels)
             view.chemistry.labels = columns.allocate<fork_label>(slots);
         if (chemistry.tracks_response)
@@ -289,49 +284,28 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             view.chemistry.dormant_origins = columns.allocate<real>(slots);
         if (chemistry.tracks_fork_recovery)
             view.chemistry.fork_recovery = columns.allocate<fork_recovery_state>(slots);
-        if (!chemistry.variation_targets.empty())
-        {
-            view.chemistry.variation_width = static_cast<unsigned int>(chemistry.variation_targets.size());
-            view.chemistry.variation = columns.allocate<production_variation_state>(slots, false,
-                                                                                     view.chemistry.variation_width);
-        }
         static_assert(ColumnBinding<protein_synthesis_binding, column_storage, cell_slot>);
         view.chemistry.persistent.protein_synthesis = protein_synthesis_binding::bind(
             protein_synthesis_requirements::resolve(chemistry.profiles), columns, slots);
         std::size_t stride = 0;
         for (const auto& profile : chemistry.profiles)
             stride = std::max(stride, chemical_workspace::width(profile));
-        if (stride > chemical_workspace::local_values)
-        {
-            // Reuse bounded scratch across batches, including mixed populations.
-            constexpr std::size_t max_bytes = 32u * 1024u * 1024u;
-            const auto bytes = std::min(max_bytes, p.field.devices.free_bytes(0) / 16);
-            const auto rows = bytes / sizeof(real) / stride;
-            if (!rows)
-                throw std::length_error("Chemistry row needs " + std::to_string(stride * sizeof(real)) +
-                                        " scratch bytes, budget is " + std::to_string(bytes));
-            p.chemical_stride = stride;
-            p.chemical_scratch.reserve(std::min<std::size_t>(rows, slots) * stride);
-        }
+        static_assert(HostWorkspace<chemistry_workspace_storage<>>);
+        p.chemistry_workspace.reserve(stride, slots,
+            stride > chemical_workspace::local_values ? p.field.devices.free_bytes(0) : 0);
         if (p.report_phase_times)
         {
-            const auto batch = p.chemical_stride ? p.chemical_scratch.capacity() / p.chemical_stride : slots;
+            const auto batch = p.chemistry_workspace.batch(slots);
             std::clog << "Chemistry workspace scalars " << stride << " batch_rows " << batch
-                      << " scratch_bytes " << p.chemical_scratch.capacity() * sizeof(real)
+                      << " scratch_bytes " << p.chemistry_workspace.bytes()
                       << " batches_at_capacity " << 1 + (slots - 1) / batch << '\n';
         }
     }
-    else if (view.plate && view.intracellular)
-    {
-        view.chemistry.membrane_width = view.intracellular.width;
-        view.chemistry.distributed = view.distributed;
-    }
-    if (const auto count = view.chemistry.removed_width())
-    {
-        p.removed_chemistry.reserve(count);
-        view.chemistry.removed = p.removed_chemistry.data();
-        fill_bytes(view.chemistry.removed, 0, count * sizeof(double));
-    }
+    static_assert(AccountingBinding<removal_ledger_binding<>>);
+    const removal_layout layout{view.chemistry.persistent.pools.columns(),
+        chemistry.enabled() || view.plate ? view.intracellular.width : 0,
+        view.chemistry.persistent.fluxes.columns(), view.chemistry.persistent.replication.enabled(), view.distributed};
+    view.chemistry.persistent.removal_ledger = removal_ledger_binding<>::bind(layout, p.removal_ledger);
     if (!initial.metabolism.columns.empty())
     {
         p.metabolic_columns = initial.metabolism.columns;

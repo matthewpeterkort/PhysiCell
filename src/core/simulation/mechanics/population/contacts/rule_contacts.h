@@ -35,7 +35,7 @@ static KOKKOS_FUNCTION auto begin_rule_contacts(const resident_view& view, cell_
     if constexpr (enabled)
         return resident_rule_contacts<sorted>{view.cells, view.types, sorted_slots,
             view.rule_state.observe(row),
-            view.chemistry.begin_contacts(row)};
+            view.chemistry.persistent.membrane_contacts.begin(row)};
     else
         return ignore_pair_contact{};
 }

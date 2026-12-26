@@ -82,6 +82,95 @@ struct ExpectedColumn
 };
 
 template<class Family> struct Sentinels;
+template<> struct Sentinels<chemical_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.pools = {{"A", "B"}, {1, 2, 3, 4}};
+        s.fluxes = {{"X", "Y"}, {{5, 6}, {7, 8}, {9, 10}, {11, 12}}};
+        s.lesions = {{"breaks", "repair_carrier_X"}, {{13}, {14}, {15}, {16}}};
+        return {{"chemical_pool_A", "fmol", 1, 3}, {"chemical_pool_B", "fmol", 2, 4},
+                {"chemical_rate_X", "fmol/min", 5, 9}, {"chemical_extent_X", "fmol", 6, 10},
+                {"chemical_rate_Y", "fmol/min", 7, 11}, {"chemical_extent_Y", "fmol", 8, 12},
+                {"breaks", "lesions", 13, 15}, {"repair_carrier_X", "fmol", 14, 16}};
+    }
+};
+
+template<> struct Sentinels<production_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.pools = {{"A"}, {real(7 / molecules_per_fmol), real(19 / molecules_per_fmol)}};
+        auto& v = s.production_variation;
+        v.targets = {{"A", 0}, {"B"}};
+        v.values.resize(4);
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            auto& state = v.values[i];
+            state.initialized = true;
+            state.activity.total_active_min = i + 1;
+            state.requested_fmol = i + 5;
+            state.activity.active = i == 0;
+            state.capacity.multiplier = 8;
+        }
+        return {{"transcription_active_time_A_min", "min", 1, 3}, {"transcription_requested_A_fmol", "fmol", 5, 7},
+                {"promoter_on_A", "none", 1, 0}, {"transcript_molecules_A", "molecules", 7, 19},
+                {"translation_active_time_B_min", "min", 2, 0}, {"translation_requested_B_fmol", "fmol", 6, 0},
+                {"expression_capacity_B", "none", 8, 1}};
+    }
+};
+
+template<> struct Sentinels<genome_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.fork_profiles.resize(1);
+        s.fork_profiles[0].mitosis.reference_units = 4;
+        s.fork_profiles[0].replication.target = 8;
+        s.replication = {true, {{1, 2, 3, 4}, {5, 6, 7, 8, 0, true}}};
+        s.mitosis = {true, {{5, 1, 2, 3, 0, mitotic_outcome::equal}, {6, 4, 5, 6, 0, mitotic_outcome::slippage}}};
+        s.dna_damage = {true, {{9}, {12}}};
+        s.checkpoints = {true, {{true}, {false}}};
+        return {{"replication_progress", "fmol", 3, 7}, {"dna_nucleotide", "fmol", 1, 5},
+                {"dna_analog", "fmol", 2, 6}, {"replication_stress", "none", 4, 8},
+                {"replication_arrested", "none", 0, 1}, {"chromosome_units", "groups", 5, 6},
+                {"unattached_units", "groups", 1, 4}, {"merotelic_units", "groups", 2, 5},
+                {"missegregated_units", "groups", 3, 6}, {"chromosome_imbalance", "groups", 1, 2},
+                {"mitotic_outcome", "none", 1, 4}, {"replication_target", "fmol", 10, 12},
+                {"dna_lesions", "lesions", 9, 12}, {"quiescent", "none", 1, 0}};
+    }
+};
+
+template<> struct Sentinels<lifetime_observations>
+{
+    static std::vector<ExpectedColumn> setup(resident_snapshot& s, Custom_Cell_Data&)
+    {
+        s.apoptosis = {true, {{std::log(2.), 0, 3}, {std::log(4.), 0, 5, true}}};
+        s.membrane_contacts = {true, {4, 6}};
+        return {{"cleaved_target_fraction", "none", .5, .75}, {"apoptosis_commitment_time", "min", 3, 5},
+                {"apoptosis_pending", "none", 1, 0}, {"membrane_contacts", "cells", 4, 6}};
+    }
+};
+
+TEST(SnapshotObservations, SelectedFluxesUseSourceOrderAndLeaveTotalsIntact)
+{
+    resident_snapshot s{};
+    Custom_Cell_Data custom;
+    Sentinels<chemical_observations>::setup(s, custom);
+    for (const std::vector<std::string>& selection : std::vector<std::vector<std::string>>{
+             {}, {"chemical_rate_Y", "chemical_extent_X"}})
+    {
+        const Flux_Projection flux(s.fluxes.names, selection);
+        const Snapshot_Schema frame{s, custom, {}, Snapshot_Format::compact, flux};
+        std::vector<real> row;
+        Snapshot_Observations{frame}.visit<observation_group::chemicals>(
+            Row_Sink{Snapshot_Row{frame, 1, custom}, [&](real component) { row.push_back(component); }});
+        EXPECT_EQ(row, selection.empty() ? (std::vector<real>{3, 4, 15, 16}) :
+                                          (std::vector<real>{3, 4, 10, 11, 15, 16}));
+        EXPECT_EQ(s.fluxes.values.size(), 4u);
+    }
+}
+
 
 template<> struct Sentinels<PhysiCell::metabolic_observations>
 {
@@ -99,8 +188,8 @@ template<> struct Sentinels<PhysiCell::chromatin_observations>
 {
     static std::vector<ExpectedColumn> setup(resident_snapshot& snapshot, Custom_Cell_Data&)
     {
-        snapshot.locus_names = {"X", "Y"};
-        snapshot.chromatin = {{.25, .125}, {.0625, .5}, {.375, .5}, {.125, .25}};
+        snapshot.chromatin.names = {"X", "Y"};
+        snapshot.chromatin.values = {{.25, .125}, {.0625, .5}, {.375, .5}, {.125, .25}};
         return {{"chromatin_accessible_X", "none", .625, .125}, {"chromatin_reversible_X", "none", .25, .375},
                 {"chromatin_persistent_X", "none", .125, .5}, {"chromatin_accessible_Y", "none", .4375, .625},
                 {"chromatin_reversible_Y", "none", .0625, .125}, {"chromatin_persistent_Y", "none", .5, .25}};
