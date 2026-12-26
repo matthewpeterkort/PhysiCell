@@ -35,6 +35,13 @@ concept PersistentBinding = BorrowedDeviceView<typename B::view_type> &&
         { B::bind(program, storage, columns, slots) } -> std::same_as<typename B::view_type>;
     };
 
+template<class B, class Columns, class Slot>
+concept ColumnBinding = BorrowedDeviceView<typename B::view_type> &&
+    requires(const typename B::requirements_type& requirements, Columns& columns, Slot slots) {
+        { B::bind(requirements, columns, slots) } -> std::same_as<typename B::view_type>;
+        static_cast<typename B::view_type (*)(const typename B::requirements_type&, Columns&, Slot)>(&B::bind);
+    };
+
 struct table_range
 {
     unsigned int first, count;

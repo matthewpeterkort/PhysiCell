@@ -80,14 +80,14 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
 {
     auto& cell = view.cells[slot];
     auto input = resident_phenotype_input(view, slot);
-    if (cell.death < 0 && view.chemistry.growth)
+    if (cell.death < 0 && view.chemistry.persistent.protein_synthesis.tracks_growth())
     {
         const auto& program = view.chemistry.profiles[cell.type].synthesis;
         if (program.solid_yield > 0)
         {
             input.nuclear_rate = input.cytoplasmic_rate = 0;
-            if (!view.chemistry.growth[slot].apply(input.nuclear_solid, input.cytoplasmic_solid,
-                                                    program.nuclear_fraction))
+            if (!view.chemistry.persistent.protein_synthesis.apply(
+                    slot, input.nuclear_solid, input.cytoplasmic_solid, program.nuclear_fraction))
             {
                 resident_set_bits(&view.control->exhausted, invalid_chemistry_amount, view.distributed);
                 return;
@@ -112,7 +112,7 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
                                             int model, real* cytoplasmic_target)
 {
     auto& cell = view.cells[slot];
-    if (view.chemistry.growth && view.chemistry.growth[slot].pending != 0)
+    if (view.chemistry.persistent.protein_synthesis.has_pending(slot))
         update_cell_volume(view, slot, 0);
     view.lineage.record_fate(cell.id, lineage_event_kind::death_onset, model);
     cell.death = model;

@@ -66,6 +66,7 @@
 */
 
 #include "io/snapshot/observations.h"
+#include "io/snapshot/observations/sinks.h"
 #include "snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "binary_file.h"
@@ -93,13 +94,6 @@ namespace PhysiCell
 {
 namespace
 {
-struct Snapshot_Label
-{
-    std::string name, units;
-    int index, size;
-    bool shared_by_type;
-};
-
 // The owning run holds the directory lease until the writer has drained.
 class Json_Publication
 {
@@ -206,16 +200,16 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto& schema =
         *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
     const int nd = schema.phenotype.death.rates.size();
-    const bool imported = snapshot.imports_share_type_defaults();
-    const bool projected = !snapshot.profile_indices.empty() || imported;
+    const Flux_Projection projection(snapshot.chemical_flux_names, flux_columns);
+    const Snapshot_Schema frame{snapshot, schema.custom_data, field.density_names, format, projection};
+    const Snapshot_Observations observations{frame};
+    const bool imported = frame.imported;
+    const bool projected = frame.projected;
     const bool shared_volume = projected && !snapshot.dense_volume;
     const bool compact = format == Snapshot_Format::compact;
     int width = 0;
     std::vector<Snapshot_Label> labels;
-    const auto add = [&](std::string name, std::string units, int size, std::optional<bool> shared = {}) {
-        labels.push_back({std::move(name), std::move(units), width, size, shared.value_or(projected)});
-        width += size;
-    };
+    const Label_Buffer add{labels, width, projected};
     add("ID", "none", 1, false);
     add("position", "microns", 3, false);
     add("total_volume", "cubic microns", 1, shared_volume);
@@ -227,7 +221,8 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("cytoplasmic_volume", "cubic microns", 1, shared_volume);
     add("fluid_fraction", "none", 1, shared_volume);
     add("calcified_fraction", "none", 1);
-    add("orientation", "none", 3, false);
+    const Schema_Sink label{frame, add};
+    observations.visit<observation_group::orientation>(label);
     add("polarity", "none", 1, true);
     add("velocity", "micron/min", 3, true);
     add("pressure", "none", 1, imported);
@@ -292,10 +287,6 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("damage", "none", 1);
     add("damage_rate", "1/min", 1, true);
     add("damage_repair_rate", "1/min", 1, true);
-    const Snapshot_Observations observations{snapshot};
-    const auto label = [&](auto name, const char* units, auto) {
-        add(name(field.density_names), units, 1, projected);
-    };
     observations.visit<observation_group::metabolism>(label);
     if (!snapshot.membrane_release.empty())
         for (const auto& column : snapshot.metabolic_columns)
@@ -303,7 +294,6 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
                 add("intracellular_" + field.density_names[column.substrate], "mM", 1);
     for (const auto& name : snapshot.chemical_pool_names)
         add("chemical_pool_" + name, "fmol", 1);
-    const Flux_Projection projection(snapshot.chemical_flux_names, flux_columns);
     if (projection.selected)
     {
         for (const auto& column : projection.columns)
@@ -435,10 +425,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     if (snapshot.tracks_contacts)
         add("membrane_contacts", "cells", 1);
-    if (snapshot.tracks_protein_growth)
-        add("pending_protein_solid", "um^3", 1);
-    if (snapshot.tracks_maintenance)
-        add("maintenance_shortfall_history", "none", 1);
+    observations.visit<observation_group::protein>(label);
     if (snapshot.tracks_atp)
     {
         add("atp_oxidative", "fmol/min", 1);
@@ -497,17 +484,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             add("sheet_drag_pN_min_per_um", "pN min/micron", 1);
         }
     }
-    const auto& custom = schema.custom_data;
-    for (int i = 0; i < custom.scalar_count(); ++i)
-    {
-        const auto& entry = custom.scalar_metadata(i);
-        add(entry.name, entry.units, 1);
-    }
-    for (int i = 0; i < custom.vector_count(); ++i)
-    {
-        const auto& entry = custom.vector_metadata(i);
-        add(entry.name, entry.units, custom.vector_value(i).size());
-    }
+    observations.visit<observation_group::custom>(label);
 
     const auto cell_path = snapshot_paths::path(base, snapshot_paths::File::cells);
     const auto field_path = snapshot_paths::path(base, compact ? snapshot_paths::File::concentrations : snapshot_paths::File::legacy_field);
@@ -537,7 +514,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const bool profiles = !snapshot.profile_indices.empty();
     const auto shared_path = snapshot_paths::path(base, profiles ? snapshot_paths::File::profiles : snapshot_paths::File::defaults);
     const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
-        m, n, nd, snapshot, types, definitions, initial_phenotype, !compact, projection);
+        m, n, nd, snapshot, types, definitions, initial_phenotype, !compact, frame, labels);
     const auto exact_ids = write_snapshot_ids(base, snapshot);
     const auto graph_files = graphs.get();
 

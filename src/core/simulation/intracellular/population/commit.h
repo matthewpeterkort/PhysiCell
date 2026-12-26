@@ -49,15 +49,8 @@ KOKKOS_INLINE_FUNCTION bool react(const resident_chemistry& chemistry, const che
                     return false;
         }
     }
-    if (program.solid_yield > 0)
-    {
-        auto& growth = chemistry.growth[slot];
-        growth.incorporate(program.solid_yield, step.structural_residues);
-        if (!Kokkos::isfinite(growth.pending))
-            return false;
-    }
-    if (program.memory_min > 0)
-        chemistry.maintenance[slot].advance(step.energy, dt, program.memory_min);
+    if (!chemistry.persistent.protein_synthesis.advance(slot, program, step.structural_residues, step.energy, dt))
+        return false;
     for (unsigned int s = 0; s < profile.species_count; ++s)
         chemistry.pool(slot, profile.species_first + s, membrane) = w.remaining[s];
     return true;

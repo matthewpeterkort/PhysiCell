@@ -11,6 +11,9 @@
 
 namespace PhysiCell
 {
+using Imported_Row = std::array<BioFVM::real, 9>;
+Imported_Row imported_row(const BioFVM::resident_snapshot& snapshot, std::size_t slot, int type);
+
 using Volume_Row = std::array<BioFVM::real, 21>;
 using Projected_Row = std::array<BioFVM::real, 15>;
 

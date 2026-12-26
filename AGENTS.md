@@ -17,7 +17,11 @@ Use [Where to change the code](docs/engine-architecture.md#where-to-change-the-c
 
 Follow the [package rules and lifecycle call sites](docs/engine-architecture.md#extending-the-contracts) for every new system. Add independent `resident_*` owners by value to `resident_view`. Register snapshot names, units and accessors together in `io/snapshot/observations.h`. Remove migrated exceptions from `scripts/architecture_legacy.json` without adding new ones.
 
-Follow [chromatin](src/core/simulation/intracellular/storage/chromatin.h) for `foo_program` → `foo_storage` → `foo_binding` → `resident_foo`. Pack resolved inputs, own buffers and retained names in population storage, bind an empty or enabled borrowed view, and keep row transitions on that view. Assert `ParameterBinding` or `PersistentBinding` at setup. Seed persistent rows once on the shared initialization and insertion path.
+Follow [chromatin](src/core/simulation/intracellular/storage/chromatin.h) for `foo_program` → `foo_storage` → `foo_binding` → `resident_foo`. Pack resolved inputs, own buffers and retained names in population storage, bind an empty or enabled borrowed view, and keep row transitions on that view. Assert `ParameterBinding` or `PersistentBinding` at setup. When profiles already own the parameters, follow [protein synthesis](src/core/simulation/intracellular/storage/protein_synthesis.h) and assert `ColumnBinding` with resolved requirements and the existing column allocator. Seed persistent rows once on the shared initialization and insertion path.
+
+Register chemistry members in `chemistry_owners`. Declare `changes_type`, `retains_genome` and `snapshot_type` on each owner. Test transitions through its `Lifecycle<Owner>` fixture and keep each required call in its named lifecycle function. Run `make check-resident` with the backend toolchain for host-side coverage of the shared Kokkos lifecycle.
+
+Register each observation family once in `Snapshot_Observations`. Supply lazy names, units, component width, sharing policy and an accessor. Borrow the frame schema and row context. Check both rows and all components with independent sentinels.
 
 Each simulation role can depend on itself. Across roles, `input/` and `setup/` may depend on `model/`, and `storage/` on `state/` and `device/`. Keep direct includes of `detail/` private to its parent subtree.
 

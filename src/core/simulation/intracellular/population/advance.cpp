@@ -34,7 +34,7 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
     }
     inputs.pools = w.opening;
     if (profile.synthesis.memory_min > 0)
-        inputs.maintenance_shortfall = chemistry.maintenance[slot].fraction;
+        inputs.maintenance_shortfall = chemistry.persistent.protein_synthesis.shortfall(slot);
     if (profile.lesion_first != profile.lesion_end)
     {
         inputs.classes = chemistry.classes + profile.lesion_first;

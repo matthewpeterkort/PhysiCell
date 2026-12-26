@@ -560,15 +560,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     snapshot.checkpoints.resize(snapshot.gates_entry ? count : 0);
     if (!snapshot.checkpoints.empty())
         download_bytes(snapshot.checkpoints.data(), chemistry.checkpoints, snapshot.checkpoints.size() * sizeof(molecular_checkpoint));
-    static_assert(sizeof(protein_growth_state) == sizeof(real) && sizeof(maintenance_history) == sizeof(real));
-    snapshot.tracks_protein_growth = chemistry.growth != nullptr;
-    snapshot.tracks_maintenance = chemistry.maintenance != nullptr;
-    snapshot.pending_solid.resize(snapshot.tracks_protein_growth ? count : 0);
-    snapshot.maintenance_history.resize(snapshot.tracks_maintenance ? count : 0);
-    if (!snapshot.pending_solid.empty())
-        download_bytes(snapshot.pending_solid.data(), chemistry.growth, count * sizeof(real));
-    if (!snapshot.maintenance_history.empty())
-        download_bytes(snapshot.maintenance_history.data(), chemistry.maintenance, count * sizeof(real));
+    chemistry.persistent.protein_synthesis.capture(snapshot.protein_synthesis, count, download_bytes);
     snapshot.tracks_contacts = chemistry.membrane_contacts != nullptr;
     snapshot.membrane_contacts.resize(snapshot.tracks_contacts ? count : 0);
     if (!snapshot.membrane_contacts.empty())
