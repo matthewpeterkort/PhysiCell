@@ -7,7 +7,7 @@
 #include <optional>
 namespace audit
 {
-inline const string baseline = "src/schema/wire-baseline-v2.txt";
+inline const string baseline = "src/schema/wire-baseline-pcm2.txt";
 inline const string pcm2 = R"("PCM2")";
 using Wire = std::map<string, Words>;
 struct Schema
@@ -312,9 +312,11 @@ inline void check_schema(Report& r)
     if (auto override_ref = std::getenv("PHYSICELL_SCHEMA_BASE"); override_ref && *override_ref)
         ref = override_ref;
     const auto previous = previous_schemas(ref, git);
-    const auto original = previous.inventory ? *previous.inventory : git({"show", "HEAD:" + baseline});
-    if (original.empty())
-        throw std::runtime_error("PC002 missing committed PCM2 wire inventory");
+    auto original = previous.inventory;
+    if (!original && !git({"ls-tree", "--name-only", "HEAD", baseline}).empty())
+        original = git({"show", "HEAD:" + baseline});
+    if (original && original->empty())
+        throw std::runtime_error("PC002 empty committed PCM2 wire inventory");
 
     auto pinned = read(baseline);
     if (pinned.ends_with('\n'))
@@ -322,7 +324,10 @@ inline void check_schema(Report& r)
     Schema schema(r, sources("src/schema", "src/schema/", true));
     if (schema.identifier != pcm2)
         schema.fail(r, "file_identifier", "The active configuration schema must declare PCM2");
-    schema.compare(r, inventory(r, pinned, original));
+    const auto pinned_wire = inventory(r, pinned, original.value_or(""));
+    if (!original && schema.wire != pinned_wire)
+        schema.fail(r, "Model", "The initial PCM2 wire inventory must match the schema");
+    schema.compare(r, pinned_wire);
     if (previous.inventory)
     {
         const Schema history(r, previous.files);

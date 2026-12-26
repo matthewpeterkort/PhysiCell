@@ -159,7 +159,7 @@ Validation parses the model, reads inputs and checks dimensions, feature support
 
 ### YAML reference
 
-See the [settings reference](settings-reference.md) for behavior and the [generated field inventory](configuration-fields.md) for keys, types and units.
+See the [configuration reference](settings-reference.md) for common settings, runtime behavior, and links to the schema for exact field types.
 
 ### Configure a 2D domain
 

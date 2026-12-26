@@ -32,7 +32,7 @@ The paired example replaces the previous YAML’s fixed coordinates and adds two
 python3 -m tools.models.convert_tumor_immune_extended /path/to/PhysiCell_settings.xml /path/to/cell_rules.csv
 ```
 
-The converter preserves the rule table and generates the initial positions with Python's random stream. Positions and simulation trajectories can differ from the CPU example, which uses a different random stream. CUDA rules read contact counts from the previous mechanics pass.
+The converter preserves rule order, writes canonical identifiers to both CSVs, and generates the initial positions with Python's random stream. Positions and simulation trajectories can differ from the CPU example, which uses a different random stream. CUDA rules read contact counts from the previous mechanics pass.
 
 ## Reproduce the Figure 4 comparison
 

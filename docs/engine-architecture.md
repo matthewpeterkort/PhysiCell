@@ -354,7 +354,7 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC715 | Use typed rows for inline rule programs with equivalent native selectors. |
 | PC716 | Share repeated complete cell trait blocks through a profile or parent. |
 
-`make check-config-examples` uses libyaml and Python syntax trees without importing the examples. `make check-example-pairs` separately imports each standalone builder and compares its authored bytes with YAML.
+`make check-config-examples` applies the C++ checks to YAML and uses Python's standard library AST to check Python source conventions. `make check-example-pairs` builds each Python model, runs the shared identifier, vocabulary and compactness checks on its configuration, and compares its bytes with YAML.
 
 For example, an immune system can prepare inputs in `simulation/immune/input/` and `setup/`, run local equations in `device/` and schedule kernels in `population/`. These directory names apply across systems. Keep Python composition functions on generated records. [Model](../src/python/physicell/model.py) handles YAML and binary output, [messages.py](../src/python/physicell/messages.py) translates field names and [runner.py](../src/python/physicell/runner.py) selects the backend.
 

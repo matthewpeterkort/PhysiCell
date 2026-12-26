@@ -12,7 +12,6 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 CPP = Path("src/generated/cpp/physicell_api")
 PYTHON = Path("src/python/physicell_api")
-REFERENCE = Path("docs/configuration-fields.md")
 SCHEMAS = sorted((ROOT / "src/schema").glob("*.fbs"))
 SCALARS = {"bool", "long", "double", "uint", "ulong"}
 
@@ -328,60 +327,6 @@ def authoring_checks(tables, meta):
                   '{ inspect(model, check, "model"); }']
 
 
-def native_names(tables, metadata):
-    """Generate one native lowering walk for annotated public names."""
-    families = set(tables.get("NativeNames", ())) - {"by_cell"}
-    fields = {
-        (table, key): family for category in ("IDENTIFIERS", "REFERENCES")
-        for (table, key), family in metadata[category].items()
-        if family in families
-    }
-    names = {for_table for for_table, _ in fields}
-    if "ReactionRegulator" in tables:
-        names.add("ReactionRegulator")
-    while True:
-        parents = {table for table, row in tables.items() if any(t.strip("[]") in names for t in row.values())}
-        if parents <= names:
-            break
-        names |= parents
-    cpp = [f"template<class Translate> void lower_names({table}T&, Translate&, std::string_view = {{}});"
-           for table in sorted(names)]
-    for table in sorted(names):
-        cpp.extend(["", "template<class Translate>",
-                    f"void lower_names({table}T& row, Translate& translate, std::string_view scope)", "{"])
-        if table == "Cell":
-            cpp.append("    const auto cell_scope = row.name;")
-            cpp.append("    scope = cell_scope;")
-        if table == "PlateCell":
-            cpp.append("    const auto cell_scope = row.cell_type;")
-            cpp.append("    if (!cell_scope.empty()) scope = cell_scope;")
-        if table in {"InitialPopulation", "Insertion"}:
-            cpp.append("    const auto cell_scope = row.defaults ? row.defaults->cell_type : std::string{};")
-            cpp.append("    if (!cell_scope.empty()) scope = cell_scope;")
-        if table == "ReactionRegulator":
-            for source, family in (("species", "species"), ("substrate", "substrates"), ("lesion", "lesion_classes")):
-                cpp.append(f'    if (row.source == "{source}") translate("{family}", row.name, false, scope);')
-        for key, kind in tables[table].items():
-            if family := fields.get((table, key)):
-                declares = str((table, key) in metadata["IDENTIFIERS"]).lower()
-                if kind == "string":
-                    cpp.append(f'    translate("{family}", row.{key}, {declares}, scope);')
-                elif kind == "[string]":
-                    cpp.append(f'    for (auto& value : row.{key}) translate("{family}", value, {declares}, scope);')
-                elif map_key := metadata["MAP_KEYS"].get((table, key)):
-                    cpp.append(f'    for (auto& item : row.{key}) translate("{family}", item->{map_key}, {declares}, scope);')
-                    if table == "ForkRemodeling" and key == "products":
-                        cpp.append(f'    for (auto& item : row.{key}) translate("{family}", item->value, false, scope);')
-            base = kind.strip("[]")
-            if base in names:
-                if kind.startswith("["):
-                    cpp.append(f"    for (auto& item : row.{key}) lower_names(*item, translate, scope);")
-                else:
-                    cpp.append(f"    if (row.{key}) lower_names(*row.{key}, translate, scope);")
-        cpp.append("}")
-    return cpp
-
-
 def write_adapters(dest, tables, labels, choices, required, plate, presence, metadata):
     # flatc supplies the names through Table::Traits and the member types through
     # TableT. Pair the two in declaration order for the native YAML reader.
@@ -407,7 +352,6 @@ def write_adapters(dest, tables, labels, choices, required, plate, presence, met
                 cpp.append(f'    if ({match}) return "{field}";')
         cpp.extend(["    return {};", "}"])
     cpp.extend(authoring_checks(tables, metadata))
-    cpp.extend(native_names(tables, metadata))
     cpp.append("}")
     (dest / CPP / "yaml_generated.h").write_text("\n".join(cpp) + "\n")
     cell = tables["PlateCell"]
@@ -483,122 +427,6 @@ for _name in _FIELDS:
 '''
 
 
-def write_reference(dest, tables, required, choices, metadata):
-    """Render the public shape, projecting named entries and flattening traits."""
-    scalar_types = {"bool": "bool", "double": "float", "long": "int",
-                    "ulong": "int", "uint": "int", "string": "str"}
-    sections = {}
-    pending = [("Model", "", None, ""), ("Study", "Study.", None, "")]
-
-    def annotation(kind):
-        if kind == "YamlValue":
-            return "YAML value"
-        if kind == "NumberMap":
-            return "dict[str, float]"
-        if kind.startswith("["):
-            child = kind[1:-1]
-            return "dict[str, float]" if child == "NumberEntry" else f"list[{annotation(child)}]"
-        if kind in scalar_types:
-            return scalar_types[kind]
-        return kind
-
-    def publish(table, prefix, hidden, inherited, rows):
-        for key, kind in tables[table].items():
-            if key == hidden:
-                continue
-            field = table, key
-            location = f"{prefix}{key}"
-            category = metadata["INHERITANCE"].get(field, inherited)
-            if field in metadata["INLINE_FIELDS"]:
-                publish(kind, prefix, None, category, rows)
-                continue
-
-            element = kind.strip("[]")
-            map_key = metadata["MAP_KEYS"].get(field)
-            map_value = metadata["MAP_VALUES"].get(field)
-            value_field = (element, map_value) if map_value else field
-            key_field = (element, map_key) if map_key else field
-            payload = tables[element][map_value] if map_value else element
-            python = annotation(payload)
-            shape = {"str": "string", "int": "integer", "float": "number", "bool": "boolean"}.get(python, "mapping")
-            child_prefix = location + "."
-            if map_key:
-                python = f"dict[str, {python}]"
-                shape = "ordered mapping"
-                child_prefix = location + ".<id>."
-            elif field in metadata["SCALAR_OR_VECTOR"]:
-                python = f"{python} or list[{python}]"
-                shape = "number or sequence"
-            elif kind.startswith("["):
-                python = f"list[{python}]"
-                shape = "sequence in supplied order"
-                child_prefix = location + "[]."
-            elif element == "YamlValue":
-                shape = "scalar, sequence or mapping"
-            if length := metadata["VECTOR_LENGTHS"].get(field):
-                shape += f" of {length}"
-            selector = (element, "kind") in choices and any(
-                owner == element for owner, _ in metadata["SELECTOR_TARGETS"])
-            if selector:
-                shape = "selector string or mapping"
-
-            needed = "Required" if field in required else "Optional"
-            if group := metadata["CHOICE_GROUPS"].get(field):
-                needed = f"One of '{group}'"
-            roles = [
-                f"{label} {family}"
-                for collection, label in (("IDENTIFIERS", "declares"), ("REFERENCES", "references"))
-                if (family := metadata[collection].get(field) or metadata[collection].get(key_field))
-            ]
-            default = metadata["AUTHORING_DEFAULTS"].get(field, "Unset" if field not in required else "")
-            clear = metadata["EMPTY_CLEARS"].get(field)
-            if clear is None and field in metadata["PRESERVE_EMPTY"]:
-                clear = "Empty value preserved"
-            values = choices.get(field) or choices.get(key_field)
-            if selector:
-                values = choices[element, "kind"]
-            block_category = category
-            if field in metadata["PROFILE_BLOCKS"]:
-                block_category += ", whole profile block" if block_category else "Whole profile block"
-            rows.append([
-                f"`{location}`", f"`{python}`", shape, needed,
-                metadata["UNITS"].get(value_field, ""), ", ".join(values or ()),
-                ", ".join(roles), default, block_category, clear or "",
-            ])
-            if payload in tables and payload not in ("YamlValue", "NumberMap"):
-                pending.append((payload, child_prefix, map_key if not map_value else None, category))
-
-    for table, prefix, hidden, inherited in pending:
-        if (table, hidden) not in sections:
-            rows = []
-            sections[table, hidden] = rows
-            publish(table, prefix, hidden, inherited, rows)
-
-    lines = [
-        "# Configuration field inventory", "",
-        "<!-- Generated by tools/codegen/generate_flatbuffers.py. Edit src/schema/*.fbs. -->", "",
-        "These paths show where each generated record is used. Shared records use the same fields at their other",
-        "locations. `<id>` denotes a mapping key and `[]` an ordered sequence item. Python constructors accept",
-        "the same keys as YAML. Types shown here describe authored inputs.", "",
-        "Unset fields are resolved by native preparation. See the [settings reference](settings-reference.md)",
-        "for conditional requirements, scientific units, engine defaults and examples.", "",
-    ]
-    for (table, hidden), rows in sorted(sections.items(), key=lambda item: (item[0][0], item[0][1] or "")):
-        if not rows:
-            continue
-        header = table if not hidden else f"{table} mapping records"
-        lines.extend([
-            f"## {header}", "",
-            "| Public path | Python | YAML | Required | Units | Allowed values | Identifier family | On omission | Inheritance | Empty value |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-            *("| " + " | ".join(value.replace("|", r"\|") if value else "—" for value in row) + " |" for row in rows),
-            "",
-        ])
-    target = dest / REFERENCE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("\n".join(lines))
-
-
 def generate(flatc: str, dest: Path) -> None:
     metadata = {}
     tables, labels, choices, required, plate, presence = read_contract(metadata=metadata)
@@ -615,7 +443,6 @@ def generate(flatc: str, dest: Path) -> None:
                         *SCHEMAS], check=True)
     preserve_presence(dest, presence)
     write_adapters(dest, tables, labels, choices, required, plate, presence, metadata)
-    write_reference(dest, tables, required, choices, metadata)
     package = dest / PYTHON
     exports = ['"""Generated host configuration objects."""', ""]
     exports.extend(f"from .{name} import {name}T as {name}" for name in sorted(tables))
@@ -651,9 +478,12 @@ def generate(flatc: str, dest: Path) -> None:
 
 
 def outputs(base: Path) -> set[Path]:
-    bindings = {path.relative_to(base) for directory in (CPP, PYTHON)
-                for path in (base / directory).glob("*") if path.suffix in {".h", ".py", ".typed"}}
-    return bindings | ({REFERENCE} if (base / REFERENCE).is_file() else set())
+    return {
+        path.relative_to(base)
+        for directory in (CPP, PYTHON)
+        for path in (base / directory).glob("*")
+        if path.suffix in {".h", ".py", ".typed"}
+    }
 
 
 def main() -> None:

@@ -402,19 +402,8 @@ class Model(object):
         return None
 
     # Model
-    def NativeNames(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(50))
-        if o != 0:
-            x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.NativeNames import NativeNames
-            obj = NativeNames()
-            obj.Init(self._tab.Bytes, x)
-            return obj
-        return None
-
-    # Model
     def CustomMetadata(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(52))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(50))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.YamlValue import YamlValue
@@ -425,7 +414,7 @@ class Model(object):
 
     # Model
     def Settings(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(54))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(52))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.YamlValue import YamlValue
@@ -435,7 +424,7 @@ class Model(object):
         return None
 
 def ModelStart(builder):
-    builder.StartObject(26)
+    builder.StartObject(25)
 
 def Start(builder):
     ModelStart(builder)
@@ -686,20 +675,14 @@ def ModelAddTrackMedium(builder, trackMedium):
 def AddTrackMedium(builder, trackMedium):
     ModelAddTrackMedium(builder, trackMedium)
 
-def ModelAddNativeNames(builder, nativeNames):
-    builder.PrependUOffsetTRelativeSlot(23, flatbuffers.number_types.UOffsetTFlags.py_type(nativeNames), 0)
-
-def AddNativeNames(builder, nativeNames):
-    ModelAddNativeNames(builder, nativeNames)
-
 def ModelAddCustomMetadata(builder, customMetadata):
-    builder.PrependUOffsetTRelativeSlot(24, flatbuffers.number_types.UOffsetTFlags.py_type(customMetadata), 0)
+    builder.PrependUOffsetTRelativeSlot(23, flatbuffers.number_types.UOffsetTFlags.py_type(customMetadata), 0)
 
 def AddCustomMetadata(builder, customMetadata):
     ModelAddCustomMetadata(builder, customMetadata)
 
 def ModelAddSettings(builder, settings):
-    builder.PrependUOffsetTRelativeSlot(25, flatbuffers.number_types.UOffsetTFlags.py_type(settings), 0)
+    builder.PrependUOffsetTRelativeSlot(24, flatbuffers.number_types.UOffsetTFlags.py_type(settings), 0)
 
 def AddSettings(builder, settings):
     ModelAddSettings(builder, settings)
@@ -721,7 +704,6 @@ import physicell_api.FiniteVoronoi
 import physicell_api.InitialPopulation
 import physicell_api.Insertion
 import physicell_api.MediumEvent
-import physicell_api.NativeNames
 import physicell_api.Options
 import physicell_api.Overall
 import physicell_api.ParameterEntry
@@ -766,7 +748,6 @@ class ModelT(object):
         wellFluid = None,
         trackLineage = None,
         trackMedium = None,
-        nativeNames = None,
         customMetadata = None,
         settings = None,
     ):
@@ -793,7 +774,6 @@ class ModelT(object):
         self.wellFluid = wellFluid  # type: Optional[physicell_api.WellFluid.WellFluidT]
         self.trackLineage = trackLineage  # type: Optional[bool]
         self.trackMedium = trackMedium  # type: Optional[bool]
-        self.nativeNames = nativeNames  # type: Optional[physicell_api.NativeNames.NativeNamesT]
         self.customMetadata = customMetadata  # type: Optional[physicell_api.YamlValue.YamlValueT]
         self.settings = settings  # type: Optional[physicell_api.YamlValue.YamlValueT]
 
@@ -918,8 +898,6 @@ class ModelT(object):
             self.wellFluid = physicell_api.WellFluid.WellFluidT.InitFromObj(model.WellFluid())
         self.trackLineage = model.TrackLineage()
         self.trackMedium = model.TrackMedium()
-        if model.NativeNames() is not None:
-            self.nativeNames = physicell_api.NativeNames.NativeNamesT.InitFromObj(model.NativeNames())
         if model.CustomMetadata() is not None:
             self.customMetadata = physicell_api.YamlValue.YamlValueT.InitFromObj(model.CustomMetadata())
         if model.Settings() is not None:
@@ -1023,8 +1001,6 @@ class ModelT(object):
             plateWashes = builder.EndVector()
         if self.wellFluid is not None:
             wellFluid = self.wellFluid.Pack(builder)
-        if self.nativeNames is not None:
-            nativeNames = self.nativeNames.Pack(builder)
         if self.customMetadata is not None:
             customMetadata = self.customMetadata.Pack(builder)
         if self.settings is not None:
@@ -1074,8 +1050,6 @@ class ModelT(object):
             ModelAddWellFluid(builder, wellFluid)
         ModelAddTrackLineage(builder, self.trackLineage)
         ModelAddTrackMedium(builder, self.trackMedium)
-        if self.nativeNames is not None:
-            ModelAddNativeNames(builder, nativeNames)
         if self.customMetadata is not None:
             ModelAddCustomMetadata(builder, customMetadata)
         if self.settings is not None:

@@ -114,7 +114,8 @@ check-config-schema: $(AUDIT)
 	$(AUDIT) config-schema
 
 check-config-examples: $(AUDIT)
-	$(AUDIT) config-examples "$(PYTHON)"
+	$(AUDIT) config-examples
+	$(PYTHON) -m tools.architecture.check_config_python
 
 check-schema: $(AUDIT) check-config-schema
 	$(AUDIT) schema

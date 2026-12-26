@@ -30,7 +30,7 @@ print(final.cell_column("damage")[::2])
 | 5, target recognition disabled | 0.03 | 0.01 | 0 | 0 |
 | 6, attacker initiation disabled | 0.03 | 0.01 | 0 | 0 |
 
-Compare pairs 2 and 4. The attackers deliver the same amount. The faster-repairing target retains less. In pair 5, the target has zero `immunogenicity to CD8`. In pair 6, the attacker has zero `attack tumor`. Both settings prevent new attacks.
+Compare pairs 2 and 4. The attackers deliver the same amount. The faster-repairing target retains less. In pair 5, the target has zero `immunogenicity to cd8`. In pair 6, the attacker has zero `attack tumor`. Both settings prevent new attacks.
 
 This is a controlled mechanism check. The cells stay in contact and the initiation rate of 2 per minute guarantees re-engagement on the next half-minute mechanics step for recognized targets. Division and death are disabled so the same pairs remain visible. The rates are illustrative. Estimating them for a tissue requires measurements of engagement, injury and recovery.
 

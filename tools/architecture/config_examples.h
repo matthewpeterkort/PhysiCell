@@ -78,6 +78,7 @@ class ExampleConfig
     const string path;
     const Schema& schema;
     AuthoredYaml yaml;
+    bool check_style;
     std::map<string, Names> declarations;
     std::vector<Reference> references;
     std::set<const yaml_node_t*> active;
@@ -121,7 +122,7 @@ class ExampleConfig
     void visit_value(const ConfigField& property, AuthoredNode value)
     {
         const auto attr = [&](const string& key) { return unquote(schema.attribute(property.qualified, key)); };
-        if (path.starts_with("examples/"))
+        if (check_style)
         {
             const std::string_view type = property.type;
             const auto element = type.starts_with('[') ? type.substr(1, type.size() - 2) : type;
@@ -249,17 +250,18 @@ class ExampleConfig
     }
 
 public:
-    ExampleConfig(Report& report, const string& path, const Schema& schema, std::string_view source)
-        : report(report), path(path), schema(schema), yaml(report, path, source) {}
+    ExampleConfig(Report& report, const string& path, const Schema& schema, std::string_view source,
+                  bool authored_style = true)
+        : report(report), path(path), schema(schema), yaml(report, path, source),
+          check_style(authored_style && path.starts_with("examples/")) {}
 
     void check()
     {
         visit_record("Model", yaml.root());
-        if (path.starts_with("examples/"))
-        {
+        if (check_style)
             check_collection_style();
+        if (path.starts_with("examples/"))
             CompactConfig(report, path, schema, authored_tree(yaml)).check();
-        }
         for (const auto& [space, value, line] : references)
             if (!declarations[space].contains(value))
                 report.add(path, line, "PC709", "Unknown " + space + " identifier \"" + value + "\".",

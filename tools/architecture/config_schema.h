@@ -110,7 +110,7 @@ inline void check_config_numeric_types(Report& report, const Schema& schema)
                 !attribute("allowed").empty() ||
                 one(role, {R"("label")", R"("units")", R"("path")", R"("csv")", R"("protocol")",
                            R"("format")", R"("metadata")", R"("user_text")", R"("observation_selector")",
-                           R"("native_name")", R"("description")"});
+                           R"("description")"});
             bool numerical = one(field, {"CustomDatum.value", "Options.seed", "BasalTraction.initial_pn",
                                          "Parameter.number", "NamedValue.value"});
             const auto lower = [&] {

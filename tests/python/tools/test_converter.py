@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from tools.models.convert_model_xml import dump_model
+from tools.models.convert_tumor_immune_extended import prepare
 from tools.models.xml_config import canonical_identifier, canonical_namespace, read_xml, xml_domain
 
 
@@ -120,7 +121,7 @@ def test_xml_default_cell_becomes_an_explicit_parent():
     assert second["secretion"] == {}
 
 
-def test_xml_names_are_canonical_and_external_names_are_preserved():
+def test_xml_names_and_references_are_canonical():
     root = ET.fromstring("""
         <PhysiCell_settings>
           <microenvironment_setup>
@@ -148,11 +149,6 @@ def test_xml_names_are_canonical_and_external_names_are_preserved():
     assert config["cells"]["cd8_t_cell"]["distributions"] == [
         {"behavior": {"secretion": "ifn_gamma"}, "type": "log10_normal", "mu": "0"},
     ]
-    assert config["native_names"] == {
-        "cells": {"cd8_t_cell": "CD8 T cell"},
-        "substrates": {"ifn_gamma": "IFN-gamma"},
-        "custom_data": {"egfr": "EGFR"},
-    }
 
 
 @pytest.mark.parametrize(
@@ -188,3 +184,51 @@ def test_xml_cli_output_flag_matches_positional_output(tmp_path):
     subprocess.run([*command, str(positional)], check=True)
     subprocess.run([*command, "--output", str(flagged)], check=True)
     assert flagged.read_bytes() == positional.read_bytes()
+
+
+def test_extended_converter_writes_canonical_csv_inputs(tmp_path):
+    xml = tmp_path / "settings.xml"
+    xml.write_text("""
+        <PhysiCell_settings>
+          <domain>
+            <x_min>-100</x_min><x_max>100</x_max><y_min>-100</y_min><y_max>100</y_max>
+            <z_min>-10</z_min><z_max>10</z_max><dx>20</dx><dy>20</dy><dz>20</dz><use_2D>true</use_2D>
+          </domain>
+          <overall><max_time>0</max_time></overall>
+          <options><random_seed>17</random_seed></options>
+          <save><folder>output</folder></save>
+          <microenvironment_setup><variable name="IFN-gamma" units="dimensionless" ID="0"/></microenvironment_setup>
+          <cell_definitions>
+            <cell_definition name="CD8 T cell" ID="0">
+              <custom_data><EGFR units="dimensionless">1</EGFR></custom_data>
+            </cell_definition>
+            <cell_definition name="tumor" ID="1"/>
+          </cell_definitions>
+          <cell_rules><rulesets><ruleset version="3.0" enabled="true">
+            <filename>upstream.csv</filename>
+          </ruleset></rulesets></cell_rules>
+          <user_parameters>
+            <number_of_cells type="int">1</number_of_cells>
+            <min_position_cells type="double">0</min_position_cells>
+            <max_position_cells type="double">30</max_position_cells>
+          </user_parameters>
+        </PhysiCell_settings>
+    """)
+    rules = tmp_path / "upstream.csv"
+    rules.write_text(
+        "// retain rule order\n"
+        "CD8 T cell,IFN-gamma,increases,attack tumor,1,0.5,2,0\n"
+        "CD8 T cell,contact with tumor,increases,custom:EGFR,2,0.5,2,0\n"
+        "tumor,contact with CD8 T cell,decreases,IFN-gamma secretion,3,0.5,2,0\n"
+    )
+    output = tmp_path / "converted"
+    prepare(xml, rules, output)
+    assert (output / "cell_rules.csv").read_text() == (
+        "// retain rule order\n"
+        "cd8_t_cell,ifn_gamma,increases,attack tumor,1,0.5,2,0\n"
+        "cd8_t_cell,contact with tumor,increases,custom:egfr,2,0.5,2,0\n"
+        "tumor,contact with cd8_t_cell,decreases,ifn_gamma secretion,3,0.5,2,0\n"
+    )
+    assert [row.rsplit(",", 1)[-1] for row in (output / "cells.csv").read_text().splitlines()] == [
+        "type", "cd8_t_cell", "tumor",
+    ]

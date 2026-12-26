@@ -20,8 +20,6 @@ from .Cell import CellT as Cell
 from .CellIntegrity import CellIntegrityT as CellIntegrity
 from .CellInteractions import CellInteractionsT as CellInteractions
 from .CellLattice import CellLatticeT as CellLattice
-from .CellNames import CellNamesT as CellNames
-from .CellNamesEntry import CellNamesEntryT as CellNamesEntry
 from .CellProfile import CellProfileT as CellProfile
 from .CellSpreading import CellSpreadingT as CellSpreading
 from .CellTraits import CellTraitsT as CellTraits
@@ -95,7 +93,6 @@ from .Model import ModelT as Model
 from .MolecularCheckpoint import MolecularCheckpointT as MolecularCheckpoint
 from .Motility import MotilityT as Motility
 from .NamedValue import NamedValueT as NamedValue
-from .NativeNames import NativeNamesT as NativeNames
 from .NumberEntry import NumberEntryT as NumberEntry
 from .NumberMap import NumberMapT as NumberMap
 from .Options import OptionsT as Options

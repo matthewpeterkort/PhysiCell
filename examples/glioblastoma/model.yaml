@@ -185,16 +185,3 @@ insertions:
           count: 100
         - cell_type: immune_cell_her2
           count: 100
-
-native_names:
-  custom_data:
-    egfr_antigen_level: EGFR_antigen_level
-    il13_antigen_level: IL13_antigen_level
-    her2_antigen_level: HER2_antigen_level
-  cells:
-    cancer_cell: cancer cell
-    immune_cell_egfr: immune cell EGFR
-    immune_cell_il13: immune cell IL13
-    immune_cell_her2: immune cell HER2
-  substrates:
-    immunostimulatory_factor: immunostimulatory factor

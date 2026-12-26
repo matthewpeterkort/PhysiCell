@@ -36,8 +36,8 @@ def test_authored_equivalence(pair):
     source, yaml_model, python_model = pair
     assert yaml_model.to_bytes() == python_model.to_bytes()
     if audit := os.getenv("PHYSICELL_CONFIG_AUDIT"):
-        # Dynamic builders still get the native semantic checks. The separate
-        # AST check uses the original Python source for authoring conventions.
+        # Check the built configuration with the same rules as direct YAML.
+        # The AST checker handles conventions in the original Python source.
         subprocess.run([audit, "config-authored", str(source.with_suffix(".py").relative_to(ROOT))],
                        input=python_model.to_yaml(), text=True, cwd=ROOT, check=True)
 

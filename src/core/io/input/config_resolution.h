@@ -9,8 +9,6 @@ namespace PhysiCell {
 
 std::string native_selector(const physicell_api::BehaviorT& row);
 
-void lower_native_names(physicell_api::ModelT& model);
-
 inline const physicell_api::CellTraitsT* cell_profile(const physicell_api::ModelT& model,
                                                      const physicell_api::CellT& cell)
 {

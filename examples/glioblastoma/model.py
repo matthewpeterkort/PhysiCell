@@ -168,20 +168,6 @@ def build_model() -> Model:
                 ),
             ),
         ],
-        native_names=api.NativeNames(
-            custom_data={
-                "egfr_antigen_level": "EGFR_antigen_level",
-                "il13_antigen_level": "IL13_antigen_level",
-                "her2_antigen_level": "HER2_antigen_level",
-            },
-            cells={
-                "cancer_cell": "cancer cell",
-                "immune_cell_egfr": "immune cell EGFR",
-                "immune_cell_il13": "immune cell IL13",
-                "immune_cell_her2": "immune cell HER2",
-            },
-            substrates={"immunostimulatory_factor": "immunostimulatory factor"},
-        ),
     )
     return Model.from_object(config, input_root=Path(__file__).resolve().parent)
 

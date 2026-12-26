@@ -48,7 +48,3 @@ cells:
 
 initial:
   filename: cells.csv
-
-native_names:
-  cells:
-    cd8: CD8

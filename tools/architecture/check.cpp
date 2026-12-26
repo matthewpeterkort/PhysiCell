@@ -1,7 +1,6 @@
 #include "schema.h"
 #include "boundaries.h"
 #include "config_examples.h"
-#include "config_python.h"
 #include "links.h"
 #include "records.h"
 #include "simulation.h"
@@ -29,25 +28,13 @@ try
     {
         const Schema schema(report, sources("src/schema", "src/schema/", true));
         check_config_examples(report, schema);
-        const string python = argc > 2 ? argv[2] : "python3";
-        for (const auto& directory : fs::directory_iterator("examples"))
-        {
-            const auto path = (directory.path() / "model.py").generic_string();
-            if (fs::is_regular_file(path))
-            {
-                const auto syntax = command_output({python, "tools/architecture/python_config_ast.py", path},
-                                                   "Could not read Python configuration syntax for " + path + ".");
-                PythonConfig(report, path, schema, syntax).check();
-            }
-        }
     }
     else if (mode == "config-authored" && argc == 3)
     {
         const Schema schema(report, sources("src/schema", "src/schema/", true));
         const string source{std::istreambuf_iterator<char>(std::cin), {}};
         const string path = argv[2];
-        AuthoredYaml yaml(report, path, source);
-        CompactConfig(report, path, schema, authored_tree(yaml)).check();
+        ExampleConfig(report, path, schema, source, false).check();
     }
     else if (mode == "repository")
     {

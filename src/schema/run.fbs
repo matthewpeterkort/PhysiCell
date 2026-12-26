@@ -88,7 +88,7 @@ table BoundaryEvent {
   time:double = null;
   concentration:double = null;
   substrate:string (reference: "substrates");
-  face:string (preserve_empty, text_role: "native_name");
+  face:string (preserve_empty, text_role: "user_text");
 }
 
 table Ruleset {

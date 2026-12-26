@@ -2,7 +2,6 @@
 #include "tools/architecture/schema.h"
 #include "tools/architecture/boundaries.h"
 #include "tools/architecture/config_examples.h"
-#include "tools/architecture/config_python.h"
 #include "tools/architecture/links.h"
 #include "tools/architecture/records.h"
 #include "tools/architecture/simulation.h"
@@ -1171,47 +1170,6 @@ TEST(ConfigurationExamples, FlagsVocabularyInConfigRecords)
     EXPECT_TRUE(found(wrong, "Move the value to the corresponding current model field"));
 }
 
-TEST(ConfigurationExamples, PythonAliasesAndLiteralIdentifiers)
-{
-    const string path = "examples/test/model.py";
-    const string descriptor = "table CellLattice {\n cell_type:string (reference: \"cells\");\n}\n"
-                              "table Cell {\n name:string (identifier: \"cells\");\n}\n"
-                              "table Model {\n cells:[Cell] (map_key: \"name\");\n lattice:CellLattice;\n}\n";
-    Report report;
-    const Schema schema(report, {{"model.fbs", descriptor}});
-    const string syntax = R"(
-node: Module
-body:
-  - node: Import
-    names: [{name: physicell_api, asname: api}]
-  - node: Assign
-    targets: [{node: Name, id: cell}]
-    value: {node: Constant, literal_kind: str, value: 'CD8 T cell', line: 2}
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: api}, attr: CellLattice}
-    keywords:
-      - {arg: cell_type, value: {node: Name, id: cell}, line: 3}
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: api}, attr: Model}
-    keywords:
-      - {arg: user_parameters, value: {node: Dict, keys: [], values: []}, line: 4}
-      - arg: cells
-        value:
-          node: Dict
-          keys: [{node: Constant, literal_kind: str, value: founder, line: 5}]
-          values: [{node: Dict, keys: [], values: []}]
-      - arg: lattice
-        value:
-          node: Dict
-          keys: [{node: Constant, literal_kind: str, value: cell_type, line: 6}]
-          values: [{node: Constant, literal_kind: str, value: missing, line: 6}]
-)";
-    PythonConfig(report, path, schema, syntax).check();
-    EXPECT_TRUE(found(report, "model.py:2: PC709 Invalid model identifier"));
-    EXPECT_TRUE(found(report, "model.py:4: PC710 Legacy configuration property user_parameters"));
-    EXPECT_TRUE(found(report, "model.py:6: PC709 Unknown cells identifier"));
-}
-
 TEST(Schema, WireSlots)
 {
     Report r;
@@ -1300,7 +1258,7 @@ TEST(Schema, HistoryRequiresResolvedBase)
     EXPECT_EQ(files.files.at("src/schema/model.fbs"), schema_source);
     EXPECT_FALSE(files.inventory);
     inventory(r, "Model extra:string", "Model");
-    EXPECT_TRUE(found(r, "wire-baseline-v2.txt:1: PC002"));
+    EXPECT_TRUE(found(r, "wire-baseline-pcm2.txt:1: PC002"));
 }
 
 Report compact_example(const string& source)
@@ -1534,70 +1492,6 @@ cells:
     EXPECT_TRUE(found(report, "model.yaml:9: PC713 A target-only secretion entry"));
 }
 
-TEST(ConfigurationExamples, PythonAuthoringUsesPublicConstructorsAndNamedMappings)
-{
-    Report report;
-    const Schema schema(report, {{"model.fbs", R"(
-        table Cell { name:string; motility:Motility; }
-        table Motility { speed:double = null; }
-        table NamedValue { name:string; value:double = null; }
-        table CellProfile { name:string; }
-        table Model {
-            cells:[Cell] (map_key: "name");
-            cell_profiles:[CellProfile] (map_key: "name");
-        }
-    )"}});
-    const string syntax = R"(
-node: Module
-body:
-  - node: Import
-    names: [{name: physicell_api, asname: api}]
-  - node: ImportFrom
-    module: physicell
-    names: [{name: Model}]
-  - node: ImportFrom
-    module: physicell_api.Model
-    names: [{name: ModelT}]
-    line: 3
-  - node: ImportFrom
-    module: examples.other.model
-    names: [{name: build_model}]
-    line: 4
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: api}, attr: Cell}
-    keywords:
-      - {arg: cellType, line: 5}
-      - {arg: motility, value: {node: Dict, keys: [], values: [], line: 8}}
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: api}, attr: NamedValue}
-    line: 6
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: Model}, attr: from_yaml}
-    line: 7
-)";
-    PythonConfig(report, "examples/test/model.py", schema, syntax).check();
-    EXPECT_TRUE(found(report, "model.py:3: PC711 Low-level"));
-    EXPECT_TRUE(found(report, "model.py:4: PC711 The model imports construction code"));
-    EXPECT_TRUE(found(report, "model.py:5: PC711 Generated constructor keyword cellType"));
-    EXPECT_TRUE(found(report, "model.py:6: PC711 Manual named entry record"));
-    EXPECT_TRUE(found(report, "model.py:7: PC711 The model loads configuration"));
-    EXPECT_TRUE(found(report, "Use an ordered mapping"));
-    EXPECT_TRUE(found(report, "model.py:8: PC711 Structured Motility"));
-    EXPECT_TRUE(found(report, "Use api.Motility(...)"));
-
-    Report passing;
-    PythonConfig(passing, "examples/test/model.py", schema, R"(
-node: Module
-body:
-  - node: Import
-    names: [{name: physicell_api, asname: api}]
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: api}, attr: CellProfile}
-    keywords: [{arg: name, value: {node: Constant, literal_kind: str, value: immune}}]
-)").check();
-    EXPECT_TRUE(passing.errors.empty());
-}
-
 TEST(ConfigurationExamples, ScalarAndCoordinateStyleFollowsSchemaTypes)
 {
     Report report;
@@ -1639,36 +1533,6 @@ initial:
     - position_um: [1, 0, 2]
 )").check();
     EXPECT_TRUE(passing.errors.empty());
-
-    Report python;
-    PythonConfig(python, "examples/test/model.py", schema, R"(
-node: Module
-body:
-  - node: Import
-    names: [{name: physicell_api, asname: api}]
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: api}, attr: Options}
-    keywords:
-      - {arg: enabled, value: {node: Constant, literal_kind: str, value: "false", line: 5}}
-      - {arg: seed, value: {node: Constant, literal_kind: int, value: 0, line: 6}}
-      - {arg: label, value: {node: Constant, literal_kind: str, value: "123", line: 7}}
-  - node: Call
-    func: {node: Attribute, value: {node: Name, id: api}, attr: Domain}
-    keywords:
-      - arg: x
-        value:
-          node: List
-          line: 9
-          end_line: 12
-          elts:
-            - {node: Constant, literal_kind: str, value: "-100", line: 10}
-            - {node: Constant, literal_kind: int, value: 100, line: 11}
-)").check();
-    EXPECT_TRUE(found(python, "model.py:5: PC713 Options.enabled uses text"));
-    EXPECT_TRUE(found(python, "model.py:6: PC713 Options.seed repeats its declared default"));
-    EXPECT_TRUE(found(python, "model.py:9: PC713 Domain.x spans multiple lines"));
-    EXPECT_TRUE(found(python, "model.py:10: PC713 Domain.x uses text"));
-    EXPECT_EQ(python.errors.size(), 4);
 }
 
 TEST(ConfigurationExamples, RequiresBlockCollectionsExceptVectorsAndExplicitEmptyValues)

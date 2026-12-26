@@ -27,7 +27,7 @@ table ProteinProduction {
   phase:long = null;
   generation:long = null;
   turnover_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
-  immature_pool:string (preserve_empty, text_role: "native_name", reference: "species");
+  immature_pool:string (preserve_empty, reference: "species");
   maturation_per_min:double = null;
   degradation_reactions:[string] (reference: "reactions");
   translation_activity:TranslationActivity;

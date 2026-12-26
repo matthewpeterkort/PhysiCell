@@ -420,24 +420,6 @@ class CompactConfig
                   "Omit sequential IDs and keep cell declaration order.");
     }
 
-    std::map<string, string> external_names(const ConfigNode& declarations, std::string_view family) const
-    {
-        std::map<string, string> names;
-        const auto& native = model.at("native_names");
-        const auto& aliases = native.at(family);
-        if (model.get("native_names") && (!native.known_mapping() ||
-            (native.get(family) && !aliases.known_mapping())))
-            return {};
-        for (const auto& name : declarations.keys)
-        {
-            const auto alias = aliases.at(name).str();
-            if (aliases.get(name) && alias.empty())
-                return {};
-            names.emplace(alias.empty() ? name : string(alias), name);
-        }
-        return names;
-    }
-
     void regular_placement(const ConfigNode& source, const string& location, const string& csv_key)
     {
         const auto& domain = model.at("domain");
@@ -450,7 +432,7 @@ class CompactConfig
         const ConfigNode* candidate = source.get("cells");
         if (candidate)
         {
-            if (candidate->kind != ConfigNode::sequence || candidate->children.size() < 128)
+            if (candidate->kind != ConfigNode::sequence || candidate->children.size() < minimum_lattice_rows)
                 return;
             const auto& defaults = source.at("defaults");
             if (source.get("defaults") && (!defaults.known_mapping() ||
@@ -494,7 +476,7 @@ class CompactConfig
                 if (id && *id >= 0 && *id <= std::numeric_limits<int>::max() && std::trunc(*id) == *id)
                     ids.emplace(std::to_string(static_cast<int>(*id)), cells.keys[i]);
             }
-            rows = placement_csv(csv, external_names(cells, "cells"), ids);
+            rows = placement_csv(csv, Names(cells.keys.begin(), cells.keys.end()), ids);
         }
         if (const auto grid = prove_lattice(rows, *spacing, planar))
         {
@@ -508,7 +490,7 @@ class CompactConfig
         }
     }
 
-    static bool matches_selector(const string& value, const std::map<string, string>& names,
+    static bool matches_selector(const string& value, const Names& names,
                                  std::string_view prefix, std::string_view suffix = "")
     {
         return value.starts_with(prefix) && value.ends_with(suffix) && value.size() >= prefix.size() + suffix.size() &&
@@ -517,12 +499,12 @@ class CompactConfig
 
     void typed_rules()
     {
-        const auto cell_names = external_names(cells, "cells");
-        const auto field_names = external_names(substrates, "substrates");
-        std::map<string, string> custom;
+        const Names cell_names(cells.keys.begin(), cells.keys.end());
+        const Names field_names(substrates.keys.begin(), substrates.keys.end());
+        Names custom;
         for (std::size_t i = 0; i < cells.keys.size(); ++i)
             if (const auto* data = trait(i, "custom_data"))
-                custom.merge(external_names(*data, "custom_data"));
+                custom.insert(data->keys.begin(), data->keys.end());
         const auto signal = [&](const string& value) {
             if (one(value, {"pressure", "volume", "damage", "dead", "contact with live cell", "contact with dead cell",
                             "contact with apoptotic cell", "contact with necrotic cell", "contact with other dead cell",

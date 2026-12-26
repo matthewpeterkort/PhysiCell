@@ -1,4 +1,4 @@
-# Explicit numerical example fixture. The HCT116 label is a historic test
+# Explicit numerical example fixture. The hct116 cell type is a historic test
 # identifier; the coefficients below are caller-supplied test inputs, not
 # universal defaults or presets.
 domain:
@@ -52,7 +52,3 @@ cells:
 
 initial:
   random_per_type: 1
-
-native_names:
-  cells:
-    hct116: HCT116

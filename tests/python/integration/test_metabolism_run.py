@@ -27,7 +27,7 @@ def write_oxygen_switch(directory):
     phenotype["metabolism"]["glycolysis"] = {
         "glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 0.5, "hypoxic_lactate_per_glucose": 1.5,
     }
-    (directory / "cells.csv").write_text("x,y,z,type\n0,0,0,HCT116\n")
+    (directory / "cells.csv").write_text("x,y,z,type\n0,0,0,hct116\n")
     model["initial"] = {"enabled": True, "filename": str(directory / "cells.csv")}
     model["initial"]["random_per_type"] = 0
     path = directory / "oxygen-switch.yaml"

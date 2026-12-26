@@ -44,12 +44,12 @@ def test_oxidation_release_rule(tmp_path, validate_input):
     metabolism["oxidation"] = dict(
         substrate="glucose", oxygen="oxygen", product="product", oxygen_per_substrate=1, product_per_substrate=2
     )
-    rule(model, tmp_path, "HCT116", "metabolic release of product")
+    rule(model, tmp_path, "hct116", "metabolic release of product")
     validate_input(model)
-    rule(model, tmp_path, "HCT116", "metabolic release of oxygen")
+    rule(model, tmp_path, "hct116", "metabolic release of oxygen")
     validate_input(model, "No metabolic release of oxygen configured")
     del metabolism["oxidation"]
-    rule(model, tmp_path, "HCT116", "metabolic release of product")
+    rule(model, tmp_path, "hct116", "metabolic release of product")
     validate_input(model, "No metabolic release of product configured")
 
 
@@ -89,7 +89,7 @@ def test_limited_supply_both_readers(tmp_path, enabled):
         composition.require_cell(model, "hct116").traits.metabolism.conversions = None
     cli = run_yaml(model, tmp_path)
     run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
-    columns = [UPTAKE, "chemical_pool_A", "chemical_pool_B"]
+    columns = [UPTAKE, "chemical_pool_a", "chemical_pool_b"]
     if enabled:
         columns.append(RELEASE)
     assert_same_observations(frames(cli), frames(run.directory), columns)
@@ -100,8 +100,8 @@ def test_limited_supply_both_readers(tmp_path, enabled):
     assert supply == pytest.approx(2)
     assert final.substrate("glucose").item() == pytest.approx(0)
     assert_column(final, UPTAKE, "fmol/min", {0: supply / (2 * DT), 1: supply / (2 * DT)})
-    assert_column(final, "chemical_pool_A", "fmol", {0: 2 - DT, 1: 2 - DT})
-    assert_column(final, "chemical_pool_B", "fmol", {0: DT, 1: DT})
+    assert_column(final, "chemical_pool_a", "fmol", {0: 2 - DT, 1: 2 - DT})
+    assert_column(final, "chemical_pool_b", "fmol", {0: DT, 1: DT})
     assert final.substrate("product").item() * scale == pytest.approx(1.5 * supply if enabled else 0)
     if enabled:
         assert_column(final, RELEASE, "fmol/min", {0: 6, 1: 6})
@@ -214,7 +214,6 @@ def opening_products_model():
         model, cell, species=[api.IntracellularSpecies(name='c', initial_fmol=0)],
         reactions=[api.IntracellularReaction(name='second', law='constant', rate=1, reactants={'b': 1}, products={'c': 1})],
     )
-    model.settings["native_names"]["species"]["c"] = "C"
     return model
 
 
@@ -229,7 +228,7 @@ def test_exhausted_source_and_opening_products_both_readers(tmp_path):
     model = opening_products_model()
     run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
     saved = frames(run.directory)
-    pools = ["chemical_pool_A", "chemical_pool_B", "chemical_pool_C"]
+    pools = ["chemical_pool_a", "chemical_pool_b", "chemical_pool_c"]
     assert_same_observations(frames(run_yaml(model, tmp_path)), saved, [UPTAKE, RELEASE, *pools])
     opening = [2.0, 0.0, 0.0]
     for step in (1, 2):

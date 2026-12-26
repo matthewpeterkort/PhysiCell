@@ -36,39 +36,6 @@ table BasalFibers {
   aligned_fraction:double = null (mandatory);
 }
 
-// Explicit names used in simulation output and external scientific data.
-table NativeNames {
-  cells:[StringEntry] (map_key: "key", map_value: "value");
-  substrates:[StringEntry] (map_key: "key", map_value: "value");
-  custom_data:[StringEntry] (map_key: "key", map_value: "value");
-  species:[StringEntry] (map_key: "key", map_value: "value");
-  proteins:[StringEntry] (map_key: "key", map_value: "value");
-  reactions:[StringEntry] (map_key: "key", map_value: "value");
-  inventory:[StringEntry] (map_key: "key", map_value: "value");
-  chromatin:[StringEntry] (map_key: "key", map_value: "value");
-  lesion_classes:[StringEntry] (map_key: "key", map_value: "value");
-  repair_routes:[StringEntry] (map_key: "key", map_value: "value");
-  carriers:[StringEntry] (map_key: "key", map_value: "value");
-  extracellular_processes:[StringEntry] (map_key: "key", map_value: "value");
-  by_cell:[CellNamesEntry] (map_key: "key", map_value: "value");
-}
-
-table CellNamesEntry {
-  key:string (reference: "cells");
-  value:CellNames;
-}
-
-table CellNames {
-  species:[StringEntry] (map_key: "key", map_value: "value");
-  proteins:[StringEntry] (map_key: "key", map_value: "value");
-  reactions:[StringEntry] (map_key: "key", map_value: "value");
-  inventory:[StringEntry] (map_key: "key", map_value: "value");
-  chromatin:[StringEntry] (map_key: "key", map_value: "value");
-  lesion_classes:[StringEntry] (map_key: "key", map_value: "value");
-  repair_routes:[StringEntry] (map_key: "key", map_value: "value");
-  carriers:[StringEntry] (map_key: "key", map_value: "value");
-}
-
 table Model {
   domain:Domain;
   overall:Overall;
@@ -93,7 +60,6 @@ table Model {
   well_fluid:WellFluid;
   track_lineage:bool = null;
   track_medium:bool = null;
-  native_names:NativeNames;
   custom_metadata:YamlValue;
   settings:YamlValue;
 }

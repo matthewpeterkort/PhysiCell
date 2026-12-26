@@ -37,7 +37,7 @@ table MembraneExchange {
 table ReversibleCarrier {
   capacity_fmol_per_min:double = null;
   half_mm:double = null;
-  competitor:string (preserve_empty, text_role: "native_name", reference: "substrates");
+  competitor:string (preserve_empty, reference: "substrates");
   competitor_half_mm:double = null;
 }
 
@@ -46,7 +46,7 @@ table Glycolysis {
   lactate:string (reference: "substrates");
   lactate_per_glucose:double = null;
   hypoxic_lactate_per_glucose:double = null;
-  acid:string (preserve_empty, text_role: "native_name", reference: "substrates");
+  acid:string (preserve_empty, reference: "substrates");
   acid_per_lactate:double = null;
 }
 
@@ -139,7 +139,7 @@ table ResponseCurve {
 }
 
 table HypoxiaResponse {
-  oxygen:string (preserve_empty, text_role: "native_name", reference: "substrates");
+  oxygen:string (preserve_empty, reference: "substrates");
   threshold:double = null;
   induction_time:double = null;
   recovery_time:double = null;

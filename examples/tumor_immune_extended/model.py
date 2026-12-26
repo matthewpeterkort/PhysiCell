@@ -380,17 +380,6 @@ def build_model() -> Model:
                 ),
             ),
         ],
-        native_names=api.NativeNames(
-            cells={
-                "m0_macrophage": "M0 macrophage",
-                "m1_macrophage": "M1 macrophage",
-                "m2_macrophage": "M2 macrophage",
-                "naive_t_cell": "naive T cell",
-                "cd8_t_cell": "CD8 T cell",
-                "exhausted_t_cell": "exhausted T cell",
-            },
-            substrates={"ifn_gamma": "IFN-gamma", "il_10": "IL-10"},
-        ),
     )
     return Model.from_object(config, input_root=Path(__file__).resolve().parent)
 

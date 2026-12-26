@@ -25,10 +25,11 @@ inline bool same_coordinate(double a, double b)
     return a == b && std::signbit(a) == std::signbit(b);
 }
 
+inline constexpr std::size_t minimum_lattice_rows = 128;
+
 inline std::optional<LatticeProof> prove_lattice(const std::vector<PlacementRow>& rows, double singleton_spacing, bool planar)
 {
-    constexpr std::size_t minimum_rows = 128;
-    if (rows.size() < minimum_rows || !(singleton_spacing > 0))
+    if (rows.size() < minimum_lattice_rows || !(singleton_spacing > 0))
         return {};
     LatticeProof grid;
     for (std::size_t i = 0; i < rows.size(); ++i)
@@ -117,7 +118,7 @@ inline Words split_csv(std::string_view row, char delimiter = ',')
     }
 }
 
-inline std::vector<PlacementRow> placement_csv(const string& csv, const std::map<string, string>& names,
+inline std::vector<PlacementRow> placement_csv(const string& csv, const Names& names,
                                                const std::map<string, string>& ids)
 {
     std::istringstream stream(csv);
@@ -127,16 +128,15 @@ inline std::vector<PlacementRow> placement_csv(const string& csv, const std::map
         return {};
     if (line.ends_with('\r')) line.pop_back();
     const bool named = split_csv(line) == Words{"x", "y", "z", "type"};
-    const auto& types = named ? names : ids;
     if (named && !std::getline(stream, line))
         return {};
     do
     {
         if (line.ends_with('\r')) line.pop_back();
         auto fields = split_csv(line);
-        if (fields.size() != 4 || !types.contains(fields[3]))
+        if (fields.size() != 4 || !(named ? names.contains(fields[3]) : ids.contains(fields[3])))
             return {};
-        PlacementRow row{types.at(fields[3])};
+        PlacementRow row{named ? fields[3] : ids.at(fields[3])};
         for (std::size_t axis = 0; axis < 3; ++axis)
         {
             const auto coordinate = ConfigNode(ConfigNode::number, 1, fields[axis]).numeric();

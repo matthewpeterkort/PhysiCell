@@ -2,7 +2,7 @@
 
 Simulate how cells move, divide and interact with their environment.
 
-**[Quick start](#quick-start) · [Python models](docs/user-guide.md#build-a-model-in-python) · [Python & YAML](docs/python-and-yaml-example.md) · [User guide](docs/user-guide.md) · [YAML reference](docs/settings-reference.md) · [Documentation](#documentation) · [Contributing](docs/CONTRIBUTING.md)**
+**[Quick start](#quick-start) · [Python models](docs/user-guide.md#build-a-model-in-python) · [Python & YAML](docs/python-and-yaml-example.md) · [User guide](docs/user-guide.md) · [Configuration reference](docs/settings-reference.md) · [Documentation](#documentation) · [Contributing](docs/CONTRIBUTING.md)**
 
 [![CI](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)

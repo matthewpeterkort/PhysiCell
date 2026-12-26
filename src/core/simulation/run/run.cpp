@@ -8,7 +8,6 @@
 // modification: Elmar Bucher, Alexandre Bertin
 // original source code: https://github.com/MathCancer/PhysiCell
 
-#include "io/input/config_resolution.h"
 #include "run.h"
 #include "simulation/field/input/tissue_biology.h"
 #include "io/snapshot/snapshot_paths.h"
@@ -123,15 +122,8 @@ struct Run_Model
         return configure(input.object(), inputs);
     }
 
-    Prepared_Model configure(const physicell_api::ModelT& authored, checkpoint::Inputs* inputs)
+    Prepared_Model configure(const physicell_api::ModelT& model, checkpoint::Inputs* inputs)
     {
-        std::optional<physicell_api::ModelT> resolved;
-        if (authored.native_names)
-        {
-            resolved.emplace(authored);
-            lower_native_names(*resolved);
-        }
-        const auto& model = resolved ? *resolved : authored;
         const auto before_read = [inputs](const std::filesystem::path& input) {
             if (inputs)
                 inputs->add(input);

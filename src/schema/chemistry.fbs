@@ -34,7 +34,7 @@ table IntracellularReaction {
   products:[NumberEntry] (map_key: "key", map_value: "value", reference: "species");
   law:string (allowed: "constant,first_order,saturation,mass_action,enzyme,permeation", preserve_empty);
   rate:double = null;
-  driver:string (preserve_empty, text_role: "native_name", reference: "species");
+  driver:string (preserve_empty, reference: "species");
   half_mm:double = null;
   inhibitor:string (reference: "species");
   catalyst:string (reference: "species");
@@ -88,7 +88,7 @@ table Caspase9Timer {
 }
 
 table DivisionPartition {
-  name:string (text_role: "native_name");
+  name:string (text_role: "user_text");
   pools:[string] (reference: "species");
   fraction:double = null;
   shares:[NumberMap] (preserve_empty);

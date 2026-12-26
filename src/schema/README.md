@@ -29,7 +29,7 @@ Mark strings and vectors with `preserve_empty` when omission and an explicit emp
 
 Cells select reusable trait blocks with `profile`. A local block replaces the corresponding profile block. A concrete cell may inherit biological settings by naming an earlier cell as its `parent`. Initial distributions are local to the cell and can also come from a profile.
 
-Use `label` for display text and `native_names` for explicit names at scientific data interfaces, such as snapshot columns or input CSVs. Both readers require canonical identifiers throughout the model itself. Use `tools/models/convert_model_xml.py` to import upstream PhysiCell XML.
+Use `label` for display text. Both readers require canonical identifiers, which also appear in snapshot columns and input CSVs. Use `tools/models/convert_model_xml.py` to import upstream PhysiCell XML.
 
 The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. Use [generated classes](../python/physicell_api) directly for specialist settings. Python checks the structure and C++ validates engine semantics. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.
 
@@ -37,8 +37,8 @@ The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys
 
 Run `make check-schema` to compare the generated C++ reflection slots, YAML visitors and Python metadata, then exercise both native readers on synthetic inputs. The probe stops before model preparation. Study records use the Python adapter. The check also runs through `make check-boundaries` and `make lint`.
 
-PC002 protects wire slots and presence attributes using the [pinned PCM2 inventory](wire-baseline-v2.txt) and the PCM2 schema at the Git merge base. Append optional fields and retain reserved wire slots. Set `PHYSICELL_SCHEMA_BASE` to compare against another ref. Binary model inputs require the `PCM2` identifier.
+PC002 protects wire slots and presence attributes using the [pinned PCM2 inventory](wire-baseline-pcm2.txt) and the PCM2 schema at the Git merge base. Append optional fields and retain reserved wire slots. Set `PHYSICELL_SCHEMA_BASE` to compare against another ref. Binary model inputs require the `PCM2` identifier. Regenerate binaries written with the draft v2 schema from canonical YAML or Python sources.
 
-The generator also writes the [public field inventory](../../docs/configuration-fields.md). Use `units`, `authoring_default`, `inheritance` and `empty_clears` to document behavior owned by native preparation. Keep those annotations consistent with the implementation.
+The [configuration reference](../../docs/settings-reference.md) describes authoring and runtime behavior. Keep schema annotations such as `units`, `authoring_default`, `inheritance` and `empty_clears` consistent with native preparation.
 
 PC701 requires each new schema to be included directly or indirectly from `model.fbs`. For each added Model field, supply a valid YAML model under `tests/fixtures/schema/` that uses it. The coverage check walks these files and the metabolism and glioblastoma examples. `make check-native-contracts` prepares the same inputs through both native paths. PC001 checks validation tests throughout `tests/python`. Mark them `@pytest.mark.native` and call `validate_input(model)` to exercise both paths. Add a behavioral test in [test_composition.py](../../tests/python/api/test_composition.py) for each new composition helper.

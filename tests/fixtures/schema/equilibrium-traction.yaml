@@ -112,7 +112,3 @@ parameters:
   control: {flag: false}
   scalar: {number: 0}
   note: {text: ""}
-
-native_names:
-  cells:
-    hct116: HCT116

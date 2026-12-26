@@ -1,6 +1,6 @@
 # Configure metabolism
 
-The model author chooses the fields, rates and couplings. The simulator computes how much each cell receives as the fields change. The historical HCT116 label and coefficients in [model.yaml](model.yaml) belong to this numerical fixture. Choose parameters for your own application.
+The model author chooses the fields, rates and couplings. The simulator computes how much each cell receives as the fields change. The historical `hct116` identifier and coefficients in [model.yaml](model.yaml) belong to this numerical fixture. Choose parameters for your own application.
 
 ## Change one rate
 

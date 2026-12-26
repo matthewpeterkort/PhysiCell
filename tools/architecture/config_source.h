@@ -72,8 +72,8 @@ public:
 
 namespace audit
 {
-// A partial, ordered authoring tree. Unknown expressions carry their source
-// location but can never establish equivalence with a default.
+// Preserve mapping order and source lines for the compactness proofs.
+// An unknown value cannot establish equivalence with a default.
 struct ConfigNode
 {
     enum Kind { unknown, text, number, boolean, mapping, sequence };

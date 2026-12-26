@@ -120,7 +120,7 @@ def canonical_namespace(declarations):
 
 
 def canonicalize_xml_names(model):
-    """Keep XML names at external interfaces and use canonical keys in the model."""
+    """Convert XML declarations and references to canonical identifiers."""
     custom_data = dict.fromkeys(
         name for cell in model.get("cells", {}).values() for name in cell.get("custom_data", {})
     )
@@ -171,14 +171,7 @@ def canonicalize_xml_names(model):
                 result[key] = item
         return result
 
-    result = record("Model", model)
-    bindings = {
-        family: {canonical: original for original, canonical in mapping.items() if canonical != original}
-        for family, mapping in names.items()
-    }
-    if any(bindings.values()):
-        result["native_names"] = {family: mapping for family, mapping in bindings.items() if mapping}
-    return result
+    return record("Model", model)
 
 
 def xml_domain(domain):

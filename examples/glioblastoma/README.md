@@ -88,9 +88,9 @@ from physicell.visualization import cell_cloud
 frame = Snapshot("output/glioblastoma/pbt025/simultaneous-17/run/output00000021.json")
 cells = cell_cloud(frame)
 positive = (
-    (frame.cell_column("EGFR_antigen_level") >= 45)
-    | (frame.cell_column("IL13_antigen_level") >= 55)
-    | (frame.cell_column("HER2_antigen_level") >= 40)
+    (frame.cell_column("egfr_antigen_level") >= 45)
+    | (frame.cell_column("il13_antigen_level") >= 55)
+    | (frame.cell_column("her2_antigen_level") >= 40)
 )
 cells["marker_positive"] = ((cells["cell_type"] == 0) & positive).astype("uint8")
 cells.save("day21.vtp")
@@ -182,9 +182,9 @@ run = Path(sys.argv[1])
 
 def positive(frame):
     markers = (
-        (frame.cell_column("EGFR_antigen_level") >= 45)
-        | (frame.cell_column("IL13_antigen_level") >= 55)
-        | (frame.cell_column("HER2_antigen_level") >= 40)
+        (frame.cell_column("egfr_antigen_level") >= 45)
+        | (frame.cell_column("il13_antigen_level") >= 55)
+        | (frame.cell_column("her2_antigen_level") >= 40)
     )
     return np.count_nonzero((frame.cell_column("cell_type") == 0) & markers)
 

@@ -387,15 +387,3 @@ insertions:
       counts: [4, 25, 1]
       origin_um: [576, -216, 0]
       spacing_um: [18, 18, 18]
-
-native_names:
-  cells:
-    m0_macrophage: M0 macrophage
-    m1_macrophage: M1 macrophage
-    m2_macrophage: M2 macrophage
-    naive_t_cell: naive T cell
-    cd8_t_cell: CD8 T cell
-    exhausted_t_cell: exhausted T cell
-  substrates:
-    ifn_gamma: IFN-gamma
-    il_10: IL-10

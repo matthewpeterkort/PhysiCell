@@ -111,7 +111,7 @@ table ForkRepriming {
   recruitment_per_mm_min:double = null;
   gap_bp:double = null;
   fill_bp_per_min:double = null;
-  exit_policy:string (text_role: "native_name");
+  exit_policy:string (text_role: "user_text");
   regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
@@ -186,8 +186,8 @@ table LesionRepair {
   rate_per_min:double = null;
   turnover_per_min:double = null;
   phase:long = null;
-  energy_pool:string (preserve_empty, text_role: "native_name", reference: "species");
-  spent_energy_pool:string (preserve_empty, text_role: "native_name", reference: "species");
+  energy_pool:string (preserve_empty, reference: "species");
+  spent_energy_pool:string (preserve_empty, reference: "species");
   energy_per_lesion:double = null;
   regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }

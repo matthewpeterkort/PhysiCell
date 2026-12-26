@@ -379,7 +379,7 @@ def witnessed(obj, table="Model", *, empty=False):
 
 
 def test_schema_coverage():
-    inventory = (ROOT / "src/schema/wire-baseline-v2.txt").read_text()
+    inventory = (ROOT / "src/schema/wire-baseline-pcm2.txt").read_text()
     baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
     tables, locations = CONTRACT[0], LOCATIONS
     model = reachable(FIELDS, "Model")

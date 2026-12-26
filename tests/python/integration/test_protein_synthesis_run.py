@@ -33,10 +33,6 @@ def protein_model(influx):
         intracellular_chemistry=chemistry,
         protein_synthesis=synthesis,
     )
-    model.settings["native_names"] = dict(
-        species={"atp": "ATP", "adp": "ADP", "p": "P"}, proteins={"p": "P"},
-        by_cell={"spheroid": {"proteins": {"p": "P"}}},
-    )
     return model
 
 
@@ -76,7 +72,7 @@ def test_two_cells_cannot_translate_more_than_the_field_supplies(tmp_path, influ
     frame = Snapshot(output / "final.json")
     ledger = frame.well_material_fmol()
     free = ledger["intracellular"]["membrane_nutrient"]
-    incorporated = 2 * frame.cell_column("chemical_pool_P").sum()
+    incorporated = 2 * frame.cell_column("chemical_pool_p").sum()
     # One 40 µm cube at 0.01 mM holds 0.64 fmol before uptake.
     assert ledger["field"]["nutrient"] + free + incorporated == pytest.approx(0.64, abs=2e-6)
     if influx:
@@ -92,9 +88,7 @@ def test_generated_reaction_identity_without_flux_output(validate_input):
     chemistry["record_fluxes"] = False
     chemistry["species"]["marker"] = dict(initial_fmol=0)
     chemistry["reactions"] = {'synthesize_p': {'law': 'constant', 'products': {'marker': 1}, 'rate': 1, 'external': True}}
-    model.settings["native_names"]["reactions"] = {"synthesize_p": "synthesize_P"}
-    validate_input(model, "Duplicate reaction readout synthesize_P")
-    del model.settings["native_names"]["reactions"]
+    validate_input(model, "Duplicate reaction readout synthesize_p")
     chemistry["reactions"]["label"] = chemistry["reactions"].pop("synthesize_p")
     validate_input(model)
 
