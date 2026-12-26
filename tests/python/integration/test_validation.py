@@ -713,7 +713,7 @@ def test_behavior_base_values_follow_cell_definition_order(tmp_path):
         definition["id"] = type_id
 
     tumor = definitions["tumor"]
-    tumor["mechanics"]["affinities"] = {"tumor": "0.1", "t_cell": "0.2", "macrophage": "0.8"}
+    tumor.setdefault("mechanics", {})["affinities"] = {"tumor": "0.1", "t_cell": "0.2", "macrophage": "0.8"}
     tumor["distributions"] = [
             {
                 "type": "uniform",
@@ -864,7 +864,7 @@ def test_impossible_initial_distribution_finishes(tmp_path, kind, lower, upper, 
 def test_fixed_field_faces(tmp_path):
     model = tmp_path / "fixed.yaml"
     config = read_model(SOURCE)
-    face = config["substrates"]["anti_tumoral_factor"]["faces"]["xmin"]
+    face = config["substrates"]["anti_tumoral_factor"].setdefault("faces", {}).setdefault("xmin", {})
     face.update(enabled=True, value=38)
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     result = validate("--validate", model)

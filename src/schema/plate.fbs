@@ -136,7 +136,7 @@ table CellLattice {
 }
 
 table InitialPopulation {
-  random_per_type:ulong = null;
+  random_per_type:ulong = null (authoring_default: "0");
   enabled:bool = null;
   defaults:PlateDefaults;
   cells:[PlateCell] (preserve_empty);

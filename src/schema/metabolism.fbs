@@ -3,7 +3,7 @@ include "common.fbs";
 namespace physicell_api;
 
 table Metabolism {
-  uptake:[MichaelisMenten] (preserve_empty, map_key: "substrate");
+  uptake:[MichaelisMenten] (preserve_empty, map_key: "substrate", empty_clears: "Disable uptake in the replacement mechanism");
   membrane:[MembraneExchange] (map_key: "substrate", preserve_empty);
   glycolysis:Glycolysis;
   conversions:[Conversion];

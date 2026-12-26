@@ -345,6 +345,16 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC702 | List each core C++ source once in the right host or device list in [engine.mk](../make/engine.mk). |
 | PC703 | Allow only `examples/<example>/model.py` beside `model.yaml`. Reject all other Python scripts and all notebooks under `examples/`. The Python API checker also uses PC703 for YAML source models and binary `model.bin` artifacts. |
 | PC704 | Register C++ tests under `tests/cpp/` in [tests.mk](../make/tests.mk). |
+| PC705–PC708 | Check schema spelling, typed numerics, wrapper removal and collection contracts. |
+| PC709–PC710 | Check canonical identifiers, resolved references and current configuration vocabulary. |
+| PC711 | Require typed Python records, ordered mappings and independent builders. |
+| PC712 | Author sparse relationship updates relative to inherited values, including affinity overrides. |
+| PC713 | Use native number and boolean literals and inline coordinate vectors. Omit proven redundant defaults, secretion targets, inactive blocks, face settings and sequential IDs. |
+| PC714 | Use a declarative lattice when it exactly reproduces the authored rows and their order. |
+| PC715 | Use typed rows for inline rule programs with equivalent native selectors. |
+| PC716 | Share repeated complete cell trait blocks through a profile or parent. |
+
+`make check-config-examples` uses libyaml and Python syntax trees without importing the examples. `make check-example-pairs` separately imports each standalone builder and compares its authored bytes with YAML.
 
 For example, an immune system can prepare inputs in `simulation/immune/input/` and `setup/`, run local equations in `device/` and schedule kernels in `population/`. These directory names apply across systems. Keep Python composition functions on generated records. [Model](../src/python/physicell/model.py) handles YAML and binary output, [messages.py](../src/python/physicell/messages.py) translates field names and [runner.py](../src/python/physicell/runner.py) selects the backend.
 

@@ -1245,9 +1245,8 @@ void visit(OptionsT& object, Reader& read)
     read(keys[1], object.virtual_wall_at_domain_edge);
     read(keys[2], object.gpu_mechanics_bin_width);
     read(keys[3], object.gpu_spring_degree);
-    object.gpu_mechanics_work_present = read(keys[4], object.gpu_mechanics_work);
-    read(keys[5], object.seed);
-    read(keys[6], object.clock_seed);
+    read(keys[4], object.seed);
+    read(keys[5], object.clock_seed);
 }
 
 template<class Reader>
@@ -1256,7 +1255,6 @@ void visit(SaveT& object, Reader& read)
     constexpr auto& keys = Save::Traits::field_names;
     object.folder_present = read(keys[0], object.folder);
     read(keys[1], object.full_data);
-    read(keys[2], object.svg);
 }
 
 template<class Reader>

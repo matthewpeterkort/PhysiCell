@@ -55,9 +55,9 @@ def test_one_live_graph_for_settings_and_generated_edits():
 
 
 def test_plate_vectors_remain_editable():
-    model = Model(settings={"initial": {
-        "enabled": True, "defaults": {"cell_type": "on"}, "cells": [{"position_um": (0, 1, 2)}],
-    }})
+    model = Model.from_object(api.Model(initial=api.InitialPopulation(
+        enabled=True, defaults=api.PlateDefaults(cell_type="on"), cells=[api.PlateCell(position_um=(0, 1, 2))],
+    )))
     restored = Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes()))
     rows = restored.settings["initial"]["cells"]
     rows[0]["position_um"][0] = 3
@@ -72,11 +72,11 @@ def test_bad_input_reports_field_paths():
     reaction = { "rate": {"parameter": "rate", "units": "1/min"}}
     data = {"cells": {"cell": {"intracellular_chemistry": {"reactions": {"activation": reaction}}}}}
     with pytest.raises(ValueError, match=r"reactions\.activation\.rate: Unresolved parameter reference 'rate'"):
-        Model(settings=data)
+        messages.to_object(data)
     reaction["raet"] = reaction.pop("rate")
     with pytest.raises(ValueError, match=r"reactions\.activation: .*raet"):
-        Model(settings=data)
-    model = Model(settings={"overall": {"max_time": 0}})
+        messages.to_object(data)
+    model = Model.from_object(api.Model(overall=api.Overall(max_time=0)))
     model.to_object().overall.maxTime = "bad"
     with pytest.raises(ValueError, match="overall.max_time"):
         model.validate()

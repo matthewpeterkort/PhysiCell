@@ -178,11 +178,12 @@ def liquid(case, data):
             adsorption={'surface': {'solute': 'glucose', 'initial_occupancy': 0, 'association_per_mm_min': 1, 'dissociation_per_min': 0.1, 'loss_per_min': 0, 'capacity_fmol_per_um2': 0.001, 'site_weights': [1, 1]}}))
 
 
-def example_variant(name):
+def example_variant(name, model=None):
     """Limit the horizon and sample size without changing any biological clocks."""
-    model = Model.from_yaml(ROOT / "examples" / name / "model.yaml")
+    if model is None:
+        model = Model.from_yaml(ROOT / "examples" / name / "model.yaml")
     if name not in ("tumor_biology", "tumor_immune"):
-        model.duration = float(model.settings["overall"]["dt_diffusion"])
+        model.duration = float(model.settings["overall"].get("dt_diffusion", 0.01))
     if name == "glioblastoma":
         grid = model.settings["initial"]["lattice"]
         grid.update(counts=[3, 3, 2], origin_um=[-12, -12, -6])
@@ -284,10 +285,9 @@ def short_model(case):
             dict(phase=2, duration=7, fixed_duration=False)])
         next(iter(definitions.values()))["custom_data"] = {"pair": dict(value=[1, 2], units="fmol", conserved=True)}
     elif case == "scheduled":
-        data["save"]["svg"] = {"enabled": "false"}
         data["save"]["full_data"]["lineage_columns"] = ["ID"]
         data["settings"] = {"label": "metadata"}
-        data["options"].update(gpu_mechanics_bin_width=15, gpu_spring_degree=2, gpu_mechanics_work="spatial")
+        data["options"].update(gpu_mechanics_bin_width=15, gpu_spring_degree=2)
         data["initial"]["cells"][0]["behaviors"] = [{"behavior": "migration_speed", "value": 0.1}]
         data["custom_metadata"] = {"label": "CD8 T cell", "notes": ["on", "off"]}
         data["insertions"] = [dict(time=t, cells=[dict(cell_type="hct116", position_um=[x, 0, 0],
@@ -484,8 +484,8 @@ def plate(data, cell, sheet):
 def inputs(case, directory):
     if case in EXAMPLES:
         path = ROOT / "examples" / case / "model.yaml"
-        model = (run_path(str(path.with_suffix(".py")))["build_model"]() if case == "tumor_immune_extended"
-                 else Model.from_yaml(path))
+        builder = path.with_suffix(".py")
+        model = run_path(str(builder))["build_model"]() if builder.is_file() else Model.from_yaml(path)
     elif case in RESIDENT:
         path, _ = configure(directory, case)
         model = Model.from_yaml(path)

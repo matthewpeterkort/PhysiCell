@@ -18,6 +18,8 @@ attribute "choice_group";
 attribute "scalar_or_vector";
 attribute "text_role";
 attribute "authoring_default";
+attribute "inheritance";
+attribute "empty_clears";
 
 table NumberEntry {
   key:string (text_role: "native_name");

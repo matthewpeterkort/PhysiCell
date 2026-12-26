@@ -222,7 +222,7 @@ def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
     substrate = model["substrates"][solute]
     substrate["initial_condition"] = "1"
     substrate.update(diffusion_coefficient="0", decay_rate="0")
-    model["field_options"]["track_internalized_substrates"] = "true"
+    model.setdefault("field_options", {})["track_internalized_substrates"] = True
     tumor = named(model["cells"], "tumor")
     tumor["secretion"][solute].update(
         rate="1", target="1", uptake="0", export_rate="0"

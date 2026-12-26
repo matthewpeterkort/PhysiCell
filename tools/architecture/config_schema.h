@@ -3,6 +3,35 @@
 
 namespace audit
 {
+struct ConfigField
+{
+    string qualified;
+    string type;
+};
+
+inline std::optional<ConfigField> config_field(const Schema& schema, const string& table, std::string_view key, Names visited = {})
+{
+    if (!schema.wire.contains(table) || !visited.insert(table).second)
+        return {};
+    for (const auto& slot : schema.wire.at(table))
+    {
+        if (slot.ends_with(":deprecated"))
+            continue;
+        const auto colon = slot.find(':');
+        const auto name = slot.substr(0, colon);
+        const auto type = slot.substr(colon + 1, slot.find(':', colon + 1) - colon - 1);
+        const auto qualified = table + "." + name;
+        if (!schema.attribute(qualified, "inline_fields").empty())
+        {
+            if (auto nested = config_field(schema, type, key, visited))
+                return nested;
+        }
+        else if (key == name)
+            return ConfigField{qualified, type};
+    }
+    return {};
+}
+
 inline bool canonical_field(std::string_view name)
 {
     const auto lowercase = [](char c) { return 'a' <= c && c <= 'z'; };

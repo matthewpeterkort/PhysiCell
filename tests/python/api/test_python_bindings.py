@@ -16,7 +16,7 @@ MODEL = ROOT / "examples/tumor_immune/model.yaml"
 
 
 def load_model(path=MODEL):
-    return Model.from_yaml(path, input_root=ROOT)
+    return Model.from_yaml(path)
 
 
 @pytest.mark.parametrize("interval", [0, -1, float("inf"), float("nan")])

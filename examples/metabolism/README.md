@@ -10,13 +10,13 @@ The fixture has one cell type and two uptake curves in a closed voxel. Run from 
 from physicell import Model
 
 model = Model.from_yaml("examples/metabolism/model.yaml")
-controls = model.to_object().cellDefinitions[0].phenotype.metabolism
+controls = model.to_object().cells[0].traits.metabolism
 controls.uptake[0].maxRate = 6.0
 run = model.simulate(output_dir="output/metabolism/edited", snapshots=True)
 print(run.final_snapshot.cell_column("metabolic_uptake_glucose"))
 ```
 
-The example rate is in fmol/cell/min. The corresponding YAML entry has `substrate`, `max_rate` and `half_saturation`. To run the unedited configuration in a fresh output directory, use
+The example rate is in fmol/cell/min. The YAML entry is keyed by substrate and contains `max_rate` and `half_saturation`. To run the unedited configuration in a fresh output directory, use
 
 ```sh
 ./project_gpu --validate examples/metabolism/model.yaml

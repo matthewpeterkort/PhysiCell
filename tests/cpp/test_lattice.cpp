@@ -1,6 +1,7 @@
 #include "io/input/model_config.h"
 #include "simulation/model/initial_tissue.h"
 #include "simulation/population/input/initial_tissue.h"
+#include "../../tools/architecture/config_lattice.h"
 
 #include <gtest/gtest.h>
 
@@ -32,6 +33,44 @@ TEST(Lattice, PlanarRowsAndInvalidDimensions)
     EXPECT_THROW(expand_lattice(grid, true), std::invalid_argument);
     grid.counts = {3, 2};
     EXPECT_THROW(expand_lattice(grid, true), std::invalid_argument);
+}
+
+TEST(Lattice, CompactnessProofMatchesEngineOrderAndCoordinates)
+{
+    for (const bool centered : {false, true})
+    {
+        physicell_api::CellLatticeT grid;
+        grid.counts = {20, 20, 1};
+        grid.origin_um = {-10, -5, 0};
+        grid.spacing_um = {0.5, 0.25, 3};
+        grid.nearest_center = centered;
+        for (const auto* name : {"first", "second"})
+        {
+            auto group = std::make_unique<physicell_api::LatticeGroupT>();
+            group->cell_type = name;
+            group->count = 200;
+            grid.groups.push_back(std::move(group));
+        }
+        const auto original = expand_lattice(grid, true);
+        std::vector<audit::PlacementRow> authored;
+        for (const auto& cell : original)
+            authored.push_back({cell.cell_type, cell.position});
+        const auto proof = audit::prove_lattice(authored, 20, true);
+        ASSERT_TRUE(proof);
+        EXPECT_EQ(proof->groups, 2u);
+        EXPECT_EQ(proof->centered, centered);
+
+        grid.counts.assign(proof->counts.begin(), proof->counts.end());
+        grid.origin_um.assign(proof->origin.begin(), proof->origin.end());
+        grid.spacing_um.assign(proof->spacing.begin(), proof->spacing.end());
+        const auto reconstructed = expand_lattice(grid, true);
+        ASSERT_EQ(reconstructed.size(), original.size());
+        for (std::size_t row = 0; row < reconstructed.size(); ++row)
+        {
+            EXPECT_EQ(reconstructed[row].cell_type, original[row].cell_type);
+            EXPECT_EQ(reconstructed[row].position, original[row].position);
+        }
+    }
 }
 
 TEST(Lattice, SlabProfiles)

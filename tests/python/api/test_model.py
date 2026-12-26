@@ -68,11 +68,11 @@ class TestModel(unittest.TestCase):
         self.assertEqual(model.settings["initial"]["filename"], "cells.csv")
 
     def test_explicit_seed_overrides_clock_seed(self):
-        settings = {"options": {"clock_seed": True}, "parameters": {"other": {"integer": 2}}}
+        settings = api.Model(options=api.Options(clock_seed=True), parameters={"other": api.Parameter(integer=2)})
         overridden = Model(settings=settings, seed=0).settings
         self.assertEqual(overridden["options"], {"seed": 0})
         self.assertEqual(overridden["parameters"], {"other": {"integer": 2}})
-        self.assertEqual(settings["options"], {"clock_seed": True})
+        self.assertIs(settings.options.clockSeed, True)
 
     def test_seed_requires_an_unsigned_integer(self):
         for seed in ("random", "system_clock"):
@@ -127,14 +127,14 @@ class TestModel(unittest.TestCase):
             Model.from_yaml(f"{source}#absent")
 
     def test_packed_paths_resolve_without_mutating_unpacked_input(self):
-        source = Model(settings={
-            "initial": {"filename": "cells/initial.csv"},
-            "matrix": {"geometry": "matrix.csv"},
-            "vascular_supply": {"geometry": "vessels.csv"},
-            "rules": [{"filename": "rules/rules.csv"}],
-            "insertions": [{"time": 0, "positions": "dose.csv"}],
-            "field_options": {"initial_condition": {"filename": "field.csv"}},
-        })
+        source = Model.from_object(api.Model(
+            initial=api.InitialPopulation(filename="cells/initial.csv"),
+            matrix=api.FiberMatrix(geometry="matrix.csv"),
+            vascular_supply=api.PerfusedVessels(geometry="vessels.csv"),
+            rules=[api.Ruleset(filename="rules/rules.csv")],
+            insertions=[api.Insertion(time=0, positions="dose.csv")],
+            field_options=api.FieldOptions(initial_condition=api.ExternalInput(filename="field.csv")),
+        ))
         builder = flatbuffers.Builder(0)
         builder.Finish(source.to_object().Pack(builder), file_identifier=messages.FILE_IDENTIFIER)
         obj = api.Model.InitFromPackedBuf(builder.Output())

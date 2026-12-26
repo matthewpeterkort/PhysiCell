@@ -12,7 +12,7 @@ FlatBuffers attributes carry input constraints. Use `mandatory` for a field requ
 
 ## Shared input tables
 
-The owning field determines the meaning and units of each value. Public YAML and generated constructor inputs use lowercase snake_case. The `map_key` and `map_value` attributes project an ordered vector onto a mapping.
+The owning field determines the meaning and units of each value. Public YAML and generated constructor inputs use lowercase snake_case. Construct Python records with the generated classes. Named collections map identifiers to typed values. The `map_key` and `map_value` attributes project an ordered vector onto a mapping.
 
 | Shared type | Fields that use it |
 | --- | --- |
@@ -37,10 +37,8 @@ The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys
 
 Run `make check-schema` to compare the generated C++ reflection slots, YAML visitors and Python metadata, then exercise both native readers on synthetic inputs. The probe stops before model preparation. Study records use the Python adapter. The check also runs through `make check-boundaries` and `make lint`.
 
-PC002 protects wire slots and presence attributes. Each inventory line lists a table followed by its fields in wire order. The [original inventory](wire-baseline.txt) remains historical evidence. The [PCM2 inventory](wire-baseline-v2.txt) governs tagged buffers. Appended fields on existing tables must be optional.
+PC002 protects wire slots and presence attributes using the [pinned PCM2 inventory](wire-baseline-v2.txt) and the PCM2 schema at the Git merge base. Append optional fields and retain reserved wire slots. Set `PHYSICELL_SCHEMA_BASE` to compare against another ref. Binary model inputs require the `PCM2` identifier.
 
-When the Git merge base is untagged, PC002 requires it to match the [frozen v1 inventory](../../tests/fixtures/schema_migration/wire-v1.txt) and checks the [migration coverage manifest](../../tests/fixtures/schema_migration/coverage.csv) against that inventory. A PCM2 merge base is subject to normal append-only checks. Set `PHYSICELL_SCHEMA_BASE` to compare against another Git ref locally. An unresolved ref or missing merge base fails the check.
-
-The runtime requires the `PCM2` file identifier for binary model inputs. The historical inventories record the format boundary for PC002 and the golden tests.
+The generator also writes the [public field inventory](../../docs/configuration-fields.md). Use `units`, `authoring_default`, `inheritance` and `empty_clears` to document behavior owned by native preparation. Keep those annotations consistent with the implementation.
 
 PC701 requires each new schema to be included directly or indirectly from `model.fbs`. For each added Model field, supply a valid YAML model under `tests/fixtures/schema/` that uses it. The coverage check walks these files and the metabolism and glioblastoma examples. `make check-native-contracts` prepares the same inputs through both native paths. PC001 checks validation tests throughout `tests/python`. Mark them `@pytest.mark.native` and call `validate_input(model)` to exercise both paths. Add a behavioral test in [test_composition.py](../../tests/python/api/test_composition.py) for each new composition helper.

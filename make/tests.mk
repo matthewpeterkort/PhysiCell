@@ -126,7 +126,7 @@ check-schema: $(AUDIT) check-config-schema
 
 .PHONY: check-links check-state
 check-links: $(AUDIT)
-	git ls-files -z | $(AUDIT) links
+	git ls-files -z --cached --others --exclude-standard | $(AUDIT) links
 
 check-state: $(AUDIT)
 	$(AUDIT) state
@@ -251,8 +251,13 @@ $(GOLDEN)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
 $(GOLDEN)/capture: $(GOLDEN_OBJS) $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(if $(filter Darwin,$(shell uname -s)),-Wl$(comma)-dead_strip,-Wl$(comma)--gc-sections) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -pthread -o $@
 
-.PHONY: check-schema-golden
-check-schema-golden: $(GOLDEN)/capture
-	PHYSICELL_GOLDEN_PRECISION=$(PRECISION) PHYSICELL_CAPTURE="$(abspath $<)" $(PYTEST) tests/python/integration/test_schema_migration.py
+.PHONY: check-schema-golden check-example-pairs
+check-schema-golden: $(GOLDEN)/capture $(AUDIT)
+	PHYSICELL_GOLDEN_PRECISION=$(PRECISION) PHYSICELL_CAPTURE="$(abspath $<)" \
+	    PHYSICELL_CONFIG_AUDIT="$(abspath $(AUDIT))" $(PYTEST) \
+	    tests/python/integration/test_schema_migration.py tests/python/integration/test_example_pairs.py
+
+check-example-pairs: $(AUDIT)
+	PHYSICELL_CONFIG_AUDIT="$(abspath $(AUDIT))" $(PYTEST) tests/python/integration/test_example_pairs.py -k authored
 
 -include $(GOLDEN_OBJS:.o=.d)

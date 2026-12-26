@@ -15,6 +15,8 @@ The results below come from the retired compiled model. The [current YAML demo](
 | --- | --- | --- |
 | `make check` | Linux or macOS | Solver against an independent scalar calculation, frozen pairs, small moves, MAT I/O, slots and identifiers |
 | `make check-precision` | Linux or macOS | Both host component adapters against the [kernel bounds](../tests/python/tools/compare_precision.py) |
+| `make check-example-pairs` | Host C++ and Python | Standalone builders, authored ordering, presence and identical PCM2 bytes |
+| `make check-schema-golden` | Host C++ and Python | Prepared inputs against frozen references. Set the matching Serial CLI and extension to replay short runs |
 | `make check-analysis` | Host Python | Snapshot decoding, fixture generation and XML migration |
 | `python -m pytest -m 'not gpu and not native and not native_yaml'` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
@@ -26,7 +28,7 @@ The results below come from the retired compiled model. The [current YAML demo](
 
 `make check-kokkos` runs the shared component tests with CUDA by default or SYCL with `BACKEND=sycl`. The host reference tests run separately with `make check`. The CLI and Python extension share one position-independent engine build within `make check-gpu`. [CI](../.github/workflows/ci.yml) runs CUDA model validation and the host-side Kokkos lifecycle tests with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../tools/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
 
-The [model validation suite](../tests/python/integration/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
+The [model validation suite](../tests/python/integration/test_validation.py) checks the default cell cycle, canonical cycle names, native special-case diagnostics and rejected choices. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
 
 ### Mechanism contracts
 

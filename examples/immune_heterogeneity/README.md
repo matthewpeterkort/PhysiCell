@@ -14,7 +14,7 @@ Or use Python with a native backend installed.
 ```python
 from physicell import Model
 
-model = Model.from_yaml("examples/immune_heterogeneity/model.yaml", input_root=".")
+model = Model.from_yaml("examples/immune_heterogeneity/model.yaml")
 run = model.simulate(output_dir="output/pairs-python", snapshots=True)
 final = run.final_snapshot
 print(final.cell_column("attack_total_damage_delivered")[1::2])

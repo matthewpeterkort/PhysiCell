@@ -533,8 +533,7 @@ def read_xml(root):
     if "save" in model:
         save = model["save"]
         save.pop("legacy_data", None)
-        if "SVG" in save:
-            save["svg"] = save.pop("SVG")
+        save.pop("SVG", None)
         if "enable" in save.get("full_data", {}):
             save["full_data"]["enabled"] = save["full_data"].pop("enable")
     for cell in model.get("cell_definitions", ()):

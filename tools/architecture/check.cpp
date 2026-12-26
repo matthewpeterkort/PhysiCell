@@ -41,6 +41,14 @@ try
             }
         }
     }
+    else if (mode == "config-authored" && argc == 3)
+    {
+        const Schema schema(report, sources("src/schema", "src/schema/", true));
+        const string source{std::istreambuf_iterator<char>(std::cin), {}};
+        const string path = argv[2];
+        AuthoredYaml yaml(report, path, source);
+        CompactConfig(report, path, schema, authored_tree(yaml)).check();
+    }
     else if (mode == "repository")
     {
         examples(report, ".");
@@ -86,7 +94,7 @@ try
         }
     }
     else
-        throw std::runtime_error("Expected schema, config-schema, config-examples, state, links, repository [tests...] or "
+        throw std::runtime_error("Expected schema, config-schema, config-examples, config-authored <path>, state, links, repository [tests...] or "
                                  "includes <cuda|sycl> --host ... --device ...");
     for (auto& message : report.errors)
         std::cerr << message << '\n';

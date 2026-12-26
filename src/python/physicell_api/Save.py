@@ -42,17 +42,6 @@ class Save(object):
             return obj
         return None
 
-    # Save
-    def Svg(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
-        if o != 0:
-            x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.YamlValue import YamlValue
-            obj = YamlValue()
-            obj.Init(self._tab.Bytes, x)
-            return obj
-        return None
-
 def SaveStart(builder):
     builder.StartObject(3)
 
@@ -71,12 +60,6 @@ def SaveAddFullData(builder, fullData):
 def AddFullData(builder, fullData):
     SaveAddFullData(builder, fullData)
 
-def SaveAddSvg(builder, svg):
-    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(svg), 0)
-
-def AddSvg(builder, svg):
-    SaveAddSvg(builder, svg)
-
 def SaveEnd(builder):
     return builder.EndObject()
 
@@ -84,7 +67,6 @@ def End(builder):
     return SaveEnd(builder)
 
 import physicell_api.FullData
-import physicell_api.YamlValue
 try:
     from typing import Optional
 except:
@@ -97,11 +79,9 @@ class SaveT(object):
         self,
         folder = None,
         fullData = None,
-        svg = None,
     ):
         self.folder = folder  # type: Optional[str]
         self.fullData = fullData  # type: Optional[physicell_api.FullData.FullDataT]
-        self.svg = svg  # type: Optional[physicell_api.YamlValue.YamlValueT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -127,8 +107,6 @@ class SaveT(object):
         self.folder = save.Folder()
         if save.FullData() is not None:
             self.fullData = physicell_api.FullData.FullDataT.InitFromObj(save.FullData())
-        if save.Svg() is not None:
-            self.svg = physicell_api.YamlValue.YamlValueT.InitFromObj(save.Svg())
 
     # SaveT
     def Pack(self, builder):
@@ -136,14 +114,10 @@ class SaveT(object):
             folder = builder.CreateString(self.folder)
         if self.fullData is not None:
             fullData = self.fullData.Pack(builder)
-        if self.svg is not None:
-            svg = self.svg.Pack(builder)
         SaveStart(builder)
         if self.folder is not None:
             SaveAddFolder(builder, folder)
         if self.fullData is not None:
             SaveAddFullData(builder, fullData)
-        if self.svg is not None:
-            SaveAddSvg(builder, svg)
         save = SaveEnd(builder)
         return save

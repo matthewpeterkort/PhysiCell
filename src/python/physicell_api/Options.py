@@ -53,13 +53,6 @@ class Options(object):
         return None
 
     # Options
-    def GpuMechanicsWork(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
-        if o != 0:
-            return self._tab.String(o + self._tab.Pos)
-        return None
-
-    # Options
     def Seed(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
         if o != 0:
@@ -103,12 +96,6 @@ def OptionsAddGpuSpringDegree(builder, gpuSpringDegree):
 def AddGpuSpringDegree(builder, gpuSpringDegree):
     OptionsAddGpuSpringDegree(builder, gpuSpringDegree)
 
-def OptionsAddGpuMechanicsWork(builder, gpuMechanicsWork):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(gpuMechanicsWork), 0)
-
-def AddGpuMechanicsWork(builder, gpuMechanicsWork):
-    OptionsAddGpuMechanicsWork(builder, gpuMechanicsWork)
-
 def OptionsAddSeed(builder, seed):
     builder.PrependUint32Slot(5, seed, None)
 
@@ -141,7 +128,6 @@ class OptionsT(object):
         virtualWallAtDomainEdge = None,
         gpuMechanicsBinWidth = None,
         gpuSpringDegree = None,
-        gpuMechanicsWork = None,
         seed = None,
         clockSeed = None,
     ):
@@ -149,7 +135,6 @@ class OptionsT(object):
         self.virtualWallAtDomainEdge = virtualWallAtDomainEdge  # type: Optional[bool]
         self.gpuMechanicsBinWidth = gpuMechanicsBinWidth  # type: Optional[int]
         self.gpuSpringDegree = gpuSpringDegree  # type: Optional[int]
-        self.gpuMechanicsWork = gpuMechanicsWork  # type: Optional[str]
         self.seed = seed  # type: Optional[int]
         self.clockSeed = clockSeed  # type: Optional[bool]
 
@@ -178,21 +163,16 @@ class OptionsT(object):
         self.virtualWallAtDomainEdge = options.VirtualWallAtDomainEdge()
         self.gpuMechanicsBinWidth = options.GpuMechanicsBinWidth()
         self.gpuSpringDegree = options.GpuSpringDegree()
-        self.gpuMechanicsWork = options.GpuMechanicsWork()
         self.seed = options.Seed()
         self.clockSeed = options.ClockSeed()
 
     # OptionsT
     def Pack(self, builder):
-        if self.gpuMechanicsWork is not None:
-            gpuMechanicsWork = builder.CreateString(self.gpuMechanicsWork)
         OptionsStart(builder)
         OptionsAddAutomatedSpringAdhesions(builder, self.automatedSpringAdhesions)
         OptionsAddVirtualWallAtDomainEdge(builder, self.virtualWallAtDomainEdge)
         OptionsAddGpuMechanicsBinWidth(builder, self.gpuMechanicsBinWidth)
         OptionsAddGpuSpringDegree(builder, self.gpuSpringDegree)
-        if self.gpuMechanicsWork is not None:
-            OptionsAddGpuMechanicsWork(builder, gpuMechanicsWork)
         OptionsAddSeed(builder, self.seed)
         OptionsAddClockSeed(builder, self.clockSeed)
         options = OptionsEnd(builder)

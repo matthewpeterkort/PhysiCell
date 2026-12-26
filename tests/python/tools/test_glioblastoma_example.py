@@ -49,12 +49,14 @@ def test_demo_uses_builtin_attacks_and_damage_rules():
     assert "extensions" not in model
     _, *actors = model["cells"].values()
     for actor in actors:
-        interaction = actor["interactions"]
+        interaction = model["cell_profiles"][actor["profile"]]["interactions"]
         assert set(interaction["attack"]) == {"cancer_cell"}
-        assert interaction["attack_damage_rate"] > 0
-    rules = model["rules"][0]["csv_data"]
-    assert "cancer cell,damage,increases,apoptosis," in rules
-    assert "cancer cell,oxygen,decreases,necrosis," in rules
+        assert interaction["attack"]["cancer_cell"] > 0
+    rows = model["rules"][0]["rows"]
+    assert [(rule["cell"], rule["signal"], rule["behavior"]) for rule in rows] == [
+        ("cancer_cell", {"substrate": "oxygen"}, "necrosis"),
+        ("cancer_cell", "damage", "apoptosis"),
+    ]
 
 
 def test_marker_estimates_respect_both_individual_and_joint_counts():
@@ -82,7 +84,7 @@ def test_reconstructed_schedule_preserves_the_dose_and_engine_settings(tmp_path)
     for section in ("domain", "overall", "cells", "substrates"):
         assert model[section] == original[section]
     [rule] = model["rules"]
-    assert rule["csv_data"] == original["rules"][0]["csv_data"]
+    assert rule["rows"] == original["rules"][0]["rows"]
     assert int(model["options"]["seed"]) == 108
     inputs = tmp_path / "input"
     assert sha256((inputs / "dose.csv").read_bytes()).hexdigest() == json.loads(

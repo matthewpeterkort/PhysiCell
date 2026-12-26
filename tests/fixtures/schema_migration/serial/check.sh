@@ -21,6 +21,9 @@ cp "$adapter/context.cpp" "$gpu/sycl/context.cpp"
 
 # Use the ordinary engine source list, with the staged single-device context.
 make -C "$work" -f make/engine.mk CORE=src/core -j"${JOBS:-3}" BACKEND=sycl KOKKOS_PREFIX="$prefix" \
-    GPU_CXX="g++ -std=c++20 -O0" CXXFLAGS="-O0 -std=c++20 -fPIC" \
-    GPU_CPPFLAGS="-DPHYSICELL_KOKKOS -isystem $prefix/include" GPU_WARNINGS= "$@" project_gpu
-PHYSICELL_GOLDEN_CLI="$work/project_gpu" make -j"${JOBS:-3}" "$@" check-schema-golden
+    GPU_CXX="g++ -std=c++20 -O0 -fPIC" CXXFLAGS="-O0 -std=c++20 -fPIC" \
+    GPU_CPPFLAGS="-DPHYSICELL_KOKKOS -isystem $prefix/include" GPU_WARNINGS= "$@" project_gpu python-extension
+native=$(find "$work/build/sycl" -name _native.so -print -quit)
+test -f "$native"
+PHYSICELL_TEST_EXTENSION="$native" PHYSICELL_GOLDEN_CLI="$work/project_gpu" \
+    make -j"${JOBS:-3}" "$@" check-schema-golden

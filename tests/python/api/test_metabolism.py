@@ -35,4 +35,4 @@ def test_boolean_settings(value):
 @pytest.mark.parametrize("value", ["1", "yes", 1, 0, {}])
 def test_invalid_boolean(value):
     with pytest.raises(ValueError, match="share_voxel_response"):
-        Model(settings={"cells": {"cell": {"metabolism": {"share_voxel_response": value}}}})
+        api.Metabolism(share_voxel_response=value)

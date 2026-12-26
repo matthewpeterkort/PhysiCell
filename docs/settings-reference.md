@@ -1,36 +1,23 @@
 # PhysiCell settings support
 
-Use this reference when setting keys in Python's `Model.settings`, writing YAML, or moving a PhysiCell 1.14.2 model to the GPU engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
-
-**Supported** settings affect the simulation. **Limited** settings work within the documented constraints. Arbitrary project parameters and plug-in settings depend on the project that reads them.
+Use these notes to interpret configuration in YAML and Python. The [generated field inventory](configuration-fields.md) lists public paths, types, policy values, units and presence semantics.
 
 ## Convert an XML model
 
-Convert legacy XML with the [converter](../tools/models/convert_model_xml.py) from a checkout. Keep any referenced CSV or field files available. The second command uses the [built CLI](user-guide.md#build-and-choose-a-precision).
+Import supported settings from upstream PhysiCell XML with the converter. Keep the referenced CSV and field files available.
 
 ```sh
 python3 tools/models/convert_model_xml.py path/to/PhysiCell_settings.xml path/to/model.yaml
 ./project_gpu --validate path/to/model.yaml
 ```
 
-The CLI resolves relative CSV and field paths from the working directory. Python resolves them from the imported model's directory or the explicit `input_root`. Saved Python model YAML contains absolute input paths, so it can be run from a different working directory. Validation loads the inputs and checks supported features without initializing the GPU runtime. The converter translates structure and may retain keys the runtime ignores, so successful conversion and validation alone do not establish CPU/GPU equivalence.
+Both readers resolve relative paths from the YAML file's folder. Python accepts an explicit `input_root` and exports absolute input paths. The [migration guide](configuration-migration.md) describes name mapping, older authoring formats and checkpoint compatibility.
 
-Most tags keep their names. XML attributes become mapping keys. An element with both attributes and text usually stores the text under `value`. For example, `<Dirichlet_boundary_condition enabled="true">38</Dirichlet_boundary_condition>` becomes `Dirichlet_boundary_condition: {enabled: true, value: 38}`. Most XML `units` attributes are dropped. Choose consistent units throughout the model. Unit labels do not rescale values.
+## Identifiers, units and order
 
-| Upstream XML | YAML |
-| --- | --- |
-| `microenvironment_setup/variable` | `substrates` |
-| `Dirichlet_options/boundary_value` | `substrates.<name>.faces` |
-| `cell_definitions/cell_definition` | `cell_definitions[]` |
-| `cycle/phase_transition_rates/rate` and `cycle/transition_rates/rate` | `cycle.transitions[]` |
-| `phase_durations/duration` | `durations[]` |
-| `standard_asymmetric_division/asymmetric_division_probability` | `asymmetric_division.probabilities` |
-| `death/model` | `death[]` |
-| `secretion/substrate` | `secretion[]` |
-| `cell_adhesion_affinities/cell_adhesion_affinity` and `chemotactic_sensitivities/chemotactic_sensitivity` | `mechanics.affinities` and `motility.advanced_chemotaxis.sensitivities` |
-| `live_phagocytosis_rates/phagocytosis_rate`, `attack_rates/attack_rate`, `fusion_rates/fusion_rate`, `transformation_rates/transformation_rate` | A list at each plural key |
-| `initial_parameter_distributions/distribution` | `initial_parameter_distributions.distributions[]` |
-| `cell_rules/rulesets/ruleset` | `rules[]` |
+Use lowercase snake_case identifiers such as `cd8_t_cell` and `ifn_gamma`. An optional `label` supplies display text. `native_names` maps canonical IDs to names used by external CSVs and snapshot columns. Use canonical IDs in references within the model. Preserve declaration order for cells, substrates, named custom quantities and specialist programs. Use sequences where repeated updates or event order matter.
+
+Choose consistent units. Unit strings preserve case, and labels alone do not rescale values. Check the expected units for specialist mechanisms.
 
 ## Domain, clock and output
 
@@ -48,7 +35,7 @@ domain:
 | --- | --- |
 | `domain.{x,y,z,spacing}` | Supply increasing bounds on each active axis and a positive voxel spacing. |
 | `domain.thickness` | Required for planar models. The engine uses a single layer centered at zero and projects positions, movement and division into the XY plane. |
-| `overall.max_time` | Required. Nonnegative simulated duration. The loop can start a step at the requested limit. Read the resulting time in `run.json`. |
+| `overall.max_time` | Nonnegative simulated duration. The engine default is 64,800 time units. The loop can start a step at the requested limit. Read the resulting time in `run.json`. |
 | `overall.{time_units,space_units}` | Supported as labels. |
 | `overall.{dt_diffusion,dt_mechanics,dt_phenotype}` | Supported. Positive step lengths. Defaults are 0.01, 0.1 and 6, respectively. |
 | `save.folder` | Supported. Defaults to `output`. Override with `--run-dir`. |
@@ -60,13 +47,13 @@ domain:
 
 | YAML path | Support and effect |
 | --- | --- |
-| `substrates.<name>.{units,initial_condition}` | The mapping key identifies the field in cell definitions and rules. Declaration order determines field storage. The initial condition sets the starting concentration throughout the field. |
+| `substrates.<name>.{units,initial_condition}` | The mapping key identifies the field in cell definitions and rules. Declaration order determines field storage. Units default to `dimensionless` and the initial concentration defaults to zero throughout the field. |
 | `substrates.<name>.{diffusion_coefficient,decay_rate}` | Diffusion uses length squared per time. Decay uses inverse time. |
-| `substrates.<name>.boundary.{enabled,value}` | Sets a fixed concentration on exterior faces for that substrate. The engine reapplies it after cell exchange. Disabled faces use no flux. |
+| `substrates.<name>.boundary.{enabled,value}` | Sets a fixed concentration on exterior faces for that substrate. The general boundary defaults to disabled with value zero. The engine reapplies it after cell exchange. Disabled faces use no flux. |
 | `substrates.<name>.faces` | Overrides `xmin`, `xmax`, `ymin`, `ymax`, `zmin` and `zmax`. In 2D, only XY faces affect the field. An omitted value uses the substrate boundary default. |
 | `field_options.initial_condition.{enabled,type,filename}` | Load a spatially varying field from `csv` or MATLAB v4 (`type: matlab`). Supply voxel coordinates and concentrations. Substrates omitted from CSV use their configured initial concentrations. |
 | `field_options.track_internalized_substrates` | Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
-| `buffer_model.{acid_field,initial_ph,water_p_kw,components[],share_voxel_response}` | Optional explicit equilibrium extracellular pH readout; `share_voxel_response` is an opt-in GPU reuse switch (default false); see [Extracellular buffer readout](#extracellular-buffer-readout). |
+| `buffer_model.{acid_field,initial_ph,water_p_kw,components,share_voxel_response}` | Optional explicit equilibrium extracellular pH readout; `share_voxel_response` is an opt-in GPU reuse switch (default false); see [Extracellular buffer readout](#extracellular-buffer-readout). |
 
 ### Assay medium schedule
 
@@ -74,7 +61,7 @@ domain:
 
 ### Extracellular buffer readout
 
-Add top-level `buffer_model` to compute an equilibrium extracellular pH readout from an explicitly declared acid-equivalent concentration field. `acid_field` must name an existing concentration field; `initial_ph` must be between zero and 14; `water_p_kw` must be positive; and there must be one to eight uniquely named components. A `closed` component requires positive `total_mM` and zero `co2_mM`; an `open_co2` component requires positive `co2_mM` and zero `total_mM`; every `pka` must be positive and at most 14. Invalid names, duplicate components, wrong kinds and nonfinite values are rejected during engine preparation.
+Add top-level `buffer_model` to compute an equilibrium extracellular pH readout from an explicitly declared acid-equivalent concentration field. `acid_field` must name an existing concentration field; `initial_ph` must be between zero and 14; `water_p_kw` must be positive; and there must be one to eight uniquely named components. A `closed` component requires positive `total_mm` and zero `co2_mm`; an `open_co2` component requires positive `co2_mm` and zero `total_mm`; every `pka` must be positive and at most 14. Invalid names, duplicate components, wrong kinds and nonfinite values are rejected during engine preparation.
 
 The readout follows the explicit weak-acid/base equilibrium approach (Michl, Park & Swietach 2019). For a closed component with total `T` and `pKa`, base is `B(pH) = T / (1 + 10^(pKa - pH))`. For an open CO2/HCO3− component with dissolved CO2 `C`, base is `B(pH) = C * 10^(pH - pKa)`. The proton balance for acid equivalents `A` (mM) and initial pH `pH0` is
 
@@ -88,51 +75,57 @@ Set `buffer_model.share_voxel_response: true` to evaluate the equilibrium once p
 
 ## Cell definitions
 
-Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_definitions[]`. Use `parent` to inherit from an earlier cell definition. A cell without a parent starts from the engine prototype. In the table, phenotype paths are relative to one cell definition.
+Declare each concrete type under `cells.<id>`. Numeric `id` defaults to the zero-based declaration index. Use `parent` to inherit biology from an earlier cell. A cell without a parent starts from the engine prototype.
+
+Define reusable complete trait blocks under `cell_profiles` and select one with `profile`. A local block replaces the corresponding complete profile block. Native preparation then applies the selected blocks to the biological parent. Classical fields update inherited values individually. Specialist blocks such as metabolism replace their inherited mechanism together.
+
+Sparse relationships name only changed targets. An explicit zero overrides an inherited nonzero rate. An empty `attack: {}` clears all attack rates. Empty affinities reset all values to one. Omitting a map retains incoming values. A disabled flag can be significant when an inherited mechanism is enabled. Paths below are relative to one concrete cell or profile.
 
 | YAML path | Support and effect |
 | --- | --- |
-| `phenotype.cycle.model` | Set `ki67_advanced`, `ki67_basic`, `flow_cytometry_basic`, `live`, `flow_cytometry_separated` or `cycling_quiescent`. The `live_apoptotic` and `total_cells` selectors use the live model with a diagnostic. |
-| `phenotype.cycle.transitions[].{start,end,fixed_duration,rate}` | Supported for all standard cycles. Rates use inverse simulation time units. |
-| `phenotype.cycle.durations[].{phase,fixed_duration,duration}` | Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
-| `phenotype.cycle.asymmetric_division.{enabled,probabilities}` | Maps target cell types to daughter type probabilities. |
-| `phenotype.death[].{model,rate}` | The supported models are `apoptosis` and `necrosis`. Zero rates are allowed. |
-| `phenotype.death[].{transitions,durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. |
-| `phenotype.death[].parameters.{unlysed_fluid_change_rate,lysed_fluid_change_rate,cytoplasmic_biomass_change_rate,nuclear_biomass_change_rate,calcification_rate,relative_rupture_volume}` | Supported. Controls volume and calcification during death and the rupture threshold. |
-| `phenotype.volume.{total,fluid_fraction,nuclear,calcified_fraction,relative_rupture_volume}` | Supported. Sets initial volumes, fractions and the relative rupture threshold. The engine derives cell geometry from volume. |
-| `phenotype.volume.{fluid_change_rate,cytoplasmic_biomass_change_rate,nuclear_biomass_change_rate,calcification_rate}` | Supported. Controls live-cell volume dynamics and calcification. |
-| `phenotype.mechanics.{cell_cell_adhesion_strength,cell_cell_repulsion_strength,relative_maximum_adhesion_distance}` | Supported. Sets cell pair force coefficients and the interaction range relative to radius. |
-| `phenotype.mechanics.affinities` | Maps cell types to adhesion affinities. |
-| `phenotype.mechanics.{relative_equilibrium,absolute_equilibrium}` | Each takes `enabled` and `value`. These settings recompute cell adhesion. Absolute distance is applied after relative distance when both are enabled. |
-| `phenotype.mechanics.{attachment_elastic_constant,attachment_rate,detachment_rate,maximum_number_of_attachments}` | Supported. Controls automatic springs. Per-type limits and reserved GPU adjacency space both matter. |
-| `phenotype.motility.{speed,persistence_time,migration_bias}` | Supported. Sets active speed, persistence time and the weight of the biased component of migration. |
-| `phenotype.motility.{enabled,planar}` | Can restrict active motility to XY in a 3D domain. A 2D domain constrains the entire run to XY. |
-| `phenotype.motility.chemotaxis.{enabled,substrate,direction}` | Names one substrate and selects migration toward or away from its gradient. |
-| `phenotype.motility.advanced_chemotaxis.{enabled,normalize_each_gradient,sensitivities}` | The sensitivities map gives signed substrate weights. Enable normalization to use the unit vector of each gradient. |
-| `phenotype.secretion[].{name,secretion_rate,secretion_target,uptake_rate,net_export_rate}` | Supported. Sets secretion toward a saturation concentration, uptake and a net export term for a named substrate. |
-| `phenotype.metabolism.uptake[].{substrate,max_rate,half_saturation,hypoxic_uptake_factor}` | Optional [saturable uptake](#saturable-uptake) for living cells. The optional hypoxia multiplier defaults to one. Available in Python and YAML. |
-| `phenotype.metabolism.share_voxel_response` | Optional GPU sharing switch (default false). Groups legacy per-voxel membrane-solve cells only when type, hypoxia memory, volume and available membrane pool are bit-identical; distinct histories fall back to separate singleton evaluations, with a bounded 16-row lookup. No persistent state, column or checkpoint change. Mutually exclusive with `support_footprint`. |
-| `phenotype.metabolism.support_footprint` | Optional opt-in (default false) cell-volume support exchange for uptake and membrane columns. Replaces nearest-voxel exchange with a mesh-independent physical cube support equal to the cell volume, coarsened over the transport grid by exact overlap weights. Requires all cell types to enable it, a single CUDA device, and no `share_voxel_response`; release/oxidation/carbon-entry columns stay on the legacy per-voxel path. No persistent state, snapshot column or checkpoint change. |
-| `phenotype.metabolism.membrane[].{substrate,kin,kout,transport_only,initial_concentration,lysis_release_fraction,ingestion_transfer_fraction}` | Optional [reversible membrane exchange](#reversible-membrane-exchange) with an intracellular pool. `kin` and `kout` are positive membrane mass-transfer coefficients in micron/min (zero allowed for transport-only exchange); initial concentration is nonnegative mM; optional lysis release and ingestion transfer fractions are in [0,1] and default to zero. |
-| `phenotype.metabolism.glycolysis` | Optional [product release](#glucose-dependent-lactate-release) based on one named uptake substrate, with explicit `glucose` and `lactate` field names and optional explicit `acid`/`acid_per_lactate` [release](#glycolytic-acid-equivalent-release). `hypoxic_uptake_factor` belongs on `uptake[]`; the old glycolysis key is rejected. |
-| `phenotype.metabolism.biosynthesis.{stoichiometry[],maintenance[],requested_biomass_rate,volume_per_biomass_fmol}` | Optional [stoichiometric biosynthesis demand](#biosynthesis-and-growth-coupled-demand). Requires explicit precursor coefficients, maintenance demands and requested biomass production rate; optional positive `volume_per_biomass_fmol` enables [biomass-to-volume growth](#biomass-to-volume-growth). |
-| `phenotype.metabolism.oxidation.{substrate,oxygen,product,oxygen_per_substrate,product_per_substrate}` | Optional [oxygen-coupled intracellular oxidation](#oxygen-coupled-oxidation). Requires substrate uptake and membrane exchange, distinct oxygen/product fields and explicit stoichiometry. |
-| `phenotype.metabolism.carbon_entry.{species[],reactions[]}` | Optional [conserved carbon-entry network](#conserved-carbon-entry-network). Requires explicit carbon atom counts, carbon-balanced ordered reactions and uptake plus membrane exchange for every species. |
-| `phenotype.metabolism.conversions[]` | Optional [substrate-to-product release](#substrate-conversions) for any uptake substrate and named product field. |
-| `phenotype.metabolism.atp.{oxygen,lactate,p_to_o2,leak_weight,atp_linked_fraction,leak_fraction,glycolytic_atp_per_lactate}` | Optional [ATP production-rate accounting](#atp-production-rate-accounting). Requires oxygen uptake and lactate release, finite positive P:O2 and finite fractions between zero and one whose linked+leak sum is at most one; reports rates only. |
-| `phenotype.growth.{nutrient,crowding,biomass}` | Optional [cycle-entry gates](#biomass-production-cycle-entry-gate). `nutrient` uses `MinimumSupply` (substrate concentration/uptake), `crowding` and `biomass` both use `ResponseCurve` with required `half_response` and positive `power`. They respond to pressure and `biomass_produced`, respectively. |
-| `phenotype.cell_interactions.{dead_phagocytosis_rate,apoptotic_phagocytosis_rate,necrotic_phagocytosis_rate}` | Supported. The general dead-cell rate supplies defaults for apoptosis and necrosis. Explicit category rates override it. |
-| `phenotype.cell_interactions.{live_phagocytosis_rates,attack_rates,fusion_rates}[].{name,value}` | Supported. Sets the per-target rates by cell type name. |
-| `phenotype.cell_interactions.{attack_damage_rate,attack_duration}` | Supported. Controls damage dealt over an attack and expected attack duration. |
-| `phenotype.cell_integrity.{damage_rate,damage_repair_rate}` | Supported. Controls the cell's own damage accumulation and repair. |
-| `phenotype.cell_transformations.transformation_rates[].{name,value}` | Supported. Sets the rate of transformation to each named cell type. |
+| `cycle.model` | Set `ki67_advanced`, `ki67_basic`, `flow_cytometry_basic`, `live`, `flow_cytometry_separated` or `cycling_quiescent`. The `live_apoptotic` and `total_cells` selectors use the live model with a diagnostic. |
+| `cycle.transitions[].{start,end,fixed_duration,rate}` | Supported for all standard cycles. Rates use inverse simulation time units. |
+| `cycle.durations[].{phase,fixed_duration,duration}` | Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
+| `cycle.asymmetric_division.{enabled,probabilities}` | Maps target cell types to daughter type probabilities. |
+| `death[].{model,rate}` | The supported models are `apoptosis` and `necrosis`. Zero rates are allowed. |
+| `death[].{transitions,durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. |
+| `death[].parameters.{unlysed_fluid_change_rate,lysed_fluid_change_rate,cytoplasmic_biomass_change_rate,nuclear_biomass_change_rate,calcification_rate,relative_rupture_volume}` | Supported. Controls volume and calcification during death and the rupture threshold. |
+| `volume.{total,fluid_fraction,nuclear,calcified_fraction,relative_rupture_volume}` | Supported. Sets initial volumes, fractions and the relative rupture threshold. The engine derives cell geometry from volume. |
+| `volume.{fluid_change_rate,cytoplasmic_biomass_change_rate,nuclear_biomass_change_rate,calcification_rate}` | Supported. Controls live-cell volume dynamics and calcification. |
+| `mechanics.{cell_cell_adhesion_strength,cell_cell_repulsion_strength,relative_maximum_adhesion_distance}` | Supported. Sets cell pair force coefficients and the interaction range relative to radius. |
+| `mechanics.affinities` | Maps cell types to adhesion affinities. |
+| `mechanics.{relative_equilibrium,absolute_equilibrium}` | Each takes `enabled` and `value`. These settings recompute cell adhesion. Absolute distance is applied after relative distance when both are enabled. |
+| `mechanics.{attachment_elastic_constant,attachment_rate,detachment_rate,maximum_number_of_attachments}` | Supported. Controls automatic springs. Per-type limits and reserved GPU adjacency space both matter. |
+| `motility.{speed,persistence_time,migration_bias}` | Supported. Sets active speed, persistence time and the weight of the biased component of migration. |
+| `motility.{enabled,planar}` | Can restrict active motility to XY in a 3D domain. A 2D domain constrains the entire run to XY. |
+| `motility.chemotaxis.{enabled,substrate,direction}` | Names one substrate and selects migration toward or away from its gradient. |
+| `motility.advanced_chemotaxis.{enabled,normalize_each_gradient,sensitivities}` | The sensitivities map gives signed substrate weights. Enable normalization to use the unit vector of each gradient. |
+| `secretion.<substrate>.{rate,target,uptake,export_rate}` | Supported. Sets secretion toward a saturation concentration, uptake and a net export term for a named substrate. |
+| `metabolism.uptake.<substrate>.{max_rate,half_saturation,hypoxic_uptake_factor}` | Optional [saturable uptake](#saturable-uptake) for living cells. The optional hypoxia multiplier defaults to one. Available in Python and YAML. |
+| `metabolism.share_voxel_response` | Optional GPU sharing switch (default false). Groups legacy per-voxel membrane-solve cells only when type, hypoxia memory, volume and available membrane pool are bit-identical; distinct histories fall back to separate singleton evaluations, with a bounded 16-row lookup. No persistent state, column or checkpoint change. Mutually exclusive with `support_footprint`. |
+| `metabolism.support_footprint` | Optional opt-in (default false) cell-volume support exchange for uptake and membrane columns. Replaces nearest-voxel exchange with a mesh-independent physical cube support equal to the cell volume, coarsened over the transport grid by exact overlap weights. Requires all cell types to enable it, a single CUDA device, and no `share_voxel_response`; release/oxidation/carbon-entry columns stay on the legacy per-voxel path. No persistent state, snapshot column or checkpoint change. |
+| `metabolism.membrane.<substrate>.{kin,kout,transport_only,initial_concentration,lysis_release_fraction,ingestion_transfer_fraction}` | Optional [reversible membrane exchange](#reversible-membrane-exchange) with an intracellular pool. `kin` and `kout` are positive membrane mass-transfer coefficients in micron/min (zero allowed for transport-only exchange); initial concentration is nonnegative mM; optional lysis release and ingestion transfer fractions are in [0,1] and default to zero. |
+| `metabolism.glycolysis` | Optional [product release](#glucose-dependent-lactate-release) based on one named uptake substrate, with explicit `glucose` and `lactate` field names and optional explicit `acid`/`acid_per_lactate` [release](#glycolytic-acid-equivalent-release). `hypoxic_uptake_factor` belongs on `uptake.<substrate>`; the old glycolysis key is rejected. |
+| `metabolism.biosynthesis.{stoichiometry,maintenance,requested_biomass_rate,volume_per_biomass_fmol}` | Optional [stoichiometric biosynthesis demand](#biosynthesis-and-growth-coupled-demand). Requires explicit precursor coefficients, maintenance demands and requested biomass production rate; optional positive `volume_per_biomass_fmol` enables [biomass-to-volume growth](#biomass-to-volume-growth). |
+| `metabolism.oxidation.{substrate,oxygen,product,oxygen_per_substrate,product_per_substrate}` | Optional [oxygen-coupled intracellular oxidation](#oxygen-coupled-oxidation). Requires substrate uptake and membrane exchange, distinct oxygen/product fields and explicit stoichiometry. |
+| `metabolism.carbon_entry.{species,reactions}` | Optional [conserved carbon-entry network](#conserved-carbon-entry-network). Requires explicit carbon atom counts, carbon-balanced ordered reactions and uptake plus membrane exchange for every species. |
+| `metabolism.conversions[]` | Optional [substrate-to-product release](#substrate-conversions) for any uptake substrate and named product field. |
+| `metabolism.atp.{oxygen,lactate,p_to_o2,leak_weight,atp_linked_fraction,leak_fraction,glycolytic_atp_per_lactate}` | Optional [ATP production-rate accounting](#atp-production-rate-accounting). Requires oxygen uptake and lactate release, finite positive P:O2 and finite fractions between zero and one whose linked+leak sum is at most one; reports rates only. |
+| `growth.{nutrient,crowding,biomass}` | Optional [cycle-entry gates](#biomass-production-cycle-entry-gate). `nutrient` uses `MinimumSupply` (substrate concentration/uptake), `crowding` and `biomass` both use `ResponseCurve` with required `half_response` and positive `power`. They respond to pressure and `biomass_produced`, respectively. |
+| `interactions.{dead_phagocytosis_rate,apoptotic_phagocytosis_rate,necrotic_phagocytosis_rate}` | Supported. The general dead-cell rate supplies defaults for apoptosis and necrosis. Explicit category rates override it. |
+| `interactions.{live_phagocytosis,attack,fusion}.<cell>` | Supported. Sets the per-target rates by cell type name. |
+| `interactions.{attack_damage_rate,attack_duration}` | Supported. Controls damage dealt over an attack and expected attack duration. |
+| `integrity.{damage_rate,damage_repair_rate}` | Supported. Controls the cell's own damage accumulation and repair. |
+| `transformations.<cell>` | Supported. Sets the rate of transformation to each named cell type. |
 | `custom_data.<name>.{value,units,conserved}` | Limited to a common layout across cell types. Supply a numeric scalar or a sequence of numbers. Conserved quantities split on division. |
+
+A YAML entry such as `sample: 1.0` supplies a dimensionless scalar. Use `sample: {value: 1.0, units: mM}` to set a different unit label. In Python, use `api.CustomDatum(value=1.0)` for the dimensionless case.
 
 ### Saturable uptake
 
 Each entry binds one existing substrate to one Michaelis–Menten curve. Use `min` for time, `micron` for distance and `mM` or `uM` for concentration. Supply a positive `max_rate` in fmol/cell/min and a positive `half_saturation` in the field's concentration units. A field in mmHg needs a separate conversion to dissolved concentration before use. See the [metabolism examples](../examples/metabolism/README.md) for Python and YAML usage; all substrate names and kinetic values are caller inputs.
 
-At each diffusion step, ordinary secretion, linear uptake and export run first. For a local concentration `C`, a living cell requests `max_rate × C / (half_saturation + C)`. All cells requesting that nutrient in the same voxel see the same concentration. If their combined demand over the step exceeds the available amount, each receives the same fraction of its request. A positive `hypoxic_uptake_factor`, defaulting to one, scales `max_rate` linearly as the cell's `phenotype.adaptation` memory rises from zero to one. It requires a configured adaptation response; uptake is the single owner of this multiplier. Metabolic release follows all uptake, then fixed faces replenish the medium. Check sensitivity to `dt_diffusion` when depletion is fast.
+At each diffusion step, ordinary secretion, linear uptake and export run first. For a local concentration `C`, a living cell requests `max_rate × C / (half_saturation + C)`. All cells requesting that nutrient in the same voxel see the same concentration. If their combined demand over the step exceeds the available amount, each receives the same fraction of its request. A positive `hypoxic_uptake_factor`, defaulting to one, scales `max_rate` linearly as the cell's `adaptation` memory rises from zero to one. It requires a configured adaptation response; uptake is the single owner of this multiplier. Metabolic release follows all uptake, then fixed faces replenish the medium. Check sensitivity to `dt_diffusion` when depletion is fast.
 
 An omitted block inherits the parent's kinetics. Supplying `metabolism` replaces the uptake collection and any inherited glycolysis settings together. Use `uptake: []` or `physicell_api.Metabolism(uptake=[])` to clear both. For a given cell type and substrate, leave the linear `uptake_rate` at zero and omit linear uptake overrides from CSVs, distributions and rules. Other cell types can use linear uptake on the same field.
 
@@ -154,15 +147,15 @@ An optional `lysis_release_fraction`, defaulting to zero, controls release of th
 
 ### Cell-volume support exchange (`support_footprint`)
 
-`phenotype.metabolism.support_footprint: true` opts into a mesh-independent cell-sized exchange support for uptake and membrane exchange columns. The physical support is an axis-aligned cube with volume equal to the current `cell.total_volume`, centered at the cell position; it is fixed independently of the transport mesh and clipped to the domain. Exact separable overlap fractions coarsen that support over the transport voxels. The cell samples a support-weighted external concentration and uses the existing backward-Euler membrane/direct-uptake equations; for a single support the field response uses `P = sum_v w_v^2 * concentration_per_fmol_v`. Positive requested demands are accumulated per voxel, each voxel is limited once by its available amount (subtracting the limited positive demand from the original supply and setting the exhausted residual to exactly zero), and cell fluxes are scaled consistently. Outward (negative) membrane fluxes are deposited conservatively in cell finalize; internal pool, net flux and intracellular consumption are reconstructed consistently from the realized total flux, so reversible transport is not post-hoc clipped. Idle/no-uptake neighbors, storage-only membranes and mixed direct/membrane types are handled per cell; stale uptake/consumption columns are cleared for ineligible/dead cells before releases can read them.
+`metabolism.support_footprint: true` opts into a mesh-independent cell-sized exchange support for uptake and membrane exchange columns. The physical support is an axis-aligned cube with volume equal to the current `cell.total_volume`, centered at the cell position; it is fixed independently of the transport mesh and clipped to the domain. Exact separable overlap fractions coarsen that support over the transport voxels. The cell samples a support-weighted external concentration and uses the existing backward-Euler membrane/direct-uptake equations; for a single support the field response uses `P = sum_v w_v^2 * concentration_per_fmol_v`. Positive requested demands are accumulated per voxel, each voxel is limited once by its available amount (subtracting the limited positive demand from the original supply and setting the exhausted residual to exactly zero), and cell fluxes are scaled consistently. Outward (negative) membrane fluxes are deposited conservatively in cell finalize; internal pool, net flux and intracellular consumption are reconstructed consistently from the realized total flux, so reversible transport is not post-hoc clipped. Idle/no-uptake neighbors, storage-only membranes and mixed direct/membrane types are handled per cell; stale uptake/consumption columns are cleared for ineligible/dead cells before releases can read them.
 
-Defaults are unchanged. `support_footprint` requires all cell types to enable it, is validated against multi-device runs (single CUDA device only), and cannot be combined with `phenotype.metabolism.share_voxel_response` (the legacy accelerated per-voxel grouping would be bypassed; the pair is rejected rather than silently ignored). `buffer_model.share_voxel_response`, which owns the separate pH readout, is not this switch; the support path is distinct from legacy same-voxel sharing. Release, secretion, oxidation and carbon-entry columns currently remain on the legacy per-voxel path. Single-cell support is inherently an implicit support-average exchange; cells sharing overlapping supports are solved from independent implicit requests with conservative voxel allocation, so a small integration-order difference from a fully joint voxel solve remains and is reported separately from the mesh geometry error. The [native metabolism tests](../tests/cpp/test_metabolism.cpp) check overlap weights and the implicit uptake budget.
+Defaults are unchanged. `support_footprint` requires all cell types to enable it, is validated against multi-device runs (single CUDA device only), and cannot be combined with `metabolism.share_voxel_response` (the legacy accelerated per-voxel grouping would be bypassed; the pair is rejected rather than silently ignored). `buffer_model.share_voxel_response`, which owns the separate pH readout, is not this switch; the support path is distinct from legacy same-voxel sharing. Release, secretion, oxidation and carbon-entry columns currently remain on the legacy per-voxel path. Single-cell support is inherently an implicit support-average exchange; cells sharing overlapping supports are solved from independent implicit requests with conservative voxel allocation, so a small integration-order difference from a fully joint voxel solve remains and is reported separately from the mesh geometry error. The [native metabolism tests](../tests/cpp/test_metabolism.cpp) check overlap weights and the implicit uptake budget.
 
 ### Glucose-dependent lactate release
 
-Add a `glycolysis` block alongside `uptake` in YAML. Both `glucose` and `lactate` must explicitly name distinct existing concentration fields; no field names are assumed. The source field must have an uptake curve. Release in fmol/min equals realized source uptake times `lactate_per_glucose`, a required caller input in [0,2] inclusive fmol product per fmol source; the same bound applies to `hypoxic_lactate_per_glucose`. This is structural accounting for the named single-glucose glycolysis law (one glucose yields at most two lactates), not a prespecified biological rate; use `conversions` for arbitrary nonnegative substrate-to-product ratios. The old `glycolysis.hypoxic_uptake_factor` key is rejected: move it to the glucose `uptake[]` entry. The calculation models immediate export and omits stored carbon, other fuels, ATP and pH.
+Add a `glycolysis` block alongside `uptake` in YAML. Both `glucose` and `lactate` must explicitly name distinct existing concentration fields; no field names are assumed. The source field must have an uptake curve. Release in fmol/min equals realized source uptake times `lactate_per_glucose`, a required caller input in [0,2] inclusive fmol product per fmol source; the same bound applies to `hypoxic_lactate_per_glucose`. This is structural accounting for the named single-glucose glycolysis law (one glucose yields at most two lactates), not a prespecified biological rate; use `conversions` for arbitrary nonnegative substrate-to-product ratios. The old `glycolysis.hypoxic_uptake_factor` key is rejected: move it to the glucose `uptake.<substrate>` entry. The calculation models immediate export and omits stored carbon, other fuels, ATP and pH.
 
-For an oxygen response, configure `phenotype.adaptation` with a separate oxygen field, `threshold` in field units, positive `induction_time` and `recovery_time` in minutes, and optional `initial` memory from zero to one. Below threshold the memory approaches one exponentially. At or above threshold it decays toward zero. Each exchange uses memory at the start of that step. The source uptake maximum scales through `uptake[].hypoxic_uptake_factor` (default one, inert), and the product yield interpolates linearly to the optional `hypoxic_lactate_per_glucose` (defaults to the baseline yield).
+For an oxygen response, configure `adaptation` with a separate oxygen field, `threshold` in field units, positive `induction_time` and `recovery_time` in minutes, and optional `initial` memory from zero to one. Below threshold the memory approaches one exponentially. At or above threshold it decays toward zero. Each exchange uses memory at the start of that step. The source uptake maximum scales through `uptake.<substrate>.hypoxic_uptake_factor` (default one, inert), and the product yield interpolates linearly to the optional `hypoxic_lactate_per_glucose` (defaults to the baseline yield).
 
 Read `metabolic_release_<substrate>` in either snapshot layout or use `metabolic release of lactate` in a rule on the producing type. The value is the last release rate in fmol/min, before other processes change the field. Cells can consume the released lactate from the next diffusion step onward. Internalized substrate tracking subtracts export, so a net producer can have a negative balance.
 
@@ -200,7 +193,7 @@ Snapshots expose per-cell `biomass_produced` (fmol/cell/min), `biomass_maintenan
 
 ### Biomass-production cycle-entry gate
 
-`phenotype.growth` can combine explicit nutrient (`MinimumSupply`), crowding and biomass-production response curves. The latter two use `ResponseCurve`. Each factor multiplies the first-live-phase exit rate from the cycle configuration: the nutrient factor increases from zero at no substrate toward one, the crowding factor contributes `1 - pressure^power/(half^power + pressure^power)`, and the biomass factor contributes `biomass_produced^power/(half^power + biomass_produced^power)` with zero at zero biomass. `biomass` requires a configured `metabolism.biosynthesis` block on that cell type because it consumes the existing `biomass_produced` readout in fmol/cell/min; no new persistent cell column or checkpoint field is added. Growth control continues to require a single stochastic exit from the first live phase, rejects collision with a cycle-entry rule, and multiplies any cycle-entry rule multiplier only after the gate; disabled or omitted gates preserve the baseline exit rate.
+`growth` can combine explicit nutrient (`MinimumSupply`), crowding and biomass-production response curves. The latter two use `ResponseCurve`. Each factor multiplies the first-live-phase exit rate from the cycle configuration: the nutrient factor increases from zero at no substrate toward one, the crowding factor contributes `1 - pressure^power/(half^power + pressure^power)`, and the biomass factor contributes `biomass_produced^power/(half^power + biomass_produced^power)` with zero at zero biomass. `biomass` requires a configured `metabolism.biosynthesis` block on that cell type because it consumes the existing `biomass_produced` readout in fmol/cell/min; no new persistent cell column or checkpoint field is added. Growth control continues to require a single stochastic exit from the first live phase, rejects collision with a cycle-entry rule, and multiplies any cycle-entry rule multiplier only after the gate; disabled or omitted gates preserve the baseline exit rate.
 
 The [native metabolism tests](../tests/cpp/test_metabolism.cpp) check the Hill response.
 
@@ -224,28 +217,26 @@ After membrane exchange in each diffusion step, live cells process reactions in 
 
 ### Substrate conversions
 
-Add `conversions` alongside `uptake` when a product should be released in proportion to a different uptake substrate. Supply `substrate`, `product`, `yield_per_uptake` and optional `hypoxic_yield_per_uptake`. Both substrate and product must name existing concentration fields and the substrate must have an uptake curve. `yield_per_uptake` is the released product in fmol per fmol of realized substrate uptake and must be finite and nonnegative. The optional `hypoxic_yield_per_uptake` defaults to the normal yield and interpolates linearly with `phenotype.adaptation` memory; it requires a configured hypoxia response with oxygen distinct from the conversion substrate and product. Each cell type may have at most one release pathway per product, including `glycolysis`. Like glycolysis, release follows all uptake in the same step and is exposed as `metabolic_release_<product>`. The calculation is an effective stoichiometric conversion; it does not impose carbon or nitrogen conservation or represent intracellular intermediates.
+Add `conversions` alongside `uptake` when a product should be released in proportion to a different uptake substrate. Supply `substrate`, `product`, `yield_per_uptake` and optional `hypoxic_yield_per_uptake`. Both substrate and product must name existing concentration fields and the substrate must have an uptake curve. `yield_per_uptake` is the released product in fmol per fmol of realized substrate uptake and must be finite and nonnegative. The optional `hypoxic_yield_per_uptake` defaults to the normal yield and interpolates linearly with `adaptation` memory; it requires a configured hypoxia response with oxygen distinct from the conversion substrate and product. Each cell type may have at most one release pathway per product, including `glycolysis`. Like glycolysis, release follows all uptake in the same step and is exposed as `metabolic_release_<product>`. The calculation is an effective stoichiometric conversion; it does not impose carbon or nitrogen conservation or represent intracellular intermediates.
 
 ## Initial cells
 
-To keep an experiment in one file, list the starting cells under `initial_conditions.cell_positions.cells`. Supply each center as three coordinates in µm, including a zero Z coordinate in 2D. Use `defaults.cell_type` for a shared type or specify `cell_type` on each row. Names must match the model’s cell definitions. This excerpt comes from the [two-cell example](../examples/cell_collision/model.yaml).
+Use `initial.cells` for irregular positions or imported per-cell measurements. Supply three coordinates in µm and a canonical `cell_type` or a shared `defaults.cell_type`. For regular geometry use `initial.lattice`. See the [lattice guide](user-guide.md#place-cells-on-a-lattice).
 
 ```yaml
-initial_conditions:
-  cell_positions:
-    enabled: true
-    defaults: {cell_type: migrating_cell}
-    cells:
-      - {position_um: [-8, 0, 0]}
-      - {position_um: [8, 0, 0]}
+initial:
+  defaults: {cell_type: migrating_cell}
+  cells:
+    - {position_um: [-8, 0, 0]}
+    - {position_um: [8, 0, 0]}
 ```
 
 | YAML path | Support and effect |
 | --- | --- |
-| `user_parameters.number_of_cells.{type,value}` | Required. Use `type: int` and the number of randomly generated cells **per cell type**. Use zero when all starting cells come from inline rows or a CSV. |
-| `initial_conditions.cell_positions.{enabled,type,folder,filename}` | Supported for `csv`. Use the bundled [cell CSV](../examples/tumor_immune/cells.csv) as a format example. Detailed CSVs can set per-cell uptake, secretion targets, net export, adhesion affinities, attachment limits, and other supported behavior and custom values. |
-| `cell_definitions[].initial_parameter_distributions.enabled` and `distributions[].{enabled,behavior,type,check_base}` | Limited to supported initial overrides. Both `enabled` fields and `check_base` default to true when absent. `check_base` enables checking the configured base behavior against the sampling range. |
-| `distributions[].{min,max,mu,sigma,lower_bound,upper_bound}` | Use `min` and `max` for `Uniform` or `LogUniform`. Use `mu` and `sigma` for `Normal`, `LogNormal` or `Log10Normal`, with optional truncation bounds. Normal distributions require positive `sigma` and an open sampling interval. |
+| `initial.random_per_type` | Optional count of randomly generated cells per type, with a default of zero. |
+| `initial.filename` | External position CSV. The [bundled CSV](../examples/tumor_immune/cells.csv) shows the format. Detailed files can carry per-cell settings such as uptake, net export and adhesion affinity. |
+| `cells.<id>.distributions[].{enabled,behavior,type,check_base}` | Per-cell initialization program. Supply a typed behavior selector. `enabled` and `check_base` default to true. |
+| `distributions[].{min,max,mu,sigma,lower_bound,upper_bound}` | Use `min` and `max` for `uniform` or `log_uniform`. Use `mu` and `sigma` for `normal`, `log_normal` or `log10_normal`, with optional truncation bounds. Normal distributions require positive `sigma` and an open sampling interval. |
 
 The engine accepts per-cell volume, custom scalars, secretion and uptake rates, secretion targets, net export, adhesion affinities, attachment limits, apoptosis and necrosis rates, migration speed, movability, damage and repair rates, and the interaction settings below. Per-cell migration bias and cycle entry still produce a validation error.
 
@@ -266,7 +257,21 @@ The [six-pair example](../examples/immune_heterogeneity/README.md) shows how to 
 
 ## Cell behavior rules
 
-`cell_rules[].{enabled,protocol,version,format,folder,filename}` loads a CSV ruleset. Enable it and provide a filename. The defaults for enabled sets are `CBHG`, `3.0` and `csv`. Each row gives cell type, signal, direction, behavior, response endpoint, half-max, Hill power and the numeric apply-to-dead flag. For example: `tumor,pressure,decreases,cycle entry,0,0.25,3,0`.
+Use `rules[].rows` for a typed program. Each row specifies its cell, signal, response, behavior, limit, half-max and Hill power. Set `apply_to_dead: true` where a rule applies to dead cells as well.
+
+```yaml
+rules:
+  - rows:
+      - cell: tumor
+        signal: {substrate: oxygen}
+        response: decreases
+        behavior: necrosis
+        limit: 0
+        half_max: 5
+        hill: 4
+```
+
+Signals and behaviors with no target use strings, such as `pressure` or `cycle_entry`. Use a mapping for selectors with a target, such as `{contact: tumor}` or `{attack: tumor}`. For an external CBHG v3 program set `rules: [{filename: cell_rules.csv}]`. CSV uses native names and eight ordered columns, including the numeric apply-to-dead flag.
 
 | Kind | Supported names |
 | --- | --- |
@@ -275,9 +280,9 @@ The [six-pair example](../examples/immune_heterogeneity/README.md) shows how to 
 
 Behavior aliases share one rule per cell type and target. Their signals are processed in file order.
 
-The signal `metabolic uptake of glucose` reads that cell's most recent realized glucose uptake in fmol/min. Substitute the configured nutrient name for `glucose`. The cell type must have a matching uptake curve. A cycle rule can use this signal even when competition has just emptied the voxel. Adding uptake alone leaves the cycle and death rates unchanged.
+The typed signal `{metabolic_uptake: glucose}` reads that cell's most recent realized glucose uptake in fmol/min. Substitute the configured nutrient name for `glucose`. The cell type must have a matching uptake curve. A cycle rule can use this signal even when competition has just emptied the voxel. Adding uptake alone leaves the cycle and death rates unchanged.
 
-Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py#L80) · [YAML](../examples/tumor_immune_extended/model.yaml#L1)) for a model that uses these inputs.
+Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py) · [YAML](../examples/tumor_immune_extended/model.yaml)) for a model that uses these inputs.
 
 ## GPU settings
 

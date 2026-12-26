@@ -1,3 +1,4 @@
+#include <numbers>
 #include "tools/architecture/schema.h"
 #include "tools/architecture/boundaries.h"
 #include "tools/architecture/config_examples.h"
@@ -1037,24 +1038,6 @@ TEST(Schema, FileIdentifiersDoNotBypassSlotChecks)
     EXPECT_TRUE(found(changed, "PC002"));
 }
 
-TEST(Schema, MigrationInventoryRequiresOneWitnessPerOriginalField)
-{
-    const Wire original{{"Model", {"enabled:bool", "values:[double]:preserve_empty"}}};
-    const string coverage = "old_schema_field,wire_type,new_schema_field_or_conversion,migration_policy,"
-                            "prepared_input_witness,behavioral_witness\n"
-                            "Model.enabled,bool,Model.enabled,retain,example,example\n"
-                            "Model.values,[double],Model.values,retain,empty,empty\n";
-    Report complete;
-    check_migration_coverage(complete, original, coverage);
-    EXPECT_TRUE(complete.errors.empty());
-
-    Report invalid;
-    check_migration_coverage(invalid, original, replace(coverage, "Model.values,[double]", "Model.enabled,bool"));
-    EXPECT_TRUE(found(invalid, "coverage.csv:3: PC002"));
-    EXPECT_TRUE(found(invalid, "missing migration coverage for Model.values"));
-    EXPECT_TRUE(found(invalid, "List each original wire field and type"));
-}
-
 TEST(ConfigurationSchema, FieldNamesAndFlattenedKeys)
 {
     const string path = "src/schema/model.fbs";
@@ -1317,6 +1300,388 @@ TEST(Schema, HistoryRequiresResolvedBase)
     EXPECT_EQ(files.files.at("src/schema/model.fbs"), schema_source);
     EXPECT_FALSE(files.inventory);
     inventory(r, "Model extra:string", "Model");
-    EXPECT_TRUE(found(r, "wire-baseline.txt:1: PC002"));
+    EXPECT_TRUE(found(r, "wire-baseline-v2.txt:1: PC002"));
+}
+
+Report compact_example(const string& source)
+{
+    Report report;
+    const Schema schema(report, {{"cells.fbs", R"(
+        table CellTraits {
+            volume:Volume (profile_block);
+            death:[Death] (profile_block);
+            motility:Motility (profile_block);
+        }
+        table Volume { total:double = null; }
+        table Death { model:string; }
+        table Motility { speed:double = null; }
+    )"}});
+    ExampleConfig(report, "examples/test/model.yaml", schema, source).check();
+    return report;
+}
+
+TEST(ConfigurationExamples, SparseRelationshipsFollowProfilesAndExplicitParents)
+{
+    const auto dense = compact_example(R"(cells:
+  tumor:
+    interactions:
+      attack: {tumor: 1, helper: 0, effector: 0, other: 0}
+    mechanics: {affinities: {tumor: 1, helper: 1, effector: 1, other: 1}}
+  helper: {}
+  effector: {}
+  other: {}
+)");
+    EXPECT_TRUE(found(dense, "model.yaml:4: PC712 cells.tumor.interactions.attack"));
+    EXPECT_TRUE(found(dense, "model.yaml:5: PC712 cells.tumor.mechanics.affinities"));
+    EXPECT_TRUE(found(dense, "including zeros that clear inherited values"));
+
+    const auto repeated = compact_example(R"(cells:
+  first: {interactions: {fusion: {first: 0, second: 0}}}
+  second: {interactions: {fusion: {first: 0, second: 0}}}
+)");
+    EXPECT_TRUE(found(repeated, "model.yaml:2: PC712"));
+    EXPECT_TRUE(found(repeated, "model.yaml:3: PC712"));
+
+    EXPECT_TRUE(compact_example(R"(cell_profiles:
+  active: {interactions: {attack: {a: 1, b: 2, c: 3, d: 4}}}
+cells:
+  a: {profile: active}
+  b: {parent: a, interactions: {attack: {a: 0, b: 0, c: 0, d: 0}}}
+  c: {parent: a, interactions: {attack: {}}}
+  d: {interactions: {attack: {a: 9}}}
+)").errors.empty());
+}
+
+TEST(ConfigurationExamples, InactiveInputsKeepInheritedAndDormantEffects)
+{
+    const auto redundant = compact_example(R"(substrates:
+  oxygen:
+    boundary: {enabled: true, value: 38}
+    faces: {xmin: {enabled: true}, xmax: {enabled: true}, ymin: {enabled: true}}
+  cue: {}
+cells:
+  a:
+    id: 0
+    cycle: {asymmetric_division: {enabled: false, probabilities: {a: 1, b: 0, c: 0}}}
+    motility: {advanced_chemotaxis: {enabled: false, sensitivities: {oxygen: 0, cue: 0}}}
+    mechanics: {relative_equilibrium: {enabled: false}, absolute_equilibrium: {enabled: false}}
+  b:
+    id: 1
+    mechanics: {relative_equilibrium: {enabled: false}, absolute_equilibrium: {enabled: false}}
+  c: {id: 2}
+)");
+    EXPECT_TRUE(found(redundant, "model.yaml:4: PC713 3 face overrides"));
+    EXPECT_TRUE(found(redundant, "model.yaml:8: PC713 All cell IDs"));
+    EXPECT_TRUE(found(redundant, "model.yaml:9: PC713 A disabled asymmetric"));
+    EXPECT_TRUE(found(redundant, "model.yaml:10: PC713 A disabled advanced chemotaxis"));
+    EXPECT_TRUE(found(redundant, "model.yaml:11: PC713 Cells repeat disabled"));
+    EXPECT_TRUE(found(redundant, "only the face-specific differences"));
+
+    EXPECT_TRUE(compact_example(R"(domain: {thickness: 20}
+overall: {dt_diffusion: 0.01, dt_mechanics: 0.1, dt_phenotype: 6}
+substrates:
+  oxygen:
+    boundary: {enabled: true, value: 38}
+    faces: {zmin: {enabled: true, value: 20}, zmax: {enabled: true, value: 20}}
+  cue: {}
+cells:
+  a:
+    id: 9
+    cycle: {asymmetric_division: {enabled: true, probabilities: {a: 1}}}
+    motility: {advanced_chemotaxis: {enabled: true, sensitivities: {oxygen: 1}}}
+  b:
+    parent: a
+    id: 1
+    cycle: {asymmetric_division: {enabled: false, probabilities: {a: 0, b: 1, c: 0}}}
+    motility: {advanced_chemotaxis: {enabled: false, sensitivities: {oxygen: 0, cue: 0}}}
+  c:
+    id: 2
+    motility: {advanced_chemotaxis: {enabled: false, sensitivities: {oxygen: 0, cue: -1}}}
+)").errors.empty());
+}
+
+TEST(ConfigurationExamples, DisabledBoundariesPreserveFaceOverrides)
+{
+    const auto redundant = compact_example(R"(substrates:
+  cue:
+    boundary: {enabled: false}
+    faces: {xmin: {enabled: false}}
+)");
+    EXPECT_TRUE(found(redundant, "PC713 A face override repeats the disabled general boundary"));
+    EXPECT_TRUE(found(redundant, "PC713 The disabled general boundary supplies no active face settings"));
+
+    EXPECT_TRUE(compact_example(R"(substrates:
+  cue:
+    boundary: {value: 9}
+    faces: {xmin: {enabled: true}}
+  oxygen:
+    boundary: {enabled: true, value: 38}
+    faces: {xmin: {enabled: false}}
+)").errors.empty());
+}
+
+TEST(ConfigurationExamples, RequiresAnExactLatticeWithTheSameRowsAndOrder)
+{
+    const string header = "domain: {spacing: 20, z: [-100, 100]}\ncells: {a: {}, b: {}}\n";
+    const auto population = [&](int nx, int ny, int nz, const string& prefix, bool grouped, auto edit) {
+        string source = header + prefix;
+        for (int z = 0; z < nz; ++z)
+            for (int y = 0; y < ny; ++y)
+                for (int x = 0; x < nx; ++x)
+                    source += edit(x, y, z, grouped && y + ny * z >= ny * nz / 2 ? "b" : "a");
+        return compact_example(source);
+    };
+    const auto row = [](int x, int y, int z, const string& type) {
+        return "      - {cell_type: " + type + ", position_um: [" + std::to_string(x) + ", " +
+               std::to_string(y) + ", " + std::to_string(z) + "]}\n";
+    };
+    const string initial = "initial:\n  cells:\n";
+    const auto regular = population(20, 20, 1, initial, false, row);
+    EXPECT_TRUE(found(regular, "model.yaml:5: PC714 initial contains 400 positions"));
+    EXPECT_TRUE(found(regular, "Use initial.lattice with counts, origin_um, spacing_um and cell_type"));
+    EXPECT_TRUE(found(population(10, 10, 3, "insertions:\n  - time: 3\n    cells:\n", true, row),
+                      "300 positions exactly reproduced by a 10 x 10 x 3 lattice"));
+    EXPECT_TRUE(population(10, 10, 1, initial, false, row).errors.empty());
+    EXPECT_TRUE(population(20, 20, 1, initial, false, [&](int x, int y, int z, auto type) {
+        auto text = row(x, y, z, type);
+        return x == 4 && y == 3 ? replace(text, "]}", "], volume_um3: 2}") : text;
+    }).errors.empty());
+    EXPECT_TRUE(population(20, 20, 1, initial, false, [&](int x, int y, int z, auto type) {
+        return row(x + (x == 4 && y == 3 ? 100 : 0), y, z, type);
+    }).errors.empty());
+    EXPECT_TRUE(population(20, 20, 1, initial, false, [&](int x, int y, int z, auto type) {
+        return row(19 - x, y, z, type);
+    }).errors.empty());
+    EXPECT_TRUE(population(25, 40, 1, initial, false, [&](int x, int y, int z, auto type) {
+        const auto angle = 2 * std::numbers::pi * y / 40;
+        return "      - {cell_type: " + string(type) + ", position_um: [" +
+               std::to_string(x * std::cos(angle)) + ", " + std::to_string(x * std::sin(angle)) + ", " +
+               std::to_string(z) + "]}\n";
+    }).errors.empty());
+    EXPECT_TRUE(compact_example(header + "initial: {lattice: {counts: [20, 20, 1], cell_type: a}}\n").errors.empty());
+}
+
+TEST(ConfigurationExamples, TypedRulesPreserveCsvAliasSemantics)
+{
+    const string cells = "cells: {tumor: {}, effector: {}}\nsubstrates: {oxygen: {}}\n";
+    const auto inline_csv = compact_example(cells + R"(rules:
+  - csv_data: |
+      tumor,oxygen,decreases,necrosis,3,5,4,0
+      effector,contact with tumor,increases,attack tumor,1,0.25,2,0
+)");
+    EXPECT_TRUE(found(inline_csv, "model.yaml:4: PC715"));
+    EXPECT_TRUE(found(inline_csv, "Use rules[].rows with cell, signal, response"));
+    EXPECT_TRUE(compact_example(cells + R"(rules:
+  - rows:
+      - {cell: tumor, signal: {substrate: oxygen}, response: decreases, behavior: necrosis, limit: 3, half_max: 5, hill: 4}
+      - {cell: tumor, signal: pressure, response: increases, behavior: cycle_entry, limit: 1, half_max: 5, hill: 4}
+      - {cell: effector, signal: pressure, response: increases, behavior: {attack: tumor}, limit: 1, half_max: 5, hill: 4}
+  - filename: historical-rules.csv
+)").errors.empty());
+    EXPECT_TRUE(compact_example(cells + R"(rules:
+  - csv_data: |
+      tumor,oxygen,promotes,necrosis,3,5,4,0
+)").errors.empty());
+}
+
+TEST(ConfigurationExamples, ProfilesCompareWholeBlocksAndKeepSequenceOrder)
+{
+    const string volume = "volume: {total: 2000, nuclear: 500, fluid_fraction: 0.75, first: 1, second: 2, third: 3, fourth: 4, fifth: 5}";
+    const string death = "death: [{model: apoptosis, first: 1, second: 2, third: 3}, {model: necrosis, first: 3, second: 2, third: 1}]";
+    const auto cell = [&](const string& name, const string& timing) {
+        return "  " + name + ":\n    " + volume + "\n    " + timing + "\n";
+    };
+    const auto duplicate = compact_example("cells:\n" + cell("a", death) + cell("b", death) + cell("c", death));
+    EXPECT_TRUE(found(duplicate, "model.yaml:3: PC716"));
+    EXPECT_TRUE(found(duplicate, "Extract the identical blocks into cell_profiles"));
+    EXPECT_TRUE(compact_example("cells:\n" + cell("a", death) + cell("b", death) +
+                                cell("c", replace(death, "third: 1", "third: 9"))).errors.empty());
+    EXPECT_TRUE(compact_example("cells:\n  a: &small {volume: {total: 1}, death: [{model: apoptosis}]}\n"
+                                "  b: *small\n  c: *small\n").errors.empty());
+    EXPECT_TRUE(compact_example("cell_profiles:\n  shared:\n    " + volume + "\n    " + death +
+                                "\ncells: {a: {profile: shared}, b: {profile: shared}, c: {profile: shared}}\n").errors.empty());
+    const auto sibling = [&](const string& name) {
+        return cell(name, death) + "    motility: {speed: 1}\n";
+    };
+    EXPECT_TRUE(found(compact_example("cells:\n" + sibling("a") + sibling("b")),
+                      "PC716 Two sibling cells repeat at least three complete trait blocks"));
+}
+
+TEST(ConfigurationExamples, PreservesStoredChemotaxisAndSecretionTargets)
+{
+    const auto report = compact_example(R"(substrates: {oxygen: {}, cue: {}}
+cells:
+  a:
+    motility: {chemotaxis: {enabled: false}}
+    secretion: {oxygen: {target: 1}}
+  b:
+    parent: a
+    motility: {chemotaxis: {enabled: false, substrate: cue}}
+    secretion: {oxygen: {target: 1}}
+  c:
+    parent: a
+    secretion: {oxygen: {target: 0}}
+  d:
+    motility: {chemotaxis: {substrate: cue}}
+  e:
+    parent: d
+    motility: {chemotaxis: {enabled: false}}
+)");
+    EXPECT_EQ(report.errors.size(), 2);
+    EXPECT_TRUE(found(report, "model.yaml:4: PC713 A disabled simple chemotaxis block"));
+    EXPECT_TRUE(found(report, "model.yaml:9: PC713 A target-only secretion entry"));
+}
+
+TEST(ConfigurationExamples, PythonAuthoringUsesPublicConstructorsAndNamedMappings)
+{
+    Report report;
+    const Schema schema(report, {{"model.fbs", R"(
+        table Cell { name:string; motility:Motility; }
+        table Motility { speed:double = null; }
+        table NamedValue { name:string; value:double = null; }
+        table CellProfile { name:string; }
+        table Model {
+            cells:[Cell] (map_key: "name");
+            cell_profiles:[CellProfile] (map_key: "name");
+        }
+    )"}});
+    const string syntax = R"(
+node: Module
+body:
+  - node: Import
+    names: [{name: physicell_api, asname: api}]
+  - node: ImportFrom
+    module: physicell
+    names: [{name: Model}]
+  - node: ImportFrom
+    module: physicell_api.Model
+    names: [{name: ModelT}]
+    line: 3
+  - node: ImportFrom
+    module: examples.other.model
+    names: [{name: build_model}]
+    line: 4
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: api}, attr: Cell}
+    keywords:
+      - {arg: cellType, line: 5}
+      - {arg: motility, value: {node: Dict, keys: [], values: [], line: 8}}
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: api}, attr: NamedValue}
+    line: 6
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: Model}, attr: from_yaml}
+    line: 7
+)";
+    PythonConfig(report, "examples/test/model.py", schema, syntax).check();
+    EXPECT_TRUE(found(report, "model.py:3: PC711 Low-level"));
+    EXPECT_TRUE(found(report, "model.py:4: PC711 The model imports construction code"));
+    EXPECT_TRUE(found(report, "model.py:5: PC711 Generated constructor keyword cellType"));
+    EXPECT_TRUE(found(report, "model.py:6: PC711 Manual named entry record"));
+    EXPECT_TRUE(found(report, "model.py:7: PC711 The model loads configuration"));
+    EXPECT_TRUE(found(report, "Use an ordered mapping"));
+    EXPECT_TRUE(found(report, "model.py:8: PC711 Structured Motility"));
+    EXPECT_TRUE(found(report, "Use api.Motility(...)"));
+
+    Report passing;
+    PythonConfig(passing, "examples/test/model.py", schema, R"(
+node: Module
+body:
+  - node: Import
+    names: [{name: physicell_api, asname: api}]
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: api}, attr: CellProfile}
+    keywords: [{arg: name, value: {node: Constant, literal_kind: str, value: immune}}]
+)").check();
+    EXPECT_TRUE(passing.errors.empty());
+}
+
+TEST(ConfigurationExamples, ScalarAndCoordinateStyleFollowsSchemaTypes)
+{
+    Report report;
+    const Schema schema(report, {{"model.fbs", R"(
+        table Model { domain:Domain; options:Options; initial:Initial; }
+        table Domain { x:[double] (length: 2); }
+        table Options { enabled:bool = null; seed:uint = null (authoring_default: "0"); label:string; }
+        table Initial { cells:[Position]; }
+        table Position { position_um:[double] (coordinates: 3); }
+    )"}});
+    ExampleConfig(report, "examples/test/model.yaml", schema, R"(domain:
+  x:
+    - '-100'
+    - 100
+options: {enabled: "false", seed: 0, label: "123"}
+initial:
+  cells:
+    - position_um: [1,
+                    0, 2]
+)").check();
+    EXPECT_TRUE(found(report, "PC713 Domain.x spans multiple lines"));
+    EXPECT_TRUE(found(report, "model.yaml:3: PC713 Domain.x uses text"));
+    EXPECT_TRUE(found(report, "PC713 Options.enabled uses text"));
+    EXPECT_TRUE(found(report, "PC713 Options.seed repeats its declared default"));
+    EXPECT_TRUE(found(report, "PC713 Position.position_um spans multiple lines"));
+    EXPECT_EQ(report.errors.size(), 5);
+
+    Report passing;
+    ExampleConfig(passing, "examples/test/model.yaml", schema, R"(domain: {x: [-100, 100]}
+options: {enabled: false, label: "123"}
+initial: {cells: [{position_um: [1, 0, 2]}]}
+)").check();
+    EXPECT_TRUE(passing.errors.empty());
+
+    Report python;
+    PythonConfig(python, "examples/test/model.py", schema, R"(
+node: Module
+body:
+  - node: Import
+    names: [{name: physicell_api, asname: api}]
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: api}, attr: Options}
+    keywords:
+      - {arg: enabled, value: {node: Constant, literal_kind: str, value: "false", line: 5}}
+      - {arg: seed, value: {node: Constant, literal_kind: int, value: 0, line: 6}}
+      - {arg: label, value: {node: Constant, literal_kind: str, value: "123", line: 7}}
+  - node: Call
+    func: {node: Attribute, value: {node: Name, id: api}, attr: Domain}
+    keywords:
+      - arg: x
+        value:
+          node: List
+          line: 9
+          end_line: 12
+          elts:
+            - {node: Constant, literal_kind: str, value: "-100", line: 10}
+            - {node: Constant, literal_kind: int, value: 100, line: 11}
+)").check();
+    EXPECT_TRUE(found(python, "model.py:5: PC713 Options.enabled uses text"));
+    EXPECT_TRUE(found(python, "model.py:6: PC713 Options.seed repeats its declared default"));
+    EXPECT_TRUE(found(python, "model.py:9: PC713 Domain.x spans multiple lines"));
+    EXPECT_TRUE(found(python, "model.py:10: PC713 Domain.x uses text"));
+    EXPECT_EQ(python.errors.size(), 4);
+}
+
+TEST(ConfigurationExamples, EngineDefaultsKeepInheritedOverrides)
+{
+    const auto redundant = compact_example(R"(substrates: {oxygen: {}}
+cells:
+  a:
+    mechanics: {attachment_rate: 0, affinities: {a: 1}}
+    secretion: {oxygen: {rate: 0, export_rate: 0}}
+)");
+    EXPECT_TRUE(found(redundant, "PC712 cells.a.mechanics.affinities.a repeats its incoming affinity"));
+    EXPECT_TRUE(found(redundant, "PC713 cells.a.mechanics.attachment_rate repeats its cell default"));
+    EXPECT_TRUE(found(redundant, "PC713 cells.a.secretion.oxygen.rate repeats its cell default"));
+    EXPECT_TRUE(found(redundant, "PC713 cells.a.secretion.oxygen.export_rate repeats its cell default"));
+    EXPECT_TRUE(compact_example(R"(substrates: {oxygen: {}}
+cells:
+  a:
+    mechanics: {attachment_rate: 2, affinities: {a: 2}}
+    secretion: {oxygen: {rate: 3, export_rate: 4}}
+  b:
+    parent: a
+    mechanics: {attachment_rate: 0, affinities: {a: 1}}
+    secretion: {oxygen: {rate: 0, export_rate: 0}}
+)").errors.empty());
 }
 } // namespace

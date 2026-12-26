@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from copy import copy
+from copy import copy, deepcopy
 from os import PathLike, fsdecode
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import flatbuffers
 import physicell_api as api
@@ -29,15 +28,19 @@ class Model:
     def __init__(
         self,
         *,
-        settings: Mapping[str, Any] | api.Model | None = None,
+        settings: api.Model | None = None,
         input_root: str | PathLike[str] | None = None,
         seed: int | None = None,
     ):
         self.input_root = Path(input_root).resolve() if input_root is not None else Path.cwd()
-        self._object = messages.to_object(settings if settings is not None else {})
+        if settings is not None and not isinstance(settings, api.Model):
+            raise TypeError("Model.settings expects an api.Model instance")
+        self._object = settings if settings is not None else api.Model()
         if seed is not None:
             if type(seed) is not int or not 0 <= seed < 2**32:
                 raise ValueError("Expected an unsigned 32-bit seed")
+            self._object = copy(self._object)
+            self._object.options = deepcopy(self._object.options)
             options = self.settings.setdefault("options", {})
             options.pop("clock_seed", None)
             options["seed"] = seed
@@ -82,7 +85,8 @@ class Model:
             settings = records[record]
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
-        model = cls(settings=settings, input_root=source.parent if input_root is None else input_root, seed=seed)
+        model = cls(settings=messages.to_object(settings),
+                    input_root=source.parent if input_root is None else input_root, seed=seed)
         model.validate()
         return model
 

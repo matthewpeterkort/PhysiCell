@@ -35,11 +35,12 @@ jobs:
           node-version: '24'
       - name: Precision comparison
         run: make -j3 check-precision
-      - name: Compare resolved v1 inputs and replay short runs on the host
+      - name: Compare frozen preparation references and replay both authoring paths
         run: |
           make build/kokkos-src/CMakeLists.txt
           cmake -S build/kokkos-src -B build/kokkos-serial -DKokkos_ENABLE_SERIAL=ON \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/build/serial"
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/build/serial"
           cmake --build build/kokkos-serial -j3 --target install
           KOKKOS_PREFIX="$PWD/build/serial" bash tests/fixtures/schema_migration/serial/check.sh
       - uses: actions/cache@v5

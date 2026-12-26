@@ -54,7 +54,7 @@ def reachable(tables, root):
 
 def check_witnesses(tables, baseline, locations, covered):
     for name in sorted(reachable(tables, "Model")):
-        for key in list(tables[name])[len(baseline.get(name, ())) :]:
+        for key in tables[name].keys() - {entry.split(":", 1)[0] for entry in baseline.get(name, ())}:
             if (name, key) not in covered:
                 fail(
                     locations[name, key],
@@ -89,8 +89,8 @@ def test_generated_double_vector_rejects_integer_bytes():
 def test_constructors_require_typed_numbers_but_yaml_decodes_scalar_text():
     with pytest.raises(ValueError, match="expected a Python"):
         api.Options(seed="7")
-    with pytest.raises(ValueError, match="expected a Python"):
-        api.Cell(custom_data={"marker": "0.5"})
+    with pytest.raises(ValueError, match=r"custom_data.marker.value: expected an api.CustomDatum"):
+        api.Cell(custom_data={"marker": {"value": 0.5}})
     with pytest.raises(ValueError, match="expected Python"):
         api.Domain(x=["0", "2"])
     assert messages.to_object({"seed": "7"}, "Options").seed == 7
@@ -280,6 +280,8 @@ def test_native_readers(reader, tmp_path, mode):
         ("custom_metadata: &cycle {here: *cycle}", None, "cyclic"),
         ("domain: {x: [0, 1], y: [0, 1], z: [], spacing: 1}", None, "expected length 2"),
         ("domain: {x_min: 0}", None, "unknown"),
+        ("options: {gpu_mechanics_work: spatial}", None, "gpu_mechanics_work"),
+        ("save: {svg: {enabled: false}}", None, "svg"),
         ("cell_definitions: [{name: founder}]", None, "unknown model setting cell_definitions"),
         ("cells: {founder: {phenotype: {}}}", None, "unknown founder setting phenotype"),
         ("cells: {founder: {label: ''}}", None, "nonempty label"),
@@ -297,6 +299,8 @@ def test_native_rejection(reader, tmp_path, text, data, error):
     "overall: {max_time: 1_000}",
     "overall: {max_time: ' 1'}",
     "cell_definitions: [{name: founder}]",
+    "options: {gpu_mechanics_work: spatial}",
+    "save: {svg: {enabled: false}}",
     "cells: {founder: {phenotype: {}}}",
 ])
 def test_python_yaml_protections(tmp_path, text):
@@ -375,7 +379,7 @@ def witnessed(obj, table="Model", *, empty=False):
 
 
 def test_schema_coverage(tmp_path):
-    inventory = (ROOT / "src/schema/wire-baseline.txt").read_text()
+    inventory = (ROOT / "src/schema/wire-baseline-v2.txt").read_text()
     baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
     tables, locations = CONTRACT[0], LOCATIONS
     model = reachable(FIELDS, "Model")

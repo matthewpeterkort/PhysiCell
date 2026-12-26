@@ -14,14 +14,9 @@ make -j3 check-schema-golden
 make -j3 check-schema-golden PRECISION=fp64 SLOT_BITS=64
 ```
 
-The test-only capture executable visits the actual objects prepared by
-`validate_model`. Each case passes through direct native YAML and a
-Python-packed FlatBuffer. The paired tumor–immune model uses its Python
-builder. The other full examples use Python's YAML binding. The test compares
-both paths to the same reference.
+The capture executable visits the objects prepared by `validate_model`. Each case passes through direct native YAML and a Python-packed FlatBuffer. Paired examples use their independent Python builders. Both paths must match the frozen references.
 
-The host check also verifies the contents of the trajectory archive. For
-live replay on Linux, point `KOKKOS_PREFIX` at a Kokkos 5.3.1 Serial install
+For live replay on Linux, point `KOKKOS_PREFIX` at a position-independent Kokkos 5.3.1 Serial install
 with libraries under `lib` and run
 
 ```sh
@@ -29,21 +24,10 @@ bash tests/fixtures/schema_migration/serial/check.sh
 bash tests/fixtures/schema_migration/serial/check.sh PRECISION=fp64 SLOT_BITS=64
 ```
 
-The script builds a temporary CLI with the repository's engine source list.
-It stages a single synchronous execution space, host pages, Kokkos atomics
-and stable sorting in a private source copy. It uses the SYCL make rules
-for ordinary C++ compilation with the device compiler overridden. No device
-code or production files are installed. To reuse an equivalent CLI, export
-`PHYSICELL_GOLDEN_CLI` with its absolute path before running the host check.
-Without that variable the live runs and checkpoint replay are skipped.
-Record CUDA and SYCL separately on their respective hardware.
+The script stages a temporary Serial CLI and Python extension using the repository's engine sources. It checks short-run trajectories, checkpoints, and both authoring paths for each paired example. You can reuse matching locally rebuilt executables by setting `PHYSICELL_GOLDEN_CLI` and `PHYSICELL_TEST_EXTENSION` before running `make check-schema-golden`. The host check skips execution when the test executables are unavailable.
 
 ## Interpret differences
 
-- `wire-v1.txt` records the pre-cutover wire layout. `coverage.csv` describes
-  the correspondence between its fields and the active fixtures. Tests check
-  the surviving fields against their witnesses and check that retired fields
-  are absent from the active schema.
 - `prepared-*.json` stores counts, insertion steps and SHA-256 digests of
   semantic sections in declaration order. To inspect an affected section,
   run `build/fp32/schema-golden/capture yaml examples/metabolism/model.yaml /tmp/records`.

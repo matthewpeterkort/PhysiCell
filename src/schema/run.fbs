@@ -11,57 +11,57 @@ table Domain {
 }
 
 table Overall {
-  max_time:double = null;
-  dt_diffusion:double = null;
-  dt_mechanics:double = null;
-  dt_phenotype:double = null;
-  time_units:string (preserve_empty, text_role: "units");
-  space_units:string (preserve_empty, text_role: "units");
+  max_time:double = null (units: "time", authoring_default: "64800");
+  dt_diffusion:double = null (units: "time", authoring_default: "0.01");
+  dt_mechanics:double = null (units: "time", authoring_default: "0.1");
+  dt_phenotype:double = null (units: "time", authoring_default: "6");
+  time_units:string (preserve_empty, text_role: "units", authoring_default: "min");
+  space_units:string (preserve_empty, text_role: "units", authoring_default: "micron");
 }
 
 table Options {
-  automated_spring_adhesions:bool = null;
-  virtual_wall_at_domain_edge:bool = null;
-  gpu_mechanics_bin_width:long = null;
+  automated_spring_adhesions:bool = null (authoring_default: "true");
+  virtual_wall_at_domain_edge:bool = null (authoring_default: "false");
+  gpu_mechanics_bin_width:long = null (units: "µm", authoring_default: "10");
   gpu_spring_degree:long = null;
-  gpu_mechanics_work:string (preserve_empty, text_role: "native_name");
-  seed:uint = null;
-  clock_seed:bool = null;
+  gpu_mechanics_work:string (preserve_empty, deprecated);
+  seed:uint = null (authoring_default: "0");
+  clock_seed:bool = null (authoring_default: "false");
 }
 
 table Save {
-  folder:string (preserve_empty, text_role: "path");
+  folder:string (preserve_empty, text_role: "path", authoring_default: "output");
   full_data:FullData;
-  svg:YamlValue;
+  svg:YamlValue (deprecated);
 }
 
 table FullData {
-  enabled:bool = null;
-  interval:double = null;
-  flux_columns:[string] (preserve_empty, text_role: "observation_selector");
+  enabled:bool = null (authoring_default: "false");
+  interval:double = null (units: "time", authoring_default: "60");
+  flux_columns:[string] (preserve_empty, text_role: "observation_selector", empty_clears: "Write well totals only");
   lineage_columns:[string] (text_role: "observation_selector");
 }
 
 table Substrate {
   name:string (identifier: "substrates");
   label:string (preserve_empty, text_role: "label");
-  units:string (text_role: "units");
-  initial_condition:double = null;
-  diffusion_coefficient:double = null (units: "space^2/time");
-  decay_rate:double = null (units: "1/time");
+  units:string (text_role: "units", authoring_default: "dimensionless");
+  initial_condition:double = null (units: "field concentration", authoring_default: "0");
+  diffusion_coefficient:double = null (units: "space^2/time", authoring_default: "0");
+  decay_rate:double = null (units: "1/time", authoring_default: "0");
   boundary:FixedBoundary;
   faces:[BoundaryFace] (map_key: "face", preserve_empty);
 }
 
 table FixedBoundary {
-  enabled:bool = null;
-  value:double = null;
+  enabled:bool = null (authoring_default: "false");
+  value:double = null (units: "field concentration", authoring_default: "0");
 }
 
 table BoundaryFace {
   face:string (allowed: "xmin,xmax,ymin,ymax,zmin,zmax");
-  enabled:bool = null;
-  value:double = null;
+  enabled:bool = null (authoring_default: "false");
+  value:double = null (units: "field concentration", authoring_default: "General boundary value");
 }
 
 table FieldOptions {
@@ -92,13 +92,13 @@ table BoundaryEvent {
 }
 
 table Ruleset {
-  enabled:bool = null;
+  enabled:bool = null (authoring_default: "true");
   rows:[Rule] (choice_group: "source", preserve_empty, sequence_role: "ordered_program");
   filename:string (choice_group: "source", preserve_empty, text_role: "path");
   csv_data:string (choice_group: "source", preserve_empty, text_role: "csv");
-  protocol:string (preserve_empty, text_role: "protocol");
-  version:double = null;
-  format:string (preserve_empty, text_role: "format");
+  protocol:string (preserve_empty, text_role: "protocol", authoring_default: "CBHG");
+  version:double = null (authoring_default: "3.0");
+  format:string (preserve_empty, text_role: "format", authoring_default: "csv");
 }
 
 table Rule {

@@ -40,24 +40,16 @@ The base wheel includes the generated FlatBuffers configuration classes in `phys
 import physicell_api as api
 from physicell import Model
 
-nutrient = api.Substrate(
-    name="nutrient", units="dimensionless", initialCondition=1,
-    physicalParameterSet=api.Physical(diffusionCoefficient=0, decayRate=0),
-)
 config = api.Model(
-    domain=api.Domain(xMin=-100, xMax=100, yMin=-100, yMax=100,
-                      zMin=-100, zMax=100, dx=20, dy=20, dz=20, use2D=True),
-    overall=api.Overall(maxTime=0.1, dtDiffusion=0.01, dtMechanics=0.1,
-                        dtPhenotype=6, timeUnits="min", spaceUnits="micron"),
-    microenvironmentSetup=api.Microenvironment(substrates=[nutrient]),
-    cellDefinitions=[api.CellDefinition(name="default", id=0, phenotype=api.Phenotype())],
-    userParameters=[api.UserParameterEntry(
-        key="number_of_cells", value=api.UserParameter(type="int", value="5")
-    )],
-    options=api.Options(randomSeed="42"),
+    domain=api.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
+    overall=api.Overall(max_time=0.1),
+    options=api.Options(seed=42),
+    save=api.Save(full_data=api.FullData(enabled=True, interval=0.1)),
+    substrates={"nutrient": api.Substrate(initial_condition=1)},
+    cells={"probe": api.Cell(secretion={"nutrient": api.Secretion(uptake=0.01)})},
+    initial=api.InitialPopulation(random_per_type=5),
 )
 model = Model.from_object(config)
-model.validate()
 ```
 
 `api.Model` holds the configuration. `Model.from_object()` checks its structure and gives you the Python interface for running it. You can stop here with the base wheel. With a backend installed, call `model.validate_native()` to check the engine inputs even without a visible GPU.
@@ -71,12 +63,10 @@ print(result.final_snapshot.cell_column("position"))
 
 ### Change the starting population
 
-The generated classes use camelCase fields such as `maxTime`. User parameters store their values as text alongside a type, so the integer count above is written as `"5"`. To try ten cells with the same seed, edit the live configuration and run again in a fresh directory.
+The `initial.random_per_type` count applies separately to each cell type. To try ten cells with the same seed, edit the live configuration and run again in a fresh directory.
 
 ```python
-settings = model.to_object()
-count = next(p.value for p in settings.userParameters if p.key == "number_of_cells")
-count.value = "10"
+model.settings["initial"]["random_per_type"] = 10
 second = model.simulate(output_dir="output/ten-cells", snapshots=True)
 print(second.cell_count, second.final_snapshot.cell_column("position").shape)
 ```
@@ -158,7 +148,7 @@ Use the [XML converter](../tools/models/convert_model_xml.py) to migrate setting
 
 ## Configure a model
 
-For a single-file experiment, edit the [cell collision model](../examples/cell_collision/model.yaml). It stores the starting cells directly in [the YAML](settings-reference.md#initial-cells). For an example with external inputs, use [the bundled tumor–immune model](../examples/tumor_immune/model.yaml) and its referenced CSV files. Run the [built CLI](#build-and-choose-a-precision) from the repository root for these relative paths. Changing a YAML model requires no recompilation. See the [supported model features](#model-support) before converting a model.
+For a single-file experiment, edit the [cell collision model](../examples/cell_collision/model.yaml). It stores the starting cells directly in [the YAML](settings-reference.md#initial-cells). For an example with external inputs, use [the bundled tumor–immune model](../examples/tumor_immune/model.yaml) and its referenced CSV files. Both readers resolve input paths from the folder containing the YAML file. Changing a YAML model requires no recompilation. See the [supported model features](#model-support) before converting a model.
 
 ```sh
 ./project_gpu --validate examples/tumor_immune/model.yaml
@@ -169,40 +159,40 @@ Validation parses the model, reads inputs and checks dimensions, feature support
 
 ### YAML reference
 
-See the [PhysiCell settings reference](settings-reference.md) for XML-to-YAML mappings and supported settings.
+See the [settings reference](settings-reference.md) for behavior and the [generated field inventory](configuration-fields.md) for keys, types and units.
 
 ### Configure a 2D domain
 
-Set `domain.use_2D: true` and use equal `dx` and `dy`. The field uses a single XY layer of thickness `dz` centered at zero. Only X and Y faces can fix field concentrations. Generated, imported, and scheduled cells start at `z = 0`, and motion and division stay in that plane. Cell radii and volume parameters retain their usual units.
+Set `domain.x`, `domain.y`, `domain.spacing` and `domain.thickness`. Omit `domain.z` for a planar layer of the specified thickness centered at zero. Only X and Y faces can fix field concentrations. Generated, imported, and scheduled cells start at `z = 0`, and motion and division stay in that plane. Cell radii and volume parameters retain their usual units.
 
 ### Use cell behavior rules
 
-The rule evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Contact counts include `contact with live cell`, `contact with dead cell`, and `contact with <cell type>`. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
+The rule evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Use `contact_live`, `contact_dead` and `{contact: tumor}` as typed contact selectors. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
 
-Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py#L80) · [YAML](../examples/tumor_immune_extended/model.yaml#L1)) uses these rules together.
+Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py) · [YAML](../examples/tumor_immune_extended/model.yaml)) uses these rules together.
 
 To give individual cells of one type different attack strengths, durations or recognition values, use [per-cell inputs](settings-reference.md#individual-attack-and-recognition-settings). The [immune heterogeneity example](../examples/immune_heterogeneity/README.md) uses two cell types and six pairs to show how much damage each target retains.
 
 ### Place cells on a lattice
 
-Use a lattice as the sole source in enabled `cell_positions`. Each vector has three entries in x, y, z order. The origin is the first cell center in µm. Positive spacings give center-to-center distances in µm. The x index advances first, then y, then z. For a planar domain, use one layer at z = 0.
+Set `initial.lattice` to generate regular positions. Each vector has three entries in x, y, z order. The origin is the first cell center in µm. Positive spacings give center-to-center distances in µm. The x index advances first, then y, then z. For a planar domain, use one layer at z = 0.
 
 ```yaml
-initial_conditions:
-  cell_positions:
-    enabled: true
-    lattice:
-      counts: [20, 10, 1]
-      origin_um: [-95, -45, 0]
-      spacing_um: [10, 10, 1]
-      cell_type: cancer cell
-      seed: 17
-      custom_data:
-        - name: oncoprotein
-          gaussian: {mean: 1, sigma: 0.25, floor: 0}
+initial:
+  lattice:
+    counts: [20, 10, 1]
+    origin_um: [-95, -45, 0]
+    spacing_um: [10, 10, 1]
+    cell_type: cancer_cell
+    seed: 17
+    custom_data:
+      oncoprotein:
+        gaussian: {mean: 1, sigma: 0.25, floor: 0}
 ```
 
-A single `cell_type` fills the grid. To specify a mixture or a subset, replace it with `groups`, a list of mappings such as `{cell_type: cancer cell, count: 50}`. The sum of the positive counts selects that many sites in traversal order. Set `nearest_center: true` to select by increasing physical distance from the grid midpoint, breaking ties by x, y, z. Then `shuffle: true` randomly permutes the selected sites before assignment in group order.
+A single `cell_type` fills the grid. To specify a mixture or a subset, replace it with `groups`, a sequence of records such as `{cell_type: cancer_cell, count: 50}`. The sum of the positive counts selects sites in traversal order. Set `nearest_center: true` to select by increasing physical distance from the grid midpoint, breaking ties by x, y, z. Then `shuffle: true` permutes the selected sites before assignment in group order.
+
+Use `initial.cells` for irregular geometry or per-cell measurements and `initial.filename` for an external position CSV.
 
 For initial tissue, each `custom_data` entry names a declared scalar and uses its units. Choose a Gaussian with positive sigma and an optional clipping floor, or `uniform_integer: {min: 0, max: 100}` with inclusive bounds. Each cell gets its own draw unless `share_z: true` assigns one draw per x,y column. Sampling and shuffling require a lattice seed. Each lattice uses a separate random stream independent of the simulation seed. Repeatability assumes the same C++ standard library.
 
@@ -211,7 +201,7 @@ For initial tissue, each `custom_data` entry names a declared scalar and uses it
 To add a cell to the [collision experiment](../examples/cell_collision/model.yaml) after 60 minutes, add this top-level block to the original 120-minute model.
 
 ```yaml
-cell_insertions:
+insertions:
   - time: 60
     cells:
       - {cell_type: migrating_cell, position_um: [100, 0, 0]}
@@ -220,14 +210,14 @@ cell_insertions:
 For an external batch, use `positions` instead of `cells`.
 
 ```yaml
-cell_insertions:
+insertions:
   - time: 60
     positions: inputs/first-dose.csv
   - time: 120
     positions: inputs/second-dose.csv
 ```
 
-Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inline batches can include shared `defaults` and per-cell measurements. Entries due at the same boundary execute in YAML order, and IDs follow row order within a batch.
+Each file has an `x,y,z,type` header. Supply positions inside the domain and identifiers declared in `cells`. Inline batches can include shared `defaults` and per-cell measurements. Entries due at the same boundary execute in YAML order, and IDs follow row order within a batch.
 
 A scheduled event can supply a `lattice` in place of `positions`. Scheduled lattice cells use their type defaults. Omit `custom_data` for these events. See the [glioblastoma model](../examples/glioblastoma/model.yaml) for a shuffled dose at the center of a slab.
 
@@ -251,12 +241,12 @@ Use `gpus=2` to request two connected devices of the selected backend for one ru
 
 ### Simulate a model
 
-Load an existing model and edit its duration before running it. Relative input paths default to the YAML file's directory. This example uses paths relative to the repository root. For legacy XML, [convert the file to YAML](settings-reference.md#convert-an-xml-model) first.
+Load an existing model and edit its duration before running it. Relative input paths default to the YAML file's directory. For upstream XML, [convert the file to YAML](settings-reference.md#convert-an-xml-model) first.
 
 ```python
 from physicell import Model
 
-model = Model.from_yaml("examples/tumor_immune/model.yaml", input_root=".")
+model = Model.from_yaml("examples/tumor_immune/model.yaml")
 model.duration = 2
 result = model.simulate(output_dir="output/python-demo", snapshots=True)
 print(result.simulation_time, result.time_units, result.cell_count)
@@ -268,16 +258,11 @@ final = result.final_snapshot
 Use the [settings reference](settings-reference.md) for YAML keys. The editable `model.settings` mapping and the generated object returned by `model.to_object()` share one model. Imported YAML scalar text stays available through the mapping. Generated attributes use native numbers and booleans. FlatBuffers decodes packed strings as bytes, which the mapping reads as text.
 
 ```python
-import physicell_api as api
 from physicell import Model
 
 model = Model.from_yaml("examples/metabolism/model.yaml")
-settings = model.to_object()
-controls = settings.cellDefinitions[0].phenotype.metabolism
-controls.uptake[0] = api.MichaelisMenten(
-    substrate="glucose", maxRate=6.0, halfSaturation=0.092
-)
-assert model.settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"][0]["max_rate"] == 6
+model.settings["cells"]["hct116"]["metabolism"]["uptake"]["glucose"]["max_rate"] = 6.0
+assert model.to_object().cells[0].traits.metabolism.uptake[0].maxRate == 6.0
 model.validate()
 ```
 
@@ -285,13 +270,13 @@ The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.0
 
 YAML scalars in `model.settings` can retain their original spelling as strings, including `"false"` and `"0"`. For arithmetic and boolean tests, read the typed attributes on `model.to_object()`. Both views edit the same records.
 
-To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. See [Build a model in Python](#build-a-model-in-python) for a complete example. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
+Use `api.Model` for the generated object and `physicell.Model` for running and editing a model. Constructor keywords and the mapping view use snake_case. Use generated classes for structured Python inputs and dictionaries for named collections. Direct attributes on the underlying generated storage, such as `maxRate`, use FlatBuffers spelling. Use `copy.deepcopy(model)` for independent variants. Assigning a nested object replaces its authored block. Omitting metabolism permits parent inheritance. Assigning `api.Metabolism(uptake=[])` explicitly replaces it with no uptake.
 
-For a positions file, set `model.settings["initial_conditions"] = {"cell_positions": {"enabled": True, "type": "csv", "filename": "cells.csv"}}`. For inline plates, supply `cells` and optional `defaults` in place of `type` and `filename`. A model constructed in Python defaults to the current directory for relative inputs.
+For a positions file, set `model.settings["initial"] = api.InitialPopulation(filename="cells.csv")`. For inline positions provide `cells` and optional `defaults`. A model constructed in Python uses the current directory for relative inputs unless you pass `input_root`.
 
 `model.validate()` checks schema structure, scalar types, required fields and enumerated choices. It accepts partial models and works with the base package. With a matching backend installed, `model.validate_native()` runs the C++ preparation checks with default run options, including input files, inheritance and cross-references. No visible GPU is required for that check. Simulation performs native preparation with the requested options. You can also export YAML and run `./project_gpu --validate model.yaml`.
 
-Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Python checkpoints now fingerprint the packed bytes. Resume older YAML-based runs with their original inputs and runner.
+Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Binary runs fingerprint PCM2 bytes and external inputs. YAML runs fingerprint the YAML and its external inputs. Refer to the [migration guide](configuration-migration.md) for checkpoint limits.
 
 To inspect a saved run, use `Model.from_object(api.Model.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
 
@@ -348,7 +333,7 @@ In Python, pass `checkpoint_interval=0.3` to `model.simulate()`. The result's `c
 ```python
 from physicell import Model
 
-model = Model.from_yaml("examples/tumor_immune/model.yaml", input_root=".")
+model = Model.from_yaml("examples/tumor_immune/model.yaml")
 first = model.simulate(output_dir="output/python-first", snapshots=True, checkpoint_interval=0.3)
 resumed = model.simulate(output_dir="output/python-resumed", snapshots=True, resume_from=first.checkpoint_path)
 ```

@@ -406,11 +406,8 @@ struct OptionsT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<bool> virtual_wall_at_domain_edge = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt;
-  std::string gpu_mechanics_work{};
   ::flatbuffers::Optional<uint32_t> seed = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<bool> clock_seed = ::flatbuffers::nullopt;
-  bool gpu_mechanics_work_present = false;
-  bool has_gpu_mechanics_work() const { return gpu_mechanics_work_present || !gpu_mechanics_work.empty(); }
 };
 
 struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -422,7 +419,6 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_VIRTUAL_WALL_AT_DOMAIN_EDGE = 6,
     VT_GPU_MECHANICS_BIN_WIDTH = 8,
     VT_GPU_SPRING_DEGREE = 10,
-    VT_GPU_MECHANICS_WORK = 12,
     VT_SEED = 14,
     VT_CLOCK_SEED = 16
   };
@@ -438,9 +434,6 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<int64_t> gpu_spring_degree() const {
     return GetOptional<int64_t, int64_t>(VT_GPU_SPRING_DEGREE);
   }
-  const ::flatbuffers::String *gpu_mechanics_work() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_GPU_MECHANICS_WORK);
-  }
   ::flatbuffers::Optional<uint32_t> seed() const {
     return GetOptional<uint32_t, uint32_t>(VT_SEED);
   }
@@ -453,9 +446,8 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 1) return virtual_wall_at_domain_edge();
     else if constexpr (Index == 2) return gpu_mechanics_bin_width();
     else if constexpr (Index == 3) return gpu_spring_degree();
-    else if constexpr (Index == 4) return gpu_mechanics_work();
-    else if constexpr (Index == 5) return seed();
-    else if constexpr (Index == 6) return clock_seed();
+    else if constexpr (Index == 4) return seed();
+    else if constexpr (Index == 5) return clock_seed();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -465,8 +457,6 @@ struct Options FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_VIRTUAL_WALL_AT_DOMAIN_EDGE, 1) &&
            VerifyField<int64_t>(verifier, VT_GPU_MECHANICS_BIN_WIDTH, 8) &&
            VerifyField<int64_t>(verifier, VT_GPU_SPRING_DEGREE, 8) &&
-           VerifyOffset(verifier, VT_GPU_MECHANICS_WORK) &&
-           verifier.VerifyString(gpu_mechanics_work()) &&
            VerifyField<uint32_t>(verifier, VT_SEED, 4) &&
            VerifyField<uint8_t>(verifier, VT_CLOCK_SEED, 1) &&
            verifier.EndTable();
@@ -492,9 +482,6 @@ struct OptionsBuilder {
   void add_gpu_spring_degree(int64_t gpu_spring_degree) {
     fbb_.AddElement<int64_t>(Options::VT_GPU_SPRING_DEGREE, gpu_spring_degree);
   }
-  void add_gpu_mechanics_work(::flatbuffers::Offset<::flatbuffers::String> gpu_mechanics_work) {
-    fbb_.AddOffset(Options::VT_GPU_MECHANICS_WORK, gpu_mechanics_work);
-  }
   void add_seed(uint32_t seed) {
     fbb_.AddElement<uint32_t>(Options::VT_SEED, seed);
   }
@@ -518,14 +505,12 @@ inline ::flatbuffers::Offset<Options> CreateOptions(
     ::flatbuffers::Optional<bool> virtual_wall_at_domain_edge = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::String> gpu_mechanics_work = 0,
     ::flatbuffers::Optional<uint32_t> seed = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> clock_seed = ::flatbuffers::nullopt) {
   OptionsBuilder builder_(_fbb);
   if(gpu_spring_degree) { builder_.add_gpu_spring_degree(*gpu_spring_degree); }
   if(gpu_mechanics_bin_width) { builder_.add_gpu_mechanics_bin_width(*gpu_mechanics_bin_width); }
   if(seed) { builder_.add_seed(*seed); }
-  builder_.add_gpu_mechanics_work(gpu_mechanics_work);
   if(clock_seed) { builder_.add_clock_seed(*clock_seed); }
   if(virtual_wall_at_domain_edge) { builder_.add_virtual_wall_at_domain_edge(*virtual_wall_at_domain_edge); }
   if(automated_spring_adhesions) { builder_.add_automated_spring_adhesions(*automated_spring_adhesions); }
@@ -537,13 +522,12 @@ struct Options::Traits {
   static auto constexpr Create = CreateOptions;
   static constexpr auto name = "Options";
   static constexpr auto fully_qualified_name = "physicell_api.Options";
-  static constexpr size_t fields_number = 7;
+  static constexpr size_t fields_number = 6;
   static constexpr std::array<const char *, fields_number> field_names = {
     "automated_spring_adhesions",
     "virtual_wall_at_domain_edge",
     "gpu_mechanics_bin_width",
     "gpu_spring_degree",
-    "gpu_mechanics_work",
     "seed",
     "clock_seed"
   };
@@ -551,34 +535,12 @@ struct Options::Traits {
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
-inline ::flatbuffers::Offset<Options> CreateOptionsDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<bool> automated_spring_adhesions = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> virtual_wall_at_domain_edge = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<int64_t> gpu_mechanics_bin_width = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<int64_t> gpu_spring_degree = ::flatbuffers::nullopt,
-    const char *gpu_mechanics_work = nullptr,
-    ::flatbuffers::Optional<uint32_t> seed = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> clock_seed = ::flatbuffers::nullopt) {
-  auto gpu_mechanics_work__ = gpu_mechanics_work ? _fbb.CreateString(gpu_mechanics_work) : 0;
-  return physicell_api::CreateOptions(
-      _fbb,
-      automated_spring_adhesions,
-      virtual_wall_at_domain_edge,
-      gpu_mechanics_bin_width,
-      gpu_spring_degree,
-      gpu_mechanics_work__,
-      seed,
-      clock_seed);
-}
-
 ::flatbuffers::Offset<Options> CreateOptions(::flatbuffers::FlatBufferBuilder &_fbb, const OptionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct SaveT : public ::flatbuffers::NativeTable {
   typedef Save TableType;
   std::string folder{};
   std::unique_ptr<physicell_api::FullDataT> full_data{};
-  std::unique_ptr<physicell_api::YamlValueT> svg{};
   SaveT() = default;
   SaveT(const SaveT &o);
   SaveT(SaveT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -593,8 +555,7 @@ struct Save FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_FOLDER = 4,
-    VT_FULL_DATA = 6,
-    VT_SVG = 8
+    VT_FULL_DATA = 6
   };
   const ::flatbuffers::String *folder() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FOLDER);
@@ -602,14 +563,10 @@ struct Save FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::FullData *full_data() const {
     return GetPointer<const physicell_api::FullData *>(VT_FULL_DATA);
   }
-  const physicell_api::YamlValue *svg() const {
-    return GetPointer<const physicell_api::YamlValue *>(VT_SVG);
-  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return folder();
     else if constexpr (Index == 1) return full_data();
-    else if constexpr (Index == 2) return svg();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -619,8 +576,6 @@ struct Save FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(folder()) &&
            VerifyOffset(verifier, VT_FULL_DATA) &&
            verifier.VerifyTable(full_data()) &&
-           VerifyOffset(verifier, VT_SVG) &&
-           verifier.VerifyTable(svg()) &&
            verifier.EndTable();
   }
   SaveT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -638,9 +593,6 @@ struct SaveBuilder {
   void add_full_data(::flatbuffers::Offset<physicell_api::FullData> full_data) {
     fbb_.AddOffset(Save::VT_FULL_DATA, full_data);
   }
-  void add_svg(::flatbuffers::Offset<physicell_api::YamlValue> svg) {
-    fbb_.AddOffset(Save::VT_SVG, svg);
-  }
   explicit SaveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -655,10 +607,8 @@ struct SaveBuilder {
 inline ::flatbuffers::Offset<Save> CreateSave(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> folder = 0,
-    ::flatbuffers::Offset<physicell_api::FullData> full_data = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> svg = 0) {
+    ::flatbuffers::Offset<physicell_api::FullData> full_data = 0) {
   SaveBuilder builder_(_fbb);
-  builder_.add_svg(svg);
   builder_.add_full_data(full_data);
   builder_.add_folder(folder);
   return builder_.Finish();
@@ -669,11 +619,11 @@ struct Save::Traits {
   static auto constexpr Create = CreateSave;
   static constexpr auto name = "Save";
   static constexpr auto fully_qualified_name = "physicell_api.Save";
-  static constexpr size_t fields_number = 3;
+  static constexpr size_t fields_number = 2;
   static constexpr std::array<const char *, fields_number> field_names = {
     "folder",
     "full_data",
-    "svg"
+
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -682,14 +632,12 @@ struct Save::Traits {
 inline ::flatbuffers::Offset<Save> CreateSaveDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *folder = nullptr,
-    ::flatbuffers::Offset<physicell_api::FullData> full_data = 0,
-    ::flatbuffers::Offset<physicell_api::YamlValue> svg = 0) {
+    ::flatbuffers::Offset<physicell_api::FullData> full_data = 0) {
   auto folder__ = folder ? _fbb.CreateString(folder) : 0;
   return physicell_api::CreateSave(
       _fbb,
       folder__,
-      full_data,
-      svg);
+      full_data);
 }
 
 ::flatbuffers::Offset<Save> CreateSave(::flatbuffers::FlatBufferBuilder &_fbb, const SaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2736,8 +2684,6 @@ inline void Options::UnPackTo(OptionsT *_o, const ::flatbuffers::resolver_functi
   { auto _e = virtual_wall_at_domain_edge(); _o->virtual_wall_at_domain_edge = _e; }
   { auto _e = gpu_mechanics_bin_width(); _o->gpu_mechanics_bin_width = _e; }
   { auto _e = gpu_spring_degree(); _o->gpu_spring_degree = _e; }
-  _o->gpu_mechanics_work_present = gpu_mechanics_work() != nullptr;
-  { auto _e = gpu_mechanics_work(); if (_e) _o->gpu_mechanics_work = _e->str(); }
   { auto _e = seed(); _o->seed = _e; }
   { auto _e = clock_seed(); _o->clock_seed = _e; }
 }
@@ -2754,7 +2700,6 @@ inline ::flatbuffers::Offset<Options> Options::Pack(::flatbuffers::FlatBufferBui
   auto _virtual_wall_at_domain_edge = _o->virtual_wall_at_domain_edge;
   auto _gpu_mechanics_bin_width = _o->gpu_mechanics_bin_width;
   auto _gpu_spring_degree = _o->gpu_spring_degree;
-  auto _gpu_mechanics_work = !_o->has_gpu_mechanics_work() ? 0 : _fbb.CreateString(_o->gpu_mechanics_work);
   auto _seed = _o->seed;
   auto _clock_seed = _o->clock_seed;
   return physicell_api::CreateOptions(
@@ -2763,15 +2708,13 @@ inline ::flatbuffers::Offset<Options> Options::Pack(::flatbuffers::FlatBufferBui
       _virtual_wall_at_domain_edge,
       _gpu_mechanics_bin_width,
       _gpu_spring_degree,
-      _gpu_mechanics_work,
       _seed,
       _clock_seed);
 }
 
 inline SaveT::SaveT(const SaveT &o)
       : folder(o.folder),
-        full_data((o.full_data) ? new physicell_api::FullDataT(*o.full_data) : nullptr),
-        svg((o.svg) ? new physicell_api::YamlValueT(*o.svg) : nullptr) {
+        full_data((o.full_data) ? new physicell_api::FullDataT(*o.full_data) : nullptr) {
   folder_present = o.folder_present;
 }
 
@@ -2779,7 +2722,6 @@ inline SaveT &SaveT::operator=(SaveT o) FLATBUFFERS_NOEXCEPT {
   std::swap(folder_present, o.folder_present);
   std::swap(folder, o.folder);
   std::swap(full_data, o.full_data);
-  std::swap(svg, o.svg);
   return *this;
 }
 
@@ -2795,7 +2737,6 @@ inline void Save::UnPackTo(SaveT *_o, const ::flatbuffers::resolver_function_t *
   _o->folder_present = folder() != nullptr;
   { auto _e = folder(); if (_e) _o->folder = _e->str(); }
   { auto _e = full_data(); if (_e) { if(_o->full_data) { _e->UnPackTo(_o->full_data.get(), _resolver); } else { _o->full_data = std::unique_ptr<physicell_api::FullDataT>(_e->UnPack(_resolver)); } } else if (_o->full_data) { _o->full_data.reset(); } }
-  { auto _e = svg(); if (_e) { if(_o->svg) { _e->UnPackTo(_o->svg.get(), _resolver); } else { _o->svg = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->svg) { _o->svg.reset(); } }
 }
 
 inline ::flatbuffers::Offset<Save> CreateSave(::flatbuffers::FlatBufferBuilder &_fbb, const SaveT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2808,12 +2749,10 @@ inline ::flatbuffers::Offset<Save> Save::Pack(::flatbuffers::FlatBufferBuilder &
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SaveT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _folder = !_o->has_folder() ? 0 : _fbb.CreateString(_o->folder);
   auto _full_data = _o->full_data ? physicell_api::CreateFullData(_fbb, _o->full_data.get(), _rehasher) : 0;
-  auto _svg = _o->svg ? physicell_api::CreateYamlValue(_fbb, _o->svg.get(), _rehasher) : 0;
   return physicell_api::CreateSave(
       _fbb,
       _folder,
-      _full_data,
-      _svg);
+      _full_data);
 }
 
 inline FullDataT *FullData::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
