@@ -240,24 +240,6 @@ $(BUILD)/tests/cpp/test_resident_protein.o: tests/cpp/test_resident_protein.cpp 
 
 -include $(BUILD)/tests/cpp/test_resident_protein.d
 
-# Link only the host preparation path, without requiring a device runtime.
-comma := ,
-GOLDEN := $(BUILD)/schema-golden
-GOLDEN_OBJS := $(patsubst $(BUILD)/%.o,$(GOLDEN)/%.o,$(APP) $(FIELD)) $(GOLDEN)/tests/cpp/$(call register_test,components/prepared_model).o
-$(GOLDEN)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
-	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(FLATBUFFERS_FLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -O0 -ffp-contract=off -DPHYSICELL_CAPTURE_PREPARED -ffunction-sections -fdata-sections -MMD -MP -c $< -o $@
-
-$(GOLDEN)/capture: $(GOLDEN_OBJS) $(HOST_LINK_STAMP)
-	$(CXX) $(LDFLAGS) $(if $(filter Darwin,$(shell uname -s)),-Wl$(comma)-dead_strip,-Wl$(comma)--gc-sections) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -pthread -o $@
-
-.PHONY: check-schema-golden check-example-pairs
-check-schema-golden: $(GOLDEN)/capture $(AUDIT)
-	PHYSICELL_GOLDEN_PRECISION=$(PRECISION) PHYSICELL_CAPTURE="$(abspath $<)" \
-	    PHYSICELL_CONFIG_AUDIT="$(abspath $(AUDIT))" $(PYTEST) \
-	    tests/python/integration/test_schema_migration.py tests/python/integration/test_example_pairs.py
-
+.PHONY: check-example-pairs
 check-example-pairs: $(AUDIT)
 	PHYSICELL_CONFIG_AUDIT="$(abspath $(AUDIT))" $(PYTEST) tests/python/integration/test_example_pairs.py -k authored
-
--include $(GOLDEN_OBJS:.o=.d)

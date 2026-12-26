@@ -32,7 +32,7 @@ With the base package, pytest and the host C++ toolchain installed, run the byte
 make check-example-pairs
 ```
 
-The test discovers every YAML/Python pair, imports each standalone Python builder, and compares the complete packed PCM2 inputs. Native verification compares the prepared records and short runs through both input paths. The frozen references also check initial positions, inserted batches and the numerical output. [Replay instructions](../tests/fixtures/schema_migration/README.md)
+The test discovers every YAML/Python pair, imports each standalone Python builder, and compares the complete packed PCM2 inputs. With a matching CLI and Python extension, the test suite also validates both inputs and compares the initial and final snapshots and CSV output from short runs. Set `PHYSICELL_EXAMPLE_CLI` to the CLI path and run `python -m pytest tests/python/integration/test_example_pairs.py` to include the short runs.
 
 ## Run either version
 

@@ -11,7 +11,7 @@ python3 tools/models/convert_model_xml.py path/to/PhysiCell_settings.xml path/to
 ./project_gpu --validate path/to/model.yaml
 ```
 
-Both readers resolve relative paths from the YAML file's folder. Python accepts an explicit `input_root` and exports absolute input paths. The [migration guide](configuration-migration.md) describes name mapping, older authoring formats and checkpoint compatibility.
+Both readers resolve relative paths from the YAML file's folder. Python accepts an explicit `input_root` and exports absolute input paths.
 
 ## Identifiers, units and order
 
@@ -298,7 +298,6 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 - `options.gpu_mechanics_bin_width` accepts 10, 15 or 30 µm. The spatial traversal default is 10 µm. Ordered contacts use 30 µm.
 - `options.gpu_spring_degree` reserves a positive maximum number of links per slot. The engine rejects an explicit budget below the model requirement.
 - [Scheduled insertion](user-guide.md#schedule-cell-insertion) accepts a time and a CSV path in `positions` or inline `cells` with optional `defaults`.
-- The engine rejects `extensions.glioblastoma`. See [migration notes](user-guide.md#migrate-compiled-model-extensions).
 - [Launch settings](user-guide.md#launch-settings) cover capacity, GPU count, checkpoints, snapshot format and diagnostics.
 
 When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident GPU path. A converter accepting a setting is only the first of those checks.

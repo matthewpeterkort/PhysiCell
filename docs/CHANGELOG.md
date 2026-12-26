@@ -16,7 +16,7 @@
 
 ### Migration and removals
 
-- [Adopt configuration v2](configuration-migration.md). YAML and Python share ordered mappings, canonical IDs, cell profiles, typed rules and native lattices. The runtime accepts PCM2 for binary models. Replay checks compare the [compact examples](python-and-yaml-example.md) with the frozen prepared inputs and simulation outputs.
+- YAML and Python share ordered mappings, canonical IDs, cell profiles, typed rules and native lattices. The runtime accepts PCM2 for binary models. See the [paired examples](python-and-yaml-example.md).
 
 - Run from Python with `Model.simulate()`. The Python subprocess runner has been removed. The standalone CLI remains available.
 - Compact snapshots use schema version 4 and omit the duplicate elapsed phase time column. The legacy writer and older readers remain supported.

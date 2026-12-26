@@ -378,7 +378,7 @@ def witnessed(obj, table="Model", *, empty=False):
                 yield from witnessed(row, child, empty=empty)
 
 
-def test_schema_coverage(tmp_path):
+def test_schema_coverage():
     inventory = (ROOT / "src/schema/wire-baseline-v2.txt").read_text()
     baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
     tables, locations = CONTRACT[0], LOCATIONS
@@ -401,13 +401,6 @@ def test_schema_coverage(tmp_path):
                     "Extend authored() in test_schema_contract.py to reach this field.",
                 )
     covered = {field for path in schema_witnesses() for field in witnessed(Model.from_yaml(path).to_object())}
-    from schema_golden import RESIDENT, SHORT, inputs
-
-    for case in SHORT + RESIDENT:
-        directory = tmp_path / case
-        directory.mkdir()
-        model, _ = inputs(case, directory)
-        covered.update(witnessed(model.to_object()))
     check_witnesses(tables, baseline, locations, covered)
 
 

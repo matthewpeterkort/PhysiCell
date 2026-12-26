@@ -72,7 +72,7 @@ initial:
   random_per_type: 5
 ```
 
-Run `model = Model.from_yaml("model.yaml")` before calling `simulate()` above. The [Python walkthrough](docs/user-guide.md#build-a-model-in-python) shows how to edit the population. For older inputs, see the [migration guide](docs/configuration-migration.md).
+Run `model = Model.from_yaml("model.yaml")` before calling `simulate()` above. The [Python walkthrough](docs/user-guide.md#build-a-model-in-python) shows how to edit the population.
 
 ## Documentation
 

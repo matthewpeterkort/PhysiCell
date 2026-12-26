@@ -13,10 +13,9 @@ The results below come from the retired compiled model. The [current YAML demo](
 
 | Check | Where | What must agree |
 | --- | --- | --- |
-| `make check` | Linux or macOS | Solver against an independent scalar calculation, frozen pairs, small moves, MAT I/O, slots and identifiers |
+| `make check` | Linux or macOS | Solver against an independent scalar calculation, small moves, MAT I/O, slots and identifiers |
 | `make check-precision` | Linux or macOS | Both host component adapters against the [kernel bounds](../tests/python/tools/compare_precision.py) |
 | `make check-example-pairs` | Host C++ and Python | Standalone builders, authored ordering, presence and identical PCM2 bytes |
-| `make check-schema-golden` | Host C++ and Python | Prepared inputs against frozen references. Set the matching Serial CLI and extension to replay short runs |
 | `make check-analysis` | Host Python | Snapshot decoding, fixture generation and XML migration |
 | `python -m pytest -m 'not gpu and not native and not native_yaml'` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |

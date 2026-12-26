@@ -429,14 +429,6 @@ static void validate_source(const Model_Source& source, const Run_Options& optio
         throw std::invalid_argument("Checkpoint and resume options require a simulation run");
     Run_Model model(gpu_options(options, false));
     const auto prepared = model.prepare_model(source);
-#ifdef PHYSICELL_CAPTURE_PREPARED
-    void capture_model(const PhysiCell_Settings&, const Microenvironment&, const Cell_Definitions&,
-                       const Initial_Tissue&, unsigned int);
-    void capture_batch(double, const std::vector<scheduled_cell>&, const std::vector<initial_measurement>&);
-    capture_model(model.settings, model.field, model.definitions, prepared.tissue, model.random.seed());
-    for (const auto& batch : prepared.insertions.prepared_batches())
-        capture_batch(batch.step, batch.cells, batch.measurements);
-#endif
     apply_output_options(model.settings, options);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
     validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,

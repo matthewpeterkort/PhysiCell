@@ -229,10 +229,6 @@ The engine inserts a batch before transport, phenotype, and mechanics for that s
 
 The default capacity includes every configured batch and the usual division headroom. When setting `cell_capacity` in Python or `--capacity` on the CLI, leave room for the largest expected live population, including inserted cells and daughters. A batch that exceeds available capacity fails before any of its cells are inserted.
 
-### Migrate compiled model extensions
-
-The engine rejects the former `extensions` key. Move supported behavior into cell definitions and rules. The [glioblastoma example](../examples/glioblastoma/model.yaml) now uses built-in attacks and inline rules for damage and oxygen response. Its illustrative parameters change the model. The [archived results](glioblastoma-validation.md) apply only to the retired extension.
-
 ## Python interface
 
 Define a model in Python, load an existing settings file, or read snapshots from a saved run. `Model.simulate()` calls the C++ engine in the Python process and returns when the simulation finishes. For time-series analysis, use the snapshots saved at the model's configured interval.
@@ -280,7 +276,7 @@ For a positions file, set `model.settings["initial"] = api.InitialPopulation(fil
 
 `model.validate()` checks schema structure, scalar types, required fields and enumerated choices. It accepts partial models and works with the base package. With a matching backend installed, `model.validate_native()` runs the C++ preparation checks with default run options, including input files, inheritance and cross-references. No visible GPU is required for that check. Simulation performs native preparation with the requested options. You can also export YAML and run `./project_gpu --validate model.yaml`.
 
-Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Binary runs fingerprint PCM2 bytes and external inputs. YAML runs fingerprint the YAML and its external inputs. Refer to the [migration guide](configuration-migration.md) for checkpoint limits.
+Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Binary runs fingerprint PCM2 bytes and external inputs. YAML runs fingerprint the YAML and its external inputs.
 
 To inspect a saved run, use `Model.from_object(api.Model.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
 

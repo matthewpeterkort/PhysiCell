@@ -1,6 +1,6 @@
 # Glioblastoma and CAR T cells in 3D
 
-The [YAML](model.yaml) and [standalone Python builder](model.py) use built-in attacks and illustrative damage and oxygen rules. Both describe the same sampled tissue and ordered dose groups. The measurements below describe the retired compiled extension. See the [migration notes](../../docs/user-guide.md#migrate-compiled-model-extensions).
+The [YAML](model.yaml) and [standalone Python builder](model.py) use built-in attacks and illustrative damage and oxygen rules. Both describe the same sampled tissue and ordered dose groups. The measurements below describe the retired compiled extension.
 
 [![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](results/pbt025-day21.png)
 
