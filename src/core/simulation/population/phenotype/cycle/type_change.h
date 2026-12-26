@@ -11,33 +11,23 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     view.custom_data.change_type(slot, index);
     view.chemistry.persistent.chromatin.change_type(slot, view.chemistry.profiles(), cell.type, index);
     cell.type = index;
-    if (view.extrusion) view.extrusion[slot].change_type(view.plate_types[index].extrusion);
-    view.adjust_footprint(slot);
+    view.extrusion.change_type(slot, view.environment.types, index);
+    view.footprints.adjust(slot, cell, view.environment.types, view.plate.attached(slot));
     view.metabolism.change_type(slot);
     view.atp_rates.change_type(slot);
     view.biosynthesis.change_type(slot);
     view.hypoxia.change_type(slot, type.hypoxia);
     cell.phase = type.live_phase;
     cell.elapsed = type.default_elapsed;
-    if (view.nuclear_target)
-        view.nuclear_target[slot] = type.transform_target_nuclear;
-    if (view.damage)
-        view.damage[slot] = type.damage;
+    view.volume.change_type(slot, type.transform_target_nuclear);
+    view.cell_damage.change_type(slot, type.damage);
     view.slot_profiles[slot].phenotype = type.phenotype_profile;
-    if (view.migration_speed)
-        view.migration_speed[slot] = type.motility.speed;
-    if (auto* direction = view.motility_at(slot))
-        *direction = {};
-    if (view.bias_direction)
-        for (int axis = 0; axis < 3; ++axis)
-            view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
+    view.kinematics.change_type(slot, type.motility);
     view.rates.seed(slot, type.death_rates);
     view.substrates.change_type(slot);
     view.secretion.change_type(slot, index, view.substrates);
-    if (view.affinity_profiles)
-        view.affinity_profiles[slot] = 0;
-    if (view.attachment_limits)
-        view.attachment_limits[slot] = type.attachment_limit;
+    view.adhesion.change_type(slot);
+    view.attachment_limits.change_type(slot, type.attachment_limit);
     view.rule_state.change_type(slot);
 }
 } // namespace BioFVM

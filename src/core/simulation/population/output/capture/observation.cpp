@@ -56,11 +56,11 @@ static void observe_state(const ExecutionSpace& space, std::size_t work_items, u
                 hash = mix_random_bits(hash ^ Kokkos::bit_cast<std::uint64_t>(static_cast<double>(value)));
             };
             for (int axis = 0; axis < 3; ++axis)
-                observe(view.frame.world(location.position[axis], axis));
-            for (const auto v : cell.previous_velocity)
+                observe(view.kinematics.frame().world(location.position[axis], axis));
+            for (const auto v : cell.kinematics.previous_velocity)
                 observe(v);
-            observe(cell.total_volume);
-            observe(cell.radius);
+            observe(cell.volume.total_volume);
+            observe(cell.volume.radius);
             observe(cell.elapsed);
             result.cells ^= hash;
             const auto& volume = view.volume(i);

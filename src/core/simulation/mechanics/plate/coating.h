@@ -40,11 +40,12 @@ PC_HOST_DEVICE inline real coated_fraction(const coating_disk& disk, const posit
 
 PC_HOST_DEVICE inline cell_footprint seed_cell_footprint(const spreading_parameters& p, real volume, real radius,
     bool attached, real measured_area, const coating_disk& coating, const position_frame& frame,
-    const coordinate* position)
+    const coordinate* position, real measured_traction = -1)
 {
     auto result = cell_footprint::seed(p, volume, radius, attached, measured_area);
     if (p.initial_traction == initial_traction_mode::equilibrium && attached)
         result.traction = p.traction_pN_per_um2 * result.area * coated_fraction(coating, frame, position, result.radius());
+    if (measured_traction >= 0) result.traction = measured_traction;
     return result;
 }
 

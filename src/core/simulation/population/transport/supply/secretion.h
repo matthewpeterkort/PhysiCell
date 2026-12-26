@@ -43,8 +43,8 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
         if (bin.first == bin.limit)
             return;
         const auto substrate = static_cast<unsigned int>(thread % view.substrates.fields());
-        const auto volume = view.well.section.columns ?
-            exchange_voxel_volume{base.value * view.well.section.volume_scale(bin.voxel)} : base;
+        const auto volume = view.environment.well.section.columns ?
+            exchange_voxel_volume{base.value * view.environment.well.section.volume_scale(bin.voxel)} : base;
         auto& destination = density[static_cast<std::size_t>(substrate) * voxels + bin.voxel];
         real value = destination;
         for (auto index = bin.first; bin.contains(index, ranges); ++index)

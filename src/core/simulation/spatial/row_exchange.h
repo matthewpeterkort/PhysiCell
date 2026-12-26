@@ -50,7 +50,7 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     if (&index == &p.mechanics_index && sizeof(staged_row<resident_pair_cell>) <= sizeof(spatial_xyz))
         return {.pairs = mechanics_pair_staging(p),
                 .positions = mechanics_position_staging(p)};
-    if (&index == &p.diffusion_index && !p.capture_contacts && transport_secretion_scratch(p) &&
+    if (&index == &p.diffusion_index && !p.history.enabled() && transport_secretion_scratch(p) &&
         sizeof(staged_row<secretion_input>) <= sizeof(spatial_xyz))
         return {.secretion = transport_row_staging(p)};
     return {};

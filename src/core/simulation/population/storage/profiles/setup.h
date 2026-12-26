@@ -76,37 +76,35 @@ struct resident_profile_tables
         if (p.view.slot_profiles)
             for (unsigned int i = 0; i < phenotype.values.size(); ++i)
                 transitions.push_back(transition(i));
-        p.view.volume_profiles = p.volume_profiles.upload(volume.values);
+        p.view.volume.bind_profiles(p.volume.profiles.upload(volume.values), p.volume.transitions.upload(transitions));
         p.view.phenotype_profiles = p.phenotype_profiles.upload(phenotype.values);
-        p.view.target_transitions = p.target_transitions.upload(transitions);
     }
 
     resident_seed pack(const resident_cell& cell)
     {
         resident_seed result{};
-        result.affinity_profile = cell.affinity_profile;
-        result.attachment_limit = cell.attachment_limit;
+        result.adhesion = cell.adhesion;
         static_cast<resident_cell_attributes&>(result.state) = cell;
-        result.state.radius = cell.radius;
+        result.state.volume.radius = cell.volume.radius;
         result.state.elapsed = cell.elapsed;
-        std::copy_n(cell.previous_velocity, 3, result.state.previous_velocity);
-        result.rupture_volume = cell.rupture_volume;
+        std::copy_n(cell.kinematics.previous_velocity, 3, result.state.kinematics.previous_velocity);
+        result.volume.rupture_volume = cell.volume.rupture_volume;
         const auto& p = cell.phenotype;
-        result.state.total_volume = p.total;
-        result.volume = {p.nuclear, p.fluid, p.nuclear_solid, p.cytoplasmic_solid};
+        result.state.volume.total_volume = p.total;
+        result.volume.components = {p.nuclear, p.fluid, p.nuclear_solid, p.cytoplasmic_solid};
         result.profiles = {volume.intern(volume_profile(p)),
             phenotype.intern({p.damage_rate, p.repair_rate, p.target_fluid, p.target_ratio})};
-        result.pressure = cell.pressure;
-        result.geometry_type = cell.geometry_type;
-        result.nuclei = cell.nuclei;
-        result.speed = cell.speed;
-        result.damage = p.damage;
-        result.calcified = p.calcified;
-        std::copy_n(cell.motility, 3, result.motility.axes);
-        result.nuclear_target = p.target_nuclear;
-        result.cytoplasmic_target = cell.cytoplasmic_target;
-        std::copy_n(cell.orientation, 3, result.orientation.axes);
-        std::copy_n(cell.bias_direction, 3, result.bias_direction.axes);
+        result.kinematics.pressure = cell.kinematics.pressure;
+        result.volume.geometry_type = cell.volume.geometry_type;
+        result.volume.nuclei = cell.volume.nuclei;
+        result.kinematics.speed = cell.kinematics.speed;
+        result.cell_damage = {p.damage};
+        result.volume.calcified = p.calcified;
+        std::copy_n(cell.kinematics.motility, 3, result.kinematics.motility.axes);
+        result.volume.nuclear_target = p.target_nuclear;
+        result.volume.cytoplasmic_target = cell.volume.cytoplasmic_target;
+        std::copy_n(cell.kinematics.orientation, 3, result.kinematics.orientation.axes);
+        std::copy_n(cell.kinematics.bias_direction, 3, result.kinematics.bias_direction.axes);
         std::copy_n(cell.death_rates, resident_death_models, result.death_rates);
         return result;
     }

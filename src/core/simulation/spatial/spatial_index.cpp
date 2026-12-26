@@ -132,7 +132,7 @@ void resident_prepare_indices(gpu_resident_cells& p)
     const bool sparse = p.implicit_mechanics_bins && voxels > capacity + capacity / 2;
     const auto mechanics_rows = !linked && !sparse && voxels < 2 * capacity ?
         std::max(capacity, voxels) : capacity;
-    auto& mechanics = p.capture_contacts ? p.snapshot_bin_rows : p.bin_rows;
+    auto& mechanics = p.history.enabled() ? p.snapshot_bin_rows : p.bin_rows;
     // A full warp can contribute up to 32 destination counts. Pad the
     // partial warp so even a 32-device partition fits in the input rows.
     const auto rows = p.field.devices.multiple() ? ((capacity + 31) / 32) * 32 : capacity;

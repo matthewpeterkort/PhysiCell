@@ -24,7 +24,7 @@ void with_contact_observation(const resident_view& view, Launch launch)
 template<class Launch>
 void with_pair_parameters(const resident_view& view, Launch launch)
 {
-    if (view.affinity_profiles || view.rule_program.changes_pair_strengths)
+    if (view.adhesion.overrides() || view.rule_program.changes_pair_strengths)
         launch(std::true_type{});
     else
         launch(std::false_type{});
@@ -47,14 +47,14 @@ void launch_mechanics(gpu_resident_cells& p, unsigned int blocks, const Geometry
                         resident_mechanics<implicit,
                                            decltype(observe)::value, decltype(attack)::value, dynamic_parameters>(
                             space, static_cast<std::size_t>(count) * resident_block, first, p.view, geometry,
-                            p.velocities.data(), p.contact_counts, field.concentrations.data(), field.p.nx,
+                            p.kinematics.velocities.data(), p.history.counts(), field.concentrations.data(), field.p.nx,
                             field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
-                            p.interaction_events.data(), p.interaction_claims.data(), p.interaction_keys.data(),
+                            p.arbitration.events(), p.arbitration.claims(), p.arbitration.keys(),
                             p.moved_slots, motion);
                     });
             };
             if constexpr (!implicit)
-                if (p.rule_driven_attacks)
+                if (p.arbitration.rule_driven())
                     return launch(std::true_type{});
             launch(std::false_type{});
         });

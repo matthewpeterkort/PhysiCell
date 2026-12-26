@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/cell/fate/cycle/transitions.h"
+#include "simulation/population/storage/volume.h"
 #include "simulation/intracellular/state/resident.h"
 #include "simulation/population/lifecycle/lineage/events.h"
 
@@ -69,7 +70,7 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
 }
 
 static KOKKOS_FUNCTION bool resolve_mitotic_exit(
-    const resident_chemistry& chemistry, const resident_lineage& lineage, unsigned int* nuclei,
+    const resident_chemistry& chemistry, const resident_lineage& lineage, const resident_volume& volume,
     cell_slot slot, unsigned int type, gpu_cell_id id, unsigned int seed, std::uint64_t epoch,
     gpu_lifecycle_result& decision)
 {
@@ -87,7 +88,7 @@ static KOKKOS_FUNCTION bool resolve_mitotic_exit(
         const bool slip = spindle.outcome == mitotic_outcome::slippage;
         decision.divide = false;
         chemistry.retain_genome(slot, type, seed, id, epoch);
-        chemistry.persistent.mitosis.retained_nuclei(nuclei, slot);
+        volume.retain(chemistry.persistent.mitosis, slot);
         lineage.record_fate(id, slip ? lineage_event_kind::mitotic_slippage :
                                       lineage_event_kind::cytokinesis_failure, 0);
     }

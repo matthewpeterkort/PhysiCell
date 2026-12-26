@@ -47,12 +47,12 @@ static KOKKOS_FUNCTION void observe_stationary_contacts(const resident_view& vie
     const auto& cell = view.cells[row];
     if (cell.outside) return;
     gpu_pair_result result{};
-    if (pairs.axial && view.pressure)
+    if (pairs.axial && view.kinematics.pressure_values())
     {
         // A lateral constraint reacts against the load. Keep the pressure
         // and contact observations but discard the proposed velocity.
         visit_neighbor_cells<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
-        view.pressure[row] = result.pressure;
+        view.kinematics.record_pressure(row, result.pressure);
     }
     else if constexpr (requires { observe.touching; })
     {

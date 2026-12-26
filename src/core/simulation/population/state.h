@@ -7,8 +7,8 @@
 #include "gpu/voxel_sort_workspace.h"
 
 #include "simulation/population/storage/lineage.h"
-#include "simulation/mechanics/population/attacks/graph.h"
-#include "simulation/mechanics/population/contacts/interaction_mode.h"
+#include "simulation/mechanics/population/relationships.h"
+#include "simulation/mechanics/population/contacts/history.h"
 #include "simulation/population/storage/carbon_entry.h"
 #include "simulation/intracellular/storage/chromatin.h"
 #include "simulation/population/storage/transport_workspace.h"
@@ -24,12 +24,12 @@
 #include "simulation/intracellular/state/membrane.h"
 #include "simulation/population/storage/exchange.h"
 #include "simulation/intracellular/state/resident.h"
-#include "simulation/mechanics/plate/extrusion.h"
+#include "simulation/mechanics/state/plate.h"
+#include "simulation/mechanics/storage/plate_environment.h"
 #include "simulation/mechanics/contact/axial_extent.h"
-#include "simulation/mechanics/plate/footprint.h"
-#include "simulation/mechanics/voronoi/parameters.h"
-#include "simulation/mechanics/voronoi/dissipation.h"
+#include "simulation/mechanics/voronoi/workspace.h"
 #include "simulation/population/storage/volume.h"
+#include "simulation/population/storage/kinematics.h"
 
 #include <algorithm>
 #include <array>
@@ -49,20 +49,20 @@ static constexpr unsigned int stop_attack_event = 4u;
 
 struct resident_cell_state : resident_cell_attributes
 {
-    real radius, total_volume;
-    real previous_velocity[3], elapsed;
+    volume_state volume;
+    kinematics_state kinematics;
+    real elapsed;
 };
 
 struct resident_seed
 {
     resident_profile_ids profiles;
     resident_cell_state state;
-    volume_components volume;
-    real pressure, nuclear_target, cytoplasmic_target, speed, damage, calcified, rupture_volume;
-    resident_direction orientation, bias_direction, motility;
-    unsigned int geometry_type, nuclei;
+    volume_seed volume;
+    kinematics_seed kinematics;
     real death_rates[resident_death_models];
-    unsigned int affinity_profile, attachment_limit;
+    adhesion_parameters adhesion;
+    damage_seed cell_damage;
 };
 
 static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
@@ -70,34 +70,29 @@ static_assert(sizeof(resident_cell_attributes) == 16);
 static_assert(sizeof(resident_volume_profile) == 4 * sizeof(real));
 static_assert(sizeof(resident_phenotype_profile) == 4 * sizeof(real));
 static_assert(sizeof(spatial_xyz) == 3 * sizeof(coordinate));
+static_assert(std::is_trivially_copyable_v<resident_cell_state>);
+static_assert(sizeof(volume_state) == 2 * sizeof(real));
+static_assert(sizeof(kinematics_state) == 3 * sizeof(real));
 static_assert(sizeof(resident_cell_state) == (sizeof(real) == 4 ? 40 : 64));
 
 struct resident_view
 {
     resident_cell_state* cells;
-    volume_column volumes;
-    KOKKOS_FUNCTION const volume_components& volume(cell_slot slot) const
-    {
-        return volumes[slot];
-    }
+    resident_volume volume;
+    resident_kinematics kinematics;
     gpu_cell_location* locations;
-    position_frame frame;
-    coating_disk coating;
     cell_slot* heads;
     cell_slot* tails;
     mechanics_membership_link* members;
     resident_control* control;
-    unsigned int* spring_counts;
-    cell_slot* spring_targets;
-    unsigned char* spring_owners;
+    resident_spring_graph springs;
     resident_attack_graph attacks;
-    unsigned int spring_degree;
     resident_custom_data custom_data;
     const resident_type* types;
     resident_substrates substrates;
     resident_secretion_rates secretion;
-    unsigned int* affinity_profiles;
-    unsigned int* attachment_limits;
+    resident_adhesion adhesion;
+    resident_attachment_limits attachment_limits;
     resident_internalized internalized;
     resident_intracellular_pools intracellular;
     resident_chemistry chemistry;
@@ -108,52 +103,23 @@ struct resident_view
     resident_oxidation_view oxidation;
     resident_carbon_entry_view carbon_entry;
     resident_hypoxia_memory hypoxia;
-    well_boundary well{};
-    real axial_depth{};
-    plate_attachment* plate{};
-    live_extrusion* extrusion{};
-    cell_footprint* footprints{};
-    const plate_parameters* plate_types{};
+    resident_plate_environment environment{};
+    resident_plate_attachment plate{};
+    resident_extrusion extrusion{};
+    resident_footprints footprints{};
     resident_lineage lineage;
-    const fiber_direction* fibers;
-    const gpu_interaction_rates* interaction_rates;
+    resident_interaction_rates interaction_rates;
     unsigned int types_count;
-    const real* chemotaxis;
     const real* transformations;
     const real* asymmetric_probabilities;
     resident_rule_program_view rule_program;
     resident_rule_state rule_state;
     const resident_phase* phases;
     const gpu_cycle_link* links;
-    const resident_volume_profile* volume_profiles;
     const resident_phenotype_profile* phenotype_profiles;
-    const resident_target_transitions* target_transitions;
     const resident_profile_ids* phase_profiles;
     resident_profile_ids* slot_profiles;
-    real* pressure;
-    resident_direction* orientation;
-    resident_direction* bias_direction;
-    resident_direction* motility_values;
-
-    KOKKOS_FUNCTION resident_direction* motility_at(cell_slot slot) const
-    {
-        return motility_values ? motility_values + slot : nullptr;
-    }
-
-    KOKKOS_FUNCTION resident_direction motility_or_zero(cell_slot slot) const
-    {
-        const auto* value = motility_at(slot);
-        return value ? *value : resident_direction{};
-    }
-
-    real* damage;
-    real* calcified;
-    real* rupture_volume;
-    real* nuclear_target;
-    real* cytoplasmic_target;
-    real* migration_speed;
-    unsigned int* geometry_type;
-    unsigned int* nuclei;
+    resident_cell_damage cell_damage;
     cell_slot capacity;
     unsigned int seed;
     resident_rates rates{};
@@ -162,23 +128,18 @@ struct resident_view
     KOKKOS_FUNCTION axial_extent axial(cell_slot slot) const
     {
         const auto& cell = cells[slot];
-        return axial_extent::from_plate(plate[slot].gap_um, cell.total_volume, cell.radius,
-                                        footprints ? footprints[slot].area : real(0));
+        return axial_extent::from_plate(plate.at(slot).gap_um, cell.volume.total_volume, cell.volume.radius,
+                                        footprints.area(slot));
     }
 
     KOKKOS_FUNCTION real mechanical_radius(cell_slot slot) const
     {
-        return footprints ? footprints[slot].radius() : cells[slot].radius;
+        return footprints.radius(slot, cells[slot].volume.radius);
     }
 
     KOKKOS_FUNCTION void adjust_footprint(cell_slot slot) const
     {
-        if (footprints)
-        {
-            const auto& cell = cells[slot];
-            footprints[slot].adjust(plate_types[cell.type].spreading, cell.total_volume, cell.radius,
-                                    plate[slot].attached && cell.death < 0);
-        }
+        footprints.adjust(slot, cells[slot], environment.types, plate.attached(slot));
     }
 
     KOKKOS_FUNCTION real rule_value(cell_slot slot, resident_behavior behavior, unsigned int index, real base) const
@@ -189,7 +150,7 @@ struct resident_view
 
     KOKKOS_FUNCTION unsigned int attachment_limit(cell_slot slot) const
     {
-        const auto base = attachment_limits ? attachment_limits[slot] : types[cells[slot].type].attachment_limit;
+        const auto base = this->attachment_limits.base(slot, types[cells[slot].type].attachment_limit);
         const auto& cache = rule_program.rates;
         return cache.offsets ? cache.resolve(cells[slot].type, {resident_behavior::max_attachments, 0},
                                              rule_state.rates_at(slot), base) : base;
@@ -213,12 +174,6 @@ static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_vi
 static_assert(sizeof(resident_pair_cell) == (sizeof(real) == 4 ? 8 : 16));
 using resident_pair_view = pair_geometry<resident_pair_cell>;
 
-struct resident_velocity
-{
-    real axes[3];
-};
-
-static_assert(sizeof(resident_velocity) == 3 * sizeof(real));
 static_assert(sizeof(resident_direction) == 3 * sizeof(real));
 
 enum class bin_layout { offsets, occupied, sorted_keys };
@@ -261,17 +216,14 @@ struct gpu_resident_cells
     std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
     column_storage columns;
-    host_volumes volume_staging;
+    volume_storage volume;
+    kinematics_storage kinematics;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
-    device_buffer<plate_parameters> plate_types;
-    coating_disk coating{};
-    device_buffer<resident_volume_profile> volume_profiles;
+    environment_storage environment;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
-    device_buffer<resident_target_transitions> target_transitions;
     device_buffer<resident_profile_ids> profiles;
     device_buffer<resident_seed> insertion_seeds;
-    device_buffer<type_pair_strength> type_pair_strengths;
     substrates_storage<> substrates;
     secretion_storage<> secretion;
     metabolism_storage<> metabolism;
@@ -295,18 +247,13 @@ struct gpu_resident_cells
     bool support_footprint = false;
     bool membrane_lysis_release = false;
     lineage_event_storage<> lineage_events;
-    std::shared_ptr<const std::vector<real>> snapshot_affinity_profiles;
-    device_buffer<gpu_interaction_rates> interaction_rates;
-    device_buffer<gpu_interaction_result> interaction_events;
-    device_buffer<unsigned long long> interaction_claims;
-    device_buffer<std::uint64_t> interaction_keys, ordered_interaction_keys;
-    interaction_mode interactions = interaction_mode::ordered;
-    device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
-    device_buffer<real> maximum_extent;
-    device_buffer<float> block_reach, compact_maximum_extent;
+    adhesion_storage adhesion;
+    interaction_rates_storage interaction_rates;
+    arbitration_storage arbitration;
+    device_buffer<real> voxel_reach, transformations, asymmetric_probabilities;
+    device_buffer<float> block_reach;
     rule_program_storage<> rule_program;
     rule_state_storage<> rule_state;
-    bool rule_driven_attacks = false;
     device_buffer<resident_phase> phases;
     device_buffer<gpu_cycle_link> links;
     device_buffer<gpu_pair_voxel_center> centers;
@@ -314,14 +261,8 @@ struct gpu_resident_cells
     single_type_radius* radii = nullptr;
     device_buffer<unsigned char> spatial_scratch;
     spatial_xyz* sorted_positions = nullptr;
-    device_buffer<resident_velocity> velocities;
-    voronoi::parameters sheet{};
-    device_buffer<voronoi::shape> sheet_shapes;
-    voronoi::dissipation_system sheet_dissipation;
-    unsigned int* contact_counts = nullptr;
-    gpu_cell_id* contact_ids = nullptr;
-    real* contact_reach = nullptr;
-    axial_extent* contact_axial = nullptr;
+    sheet_workspace sheet;
+    history_storage<> history;
     device_buffer<unsigned int> neighbor_offsets, neighbors;
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
@@ -335,28 +276,20 @@ struct gpu_resident_cells
     bool diffusion_index_dirty = true;
     bool sample_clearance = false;
     unsigned int mechanics_voxels = 0, types_count = 0;
-    real previous_mechanics_dt = 0;
-    bool capture_contacts = false, generic_spring_forces = false;
+    bool generic_spring_forces = false;
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;
     // The allocation stride never changes. Only a dense prefix is scheduled.
     cell_slot work_rows = 0;
-    cell_slot contact_rows = 0;
     device_scope cell_scope = device_scope::all;
     cell_slot projected_count = 0;
     bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool report_shared_counters = false;
     bool implicit_mechanics_bins = false;
-    device_buffer<unsigned int> spring_counts;
-    device_buffer<cell_slot> spring_targets, detachments;
-    device_buffer<unsigned char> spring_owners;
-    device_buffer<resident_attack_state> attacks;
-    device_buffer<attack_links> attack_index;
+    springs_storage springs;
+    attacks_storage attacks;
     custom_data_storage<> custom_data;
-    device_buffer<gpu_cell_location> contact_locations;
-    device_buffer<mechanics_membership_link> contact_members;
-    device_buffer<cell_slot> contact_heads, contact_population;
 };
 
 static constexpr unsigned int resident_block = resident_threads_per_block;

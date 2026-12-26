@@ -31,6 +31,35 @@ concept BorrowedDeviceView = DeviceRecord<T> && requires(const T& view) {
     { view.enabled() } -> std::same_as<bool>;
 };
 
+template<class B, class Columns, class Slot>
+concept HistoryBinding = requires(const typename B::requirements_type& requirements,
+                                  typename B::storage_type& storage, Columns& columns, Slot slots) {
+    typename B::storage_type::snapshot_type;
+    { B::bind(requirements, storage, columns, slots) } -> std::same_as<void>;
+    { storage.enabled() } -> std::same_as<bool>;
+    { storage.rows() } -> std::same_as<Slot>;
+    { storage.begin(slots) } -> DeviceRecord;
+};
+
+template<class Graph, class Slot>
+concept ReconstructibleIndex = requires(const Graph& graph, Slot row, Slot count,
+                                       Slot (*exchange)(Slot*, Slot)) {
+    { graph.reconstruct(row, count, exchange) } -> std::same_as<bool>;
+};
+
+template<class B, class Slot>
+concept RelationshipBinding = BorrowedDeviceView<typename B::view_type> &&
+    requires(const typename B::requirements_type& requirements, typename B::storage_type& storage,
+             const typename B::view_type& graph, Slot from, Slot to) {
+        { B::bind(requirements, storage, from) } -> std::same_as<typename B::view_type>;
+        typename B::view_type::snapshot_type;
+        { graph.seed(from) } -> std::same_as<void>;
+        { graph.disconnect(to) } -> std::same_as<void>;
+        { graph.relocate(from, to) } -> std::same_as<void>;
+        { B::view_type::rebuild_index } -> std::convertible_to<bool>;
+        requires (!B::view_type::rebuild_index || ReconstructibleIndex<typename B::view_type, Slot>);
+    };
+
 template<class B>
 concept ParameterBinding = BorrowedDeviceView<typename B::view_type> &&
     requires(const typename B::program_type& program, typename B::storage_type& storage) {
@@ -44,6 +73,17 @@ concept PersistentBinding = BorrowedDeviceView<typename B::view_type> &&
              Columns& columns, Slot slots) {
         { program.enabled() } -> std::same_as<bool>;
         { B::bind(program, storage, columns, slots) } -> std::same_as<typename B::view_type>;
+    };
+
+// Mandatory rows can span multiple address spaces. The split is a slot
+// boundary, independent of any optional columns in the same owner.
+template<class B, class Columns, class Slot>
+concept PlacementBinding = DeviceRecord<typename B::view_type> &&
+    requires(const typename B::requirements_type& requirements, typename B::storage_type& storage,
+             Columns& columns, Slot slots, const typename B::view_type& view) {
+        { requirements.host_slots } -> std::convertible_to<Slot>;
+        { B::bind(requirements, storage, columns, slots) } -> std::same_as<typename B::view_type>;
+        { view.split() } -> std::same_as<Slot>;
     };
 
 template<class B, class Columns, class Slot>

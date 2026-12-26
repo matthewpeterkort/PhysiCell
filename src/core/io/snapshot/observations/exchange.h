@@ -23,25 +23,25 @@ struct exchange_observations
               [&](const Snapshot_Row& row, std::size_t s) {
                   const auto& columns = snapshot.secretion.columns;
                   if (!columns.empty() && !columns[s].empty()) return columns[s][row.record];
-                  return dead(row) ? real(0) : real(row.secretion->secretion_rates[s]);
+                  return dead(row) ? real(0) : real(row.phenotype->secretion.secretion_rates[s]);
               });
         visit([](auto) { return "uptake_rates"; }, "1/min", width, Sharing::projected,
               [&](const Snapshot_Row& row, std::size_t s) {
                   const auto* rates = profile(row);
-                  const double uptake = rates ? double(rates[s].uptake) : row.secretion->uptake_rates[s];
+                  const double uptake = rates ? double(rates[s].uptake) : row.phenotype->secretion.uptake_rates[s];
                   return row.resolve(resident_behavior::uptake, s, dead(row) ? uptake * 0.10 : uptake);
               });
         visit([](auto) { return "saturation_densities"; }, "stuff/cubic micron", width, Sharing::shareable,
               [&](const Snapshot_Row& row, std::size_t s) {
                   const auto* rates = profile(row);
                   return row.resolve(resident_behavior::secretion_target, s,
-                      rates ? double(rates[s].saturation) : row.secretion->saturation_densities[s]);
+                      rates ? double(rates[s].saturation) : row.phenotype->secretion.saturation_densities[s]);
               });
         visit([](auto) { return "net_export_rates"; }, "stuff/min", width, Sharing::projected,
               [&](const Snapshot_Row& row, std::size_t s) {
                   const auto* rates = profile(row);
                   return row.resolve(resident_behavior::export_rate, s,
-                      dead(row) ? 0.0 : rates ? double(rates[s].export_rate) : row.secretion->net_export_rates[s]);
+                      dead(row) ? 0.0 : rates ? double(rates[s].export_rate) : row.phenotype->secretion.net_export_rates[s]);
               });
         visit([](auto) { return "internalized_total_substrates"; }, "stuff", width, Sharing::shareable,
               [&](const Snapshot_Row& row, std::size_t s) {
