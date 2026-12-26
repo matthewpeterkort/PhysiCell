@@ -90,7 +90,7 @@ sbatch --time=02:00:00 --mem=32G tools/arc/run.sbatch examples/tumor_immune/mode
 
 ## Run the 21-day glioblastoma example
 
-Choose the [synthetic benchmark](../examples/glioblastoma/README.md#rerun-the-simulation) or [reconstruct PBT025](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue). Prepare the inputs in the checkout before submitting. If you generated them elsewhere, copy the model and its input directory into the same relative paths on ARC.
+Choose the [synthetic benchmark](../examples/glioblastoma/README.md#rerun-the-simulation) or [reconstruct PBT025](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue). Only the reconstruction requires input preparation before submission. If you generated the reconstruction elsewhere, copy the model and its input directory into the same relative paths on ARC.
 
 For a reconstructed simultaneous run with seed 17, submit the generated YAML on one A40.
 

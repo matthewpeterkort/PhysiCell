@@ -238,29 +238,16 @@ inline void registration(Report& r, const Files& files, const Words& cpu, const 
                   "Correct the " + (device ? "device"s : "host"s) + " list in make/engine.mk.");
     }
 }
-// Remove entries as the remaining Python examples are retired.
-inline const Names python_examples = {
-    "examples/glioblastoma/glioblastoma.ipynb",
-    "examples/glioblastoma/pbt025.py",
-    "examples/glioblastoma/prepare.py",
-    "examples/glioblastoma/summarize.py",
-    "examples/glioblastoma/view.py",
-    "examples/metabolism/glucose_report.py",
-    "examples/tumor_immune_extended/prepare.py",
-};
 
-inline void examples(Report& r, const fs::path& root, Names remaining = python_examples)
+inline void examples(Report& r, const fs::path& root)
 {
     for (const auto& entry : fs::recursive_directory_iterator(root / "examples"))
     {
         auto path = entry.path().lexically_relative(root).generic_string();
-        if ((path.ends_with(".py") || path.ends_with(".ipynb")) && !entry.is_directory() && !remaining.erase(path))
-            r.add(path, 1, "PC703", "new Python script or notebook in examples/",
+        if ((path.ends_with(".py") || path.ends_with(".ipynb")) && !entry.is_directory())
+            r.add(path, 1, "PC703", "Python script or notebook in examples/",
                   "Keep Python scripts and notebooks outside examples/.");
     }
-    for (const auto& path : remaining)
-        r.add(path, 1, "PC703", "stale Python example allowlist entry",
-              "Remove this path from python_examples in tools/architecture/boundaries.h.");
 }
 
 inline void test_registration(Report& r, const fs::path& root, const Names& tests)

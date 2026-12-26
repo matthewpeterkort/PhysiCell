@@ -1,5 +1,6 @@
 """Check the glioblastoma example's input provenance and spatial summaries without a GPU."""
 
+import csv
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -7,12 +8,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from glioblastoma_inputs import (
+    COUNTS,
+    CUTOFF,
+    EXAMPLE,
+    estimate_levels,
+    marker_presence,
+    prepare,
+    write_model,
+)
 from physicell import Model
 
-from examples.glioblastoma.pbt025 import COUNTS, CUTOFF, estimate_levels, marker_presence, write_model
-from examples.glioblastoma.prepare import prepare
-
-EXAMPLE = Path(__file__).resolve().parents[3] / "examples/glioblastoma"
 RESULTS = EXAMPLE / "results"
 
 
@@ -20,6 +26,14 @@ def test_seed_and_dose_inputs_match_archived_run(tmp_path):
     demo = json.loads((RESULTS / "measurements.json").read_text())["demo_run"]
     hashes = demo["sha256"]
     prepare(tmp_path)
+    model = Model.from_yaml(EXAMPLE / "model.yaml").settings
+    assert model["initial_conditions"]["cell_positions"]["csv_data"] == (tmp_path / "tumor.csv").read_text()
+    [dose] = model["cell_insertions"]
+    assert float(dose["time"]) == 0
+    with (tmp_path / "dose.csv").open() as stream:
+        for cell, row in zip(dose["cells"], csv.DictReader(stream), strict=True):
+            assert cell["cell_type"] == row["type"]
+            assert list(map(float, cell["position_um"])) == [float(row[axis]) for axis in "xyz"]
     for path in (tmp_path / "tumor.csv", tmp_path / "dose.csv"):
         assert sha256(path.read_bytes()).hexdigest() == hashes[path.name]
 

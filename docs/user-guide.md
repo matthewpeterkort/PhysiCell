@@ -303,10 +303,10 @@ After [creating the virtual environment](#install), install [PyVista](https://do
 
 ```sh
 .venv/bin/python -m pip install -e '.[viz]'
-.venv/bin/python examples/glioblastoma/view.py
+.venv/bin/python -c 'import pyvista as pv; pv.read("examples/glioblastoma/results/pbt025-day21.vtp").plot(scalars="cell_type")'
 ```
 
-The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) covers camera controls and Jupyter. For your own simulation, load a saved snapshot in the same environment.
+The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) describes the bundled frame. For your own simulation, load a saved snapshot in the same environment.
 
 ```python
 import pyvista as pv
