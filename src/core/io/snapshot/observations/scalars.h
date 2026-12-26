@@ -17,13 +17,13 @@ struct metabolic_observations
     template<class Visit> static void describe(const Snapshot_Schema& schema, Visit visit)
     {
         const auto& snapshot = schema.snapshot;
-        const auto width = snapshot.metabolic_columns.size();
+        const auto width = snapshot.metabolism.columns.size();
         for (std::size_t i = 0; i < width; ++i)
         {
-            const auto& column = snapshot.metabolic_columns[i];
+            const auto& column = snapshot.metabolism.columns[i];
             scalar(visit, [&](const auto& fields) { return column.name(fields[column.substrate]); }, "fmol/min",
                   [&](std::size_t slot) {
-                      return snapshot.metabolic_rates.empty() ? 0 : snapshot.metabolic_rates[slot * width + i];
+                      return snapshot.metabolism.values.empty() ? 0 : snapshot.metabolism.values[slot * width + i];
                   });
         }
     }
@@ -53,9 +53,9 @@ struct hypoxia_observations
     template<class Visit> static void describe(const Snapshot_Schema& schema, Visit visit)
     {
         const auto& snapshot = schema.snapshot;
-        if (snapshot.tracks_hypoxia)
+        if (snapshot.hypoxia.enabled)
             scalar(visit, [](const auto&) { return "hypoxia_memory"; }, "none",
-                  [&](std::size_t slot) { return snapshot.hypoxia_memory[slot]; });
+                  [&](std::size_t slot) { return snapshot.hypoxia.values[slot]; });
     }
 };
 

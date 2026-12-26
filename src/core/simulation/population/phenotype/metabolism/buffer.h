@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/population/metabolic_snapshot.h"
+
 #include "simulation/cell/types.h"
 #include "simulation/field/device/chemistry/buffer_parameters.h"
 #include "simulation/population/api.h"
@@ -8,21 +10,30 @@
 
 namespace BioFVM
 {
-struct resident_buffer_readout
+class resident_buffer_readout
 {
     const resident_buffer_component* components = nullptr;
     unsigned int component_count = 0, acid_substrate = 0;
     real initial_ph = 0, water_p_kw = 0;
     real* ph = nullptr;
 
+  public:
+    using snapshot_type = buffer_snapshot;
+    resident_buffer_readout() = default;
+    resident_buffer_readout(const resident_buffer_parameters& input, const resident_buffer_component* table,
+                            real* data) : components(table), component_count(input.component_count),
+        acid_substrate(input.acid_substrate), initial_ph(input.initial_ph), water_p_kw(input.water_p_kw), ph(data) {}
+
+    static constexpr bool changes_type = false;
+
+    template<class Download> void capture(snapshot_type& output, std::size_t rows, Download download) const
+    {
+        output.capture(ph, rows, download);
+    }
+
     PC_HOST_DEVICE bool enabled() const
     {
         return ph != nullptr && components != nullptr && component_count > 0;
-    }
-
-    PC_HOST_DEVICE real* data() const
-    {
-        return ph;
     }
 
     PC_HOST_DEVICE real read(cell_slot slot) const

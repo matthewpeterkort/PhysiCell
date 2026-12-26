@@ -27,7 +27,7 @@ struct resident_signal_reader
         case gpu_rule_input::dead: return view.cells[slot].death >= 0 ? real(1) : real(0);
         case gpu_rule_input::constant_zero: return 0;
         case gpu_rule_input::internalized:
-            return view.internalized_substrates ? view.internalized_at(slot)[input.index] : real(0);
+            return view.internalized.read(slot, input.index);
         case gpu_rule_input::metabolic_flux:
             return view.metabolism.row(slot)[input.index];
         case gpu_rule_input::intracellular:

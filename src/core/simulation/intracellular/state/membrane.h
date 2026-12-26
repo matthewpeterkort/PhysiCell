@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/population/metabolic_snapshot.h"
+
 #include "simulation/cell/types.h"
 #include "simulation/primitives/inheritance/partition.h"
 #include "simulation/cell/metabolism/parameters.h"
@@ -34,12 +36,37 @@ class intracellular_pool_row
 
 // Amounts are in fmol. Membrane parameters are indexed by cell type,
 // whereas each live cell has its own row of amounts. Zero width disables both.
-struct intracellular_pools
+class resident_intracellular_pools
 {
     real* amounts{};
     const resident_membrane* parameters{};
     unsigned int width{};
     const primitives::membrane_carrier* carriers{};
+
+  public:
+    using snapshot_type = membrane_snapshot;
+    resident_intracellular_pools() = default;
+    resident_intracellular_pools(real* data, const resident_membrane* layout, unsigned int columns,
+                                 const primitives::membrane_carrier* table)
+        : amounts(data), parameters(layout), width(columns), carriers(table) {}
+
+    static constexpr bool changes_type = false;
+    PC_HOST_DEVICE bool enabled() const { return width != 0; }
+    PC_HOST_DEVICE unsigned int columns() const { return width; }
+    PC_HOST_DEVICE const primitives::membrane_carrier* carrier_range(unsigned int first) const
+    {
+        return carriers + first;
+    }
+    PC_HOST_DEVICE real* seed_amounts(cell_slot slot) const { return width ? row(slot).data() : nullptr; }
+
+    template<class Download>
+    void capture(snapshot_type& output, std::size_t count, const std::vector<resident_membrane>& layout,
+                 Download download) const
+    {
+        output.configure(layout);
+        output.amounts.resize(count * width);
+        if (!output.amounts.empty()) download(output.amounts.data(), amounts, output.amounts.size() * sizeof(real));
+    }
 
     explicit operator bool() const
     {

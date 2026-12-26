@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/population/metabolic_snapshot.h"
+
 #include "simulation/cell/types.h"
 #include "simulation/cell/metabolism/parameters.h"
 #include "simulation/population/api.h"
@@ -9,20 +11,26 @@
 
 namespace BioFVM
 {
-struct resident_biosynthesis_view
+class resident_biosynthesis_view
 {
     const resident_biosynthesis_type* types = nullptr;
     const resident_biosynthesis_term* terms = nullptr;
     real* values = nullptr;
 
+  public:
+    using snapshot_type = biosynthesis_snapshot;
+    resident_biosynthesis_view() = default;
+    resident_biosynthesis_view(const resident_biosynthesis_type* config, const resident_biosynthesis_term* inputs,
+                               real* data) : types(config), terms(inputs), values(data) {}
+
+    template<class Download> void capture(snapshot_type& output, std::size_t rows, Download download) const
+    {
+        output.capture(values, rows * resident_biosynthesis_columns, download);
+    }
+
     PC_HOST_DEVICE bool enabled() const
     {
         return types != nullptr && terms != nullptr && values != nullptr;
-    }
-
-    PC_HOST_DEVICE real* data() const
-    {
-        return values;
     }
 
     PC_HOST_DEVICE real read_biomass(cell_slot slot) const

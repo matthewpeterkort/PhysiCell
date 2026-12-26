@@ -117,7 +117,7 @@ PC_HOST_DEVICE inline void support_export_deposit(const support_box& box, const 
 
 void resident_support_exchange(gpu_resident_cells& p, real dt)
 {
-    if (!p.support_footprint || p.metabolic_columns.empty())
+    if (!p.support_footprint || p.metabolism.layout().empty())
         return;
     auto& field = p.field;
     const auto voxels = field.p.nv;
@@ -126,14 +126,13 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
     if (field.column.layered() || field.mesh.active())
         grid.spacing[2] = real(field.liquid.capture().depth_um() / grid.extent[2]);
     const auto view = p.view;
-    auto* demand = p.support_demand.data();
-    const auto raw_kinetics = p.metabolic_kinetics.data();
+    const auto raw_kinetics = p.metabolism.demands();
     const auto work_rows = p.work_rows;
     const auto voxel_volume = field.liquid.voxel_volume(p.voxel_volume);
 
-    for (unsigned int column = 0; column < p.metabolic_columns.size(); ++column)
+    for (unsigned int column = 0; column < p.metabolism.layout().size(); ++column)
     {
-        const auto& nutrient = p.metabolic_columns[column];
+        const auto& nutrient = p.metabolism.layout()[column];
         if (nutrient.direction != metabolic_direction::uptake)
             continue;
         const auto substrate = nutrient.substrate;
@@ -143,20 +142,16 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
         auto* density = field.concentrations.data() + static_cast<std::size_t>(substrate) * voxels;
         const auto* kinetics = raw_kinetics + static_cast<std::size_t>(column) * types_count;
 
-        Kokkos::parallel_for("support_zero_demand", RowRange(ExecutionSpace{}, 0, voxels),
-            KOKKOS_LAMBDA(std::size_t voxel) {
-                demand[voxel] = 0;
-            });
-
+        auto* demand = p.transport_workspace.reset();
         Kokkos::parallel_for("support_request", RowRange(ExecutionSpace{}, 0, work_rows),
             KOKKOS_LAMBDA(std::size_t row) {
                 const auto slot = static_cast<cell_slot>(row);
                 if (slot >= view.control->count)
                     return;
                 const auto clear = [&]() {
-                    view.metabolism.at(slot, column) = 0;
+                    view.metabolism.set(slot, column, 0);
                     if (membrane)
-                        view.metabolism.at(slot, paired) = 0;
+                        view.metabolism.set(slot, paired, 0);
                 };
                 if (!active_support_cell(view, slot))
                 {
@@ -203,9 +198,9 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                     return;
                 }
                 const auto value = solve_support_scalar(parameters, average, response);
-                view.metabolism.at(slot, column) = value.flux;
+                view.metabolism.set(slot, column, value.flux);
                 if (membrane && !parameters.membrane)
-                    view.metabolism.at(slot, paired) = value.consumed;
+                    view.metabolism.set(slot, paired, value.consumed);
                 if (value.flux > 0)
                     support_demand_scatter(view, box, grid, value.flux, demand);
             });
@@ -242,9 +237,9 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                 if (slot >= view.control->count)
                     return;
                 const auto clear = [&]() {
-                    view.metabolism.at(slot, column) = 0;
+                    view.metabolism.set(slot, column, 0);
                     if (membrane)
-                        view.metabolism.at(slot, paired) = 0;
+                        view.metabolism.set(slot, paired, 0);
                 };
                 if (!active_support_cell(view, slot))
                 {
@@ -279,18 +274,17 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                             vmax, kinetic.half_saturation, dt, actual);
                         view.intracellular.commit_exchange(slot, substrate, cell.total_volume,
                                                            value.x, actual - value.consumed, dt);
-                        view.metabolism.at(slot, column) = actual;
-                        view.metabolism.at(slot, paired) = value.consumed;
+                        view.metabolism.set(slot, column, actual);
+                        view.metabolism.set(slot, paired, value.consumed);
                     }
                 }
                 if (!membrane_cell)
                 {
-                    view.metabolism.at(slot, column) = actual;
+                    view.metabolism.set(slot, column, actual);
                     if (membrane)
-                        view.metabolism.at(slot, paired) = actual;
+                        view.metabolism.set(slot, paired, actual);
                 }
-                if (view.internalized_substrates)
-                    view.internalized_at(slot)[substrate] += actual * dt * per_fmol * voxel_volume;
+                view.internalized.add(slot, substrate, actual * dt * per_fmol * voxel_volume);
                 if (requested < 0)
                     support_export_deposit(box, grid, density, requested, per_fmol, dt);
             });

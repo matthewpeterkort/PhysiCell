@@ -17,6 +17,7 @@ struct resident_buffer_parameters
     bool share_voxel_response = false;
     unsigned int acid_substrate = 0, component_count = 0;
     real initial_ph = 0, water_p_kw = 0;
+    bool shared_response() const { return active && share_voxel_response; }
     std::vector<resident_buffer_component> components;
 };
 }

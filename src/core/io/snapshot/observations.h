@@ -1,11 +1,11 @@
 #pragma once
 
-#include "io/snapshot/observations/scalars.h"
+#include "io/snapshot/observations/exchange.h"
 #include "io/snapshot/observations/vectors.h"
 
 namespace PhysiCell
 {
-enum class observation_group { orientation, metabolism, expression, protein, adaptation, custom, count };
+enum class observation_group { orientation, exchange, metabolism, concentrations, expression, protein, energy, adaptation, custom, count };
 
 template<observation_group Group, class Family> struct registration
 {
@@ -36,9 +36,12 @@ template<class... Families> struct observation_plan
 
 using Snapshot_Observations = observation_plan<
     registration<observation_group::orientation, orientation_observations>,
+    registration<observation_group::exchange, exchange_observations>,
     registration<observation_group::metabolism, metabolic_observations>,
+    registration<observation_group::concentrations, concentrations_observations>,
     registration<observation_group::expression, chromatin_observations>,
     registration<observation_group::protein, protein_observations>,
+    registration<observation_group::energy, energy_observations>,
     registration<observation_group::adaptation, hypoxia_observations>,
     registration<observation_group::custom, custom_observations>>;
 }

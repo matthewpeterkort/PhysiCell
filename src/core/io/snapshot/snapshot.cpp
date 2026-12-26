@@ -264,13 +264,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("chemotaxis_index", "none", 1, true);
     add("chemotaxis_direction", "none", 1, true);
     add("chemotactic_sensitivities", "none", m, true);
-    add("secretion_rates", "1/min", m);
-    add("uptake_rates", "1/min", m);
-    add("saturation_densities", "stuff/cubic micron", m, true);
-    add("net_export_rates", "stuff/min", m);
-    add("internalized_total_substrates", "stuff", m, true);
-    add("fraction_released_at_death", "none", m, true);
-    add("fraction_transferred_when_ingested", "none", m, true);
+    observations.visit<observation_group::exchange>(label);
     add("apoptotic_phagocytosis_rate", "1/min", 1, true);
     add("necrotic_phagocytosis_rate", "1/min", 1, true);
     add("other_dead_phagocytosis_rate", "1/min", 1, true);
@@ -288,10 +282,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("damage_rate", "1/min", 1, true);
     add("damage_repair_rate", "1/min", 1, true);
     observations.visit<observation_group::metabolism>(label);
-    if (!snapshot.membrane_release.empty())
-        for (const auto& column : snapshot.metabolic_columns)
-            if (column.direction == metabolic_direction::consumption)
-                add("intracellular_" + field.density_names[column.substrate], "mM", 1);
+    observations.visit<observation_group::concentrations>(label);
     for (const auto& name : snapshot.chemical_pool_names)
         add("chemical_pool_" + name, "fmol", 1);
     if (projection.selected)
@@ -426,23 +417,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     if (snapshot.tracks_contacts)
         add("membrane_contacts", "cells", 1);
     observations.visit<observation_group::protein>(label);
-    if (snapshot.tracks_atp)
-    {
-        add("atp_oxidative", "fmol/min", 1);
-        add("atp_glycolytic", "fmol/min", 1);
-        add("atp_total", "fmol/min", 1);
-        add("oxygen_atp_linked", "fmol/min", 1);
-        add("oxygen_leak", "fmol/min", 1);
-        add("oxygen_unassigned", "fmol/min", 1);
-    }
-    if (snapshot.tracks_buffer)
-        add("extracellular_ph", "none", 1);
-    if (snapshot.tracks_biosynthesis)
-    {
-        add("biomass_produced", "fmol/min", 1);
-        add("biomass_maintenance_satisfied", "none", 1);
-        add("biomass_maintenance_shortfall", "fmol/min", 1);
-    }
+    observations.visit<observation_group::energy>(label);
     observations.visit<observation_group::adaptation>(label);
     if (snapshot.tracks_plate)
     {
@@ -664,7 +639,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         };
         for (const auto& name : snapshot.chemical_pool_names)
             amount("chemical_pool_" + name);
-        if (!snapshot.membrane_release.empty())
+        if (!snapshot.intracellular.release.empty())
             for (const auto& name : field.density_names)
                 amount("membrane_" + name);
         if (snapshot.tracks_replication)

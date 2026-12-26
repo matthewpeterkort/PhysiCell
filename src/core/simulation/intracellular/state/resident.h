@@ -107,7 +107,7 @@ struct resident_chemistry
             credit_removal(width + substrate, amount);
     }
 
-    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned int type, const intracellular_pools& membrane) const
+    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned int type, const resident_intracellular_pools& membrane) const
     {
         if (!removed)
             return;

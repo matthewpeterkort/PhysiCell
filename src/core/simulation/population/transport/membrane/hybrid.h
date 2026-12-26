@@ -13,19 +13,6 @@
 
 namespace BioFVM
 {
-struct hybrid_metabolism_workspace
-{
-    cell_slot* group_row{};
-    real* shared_x{};
-    real* group_slope{};
-    hybrid_metabolism_diagnostics* stats{};
-
-    PC_HOST_DEVICE bool enabled() const
-    {
-        return group_row && shared_x && group_slope;
-    }
-};
-
 struct hybrid_membrane_solver
 {
     static constexpr unsigned int lookup_limit = 16;
@@ -35,29 +22,28 @@ struct hybrid_membrane_solver
     const resident_type* types{};
     const cell_slot* slots{};
     const michaelis_menten* kinetics{};
-    hypoxia_memory hypoxia{};
-    intracellular_pools pools{};
-    metabolic_fluxes fluxes{};
+    resident_hypoxia_memory hypoxia{};
+    resident_intracellular_pools pools{};
+    resident_metabolic_fluxes fluxes{};
     hybrid_metabolism_workspace workspace{};
     unsigned int column{}, paired{}, substrate{};
     real dt{}, per_fmol{}, scale{}, voxel_volume{};
-    real* internalized{};
-    unsigned int substrates_count{};
+    resident_internalized internalized{};
     cell_slot first{}, limit{};
     const real* voxel_fields{};
     std::size_t voxel_stride{};
 
     PC_HOST_DEVICE hybrid_membrane_solver(
         const resident_cell_state* cells_, const resident_type* types_, const cell_slot* slots_,
-        const michaelis_menten* kinetics_, hypoxia_memory hypoxia_, intracellular_pools pools_,
-        metabolic_fluxes fluxes_, hybrid_metabolism_workspace workspace_, unsigned int column_,
+        const michaelis_menten* kinetics_, resident_hypoxia_memory hypoxia_, resident_intracellular_pools pools_,
+        resident_metabolic_fluxes fluxes_, hybrid_metabolism_workspace workspace_, unsigned int column_,
         unsigned int paired_, unsigned int substrate_, real dt_, real per_fmol_, real scale_,
-        real voxel_volume_, real* internalized_, unsigned int substrates_count_, cell_slot first_,
+        real voxel_volume_, resident_internalized internalized_, cell_slot first_,
         cell_slot limit_)
         : cells(cells_), types(types_), slots(slots_), kinetics(kinetics_), hypoxia(hypoxia_), pools(pools_),
           fluxes(fluxes_), workspace(workspace_), column(column_), paired(paired_), substrate(substrate_),
           dt(dt_), per_fmol(per_fmol_), scale(scale_), voxel_volume(voxel_volume_),
-          internalized(internalized_), substrates_count(substrates_count_), first(first_), limit(limit_)
+          internalized(internalized_), first(first_), limit(limit_)
     {
     }
 
@@ -169,7 +155,7 @@ struct hybrid_membrane_solver
         {
             auto competitor = [&](unsigned int field) { return voxel_fields[voxel_stride * field]; };
             ev = primitives::multi_carrier_exchange_step(pools.available(slot, substrate), cell.total_volume,
-                membrane, pools.carriers + membrane.carrier_first, dt, guess, competitor);
+                membrane, pools.carrier_range(membrane.carrier_first), dt, guess, competitor);
         }
         else if (membrane.capacity > 0)
         {
@@ -287,19 +273,17 @@ struct hybrid_membrane_solver
             membrane_flux_eval ev;
             if (!evaluate_cell(slot, guess, ev))
             {
-                fluxes.at(slot, column) = 0;
-                fluxes.at(slot, paired) = 0;
+                fluxes.set(slot, column, 0);
+                fluxes.set(slot, paired, 0);
                 continue;
             }
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
             if (membrane.exchanges())
                 pools.commit_exchange(slot, substrate, cell.total_volume, ev.x, ev.flux - ev.consumed, dt);
-            fluxes.at(slot, column) = ev.flux;
-            fluxes.at(slot, paired) = ev.consumed;
-            if (internalized)
-                internalized[static_cast<std::size_t>(slot) * substrates_count + substrate] +=
-                    ev.flux * scale * voxel_volume;
+            fluxes.set(slot, column, ev.flux);
+            fluxes.set(slot, paired, ev.consumed);
+            internalized.add(slot, substrate, ev.flux * scale * voxel_volume);
         }
     }
 
@@ -313,13 +297,13 @@ struct hybrid_membrane_solver
             membrane_flux_eval ev;
             if (!evaluate_cell(slot, guess, ev))
             {
-                fluxes.at(slot, column) = 0;
-                fluxes.at(slot, paired) = 0;
+                fluxes.set(slot, column, 0);
+                fluxes.set(slot, paired, 0);
                 workspace.shared_x[row] = 0;
                 continue;
             }
-            fluxes.at(slot, column) = ev.flux;
-            fluxes.at(slot, paired) = ev.consumed;
+            fluxes.set(slot, column, ev.flux);
+            fluxes.set(slot, paired, ev.consumed);
             workspace.shared_x[row] = ev.x;
         }
         for (auto row = first; row < limit; ++row)
@@ -328,23 +312,21 @@ struct hybrid_membrane_solver
             const auto representative_row = workspace.group_row[row];
             if (representative_row == no_group)
             {
-                fluxes.at(slot, column) = 0;
-                fluxes.at(slot, paired) = 0;
+                fluxes.set(slot, column, 0);
+                fluxes.set(slot, paired, 0);
                 continue;
             }
             const auto source = slots[representative_row];
             const auto flux = fluxes.at(source, column);
             const auto consumed = fluxes.at(source, paired);
-            fluxes.at(slot, column) = flux;
-            fluxes.at(slot, paired) = consumed;
+            fluxes.set(slot, column, flux);
+            fluxes.set(slot, paired, consumed);
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
             if (membrane.exchanges())
                 pools.commit_exchange(slot, substrate, cell.total_volume,
                                       workspace.shared_x[representative_row], flux - consumed, dt);
-            if (internalized)
-                internalized[static_cast<std::size_t>(slot) * substrates_count + substrate] +=
-                    flux * scale * voxel_volume;
+            internalized.add(slot, substrate, flux * scale * voxel_volume);
         }
     }
 

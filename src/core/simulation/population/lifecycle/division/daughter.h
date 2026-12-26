@@ -40,9 +40,10 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     daughter = parent;
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] *= real(0.5);
-    if (view.internalized_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            view.internalized_at(slot)[s] *= real(0.5);
+    view.internalized.divide(slot, daughter_slot);
+    view.substrates.inherit(slot, daughter_slot);
+    view.secretion.inherit(slot, daughter_slot);
+    view.hypoxia.inherit(slot, daughter_slot);
     resident_copy_columns(view, slot, daughter_slot);
     if (view.plate) view.plate[slot].divide(view.plate[daughter_slot], view.plate_types[parent.type]);
     if (view.extrusion) view.extrusion[daughter_slot] = view.extrusion[slot];
@@ -52,7 +53,7 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     view.intracellular.divide(slot, daughter_slot);
     view.chemistry.divide(slot, daughter_slot, parent.type, view.seed, daughter_id);
     view.lineage.divide(slot, daughter_slot, parent.id, daughter_id);
-    view.metabolism.clear(daughter_slot);
+    view.metabolism.inherit(slot, daughter_slot);
     view.atp_rates.inherit(slot, daughter_slot);
     view.buffer.inherit(slot, daughter_slot);
     view.biosynthesis.inherit(slot, daughter_slot);

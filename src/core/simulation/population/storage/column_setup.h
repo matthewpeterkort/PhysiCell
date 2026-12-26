@@ -195,6 +195,7 @@ static volume_column prepare_volumes(gpu_resident_cells& p, const Population_Set
 static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Population_Setup& initial,
                             const column_requirements& needs)
 {
+    initial.chemistry.validate_regulators();
     const auto slots = view.capacity;
 
     auto& columns = p.columns;
@@ -206,8 +207,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     view.rule_state = rule_state_binding<>::bind({initial.rule_program, initial.observation.snapshots},
                                                   p.rule_state, columns, slots);
 
-    if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
-        view.hypoxia = {columns.allocate<real>(slots)};
+    static_assert(ColumnBinding<hypoxia_binding, column_storage, cell_slot>);
+    view.hypoxia = hypoxia_binding::bind(std::any_of(initial.types.begin(), initial.types.end(),
+        [](const auto& type) { return type.hypoxia.threshold > 0; }), columns, slots);
     if (!initial.plate.empty())
     {
         view.plate_types = p.plate_types.upload(initial.plate);
@@ -219,19 +221,15 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     static_assert(HostQueue<lineage_event_storage<>>);
     static_assert(PersistentBinding<lineage_binding<>, column_storage, cell_slot>);
     view.lineage = lineage_binding<>::bind({initial.track_lineage, needs.extrusion}, p.lineage_events, columns, slots);
-    if (initial.track_internalized_substrates)
-        view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
-    if (!initial.metabolism.membrane.empty())
-    {
-        p.membrane_parameters.upload(initial.metabolism.membrane);
-        if (!initial.metabolism.membrane_carriers.empty())
-            p.membrane_carriers.upload(initial.metabolism.membrane_carriers);
-        view.intracellular = {columns.allocate<real>(slots, false, view.substrates_count), p.membrane_parameters.data(),
-                              view.substrates_count, p.membrane_carriers.data()};
-        p.membrane_lysis_release = std::any_of(initial.metabolism.membrane.begin(), initial.metabolism.membrane.end(),
-            [](const auto& parameters) { return parameters.release > 0; });
-        p.membrane_layout = initial.metabolism.membrane;
-    }
+    const auto fields = p.field.p.ns;
+    const auto types = initial.types.size();
+    const auto& program = initial.metabolism;
+    static_assert(ColumnBinding<internalized_binding, column_storage, cell_slot>);
+    static_assert(PersistentBinding<intracellular_binding<>, column_storage, cell_slot>);
+    view.internalized = internalized_binding::bind(initial.track_internalized_substrates ? fields : 0, columns, slots);
+    view.intracellular = intracellular_binding<>::bind({program.membrane, program.membrane_carriers, types, fields},
+                                                        p.intracellular, columns, slots);
+    p.membrane_lysis_release = p.intracellular.releases();
     const auto& chemistry = initial.chemistry;
     p.diffusion_emits_events = needs.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
     if (!chemistry.profiles.empty())
@@ -253,7 +251,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
                           p.chemical_terms.data(), width ? columns.allocate<real>(slots, false, width) : nullptr,
                           chemistry.replicates ? columns.allocate<replication_state>(slots) : nullptr, width,
                           flux_width ? columns.allocate<chemical_flux>(slots, false, flux_width) : nullptr, flux_width,
-                          nullptr, view.intracellular.width, view.distributed, p.chemical_regulators.data(),
+                          nullptr, view.intracellular.columns(), view.distributed, p.chemical_regulators.data(),
                           chemistry.tracks_damage ? columns.allocate<dna_damage_state>(slots) : nullptr,
                           chemistry.gates_entry ? columns.allocate<molecular_checkpoint>(slots) : nullptr,
                           chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr,
@@ -323,7 +321,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     }
     else if (view.plate && view.intracellular)
     {
-        view.chemistry.membrane_width = view.intracellular.width;
+        view.chemistry.membrane_width = view.intracellular.columns();
         view.chemistry.distributed = view.distributed;
     }
     if (const auto count = view.chemistry.removed_width())
@@ -332,54 +330,28 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         view.chemistry.removed = p.removed_chemistry.data();
         fill_bytes(view.chemistry.removed, 0, count * sizeof(double));
     }
-    if (!initial.metabolism.columns.empty())
-    {
-        p.metabolic_columns = initial.metabolism.columns;
-        p.metabolic_kinetics.upload(initial.metabolism.kinetics);
-        p.metabolic_yields.upload(initial.metabolism.yields);
-        const auto width = static_cast<unsigned int>(p.metabolic_columns.size());
-        view.metabolism = {columns.allocate<real>(slots, false, width), width};
-        p.support_footprint = initial.metabolism.support_footprint;
-        if (p.support_footprint)
-            p.support_demand.reserve(p.field.p.nv);
-    }
-    if (!initial.metabolism.atp.empty())
-    {
-        p.atp_parameters.upload(initial.metabolism.atp);
-        view.atp_rates.parameters = p.atp_parameters.data();
-        view.atp_rates.valid = columns.allocate<std::uint8_t>(slots);
-    }
-    if (!initial.metabolism.biosynthesis_types.empty())
-    {
-        p.biosynthesis_types.upload(initial.metabolism.biosynthesis_types);
-        p.biosynthesis_terms.upload(initial.metabolism.biosynthesis_terms);
-        view.biosynthesis.types = p.biosynthesis_types.data();
-        view.biosynthesis.terms = p.biosynthesis_terms.data();
-        view.biosynthesis.values = columns.allocate<real>(slots, false, resident_biosynthesis_columns);
-    }
-    if (!initial.metabolism.oxidation.empty())
-    {
-        p.oxidation_parameters.upload(initial.metabolism.oxidation);
-        view.oxidation.parameters = p.oxidation_parameters.data();
-    }
+    static_assert(HostWorkspace<transport_workspace_storage<>>);
+    static_assert(HostWorkspace<transport_diagnostics_storage<>>);
+    static_assert(PersistentBinding<metabolism_binding<>, column_storage, cell_slot>);
+    static_assert(PersistentBinding<atp_rates_binding<>, column_storage, cell_slot>);
+    static_assert(PersistentBinding<biosynthesis_binding<>, column_storage, cell_slot>);
+    static_assert(ParameterBinding<oxidation_binding<>>);
     static_assert(ParameterBinding<carbon_entry_binding<>>);
-    view.carbon_entry = carbon_entry_binding<>::bind(initial.metabolism.carbon_entry, p.carbon_entry);
-    if (p.field.buffer.active && p.field.buffer.component_count > 0)
-    {
-        p.buffer_components.upload(p.field.buffer.components);
-        view.buffer.components = p.buffer_components.data();
-        view.buffer.component_count = p.field.buffer.component_count;
-        view.buffer.acid_substrate = p.field.buffer.acid_substrate;
-        view.buffer.initial_ph = p.field.buffer.initial_ph;
-        view.buffer.water_p_kw = p.field.buffer.water_p_kw;
-        view.buffer.ph = columns.allocate<real>(slots);
-    }
-    if (initial.substrates.size() > initial.types.size() * view.substrates_count)
-    {
-        view.substrate_profiles = columns.allocate<unsigned int>(slots);
-        if (initial.observation.snapshots)
-            p.snapshot_substrate_profiles = std::make_shared<const std::vector<resident_substrate>>(initial.substrates);
-    }
+    static_assert(PersistentBinding<buffer_binding<>, column_storage, cell_slot>);
+    const auto width = program.columns.size();
+    view.metabolism = metabolism_binding<>::bind({program.columns, program.kinetics, program.yields, types, fields},
+                                                 p.metabolism, columns, slots);
+    p.support_footprint = view.metabolism.enabled() && program.support_footprint;
+    view.atp_rates = atp_rates_binding<>::bind({program.atp, types, width}, p.atp_rates, columns, slots);
+    view.biosynthesis = biosynthesis_binding<>::bind(
+        {program.biosynthesis_types, program.biosynthesis_terms, types, width}, p.biosynthesis, columns, slots);
+    view.oxidation = oxidation_binding<>::bind({program.oxidation, types, width, fields}, p.oxidation);
+    view.carbon_entry = carbon_entry_binding<>::bind(program.carbon_entry, p.carbon_entry);
+    view.buffer = buffer_binding<>::bind({p.field.buffer, fields}, p.buffer, columns, slots);
+    static_assert(PersistentBinding<substrates_binding<>, column_storage, cell_slot>);
+    view.substrates = substrates_binding<>::bind(
+        {initial.substrates, initial.substrate_indices, types, initial.locations.size(), fields,
+         initial.observation.snapshots}, p.substrates, columns, slots);
     if (initial.affinities.size() > initial.types.size() * initial.types.size())
         view.affinity_profiles = columns.allocate<unsigned int>(slots);
     if (initial.observation.snapshots && (view.affinity_profiles || initial.sheet.basal_fibers.half_area_um2 > 0))
@@ -413,16 +385,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     if (needs.bias)
         view.bias_direction = columns.allocate<resident_direction>(slots);
 
-    if (std::any_of(needs.mutable_secretion.begin(), needs.mutable_secretion.end(), [](auto flag) { return flag; }))
-    {
-        p.secretion_columns.resize(view.substrates_count);
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            if (needs.mutable_secretion[s])
-                p.secretion_columns[s].values = columns.allocate<real>(slots);
-        view.rates.secretion = p.secretion_table.upload(p.secretion_columns);
-        view.rates.width = view.substrates_count;
-    }
-    for (unsigned int d = 0; d < resident_death_models; ++d)
-        if (needs.mutable_death[d]) view.rates.death[d] = columns.allocate<real>(slots, initial.host_columns);
+    static_assert(PersistentBinding<secretion_binding<>, column_storage, cell_slot>);
+    static_assert(ColumnBinding<rates_binding, column_storage, cell_slot>);
+    view.secretion = secretion_binding<>::bind({needs.mutable_secretion, fields}, p.secretion, columns, slots);
+    view.rates = rates_binding::bind({needs.mutable_death, initial.host_columns}, columns, slots);
 }
 } // namespace BioFVM

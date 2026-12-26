@@ -159,7 +159,7 @@ TEST(Metabolism, CarbonEntryConservesStoichiometryAndLimitsReactants)
 TEST(Metabolism, FluxRowsFollowCellsWhenSlotsMove)
 {
     real rates[] = {1, 2, 3, 4, 5, 6};
-    const metabolic_fluxes fluxes{rates, 2};
+    const resident_metabolic_fluxes fluxes{rates, 2};
     const auto middle = fluxes.row(1);
     EXPECT_EQ(middle[0], 3);
     EXPECT_EQ(middle[1], 4);
@@ -176,7 +176,7 @@ TEST(Metabolism, FluxRowsFollowCellsWhenSlotsMove)
     EXPECT_EQ(middle[0], 5);
     EXPECT_EQ(middle[1], 6);
 
-    const metabolic_fluxes disabled{};
+    const resident_metabolic_fluxes disabled{};
     disabled.clear(0);
     disabled.relocate(1, 0);
 }

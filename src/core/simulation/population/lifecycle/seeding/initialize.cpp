@@ -28,16 +28,16 @@ static KOKKOS_FUNCTION void seed_footprint(const resident_view& view, cell_slot 
 }
 
 static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_view& view, cell_slot slot,
-    const resident_seed& seed, gpu_cell_id id, custom_seed source = custom_seed::defaults)
+    const resident_seed& seed, gpu_cell_id id, custom_seed source = custom_seed::defaults,
+    substrate_seed profiles = substrate_seed::defaults)
 {
     auto& cell = view.cells[slot];
     cell = seed.state;
     cell.id = id;
     view.volumes[slot] = seed.volume;
-    view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
     if (view.plate) view.plate[slot] = plate_attachment::seed(view.plate_types[cell.type]);
     if (view.extrusion) view.extrusion[slot] = {};
-    resident_seed_columns(view, slot, seed, source);
+    resident_seed_columns(view, slot, seed, source, profiles);
     if (view.attacks)
         view.attacks.seed(slot);
     return cell;
@@ -45,7 +45,7 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
 
 static void resident_load_cells(std::size_t work_items, resident_view view, const resident_seed* input,
     cell_slot offset, cell_slot count, gpu_motion_grid mechanics_grid, bool reindex,
-    custom_seed source, const resident_type_index* imports = nullptr)
+    custom_seed source, substrate_seed profiles, const resident_type_index* imports = nullptr)
 {
     Kokkos::parallel_for("resident_load_cells", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto row = static_cast<cell_slot>(flat);
@@ -53,7 +53,7 @@ static void resident_load_cells(std::size_t work_items, resident_view view, cons
             return;
         const auto slot = offset + row;
         const auto& seed = input[imports ? imports[row] : row];
-        auto& cell = seed_resident_row(view, slot, seed, slot, source);
+        auto& cell = seed_resident_row(view, slot, seed, slot, source, profiles);
         if (imports)
         {
             cell.outside = view.locations[slot].diffusion_voxel < 0;
@@ -238,7 +238,7 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
             {
                 const auto& value = values[j];
                 if (value.quantity == measured_quantity::secretion)
-                    view.rates.set_secretion(slot, value.index, value.value);
+                    view.secretion.set_secretion(slot, value.index, value.value);
                 if (value.quantity == measured_quantity::plate_area) area = value.value;
                 if (value.quantity == measured_quantity::plate_traction) traction = value.value;
                 if (value.quantity == measured_quantity::elapsed) cell.elapsed = value.value;
@@ -254,7 +254,7 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                 return;
             chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,
                 chemistry.width ? &chemistry.internal(slot, 0) : nullptr,
-                view.intracellular.width ? view.intracellular.row(slot).data() : nullptr,
+                view.intracellular.seed_amounts(slot),
                 chemistry.replication ? chemistry.replication + slot : nullptr,
                 chemistry.damage ? chemistry.damage + slot : nullptr,
                 chemistry.classes, chemistry.lesions ? chemistry.counts(slot) : nullptr,
@@ -275,6 +275,7 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
         if (initial.locations.size() > std::numeric_limits<cell_slot>::max())
             throw std::length_error("Initial cell count exceeds the configured slot range");
     const auto count = static_cast<cell_slot>(initial.locations.size());
+    const auto profile_source = p.view.substrates.initialize(initial.substrate_indices, count, upload_bytes);
     const auto source = p.view.custom_data.initialize(initial.custom_values, count, upload_bytes);
     if (!initial.imports.empty())
     {
@@ -297,7 +298,7 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
             const auto rows = std::min<cell_slot>(resident_transfer_rows, count - offset);
             staging.upload(std::span{initial.imports.types}.subspan(offset, rows));
             resident_load_cells(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, templates, offset, rows,
-                p.motion.mechanics_grid, p.implicit_mechanics_bins, source, staging.data());
+                p.motion.mechanics_grid, p.implicit_mechanics_bins, source, profile_source, staging.data());
             offset += rows;
         }
     }
@@ -313,7 +314,7 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
                 packed[row] = profiles.pack(initial.cells[offset + row]);
             staging.upload(std::span{packed}.first(rows));
             resident_load_cells(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), offset, rows,
-                p.motion.mechanics_grid, p.implicit_mechanics_bins, source);
+                p.motion.mechanics_grid, p.implicit_mechanics_bins, source, profile_source);
             offset += rows;
         }
     }

@@ -101,18 +101,16 @@ void report_resident_state(const gpu_resident_cells& p)
               << " nonfinite " << result.invalid << " cells_hash " << result.cells
               << " volumes_hash " << result.volumes << " field_hash " << result.field << " diffusion_steps " << p.diffusion_epoch
               << " mechanics_steps " << p.mechanics_epoch << " phenotype_steps " << p.phenotype_epoch << '\n';
-    if (p.hybrid_metabolism_stats.capacity())
+    if (const auto value = p.diagnostics.metabolism_totals())
     {
-        hybrid_metabolism_diagnostics stats{};
-        download_bytes(&stats, p.hybrid_metabolism_stats.data(), sizeof(stats));
+        const auto& stats = *value;
         std::clog << "CUDA hybrid eligible " << stats.eligible << " leaders " << stats.leaders
                   << " comparisons " << stats.comparisons << " voxel_solves " << stats.voxel_solves
                   << " shared_saved " << (stats.eligible - stats.leaders) << '\n';
     }
-    if (p.buffer_shared_stats.capacity())
+    if (const auto value = p.diagnostics.buffer_totals())
     {
-        buffer_shared_diagnostics stats{};
-        download_bytes(&stats, p.buffer_shared_stats.data(), sizeof(stats));
+        const auto& stats = *value;
         std::clog << "CUDA buffer_shared voxel_solves " << stats.voxel_solves << " cells " << stats.cells
                   << " cleared " << stats.cleared << '\n';
     }

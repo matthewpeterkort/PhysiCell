@@ -100,7 +100,7 @@ struct resident_cell : resident_cell_attributes
     real orientation[3];
     real pressure;
     real death_rates[resident_death_models];
-    unsigned int substrate_profile, affinity_profile;
+    unsigned int affinity_profile;
     unsigned int attachment_limit;
 };
 
@@ -126,7 +126,7 @@ struct resident_attack_state
 };
 
 static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 328 : 536));
-static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 184 : 328));
+static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 176 : 320));
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
 static_assert(sizeof(resident_substrate) == 4 * sizeof(real));

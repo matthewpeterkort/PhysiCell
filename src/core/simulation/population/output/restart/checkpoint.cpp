@@ -66,7 +66,7 @@ class Checkpoint_Columns
 {
     Archive& archive;
     static constexpr std::size_t batch_bytes = 4u * 1024 * 1024;
-    std::vector<std::byte> buffer{batch_bytes};
+    std::vector<std::byte> staging_bytes{batch_bytes};
 
   public:
     explicit Checkpoint_Columns(Archive& file) : archive(file) {}
@@ -83,8 +83,8 @@ class Checkpoint_Columns
         archive.expect<std::uint64_t>(bytes, "column size");
         for (std::size_t offset = 0; offset < bytes;)
         {
-            const auto size = std::min(bytes - offset, buffer.size());
-            auto batch = std::span(buffer).first(size);
+            const auto size = std::min(bytes - offset, staging_bytes.size());
+            auto batch = std::span(staging_bytes).first(size);
             if (!archive.loading())
             {
                 download_bytes(batch.data(), reinterpret_cast<const std::byte*>(source) + offset, size);
@@ -185,9 +185,9 @@ class Checkpoint_Columns
         state.checkpoint(*this, rows);
     }
 
-    void atp(resident_view view, cell_slot rows)
+    void atp(atp_projection view, cell_slot rows)
     {
-        if (rows > std::numeric_limits<std::size_t>::max() / resident_atp_columns / sizeof(real))
+        if (static_cast<std::size_t>(rows) > std::numeric_limits<std::size_t>::max() / resident_atp_columns / sizeof(real))
             throw std::length_error("Checkpoint ATP column size overflows size_t");
         const auto row_count = static_cast<std::size_t>(rows);
         constexpr auto row_bytes = static_cast<std::size_t>(resident_atp_columns) * sizeof(real);
@@ -200,11 +200,11 @@ class Checkpoint_Columns
         {
             for (std::size_t offset = 0; offset < bytes;)
             {
-                const auto size = std::min(bytes - offset, buffer.size());
+                const auto size = std::min(bytes - offset, staging_bytes.size());
                 const auto batch_start = offset;
                 const auto batch_end = offset + size;
                 const auto first_row = batch_start / row_bytes;
-                const auto end_row = (batch_end + row_bytes - 1) / row_bytes;
+                const auto end_row = 1 + (batch_end - 1) / row_bytes;
                 for (std::size_t row = first_row; row < end_row; row += atp_projection_rows)
                 {
                     const auto chunk = static_cast<unsigned int>(
@@ -215,10 +215,10 @@ class Checkpoint_Columns
                     const auto copy_start = std::max(batch_start, rows_start);
                     const auto copy_end = std::min(batch_end, rows_end);
                     if (copy_start < copy_end)
-                        download_bytes(buffer.data() + (copy_start - batch_start),
-                                       gpu_bytes + (copy_start - rows_start), copy_end - copy_start);
+                        download_span<std::byte>(std::span{staging_bytes}.subspan(copy_start - batch_start, copy_end - copy_start),
+                            {gpu_bytes + (copy_start - rows_start), copy_end - copy_start});
                 }
-                archive.transfer(std::span<std::byte>(buffer.data(), size));
+                archive.transfer(std::span<std::byte>(staging_bytes.data(), size));
                 offset += size;
             }
             return;
@@ -235,13 +235,13 @@ class Checkpoint_Columns
         };
         for (std::size_t offset = 0; offset < bytes;)
         {
-            const auto size = std::min(bytes - offset, buffer.size());
-            archive.transfer(std::span<std::byte>(buffer.data(), size));
+            const auto size = std::min(bytes - offset, staging_bytes.size());
+            archive.transfer(std::span<std::byte>(staging_bytes.data(), size));
             std::size_t position = 0;
             while (position < size)
             {
                 const auto take = std::min(size - position, row_batch.size() - buffered);
-                std::memcpy(row_batch.data() + buffered, buffer.data() + position, take);
+                std::memcpy(row_batch.data() + buffered, staging_bytes.data() + position, take);
                 buffered += take;
                 position += take;
                 if (buffered == row_batch.size())
@@ -342,12 +342,8 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     stream.column(v.migration_speed, count);
     stream.column(v.geometry_type, count);
     stream.column(v.nuclei, count);
-    // Earlier archives reserve eight secretion positions before the two death columns.
-    constexpr unsigned int legacy_width = 8;
-    for (unsigned int s = 0; s < std::max(legacy_width, v.substrates_count); ++s)
-        stream.column(s < p.secretion_columns.size() ? p.secretion_columns[s].values : nullptr, count);
-    for (auto* rates : v.rates.death)
-        stream.column(rates, count);
+    v.secretion.checkpoint(stream, count, p.secretion, v.substrates.fields());
+    v.rates.checkpoint([&](auto* rates) { stream.column(rates, count); });
     v.rule_state.checkpoint(stream, count);
     v.custom_data.checkpoint(stream, count);
     stream.column(v.attacks.records, count);
@@ -360,14 +356,12 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     stream.column(v.tails, p.mechanics_voxels);
     stream.column(v.members, count);
     stream.column(p.voxel_reach.data(), p.mechanics_voxels);
-    if (v.substrate_profiles)
-        stream.column(v.substrate_profiles, count);
+    v.substrates.checkpoint(stream, count);
     if (v.affinity_profiles)
         stream.column(v.affinity_profiles, count);
     if (v.attachment_limits)
         stream.column(v.attachment_limits, count);
-    if (v.internalized_substrates)
-        stream.column(v.internalized_substrates, static_cast<std::size_t>(count) * v.substrates_count);
+    v.internalized.checkpoint(stream, count);
     v.intracellular.checkpoint(stream, count);
     stream.chemistry(v.chemistry, count);
     stream.plate(v.plate, count);
@@ -375,10 +369,8 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     stream.spreading(v.footprints, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
-    if (v.metabolism.width)
-        stream.column(v.metabolism.values, static_cast<std::size_t>(count) * v.metabolism.width);
-    if (v.atp_rates.enabled())
-        stream.atp(v, count);
+    v.metabolism.checkpoint(stream, count);
+    v.atp_rates.checkpoint(stream, count, atp_projection{v.atp_rates, v.metabolism, v.cells});
     v.buffer.checkpoint(stream, count);
     v.biosynthesis.checkpoint(stream, count);
 }

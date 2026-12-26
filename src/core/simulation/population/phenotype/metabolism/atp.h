@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/population/metabolic_snapshot.h"
+
 #include "simulation/cell/types.h"
 #include "simulation/cell/metabolism/atp_rates.h"
 #include "simulation/population/api.h"
@@ -14,10 +16,36 @@ namespace BioFVM
 // the type's typed accounting parameters. Retain only a narrow validity marker
 // per cell; the flux row and parameters are already owned by their existing
 // features and follow the same lifecycle.
-struct atp_fluxes
+class resident_atp_fluxes
 {
     const resident_atp* parameters = nullptr;
     std::uint8_t* valid = nullptr;
+
+  public:
+    using snapshot_type = atp_snapshot;
+    resident_atp_fluxes() = default;
+    resident_atp_fluxes(const resident_atp* types, std::uint8_t* flags) : parameters(types), valid(flags) {}
+
+    PC_HOST_DEVICE void restore(cell_slot slot, const real* row) const
+    {
+        std::uint8_t any = 0;
+        for (unsigned int i = 0; i < resident_atp_columns; ++i)
+            any |= row[i] != real(0) ? std::uint8_t{1} : std::uint8_t{0};
+        valid[slot] = any;
+    }
+
+    template<class Projection> void capture(snapshot_type& output, std::size_t rows, Projection project) const
+    {
+        output.enabled = enabled();
+        output.values.resize(enabled() ? rows * resident_atp_columns : 0);
+        if (!output.values.empty()) project(*this, output.values);
+    }
+
+    template<class Stream, class Projection>
+    void checkpoint(Stream& stream, cell_slot rows, Projection projection) const
+    {
+        if (enabled()) stream.atp(projection, rows);
+    }
 
     PC_HOST_DEVICE bool enabled() const
     {
