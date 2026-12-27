@@ -257,6 +257,8 @@ final = result.final_snapshot
 
 Use the [settings reference](settings-reference.md) for YAML keys. The editable `model.settings` mapping and the generated object returned by `model.to_object()` share one model. Imported YAML scalar text stays available through the mapping. Generated attributes use native numbers and booleans. FlatBuffers decodes packed strings as bytes, which the mapping reads as text.
 
+Edit a targeted rule selector through its existing key, for example `model.settings["rules"][0]["signal"]["contact"] = "immune"`. To change the selector kind, assign a new selector to the rule's `signal` or `behavior` field.
+
 ```python
 from physicell import Model
 

@@ -40,7 +40,7 @@ python3 tools/models/convert_model_xml.py path/to/PhysiCell_settings.xml path/to
 ./project_gpu --validate path/to/model.yaml
 ```
 
-Keep referenced CSV and field files available. Update identifiers in input CSVs when XML conversion changes their spelling. Relative inputs resolve from the YAML file's directory. Python also accepts an explicit `input_root` and exports absolute input paths.
+Keep referenced CSV and field files available. Update identifiers in input CSVs when XML conversion changes their spelling. The converter resolves relative inputs from the XML file's directory and writes absolute paths to YAML. Pass `--input-root` when the XML lists paths relative to a different directory, such as the root of a project with XML under `config`.
 
 ## Domain, clock and output
 
@@ -103,7 +103,7 @@ Author sparse relationships by naming changed targets. An explicit zero override
 | Cell or profile key | Behavior |
 | --- | --- |
 | `cycle` | Select a model with `model`, then set optional `transitions` or `durations`. Durations apply after rates when both are set. `live_apoptotic` and `total_cells` use the live model with a diagnostic. `asymmetric_division.probabilities` maps daughter types to probabilities. |
-| `death` | Ordered entries configure apoptosis and necrosis, including rates, phase timing and volume changes. |
+| `death` | Ordered entries configure apoptosis and necrosis, including rates, phase timing and volume changes. Each update to an existing model preserves its unspecified parameters. |
 | `volume` | Sets initial total and nuclear volumes, fractions, live-cell volume rates and relative rupture threshold. Geometry follows volume. |
 | `mechanics` | Sets pair forces, adhesion range, affinities and automatic springs. With both equilibrium options enabled, absolute distance applies after relative distance. |
 | `motility` | Sets speed, persistence and bias. `planar` restricts active migration to XY in 3D. Use `chemotaxis` for one substrate and `advanced_chemotaxis.sensitivities` for signed weights on several substrates. |

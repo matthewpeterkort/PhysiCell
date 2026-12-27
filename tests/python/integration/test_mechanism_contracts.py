@@ -101,6 +101,29 @@ def test_schema_witnesses(validate_input):
 
 @pytest.mark.gpu
 @pytest.mark.usefixtures("native_extension")
+@pytest.mark.parametrize("rate", [100, 0])
+def test_parentless_death_updates_both_readers(tmp_path, rate):
+    model = one_voxel(steps=3)
+    cell = model.settings["cells"]["hct116"]
+    assert "parent" not in cell
+    cell["death"] = [
+        dict(model="apoptosis", rate=rate, parameters={
+            "unlysed_fluid_change_rate": 0.25, "nuclear_biomass_change_rate": 0.5,
+        }),
+        dict(model="apoptosis", parameters={"nuclear_biomass_change_rate": 0}),
+        dict(model="necrosis", rate=0),
+    ]
+    cli = run_yaml(model, tmp_path, "legacy")
+    run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="legacy", cell_capacity=8)
+    for final in (Snapshot(cli / "final.json"), run.final_snapshot):
+        assert final.cell_column("dead").tolist() == [bool(rate)]
+        if rate:
+            assert_column(final, "fluid_change_rate", "1/min", {0: 0.25})
+            assert_column(final, "nuclear_biomass_change_rate", "1/min", {0: 0})
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("native_extension")
 @pytest.mark.parametrize("enabled", [True, False])
 def test_limited_supply_both_readers(tmp_path, enabled):
     model = composed_model()

@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 import yaml
@@ -223,6 +224,32 @@ def test_xml_cli_output_flag_matches_positional_output(tmp_path):
     subprocess.run([*command, str(positional)], check=True)
     subprocess.run([*command, "--output", str(flagged)], check=True)
     assert flagged.read_bytes() == positional.read_bytes()
+
+
+def test_xml_cli_resolves_nested_project_paths(tmp_path):
+    config = tmp_path / "base" / "config"
+    config.mkdir(parents=True)
+    xml = config / "PhysiCell_settings.xml"
+    xml.write_text("""
+        <PhysiCell_settings>
+          <initial_conditions><cell_positions type="csv" enabled="true">
+            <folder>config</folder><filename>cells.csv</filename>
+          </cell_positions></initial_conditions>
+          <cell_rules><rulesets><ruleset version="3.0" enabled="true">
+            <folder>config</folder><filename>rules.csv</filename>
+          </ruleset></rulesets></cell_rules>
+        </PhysiCell_settings>
+    """)
+    script = Path(__file__).resolve().parents[3] / "tools/models/convert_model_xml.py"
+    output = tmp_path / "model.yaml"
+    subprocess.run(
+        [sys.executable, str(script), str(xml), str(output), "--input-root", "base"],
+        cwd=tmp_path,
+        check=True,
+    )
+    model = yaml.safe_load(output.read_text())
+    assert model["initial"]["filename"] == str(config / "cells.csv")
+    assert model["rule_files"][0]["filename"] == str(config / "rules.csv")
 
 
 def test_extended_converter_writes_canonical_csv_inputs(tmp_path):

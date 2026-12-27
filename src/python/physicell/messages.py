@@ -318,6 +318,33 @@ class _MappingView(_View, MutableMapping):
         return sum(1 for _ in self)
 
 
+class _TargetedSelector(_MappingView):
+    def __init__(self, obj, token, field):
+        self.obj = obj
+        self.token = token
+        self.field = field
+
+    def __iter__(self):
+        yield self.token
+
+    def __getitem__(self, key):
+        if key != self.token:
+            raise KeyError(key)
+        return _text(getattr(self.obj, self.field))
+
+    def __setitem__(self, key, value):
+        if key != self.token:
+            raise KeyError(key)
+        kind = _TABLE_NAMES[type(self.obj)]
+        selector = _selector({key: value}, kind, kind)
+        setattr(self.obj, self.field, getattr(selector, self.field))
+
+    def __delitem__(self, key):
+        if key != self.token:
+            raise KeyError(key)
+        raise TypeError("A targeted selector requires a target. Replace the whole selector instead.")
+
+
 class Settings(_MappingView):
     def __init__(self, obj, hidden=None):
         self.hidden = hidden
@@ -439,7 +466,7 @@ def _view(obj, kind):
     if kind in _SELECTORS:
         token = _text(obj.kind)
         field = _SELECTORS[kind].get(token)
-        return {token: _text(getattr(obj, field))} if field else token
+        return _TargetedSelector(obj, token, field) if field else token
     if kind == "YamlValue":
         if obj.mapping is not None:
             return Entries(obj.mapping, "YamlEntry")

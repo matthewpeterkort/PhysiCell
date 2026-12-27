@@ -62,6 +62,9 @@ $(BUILD)/test_lattice: $(BUILD)/tests/cpp/test_lattice.o \
 
 $(BUILD)/test_flatbuffers: $(BUILD)/tests/cpp/test_flatbuffers.o \
     $(BUILD)/$(CORE)/io/input/model_config.o $(BUILD)/$(CORE)/io/input/yaml_config.o \
+    $(BUILD)/$(CORE)/simulation/cell/input/fate/cycle.o \
+    $(addprefix $(BUILD)/$(CORE)/simulation/cell/model/,cell_definitions.o constants.o custom.o cycle.o phenotype.o standard_models.o) \
+    $(BUILD)/$(CORE)/simulation/field/host/mesh.o \
     $(BUILD)/$(CORE)/simulation/run/input/output_schedule.o \
     $(BUILD)/$(CORE)/simulation/cell/input/expression/translation.o \
     $(BUILD)/$(CORE)/simulation/intracellular/input/values.o \
@@ -134,6 +137,7 @@ check-state: $(AUDIT)
 
 lint: check-architecture check-links
 	$(PYTHON) -m ruff check src/python tools tests examples
+	$(PYTEST) tests/python/tools/test_documented_commands.py
 
 check-includes: $(AUDIT)
 	@$(AUDIT) repository $(addsuffix .cpp,$(CHECKS) $(SPECIAL_TESTS))

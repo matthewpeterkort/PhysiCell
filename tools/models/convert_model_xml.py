@@ -12,7 +12,7 @@ from physicell import Model, messages
 if __package__:
     from .xml_config import read_xml
 else:
-    from tools.models.xml_config import read_xml
+    from xml_config import read_xml
 
 
 def write_model(settings, output, *, input_root):
@@ -32,7 +32,7 @@ def main():
     parser.add_argument("xml", type=Path)
     parser.add_argument("yaml", type=Path, nargs="?")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--input-root", type=Path)
+    parser.add_argument("--input-root", type=Path, help="Resolve relative XML inputs from this directory (default: XML directory)")
     args = parser.parse_args()
     if (args.yaml is None) == (args.output is None):
         parser.error("Supply one output path as a positional argument or with --output")
