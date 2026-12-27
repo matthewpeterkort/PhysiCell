@@ -1,4 +1,6 @@
 # MDCK II islands on patterned collagen. Select a record with the # suffix.
+# Before running, place the generated cell table for that record in cells/
+# beside this file (e.g. cells/low_01.csv). Git ignores these local inputs.
 # ./project_gpu examples/epithelial_mechanics/mdck_islands/islands.yaml#low_01 --snapshots on --run-dir output/low_01
 # Saraswathibhatla, Galles & Notbohm (2020), doi.org/10.1038/s41597-020-0540-5.
 # Derived from the images and masks at doi.org/10.6084/m9.figshare.c.4945206.
