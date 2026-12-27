@@ -342,9 +342,9 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC503 | Use portable device math and `cell_slot` for cell indices. |
 | PC601 | Keep the retired `scripts/architecture_legacy.json` and any `architecture_legacy.json` under `tools/` absent, even when empty. |
 | PC701 | Put each schema directly in `src/schema/` and include it from `model.fbs` or a schema it includes. |
-| PC702 | List each core C++ source once in the right host or device list in [engine.mk](../make/engine.mk). |
+| PC702 | List each core C++ source once in the right host or device list in [the root Makefile](../Makefile). |
 | PC703 | Allow only `examples/<example>/model.py` beside `model.yaml`. Reject all other Python scripts and all notebooks under `examples/`. The Python API checker also uses PC703 for YAML source models and binary `model.bin` artifacts. |
-| PC704 | Register C++ tests under `tests/cpp/` in [tests.mk](../make/tests.mk). |
+| PC704 | Register C++ tests under `tests/cpp/` in [the root Makefile](../Makefile). |
 | PC705–PC708 | Check schema spelling, typed numerics, wrapper removal and collection contracts. |
 | PC709–PC710 | Check canonical identifiers, resolved references and current configuration vocabulary. |
 | PC711 | Require typed Python records, ordered mappings and independent builders. |

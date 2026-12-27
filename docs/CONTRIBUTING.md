@@ -16,7 +16,7 @@ ruff check src/python tools tests examples
 make check-boundaries lint
 ```
 
-Use the [PC rule guide](engine-architecture.md#extending-the-contracts) to trace a diagnostic to its owner. The [Make targets](../make/tests.mk) group checks by scope.
+Use the [PC rule guide](engine-architecture.md#extending-the-contracts) to trace a diagnostic to its owner. The [Make targets](../Makefile) group checks by scope.
 
 | Target | Coverage |
 | --- | --- |
