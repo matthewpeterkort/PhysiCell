@@ -13,11 +13,18 @@ void resident_commit_moved_bins(resident_view view, const cell_slot* rows, const
 
 struct resident_moved_voxel
 {
-    resident_view view;
+    resident_runtime runtime;
+    resident_spatial_membership spatial;
+    resident_kinematics kinematics;
+
+    KOKKOS_FUNCTION resident_moved_voxel(const resident_view& view)
+        : runtime(view.runtime), spatial(view.spatial), kinematics(view.kinematics)
+    {
+    }
 
     KOKKOS_FUNCTION bool operator()(cell_slot row) const
     {
-        return row < view.runtime.control->count && view.spatial.members[row].voxel != view.kinematics.location(row).mechanics_voxel;
+        return row < runtime.control->count && spatial.members[row].voxel != kinematics.location(row).mechanics_voxel;
     }
 };
 } // namespace BioFVM

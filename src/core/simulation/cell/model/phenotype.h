@@ -216,6 +216,13 @@ class Motility
 	// advanced chemotaxis 
 	std::vector<double> chemotactic_sensitivities; 
 	
+	// temporal adaptation chemotaxis (runtime-resident adaptation state)
+	bool temporal_chemotaxis = false;
+	int temporal_substrate = 0;
+	double temporal_half_saturation = 0.0;
+	double temporal_adaptation_time = 0.0;
+	double temporal_tumble_response = 0.0;
+	double temporal_initial_adaptation = 0.0;
 
 	void sync_to_microenvironment( BioFVM::Microenvironment* pNew_Microenvironment );
 	

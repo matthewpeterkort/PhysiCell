@@ -141,6 +141,7 @@ from .Substrate import SubstrateT as Substrate
 from .SubstrateCoefficient import SubstrateCoefficientT as SubstrateCoefficient
 from .SurfaceBinding import SurfaceBindingT as SurfaceBinding
 from .SurfaceGas import SurfaceGasT as SurfaceGas
+from .TemporalChemotaxis import TemporalChemotaxisT as TemporalChemotaxis
 from .TranslationActivity import TranslationActivityT as TranslationActivity
 from .UniformInteger import UniformIntegerT as UniformInteger
 from .VesselExchange import VesselExchangeT as VesselExchange
@@ -289,6 +290,7 @@ __all__ = ['ATPAccounting',
  'SubstrateCoefficient',
  'SurfaceBinding',
  'SurfaceGas',
+ 'TemporalChemotaxis',
  'TranslationActivity',
  'UniformInteger',
  'VesselExchange',

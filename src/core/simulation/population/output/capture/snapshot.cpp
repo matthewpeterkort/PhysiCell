@@ -10,6 +10,7 @@
 #include "simulation/population/output/capture/atp_projection.h"
 
 #include <algorithm>
+
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -404,6 +405,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     p.view.extrusion.capture(snapshot.extrusion, count, download_bytes);
     p.view.plate.capture(snapshot.plate, count, download_bytes);
     p.view.hypoxia.capture(snapshot.hypoxia, count, download_bytes);
+    p.view.temporal_adaptation.capture(snapshot.temporal_adaptation, count, download_bytes);
     p.view.lineage.capture(snapshot.lineage, count, download_bytes);
     p.view.metabolism.capture(snapshot.metabolism, count, p.metabolism.layout(), download_bytes);
     const auto selected = resident_select_snapshot_rows(p, snapshot.projection, count);

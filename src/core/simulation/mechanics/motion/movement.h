@@ -5,6 +5,7 @@
 #include "simulation/motion_grid.h"
 #include "simulation/field/device/diffusion/gradient.h"
 #include "simulation/mechanics/motion/directions.h"
+#include "simulation/mechanics/motion/temporal.h"
 
 #include <cmath>
 #include <cstdint>
@@ -47,6 +48,47 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
 {
     real generated[3];
     const real* random_direction;
+    output.adaptation = real(0);
+    if (input.temporal)
+    {
+        constexpr unsigned int motility_purpose = 1;
+        const auto& draw = input.draw;
+        const real concentration = field[input.substrate * nv + input.voxel];
+        const real fraction = temporal_chemotaxis_fraction(concentration, input.half_saturation);
+        const real signal = temporal_chemotaxis_signal(concentration, input.half_saturation, input.adaptation);
+        const real adaptation =
+            temporal_chemotaxis_step(input.adaptation, fraction, input.adaptation_time, random.dt);
+        const real probability =
+            temporal_chemotaxis_probability(signal, draw.persistence_time, input.tumble_response, random.dt);
+        output.adaptation = adaptation;
+        if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
+        {
+            output.redrawn = false;
+            return;
+        }
+        const auto uniform = [&](unsigned int index) {
+            return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
+        };
+        if (!draw.restrict_to_2D && random.distribution == direction_distribution::uniform_polar_angle)
+        {
+            constexpr real pi = 3.14159265358979323846;
+            const auto azimuth = 2 * pi * uniform(1);
+            const auto polar = pi * uniform(2);
+            const auto radius = sin(polar);
+            generated[0] = radius * cos(azimuth);
+            generated[1] = radius * sin(azimuth);
+            generated[2] = cos(polar);
+        }
+        else
+            random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
+        output.redrawn = true;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            output.bias_direction[axis] = generated[axis];
+            output.velocity[axis] = input.speed * generated[axis];
+        }
+        return;
+    }
     if (random.enabled)
     {
         constexpr unsigned int motility_purpose = 1;

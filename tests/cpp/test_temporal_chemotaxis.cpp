@@ -1,0 +1,338 @@
+#include "components/batches.h"
+#include "simulation/mechanics/motion/directions.h"
+#include "simulation/mechanics/motion/temporal.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <gtest/gtest.h>
+#include <memory>
+#include <utility>
+#include <vector>
+
+using namespace BioFVM;
+
+namespace
+{
+using Field = std::unique_ptr<batch_field, decltype(&batch_field_free)>;
+
+const gpu_gradient_spacing spacing{2.0, 2.0, 2.0};
+constexpr unsigned int seed = 1729;
+constexpr std::uint64_t step = 19;
+
+double test_tolerance()
+{
+    if constexpr (sizeof(real) == sizeof(float))
+        return 2e-6;
+    return 1e-12;
+}
+
+Field make_field(double concentration)
+{
+    gpu_solver_params params;
+    params.nx = params.ny = params.nz = 1;
+    params.nv = 1;
+    params.ns = 1;
+    Field field(batch_field_alloc(params), batch_field_free);
+    batch_fill_field(field.get(), {concentration});
+    std::vector<real> sampled;
+    gpu_capture_gradients(field.get(), spacing, {}, sampled);
+    return field;
+}
+
+gpu_motility_input temporal_input(double half_saturation, double adaptation_time, double tumble_response,
+                                  double adaptation, double speed, std::uint64_t cell_id)
+{
+    gpu_motility_input input{};
+    input.mode = gpu_motility_bias::none;
+    input.voxel = 0;
+    input.substrate = 0;
+    input.temporal = true;
+    input.half_saturation = half_saturation;
+    input.adaptation_time = adaptation_time;
+    input.tumble_response = tumble_response;
+    input.adaptation = adaptation;
+    input.speed = speed;
+    input.draw.persistence_time = 1.0;
+    input.draw.cell_id = cell_id;
+    input.draw.restrict_to_2D = false;
+    return input;
+}
+
+gpu_motility_random motility_random(double dt)
+{
+    gpu_motility_random random;
+    random.enabled = true;
+    random.seed = seed;
+    random.step = step;
+    random.dt = dt;
+    random.distribution = direction_distribution::uniform_sphere;
+    return random;
+}
+
+double adaptation_only(double concentration, double half_saturation, double adaptation_time, double dt,
+                       double initial_adaptation, double tumble_response = 2.0, double speed = 12.0,
+                       double tau_run = 1.0)
+{
+    auto field = make_field(concentration);
+    auto input = temporal_input(half_saturation, adaptation_time, tumble_response,
+                                initial_adaptation, speed, 0);
+    input.draw.persistence_time = tau_run;
+    std::vector<gpu_motility_output> results(1);
+    gpu_compute_motility(field.get(), spacing, {input}, {}, results, motility_random(dt));
+    EXPECT_EQ(results.size(), 1u);
+    return double(results[0].adaptation);
+}
+
+void run_cells(batch_field* field, const std::vector<gpu_motility_input>& inputs, std::vector<gpu_motility_output>& results,
+               double dt)
+{
+    gpu_compute_motility(field, spacing, inputs, {}, results, motility_random(dt));
+}
+} // namespace
+
+TEST(TemporalChemotaxis, AdaptationExact)
+{
+    const auto tolerance = test_tolerance();
+
+    // K = 1, C = 3, tau_a = 2, dt = 0.5, p0 = 0.25.
+    const double exact_fraction = 3.0 / 4.0;
+    const double exact =
+        exact_fraction + (0.25 - exact_fraction) * std::exp(-0.5 / 2.0);
+    EXPECT_NEAR(adaptation_only(3.0, 1.0, 2.0, 0.5, 0.25), exact, tolerance);
+
+    // The same state is a fixed point when p equals f(C).
+    const auto steady = adaptation_only(3.0, 1.0, 2.0, 0.5, 0.75);
+    EXPECT_NEAR(steady, 0.75, tolerance);
+    EXPECT_NEAR(adaptation_only(3.0, 1.0, 2.0, 0.5, steady), 0.75, tolerance);
+
+    // Zero field relaxes to zero from p0 = 0.5.
+    const double zero_field = 0.5 * std::exp(-2.0 / 2.0);
+    EXPECT_NEAR(adaptation_only(0.0, 1.0, 2.0, 2.0, 0.5), zero_field, tolerance);
+
+    // dt = 0 leaves adaptation unchanged.
+    EXPECT_EQ(adaptation_only(3.0, 1.0, 2.0, 0.0, 0.25), 0.25);
+}
+
+TEST(TemporalChemotaxis, TumbleRateAndRedraw)
+{
+    const auto tolerance = test_tolerance();
+
+    // Exact q table for tau_run = 1, alpha = 2, dt = 0.01.
+    const std::array<std::pair<double, double>, 3> probabilities{{
+        {0.0, 0.009950166250831893},
+        {0.5, 0.003672035937771434},
+        {-0.5, 0.026816690443021374},
+    }};
+    for (const auto& [signal, expected] : probabilities)
+    {
+        const real q = temporal_chemotaxis_probability(real(signal), real(1.0), real(2.0), real(0.01));
+        EXPECT_NEAR(double(q), expected, tolerance);
+    }
+
+    constexpr unsigned int cell_count = 4096;
+    constexpr double speed = 12.0;
+    const auto field = make_field(1.0);
+    const auto make_inputs = [](double adaptation) {
+        std::vector<gpu_motility_input> inputs(cell_count);
+        for (unsigned int id = 0; id < cell_count; ++id)
+            inputs[id] = temporal_input(1.0, 2.0, 2.0, adaptation, speed, id);
+        return inputs;
+    };
+
+    // C = 1, K = 1 gives f(C) = 0.5: p = 0 yields s = +0.5, p = 1 yields s = -0.5.
+    const auto positive_inputs = make_inputs(0.0);
+    const auto negative_inputs = make_inputs(1.0);
+    std::vector<gpu_motility_output> positive, negative;
+    run_cells(field.get(), positive_inputs, positive, 0.01);
+    run_cells(field.get(), negative_inputs, negative, 0.01);
+    ASSERT_EQ(positive.size(), cell_count);
+    ASSERT_EQ(negative.size(), cell_count);
+
+    const auto count_redrawn = [](const std::vector<gpu_motility_output>& results) {
+        return static_cast<unsigned int>(
+            std::count_if(results.begin(), results.end(), [](const auto& result) { return result.redrawn; }));
+    };
+    const auto positive_redrawn = count_redrawn(positive);
+    const auto negative_redrawn = count_redrawn(negative);
+    EXPECT_GE(positive_redrawn, 0u);
+    EXPECT_LE(positive_redrawn, 34u);
+    EXPECT_GE(negative_redrawn, 58u);
+    EXPECT_LE(negative_redrawn, 161u);
+    EXPECT_GT(negative_redrawn, positive_redrawn);
+
+    const double component_tolerance = sizeof(real) == sizeof(float) ? 1e-4 : 1e-9;
+    const auto check_draw = [&](const gpu_motility_output& result) {
+        double velocity_squared = 0.0;
+        double direction_squared = 0.0;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            velocity_squared += double(result.velocity[axis]) * result.velocity[axis];
+            direction_squared += double(result.bias_direction[axis]) * result.bias_direction[axis];
+        }
+        EXPECT_NEAR(std::sqrt(velocity_squared), speed, component_tolerance);
+        EXPECT_NEAR(std::sqrt(direction_squared), 1.0, component_tolerance);
+    };
+    for (const auto& result : positive)
+        if (result.redrawn)
+            check_draw(result);
+    for (const auto& result : negative)
+        if (result.redrawn)
+            check_draw(result);
+
+    // At dt = 1e6 q = 1 and every cell redraws.
+    const real large_dt_q = temporal_chemotaxis_probability(real(0.5), real(1.0), real(2.0), real(1e6));
+    EXPECT_EQ(large_dt_q, real(1.0));
+    std::vector<gpu_motility_output> all_redrawn;
+    run_cells(field.get(), positive_inputs, all_redrawn, 1e6);
+    ASSERT_EQ(all_redrawn.size(), cell_count);
+    for (const auto& result : all_redrawn)
+        EXPECT_TRUE(result.redrawn);
+
+    // At dt = 0 no redraw occurs and the previous velocity is preserved bitwise.
+    const auto previous = all_redrawn;
+    run_cells(field.get(), positive_inputs, all_redrawn, 0.0);
+    ASSERT_EQ(all_redrawn.size(), cell_count);
+    for (unsigned int id = 0; id < cell_count; ++id)
+    {
+        EXPECT_FALSE(all_redrawn[id].redrawn);
+        EXPECT_EQ(all_redrawn[id].adaptation, positive_inputs[id].adaptation);
+        EXPECT_EQ(std::memcmp(all_redrawn[id].velocity, previous[id].velocity, sizeof(previous[id].velocity)), 0);
+    }
+}
+
+TEST(TemporalChemotaxis, ProbabilityZeroDtAndClampBounds)
+{
+    // dt = 0 yields q = 0 for any finite clamped signal.
+    for (const double signal : {-100.0, -1.0, -0.5, 0.0, 0.5, 1.0, 100.0})
+        EXPECT_EQ(temporal_chemotaxis_probability(real(signal), real(1.0), real(2.0), real(0.0)), real(0.0));
+
+    const double relative_tolerance = sizeof(real) == sizeof(float) ? 1e-5 : 1e-12;
+    const auto expect_relative = [&](real actual, double expected) {
+        EXPECT_NEAR(double(actual), expected, std::abs(expected) * relative_tolerance);
+    };
+
+    // Positive signal: alpha * s = 100 clamps at +30, so r = exp(-30).
+    // Without the clamp r = exp(-100) and q would be indistinguishable from 0.
+    const double upper_expected = 1.0 - std::exp(-std::exp(-30.0) * 1e14);
+    expect_relative(temporal_chemotaxis_probability(real(1.0), real(1.0), real(100.0), real(1e14)),
+                    upper_expected);
+    EXPECT_GT(upper_expected, 1e-3);
+
+    // Negative signal: alpha * s = -100 clamps at -30, so r = exp(30).
+    // Without the clamp r = exp(100) and q would saturate to 1.
+    const double lower_expected = 1.0 - std::exp(-std::exp(30.0) * 1e-14);
+    expect_relative(temporal_chemotaxis_probability(real(-1.0), real(1.0), real(100.0), real(1e-14)),
+                    lower_expected);
+    EXPECT_LT(lower_expected, 0.5);
+}
+
+TEST(TemporalChemotaxis, RedrawVelocityMatchesDirectionComponentwise)
+{
+    constexpr unsigned int cell_count = 512;
+    constexpr double speed = 12.0;
+    const auto field = make_field(1.0);
+    std::vector<gpu_motility_input> inputs(cell_count);
+    for (unsigned int id = 0; id < cell_count; ++id)
+        inputs[id] = temporal_input(1.0, 2.0, 2.0, 0.0, speed, id);
+
+    std::vector<gpu_motility_output> results;
+    run_cells(field.get(), inputs, results, 1e6);
+    ASSERT_EQ(results.size(), cell_count);
+    for (const auto& result : results)
+    {
+        ASSERT_TRUE(result.redrawn);
+        for (int axis = 0; axis < 3; ++axis)
+            EXPECT_EQ(result.velocity[axis], real(speed) * result.bias_direction[axis]);
+    }
+}
+
+TEST(TemporalChemotaxis, DisabledTemporalModePreservesLegacyBehavior)
+{
+    constexpr unsigned int cell_count = 4096;
+    constexpr double speed = 12.0;
+    const auto field = make_field(1.0);
+    const auto make_legacy = [](std::uint64_t id) {
+        gpu_motility_input input{};
+        input.mode = gpu_motility_bias::none;
+        input.voxel = 0;
+        input.substrate = 0;
+        input.temporal = false;
+        input.speed = speed;
+        input.draw.persistence_time = 1.0;
+        input.draw.cell_id = id;
+        input.draw.restrict_to_2D = false;
+        return input;
+    };
+
+    std::vector<gpu_motility_input> legacy(cell_count), disabled(cell_count);
+    for (unsigned int id = 0; id < cell_count; ++id)
+    {
+        legacy[id] = make_legacy(id);
+        disabled[id] = legacy[id];
+        disabled[id].temporal = false;
+        disabled[id].half_saturation = 1.0;
+        disabled[id].adaptation_time = 2.0;
+        disabled[id].tumble_response = 2.0;
+        disabled[id].initial_adaptation = 0.25;
+        disabled[id].adaptation = 0.75;
+    }
+
+    std::vector<gpu_motility_output> legacy_results, disabled_results;
+    run_cells(field.get(), legacy, legacy_results, 0.25);
+    run_cells(field.get(), disabled, disabled_results, 0.25);
+    ASSERT_EQ(legacy_results.size(), cell_count);
+    ASSERT_EQ(disabled_results.size(), cell_count);
+    for (unsigned int id = 0; id < cell_count; ++id)
+    {
+        // Legacy redraw is the first-order hazard dt / persistence_time.
+        const bool expected_redrawn = BioFVM::primitives::event_occurs(
+            real(0.25) / real(1.0), seed, step, legacy[id].draw.cell_id, 1, 0);
+        EXPECT_EQ(legacy_results[id].redrawn, expected_redrawn);
+        EXPECT_EQ(disabled_results[id].redrawn, legacy_results[id].redrawn);
+        // Legacy mode does not write the adaptation field; only require that
+        // disabled temporal parameters leave it equal to the legacy result.
+        EXPECT_EQ(std::memcmp(&disabled_results[id].adaptation, &legacy_results[id].adaptation,
+                              sizeof(real)), 0);
+        EXPECT_EQ(std::memcmp(disabled_results[id].velocity, legacy_results[id].velocity,
+                              sizeof(legacy_results[id].velocity)), 0);
+        EXPECT_EQ(std::memcmp(disabled_results[id].bias_direction, legacy_results[id].bias_direction,
+                              sizeof(legacy_results[id].bias_direction)), 0);
+    }
+
+    // The deterministic (non-random) legacy direction path is also unchanged.
+    gpu_motility_input deterministic{};
+    deterministic.mode = gpu_motility_bias::none;
+    deterministic.speed = speed;
+    deterministic.random_direction[0] = real(3.0);
+    deterministic.random_direction[1] = real(4.0);
+    deterministic.random_direction[2] = real(0.0);
+    gpu_motility_input deterministic_disabled = deterministic;
+    deterministic_disabled.half_saturation = 1.0;
+    deterministic_disabled.adaptation_time = 2.0;
+    deterministic_disabled.tumble_response = 2.0;
+    deterministic_disabled.initial_adaptation = 0.5;
+    deterministic_disabled.adaptation = 0.5;
+    std::vector<gpu_motility_output> deterministic_results, deterministic_disabled_results;
+    gpu_motility_random random_disabled{};
+    random_disabled.dt = 0.25;
+    gpu_compute_motility(field.get(), spacing, {deterministic}, {}, deterministic_results, random_disabled);
+    gpu_compute_motility(field.get(), spacing, {deterministic_disabled}, {}, deterministic_disabled_results,
+                         random_disabled);
+    ASSERT_EQ(deterministic_results.size(), 1u);
+    ASSERT_EQ(deterministic_disabled_results.size(), 1u);
+    const auto& legacy_deterministic = deterministic_results[0];
+    const auto& disabled_deterministic = deterministic_disabled_results[0];
+    EXPECT_TRUE(legacy_deterministic.redrawn);
+    EXPECT_TRUE(disabled_deterministic.redrawn);
+    EXPECT_EQ(std::memcmp(&disabled_deterministic.adaptation, &legacy_deterministic.adaptation,
+                          sizeof(real)), 0);
+    const double component_tolerance = sizeof(real) == sizeof(float) ? 1e-4 : 1e-9;
+    EXPECT_NEAR(double(legacy_deterministic.velocity[0]), 0.6 * speed, component_tolerance);
+    EXPECT_NEAR(double(legacy_deterministic.velocity[1]), 0.8 * speed, component_tolerance);
+    EXPECT_NEAR(double(legacy_deterministic.velocity[2]), 0.0, component_tolerance);
+    EXPECT_EQ(std::memcmp(disabled_deterministic.velocity, legacy_deterministic.velocity,
+                          sizeof(legacy_deterministic.velocity)), 0);
+}

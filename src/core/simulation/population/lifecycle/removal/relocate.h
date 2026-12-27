@@ -20,6 +20,7 @@ KOKKOS_INLINE_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.substrates.relocate(tail, slot);
     view.secretion.relocate(tail, slot);
     view.hypoxia.relocate(tail, slot);
+    view.temporal_adaptation.relocate(tail, slot);
     view.metabolism.relocate(tail, slot);
     view.atp_rates.relocate(tail, slot);
     view.buffer.relocate(tail, slot);

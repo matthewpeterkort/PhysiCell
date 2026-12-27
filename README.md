@@ -79,6 +79,7 @@ Run `model = Model.from_yaml("model.yaml")` before calling `simulate()` above. T
 | **For analysts** | [Python interface](docs/user-guide.md#python-interface) · [Model support](docs/user-guide.md#model-support) · [Cells and fields](docs/user-guide.md#read-saved-cells-and-fields) · [OHSU ARC](docs/arc.md) |
 | **Full model** | [Tumor–immune model in Python and YAML](docs/python-and-yaml-example.md) · [Python source](examples/tumor_immune_extended/model.py) · [Standalone YAML](examples/tumor_immune_extended/model.yaml) |
 | **Cell behavior rules** | Define typed rules in `rules` and list external CBHG v3 CSVs in `rule_files`. [Rule settings](docs/settings-reference.md#cell-behavior-rules) |
+| **Chemotaxis** | [Run-and-tumble guide](docs/user-guide.md#configure-run-and-tumble-chemotaxis) · [Temporal chemotaxis settings](docs/settings-reference.md#temporal-chemotaxis) · [Berg & Brown example](examples/berg_brown_chemotaxis/README.md) · [Drift-speed analysis](tools/analysis/README.md) |
 | **Examples** | [All examples](examples) · [Cell collision](examples/cell_collision/model.yaml) · [Immune heterogeneity](examples/immune_heterogeneity/README.md) · [Glioblastoma](examples/glioblastoma/README.md) |
 | **Benchmarks and tests** | [Validation](docs/validation.md) · [Historical benchmarks](docs/performance-comparison.md) |
 | **Development** | [Source builds](docs/user-guide.md#build-and-choose-a-precision) · [Engine architecture](docs/engine-architecture.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md) |

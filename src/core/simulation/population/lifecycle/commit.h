@@ -7,16 +7,22 @@ namespace BioFVM
 inline constexpr unsigned int invalid_division_probabilities = 2u;
 struct resident_population_event
 {
-    resident_view view;
-    unsigned int mask = division_event | removal_event | stop_attack_event;
+    resident_runtime runtime;
+    resident_cell_rows cells;
+    unsigned int mask;
+
+    KOKKOS_FUNCTION resident_population_event(const resident_view& view, unsigned int events)
+        : runtime(view.runtime), cells(view.cells), mask(events)
+    {
+    }
 
     KOKKOS_FUNCTION bool operator()(cell_slot row) const
     {
-        if (!(view.runtime.control->population_events & mask) || view.runtime.control->exhausted || row >= view.runtime.control->count)
+        if (!(runtime.control->population_events & mask) || runtime.control->exhausted || row >= runtime.control->count)
             return false;
-        return ((mask & division_event) && view.cells[row].divide) ||
-               ((mask & removal_event) && view.cells[row].remove) ||
-               ((mask & stop_attack_event) && view.cells[row].attack_stop_pending);
+        return ((mask & division_event) && cells[row].divide) ||
+               ((mask & removal_event) && cells[row].remove) ||
+               ((mask & stop_attack_event) && cells[row].attack_stop_pending);
     }
 };
 

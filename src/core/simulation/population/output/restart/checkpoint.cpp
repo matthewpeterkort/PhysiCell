@@ -205,6 +205,7 @@ void checkpoint_columns(Archive& archive, Checkpoint_Columns& stream, gpu_reside
     v.extrusion.checkpoint(stream, count);
     v.footprints.checkpoint(stream, count);
     v.hypoxia.checkpoint(stream, count);
+    v.temporal_adaptation.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     v.metabolism.checkpoint(stream, count);
     v.atp_rates.checkpoint(stream, count, atp_projection{v.atp_rates, v.metabolism, v.cells.data()});

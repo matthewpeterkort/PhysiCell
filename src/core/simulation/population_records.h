@@ -149,7 +149,7 @@ struct resident_attack_state
     cell_slot target;
 };
 
-static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 328 : 536));
+static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 352 : 584));
 static_assert(PackedRow<resident_cell_attributes, packed_role::attributes, 16>);
 static_assert(PackedRow<resident_cell, packed_role::capture, sizeof(real) == 4 ? 184 : 328>);
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));

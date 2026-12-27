@@ -17,6 +17,7 @@ EXECUTABLE = ROOT / "project_gpu"
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 TUMOR_BIOLOGY = ROOT / "examples/tumor_biology/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
+TEMPORAL_CHEMOTAXIS = ROOT / "tests/fixtures/schema/temporal-chemotaxis.yaml"
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
@@ -895,3 +896,213 @@ def test_vessel_exchange_rejects_a_fixed_face_for_the_same_substrate(tmp_path):
     result = validate("--validate", path)
     assert result.returncode == 1
     assert "Vessel exchange overlaps a fixed face for the same substrate" in result.stderr
+
+
+TEMPORAL_UNITS_ERROR = (
+    "temporal_chemotaxis requires overall time_units min and space_units micron"
+)
+TEMPORAL_COMBINATION_ERROR = (
+    "temporal_chemotaxis cannot be combined with enabled chemotaxis or advanced_chemotaxis"
+)
+
+
+def write_temporal_model(tmp_path, config):
+    path = tmp_path / "temporal.yaml"
+    path.write_text(yaml.safe_dump(config, sort_keys=False))
+    return path
+
+
+def temporal_motility(config):
+    # read_model materializes the profile's traits into the cell definition.
+    return config["cells"]["founder"]["motility"]
+
+
+def temporal_settings(config):
+    return temporal_motility(config)["temporal_chemotaxis"]
+
+
+def test_valid_temporal_chemotaxis(tmp_path):
+    path = write_temporal_model(tmp_path, read_model(TEMPORAL_CHEMOTAXIS))
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {path}" in result.stdout
+
+
+@pytest.mark.parametrize(("section", "field", "value"), [
+    ("temporal_chemotaxis", "initial_adaptation", "0"),
+    ("temporal_chemotaxis", "initial_adaptation", "1"),
+    ("temporal_chemotaxis", "tumble_response", "0"),
+    ("motility", "speed", "0"),
+])
+def test_valid_temporal_chemotaxis_boundaries(tmp_path, section, field, value):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    motility = temporal_motility(config)
+    target = motility["temporal_chemotaxis"] if section == "temporal_chemotaxis" else motility
+    target[field] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {path}" in result.stdout
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("time_units", "hour"),
+    ("space_units", "millimeter"),
+])
+def test_invalid_temporal_units(tmp_path, field, value):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    config["overall"][field] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert TEMPORAL_UNITS_ERROR in result.stderr
+
+
+@pytest.mark.parametrize(("substrate", "error"), [
+    ("missing", "Unknown temporal chemotaxis substrate missing"),
+    ("", "missing required field temporal_chemotaxis.substrate"),
+])
+def test_invalid_temporal_substrate(tmp_path, substrate, error):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_settings(config)["substrate"] = substrate
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+@pytest.mark.parametrize(("field", "value", "error"), [
+    ("half_saturation", "nan", "finite number"),
+    ("half_saturation", "inf", "finite number"),
+    ("half_saturation", "0", "half_saturation must be finite and positive"),
+    ("half_saturation", "-1", "half_saturation must be finite and positive"),
+    ("adaptation_time", "nan", "finite number"),
+    ("adaptation_time", "inf", "finite number"),
+    ("adaptation_time", "0", "adaptation_time must be finite and positive"),
+    ("adaptation_time", "-1", "adaptation_time must be finite and positive"),
+])
+def test_invalid_temporal_coefficients(tmp_path, field, value, error):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_settings(config)[field] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+@pytest.mark.parametrize(("value", "error"), [
+    ("nan", "finite number"),
+    ("inf", "finite number"),
+    ("-0.001", "tumble_response must be finite and nonnegative"),
+    ("-1", "tumble_response must be finite and nonnegative"),
+])
+def test_invalid_temporal_tumble_response(tmp_path, value, error):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_settings(config)["tumble_response"] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+@pytest.mark.parametrize(("value", "error"), [
+    ("-0.01", "initial_adaptation must be in [0,1]"),
+    ("1.01", "initial_adaptation must be in [0,1]"),
+    ("nan", "finite number"),
+    ("inf", "finite number"),
+])
+def test_invalid_temporal_initial_adaptation(tmp_path, value, error):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_settings(config)["initial_adaptation"] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_invalid_temporal_persistence_time(tmp_path, value):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_motility(config)["persistence_time"] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert "finite positive persistence_time" in result.stderr
+
+
+@pytest.mark.parametrize("value", ["-0.001", "-1"])
+def test_invalid_temporal_speed(tmp_path, value):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_motility(config)["speed"] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert "finite nonnegative speed" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        {"chemotaxis": {"enabled": True, "substrate": "nutrient"}},
+        {
+            "advanced_chemotaxis": {
+                "enabled": True,
+                "sensitivities": {"nutrient": 0.5},
+            }
+        },
+    ],
+    ids=["chemotaxis", "advanced-chemotaxis"],
+)
+def test_temporal_rejects_spatial_chemotaxis(tmp_path, mode):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_motility(config).update(mode)
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert TEMPORAL_COMBINATION_ERROR in result.stderr
+
+
+@pytest.mark.parametrize("value", ["0.5", "-0.5"])
+def test_temporal_rejects_migration_bias(tmp_path, value):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_motility(config)["migration_bias"] = value
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert "temporal_chemotaxis cannot be combined with a nonzero migration_bias" in result.stderr
+
+
+@pytest.mark.parametrize("field", [
+    "substrate",
+    "half_saturation",
+    "adaptation_time",
+    "tumble_response",
+])
+def test_disabled_temporal_chemotaxis_still_requires_mandatory_fields(tmp_path, field):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_settings(config)["enabled"] = "false"
+    del temporal_settings(config)[field]
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert f"missing required field temporal_chemotaxis.{field}" in result.stderr
+
+
+def test_disabled_temporal_chemotaxis_with_mandatory_fields_is_accepted(tmp_path):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    temporal_settings(config)["enabled"] = "false"
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {path}" in result.stdout
+
+
+def test_inherited_temporal_chemotaxis_is_validated_without_local_motility(tmp_path):
+    config = read_model(TEMPORAL_CHEMOTAXIS)
+    # The child has no local motility block; it inherits temporal mode from founder.
+    config["cells"]["temporal_child"] = {"parent": "founder"}
+    assert "motility" not in config["cells"]["temporal_child"]
+    path = write_temporal_model(tmp_path, config)
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {path}" in result.stdout

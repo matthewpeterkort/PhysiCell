@@ -27,7 +27,15 @@ void maximum_reach(const T* values, T* result, std::size_t count)
 struct pack_mechanics_row
 {
     unsigned int total_blocks;
-    resident_view view;
+    resident_runtime runtime;
+    resident_spatial_membership spatial;
+    resident_kinematics kinematics;
+    resident_cell_rows cells;
+    resident_cycle cycle;
+    resident_rule_program_view rule_program;
+    resident_rule_state rule_state;
+    resident_footprints footprints;
+    resident_plate_attachment plate;
     resident_pair_cell* pairs;
     real* voxel_reach;
     resident_contact_geometry contacts;
@@ -35,12 +43,21 @@ struct pack_mechanics_row
     cell_slot* slots;
     unsigned int* masks;
 
+    pack_mechanics_row(unsigned int blocks, const resident_view& view, resident_pair_cell* pair_cells, real* reach,
+                        resident_contact_geometry geometry, cell_slot* row_keys, cell_slot* row_slots, unsigned int* row_masks)
+        : total_blocks(blocks), runtime(view.runtime), spatial(view.spatial), kinematics(view.kinematics),
+          cells(view.cells), cycle(view.cycle), rule_program(view.rule_program), rule_state(view.rule_state),
+          footprints(view.footprints), plate(view.plate), pairs(pair_cells), voxel_reach(reach), contacts(geometry),
+          keys(row_keys), slots(row_slots), masks(row_masks)
+    {
+    }
+
     KOKKOS_FUNCTION real operator()(cell_slot row) const
     {
-        const auto active = view.runtime.control->count;
+        const auto active = runtime.control->count;
         const auto voxel = row >= active ? -1 :
-            (view.spatial.members ? view.spatial.members[row].voxel : view.kinematics.location(row).mechanics_voxel);
-        if (keys && row < view.runtime.capacity)
+            (spatial.members ? spatial.members[row].voxel : kinematics.location(row).mechanics_voxel);
+        if (keys && row < runtime.capacity)
         {
             keys[row] = voxel < 0 ? contacts.voxels : static_cast<unsigned int>(voxel);
             if (slots)
@@ -48,7 +65,7 @@ struct pack_mechanics_row
             if (masks && voxel >= 0)
             {
                 const auto bin = static_cast<unsigned int>(voxel);
-                set_bits(masks + bin / 32, 1u << (bin % 32), view.runtime.distributed);
+                set_bits(masks + bin / 32, 1u << (bin % 32), runtime.distributed);
             }
         }
         if (contacts.population)
@@ -56,41 +73,45 @@ struct pack_mechanics_row
             if (row == 0)
                 *contacts.population = active;
             if (contacts.heads)
-                for (std::size_t voxel = row; voxel < contacts.voxels;
-                     voxel += static_cast<std::size_t>(total_blocks) * resident_block)
-                    contacts.heads[voxel] = view.spatial.heads[voxel];
+                for (std::size_t voxel_index = row; voxel_index < contacts.voxels;
+                     voxel_index += static_cast<std::size_t>(total_blocks) * resident_block)
+                    contacts.heads[voxel_index] = spatial.heads[voxel_index];
             if (row < active)
             {
-                contacts.ids[row] = view.cells[row].id;
+                contacts.ids[row] = cells[row].id;
                 if (contacts.locations)
-                    contacts.locations[row] = view.kinematics.location(row);
+                    contacts.locations[row] = kinematics.location(row);
                 if (contacts.members)
-                    contacts.members[row] = view.spatial.members[row];
+                    contacts.members[row] = spatial.members[row];
             }
         }
         real extent = 0.0;
         if (row < active)
         {
-            const auto& cell = view.cells[row];
-            const auto& type = view.cycle.types[cell.type];
-            const auto relative = view.rule_value(row, resident_behavior::adhesion_distance, 0, type.relative_reach);
-            const auto radius = view.mechanical_radius(row);
-            const auto reach = gpu::rounded_product(radius, relative);
+            const auto& cell = cells[row];
+            const auto& type = cycle.types[cell.type];
+            const auto base = type.relative_reach;
+            const auto& rate_cache = rule_program.rates;
+            const auto relative = rate_cache.offsets
+                ? rate_cache.resolve(cell.type, {resident_behavior::adhesion_distance, 0}, rule_state.rates_at(row), base)
+                : base;
+            const auto radius = footprints.radius(row, cell.volume.radius);
+            const auto reach_value = gpu::rounded_product(radius, relative);
             if (contacts.axial)
-                contacts.axial[row] = view.axial(row);
+                contacts.axial[row] = axial_extent::from_plate(plate.at(row).gap_um, cell.volume.total_volume,
+                                                               cell.volume.radius, footprints.area(row));
             if (contacts.reach)
-                contacts.reach[row] = reach;
+                contacts.reach[row] = reach_value;
             if (voxel >= 0)
-                extent = fmax(radius, reach);
+                extent = fmax(radius, reach_value);
             if (pairs)
                 pairs[row] = {radius, cell.type, cell.movable && !cell.outside, type.wall};
         }
         if (voxel_reach && extent > 0.0)
         {
-            // Nonnegative IEEE values sort in the same order as their unsigned bits.
             auto* reach = reinterpret_cast<real_bits*>(voxel_reach + voxel);
             const auto value = Kokkos::bit_cast<real_bits>(extent);
-            raise_maximum(reach, value, view.runtime.distributed);
+            raise_maximum(reach, value, runtime.distributed);
         }
         return extent;
     }
@@ -107,24 +128,17 @@ static void resident_pack_mechanics(const ExecutionSpace& space, unsigned int fi
         return;
     }
 
-    using Teams = Kokkos::TeamPolicy<ExecutionSpace>;
-    Kokkos::parallel_for("pack_mechanics_reach", Teams(space, blocks, Kokkos::AUTO),
-        KOKKOS_LAMBDA(const Teams::member_type& team) {
-            const auto block = first + team.league_rank();
-            real maximum;
-            Kokkos::parallel_reduce(Kokkos::TeamThreadRange(team, resident_block),
-                [&](unsigned int lane, real& reach) {
-                    const auto row = static_cast<cell_slot>(block) * resident_block + lane;
-                    reach = Kokkos::max(reach, pack(row));
-                }, Kokkos::Max<real>(maximum));
-            Kokkos::single(Kokkos::PerTeam(team), [&]() {
-                // Narrow outward so the neighbor search never misses a candidate.
-                auto rounded = static_cast<float>(maximum);
-                if (rounded < maximum)
-                    rounded = Kokkos::nextafter(rounded, std::numeric_limits<float>::infinity());
-                block_reach[block] = rounded;
-            });
-        });
+    Kokkos::parallel_for("pack_mechanics_reach", RowRange(space, 0, blocks), KOKKOS_LAMBDA(std::size_t offset) {
+        const auto block = first + static_cast<unsigned int>(offset);
+        real maximum = real(0);
+        const auto base = static_cast<cell_slot>(block) * resident_block;
+        for (unsigned int lane = 0; lane < resident_block; ++lane)
+            maximum = Kokkos::max(maximum, pack(base + lane));
+        auto rounded = static_cast<float>(maximum);
+        if (rounded < maximum)
+            rounded = Kokkos::nextafter(rounded, std::numeric_limits<float>::infinity());
+        block_reach[block] = rounded;
+    });
 }
 
 template <class Cell>
@@ -193,15 +207,19 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
     {
         auto input = type.motility;
         input.voxel = static_cast<unsigned int>(voxel);
+        if (input.temporal)
+            input.adaptation = view.temporal_adaptation.value(row);
         view.kinematics.prepare(row, input);
         input.bias = view.rule_value(row, resident_behavior::migration_bias, 0, input.bias);
         input.draw.persistence_time = view.rule_value(
             row, resident_behavior::persistence_time, 0, input.draw.persistence_time);
         input.draw.cell_id = cell.id;
-        gpu_motility_output motility;
+        gpu_motility_output motility{};
         const chemotaxis_weights sensitivities{view, row, input.weight_offset};
         compute_motility(density, nx, ny, nz, voxels, spacing, input, sensitivities, motility,
                          {epoch, view.runtime.seed, dt, true, distribution});
+        if (input.temporal)
+            view.temporal_adaptation.assign(row, motility.adaptation);
         if (motility.redrawn)
         {
             if (type.matrix_guidance > 0)

@@ -62,6 +62,12 @@ struct gpu_motility_input
         gpu_motility_draw draw;
     };
     real bias_direction[3];
+    bool temporal = false;
+    real half_saturation = 0.0;
+    real adaptation_time = 0.0;
+    real tumble_response = 0.0;
+    real initial_adaptation = 0.0;
+    real adaptation = 0.0;   // current per-cell p input; kernel writes next p
 };
 
 struct gpu_motility_output
@@ -69,6 +75,7 @@ struct gpu_motility_output
     real bias_direction[3];
     real velocity[3];
     bool redrawn;
+    real adaptation = 0.0;
 };
 
 struct gpu_motion_grid

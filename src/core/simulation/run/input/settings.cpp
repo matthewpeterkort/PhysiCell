@@ -276,6 +276,8 @@ void configure_run(const physicell_api::ModelT& root, PhysiCell_Settings& settin
 {
     configure_schedule(root, settings);
     configure_options(root.options.get(), settings, random);
+    field.options.time_units = settings.time_units;
+    field.options.spatial_units = settings.space_units;
     configure_domain(required(root.domain, "domain"), field.options);
     if (const auto& sheet = root.finite_voronoi)
     {

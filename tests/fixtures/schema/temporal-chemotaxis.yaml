@@ -1,0 +1,38 @@
+domain:
+  x: [-60, 60]
+  y: [-60, 60]
+  spacing: 20
+  thickness: 20
+options:
+  seed: 9
+overall:
+  max_time: 0
+  time_units: min
+  space_units: micron
+substrates:
+  nutrient:
+    units: dimensionless
+    initial_condition: 1
+cell_profiles:
+  run_tumble:
+    volume:
+      total: 2500
+      nuclear: 540
+    motility:
+      enabled: true
+      speed: 12
+      persistence_time: 1
+      temporal_chemotaxis:
+        enabled: true
+        substrate: nutrient
+        half_saturation: 1
+        adaptation_time: 2
+        tumble_response: 2
+        initial_adaptation: 0.25
+cells:
+  founder:
+    profile: run_tumble
+    cycle:
+      model: live
+initial:
+  random_per_type: 1

@@ -1,0 +1,124 @@
+# Berg and Brown run-and-tumble configuration
+
+This example configures the M2 reduced run-and-tumble experiment with
+`motility.temporal_chemotaxis`. The [YAML model](model.yaml) and the
+[Python model](model.py) describe the same inputs.
+
+Reference metadata: Berg HC, Brown DA. Chemotaxis in *Escherichia coli* analysed
+by three-dimensional tracking. *Nature*. 1972;239(5374):500–504.
+doi:10.1038/239500a0. Only the bibliographic metadata is verified. The paper
+full text and its measured values were not available here, so none of the
+numbers below is a paper-measured value.
+
+## Modeling placeholders
+
+All numerical values are placeholders or numerical conventions chosen to make
+the experiment runnable and are expected to be replaced when evidence is
+supplied.
+
+- **Domain and geometry:** 3D box `x, y, z ∈ [-100, 100] µm` with 20 µm voxel
+  spacing. This is a computational box assumption, not an assay chamber
+  dimension from the paper.
+- **Attractant gradient:** declared substrate `attractant` (dimensionless
+  concentration placeholder). The initial field is uniform at `1`, with fixed
+  faces `ymin = 2` and `ymax = 0` so diffusion relaxes to an imposed linear
+  gradient along `y`. The diffusion coefficient `1000000 µm²/min` is a
+  numerical placeholder chosen to equilibrate the gradient quickly over this
+  box; no decay or uptake is modeled.
+- **Temporal chemotaxis parameters:** receptor half-saturation `K = 1`,
+  adaptation time `τ_a = 0.05 min` (3 s), tumble response `α = 2`, and initial
+  adaptation `p_0 = 0.5`. The initial adaptation is an explicit per-type input
+  (the engine default is `0.0`). Choosing `p_0 = 0.5` is a reduced-model
+  modeling choice: in the uniform initial field `C = 1` with `K = 1`, the
+  adaptation fixed point is `f(C) = 0.5`, so cells start adapted rather than
+  carrying the artificial uniform `s = +0.25` transient that `p_0 = 0.25` would
+  produce. The remaining initial adaptation transient is correspondingly
+  slightly shorter (and the uniform-control case starts at a stationary tumble
+  rate). These are reduced-model placeholders, not fitted values and not
+  paper measurements. Temporal mode samples the attractant field and does not
+  combine with spatial chemotaxis or `migration_bias`; both are left unset
+  (validation rejects enabled combinations).
+- **Motility scale:** `speed = 1200 µm/min` (20 µm/s) and
+  `persistence_time = 0.0166667 min` (about 1 s). These are order-of-magnitude
+  placeholders, not paper measurements. `dt_mechanics = 0.0001 min` resolves
+  the run and tumble timescales; the default 0.1 min step would be
+  coarse-grained. Reorientation is instantaneous: on a redraw the primitive
+  draws a direction from the existing 3D direction law and sets the velocity
+  immediately. A between-tumble pause is deferred and is not modeled.
+  Every cell starts with zero motility velocity (`motility_vector` defaults to
+  zero and is not seeded with a heading), so its first velocity appears at its
+  first reorientation event; this matches the legacy motility convention. The
+  resulting one-time initial pause before the first redraw is of order the
+  tumble-time mean (`τ_run` here, about 0.017 min), not a between-tumble pause.
+- **Horizon and output:** `max_time = 0.05 min` with snapshots every
+  `0.01 min` in `output/berg_brown_chemotaxis`. The horizon and snapshot
+  interval are measurement-window placeholders for a drift-speed comparison.
+- **Drift metric:** [drift_speed.py](../../tools/analysis/drift_speed.py)
+  matches cells by ID between snapshot endpoints. Its drift speed is the norm
+  of the mean matched-cell displacement divided by elapsed time, reported in
+  the run's space/time units (`µm/min` here); it is not a mean of individual
+  cell speeds. The tool also reports mean path speed and the coherence ratio
+  between the two. This endpoint affine drift metric includes the initial
+  zero-velocity transient (cells remain stationary until their first redraw),
+  which is a documented limitation of the metric for short horizons.
+- **Initial placement:** a deterministic 5 × 5 × 5 lattice of 125 `bacterium`
+  cells, origin `[-20, -20, -20]`, spacing 10 µm, shuffled with `seed: 17` and
+  `options.seed: 17`.
+- **Neutral cell placeholders:** the live cycle has transition rate 0, death
+  rates are 0, cell-cell adhesion/repulsion and spring attachment elasticity
+  are 0, and automatic spring adhesions are off. Growth, death, uptake and
+  cell-cell mechanics are out of scope for this comparison.
+
+Adaptation `p` is runtime-resident; it is saved in checkpoints and is not a
+snapshot observation column.
+
+## Validate and run
+
+From the repository root with a GPU build:
+
+```sh
+./project_gpu --validate examples/berg_brown_chemotaxis/model.yaml
+./project_gpu examples/berg_brown_chemotaxis/model.yaml --snapshots on
+```
+
+With the Python package and a matching GPU backend, build and run
+`build_model()` from [model.py](model.py) or load the YAML with
+`pc.Model.from_yaml("examples/berg_brown_chemotaxis/model.yaml")`.
+
+## GPU smoke test
+
+[test_berg_brown_example.py](../../tests/python/integration/test_berg_brown_example.py)
+is a GPU-marked smoke test of this example. It copies the YAML to a temporary
+directory, shortens `max_time` to `0.005 min` with snapshots every `0.002 min`
+(keeping `dt_mechanics = 0.0001 min`), and launches the repository-root
+`project_gpu` with compact snapshots, capacity `512` and a 60 s timeout. It
+checks the deterministic 125 `bacterium` cells and IDs, no deaths, a final time
+within one mechanics step of the shortened horizon, finite moved positions and
+a finite `attractant` field, then runs the matched-ID drift-speed analysis with
+a `bacterium` filter and checks the frame times, 125 matches, zero exclusions,
+finite drift and path speeds in `micron/min`, and coherence ratio bounds. The
+shortened horizon covers the run and analysis pipeline only, not a production
+drift measurement or biological validation.
+
+With a built `./project_gpu` and the Python test environment:
+
+```sh
+python -m pytest -q --require-gpu tests/python/integration/test_berg_brown_example.py
+```
+
+On the Phoenix GPU test bridge, verify physical GPU 1 with
+`python3 /sandbox/.local/bin/physicell-gpu-test.py gpu`, take a snapshot and
+save its returned job ID as `JOB_ID`, then build and run on that same job:
+
+```sh
+python3 /sandbox/.local/bin/physicell-gpu-test.py gpu
+python3 /sandbox/.local/bin/physicell-gpu-test.py snapshot
+JOB_ID=<snapshot-job-id-from-response>
+python3 /sandbox/.local/bin/physicell-gpu-test.py run "$JOB_ID" -- \
+  make -j4 BACKEND=cuda KOKKOS_ARCH=HOPPER90 CUDA_DEV_ARCH=90 project_gpu
+python3 /sandbox/.local/bin/physicell-gpu-test.py run "$JOB_ID" -- \
+  python3 -m pytest -q --require-gpu tests/python/integration/test_berg_brown_example.py
+```
+
+Reuse the same job ID after that build and take a new snapshot after any source
+change.

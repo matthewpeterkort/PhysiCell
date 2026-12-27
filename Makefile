@@ -46,6 +46,13 @@ KOKKOS_BUILD = build/kokkos-$(BACKEND)$(if $(filter cuda,$(BACKEND)),-$(KOKKOS_A
 KOKKOS_PREFIX ?= $(abspath $(KOKKOS_BUILD)/install)
 KOKKOS_OPTIONS := -DCMAKE_INSTALL_PREFIX=$(KOKKOS_PREFIX) -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_BUILD_TYPE=Release
 KOKKOS_CORE := $(KOKKOS_PREFIX)/lib/libkokkoscore.a
+KOKKOS_HEADER := $(KOKKOS_PREFIX)/include/Kokkos_Core.hpp
+ifeq ($(origin KOKKOS_PREFIX),file)
+KOKKOS_INSTALL_STAMP := $(KOKKOS_BUILD)/.installed
+KOKKOS_DEPS := $(KOKKOS_CORE) $(KOKKOS_HEADER) $(KOKKOS_INSTALL_STAMP)
+else
+KOKKOS_DEPS := $(KOKKOS_CORE) $(KOKKOS_HEADER)
+endif
 GPU_CPPFLAGS := -DPHYSICELL_KOKKOS -DPHYSICELL_EXPECT_$(BACKEND) -isystem $(KOKKOS_PREFIX)/include
 GPU_LIBS := -L$(KOKKOS_PREFIX)/lib -lkokkoscontainers -lkokkoscore -ldl
 GPU_SHARED := -shared
@@ -122,7 +129,7 @@ gpu: project_gpu
 project_gpu: $(BUILD)/project_gpu
 	cp -f $< $@
 
-$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
+$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE) $(KOKKOS_DEPS) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 .PHONY: cuda-dev python-extension
@@ -137,7 +144,7 @@ python-extension: $(BUILD)/_native.so
 
 $(BUILD)/$(CORE)/python_module.o: $(PYTHON_STAMP)
 $(BUILD)/$(CORE)/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
-$(BUILD)/_native.so: $(BUILD)/$(CORE)/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
+$(BUILD)/_native.so: $(BUILD)/$(CORE)/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(KOKKOS_DEPS) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 $(BUILD)/$(CORE)/io/input/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
@@ -170,15 +177,21 @@ $(BUILD)/%.o: %.cpp Makefile $(HOST_STAMP)
 
 ifeq ($(origin KOKKOS_PREFIX),file)
 $(KOKKOS_SRC)/CMakeLists.txt:
+	@mkdir -p $(dir $(KOKKOS_SRC))
 	git clone --depth 1 --branch 5.3.1 https://github.com/kokkos/kokkos.git $(KOKKOS_SRC)
 	test "$$(git -C $(KOKKOS_SRC) rev-parse HEAD)" = ede7b0af80069e31121da93db0b9c16e31bfae9c
 
-$(KOKKOS_CORE): $(KOKKOS_SRC)/CMakeLists.txt
+$(KOKKOS_INSTALL_STAMP): $(KOKKOS_SRC)/CMakeLists.txt
 	cmake -S $(KOKKOS_SRC) -B $(KOKKOS_BUILD) $(KOKKOS_OPTIONS) -DCMAKE_INSTALL_LIBDIR=lib
 	+cmake --build $(KOKKOS_BUILD) --target install
+	@test -f $(KOKKOS_CORE)
+	@test -f $(KOKKOS_HEADER)
+	@touch $@
+
+$(KOKKOS_CORE) $(KOKKOS_HEADER): $(KOKKOS_INSTALL_STAMP)
 endif
 
-$(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp Makefile $(DEVICE_STAMP) $(KOKKOS_CORE)
+$(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp Makefile $(DEVICE_STAMP) $(KOKKOS_DEPS)
 	@mkdir -p $(@D)
 	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -I$(CORE) -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
 
@@ -212,8 +225,8 @@ REGULATION_TEST := primitives/regulation/test_regulation
 # Record tests outside CHECKS where their build or run target uses them.
 SPECIAL_TESTS :=
 register_test = $(eval SPECIAL_TESTS += $(1))$(1)
-CHECKS := test_architecture test_flatbuffers test_lattice test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
-KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
+CHECKS := test_architecture test_flatbuffers test_lattice test_diffusion test_diffusion_integration test_positions test_temporal_chemotaxis test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
+KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions test_temporal_chemotaxis
 GTEST_SRC ?= build/googletest-src
 GTEST_SOURCE := $(GTEST_SRC)/googletest
 GTEST_HEADER := $(GTEST_SOURCE)/include/gtest/gtest.h
@@ -286,7 +299,7 @@ $(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST) $(HOST_LINK_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/$(CORE)/simulation/field/host/liquid_delivery.o $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
+$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/$(CORE)/simulation/field/host/liquid_delivery.o $(GPU_RUNTIME) $(KOKKOS_DEPS) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
 
 AUDIT := $(BUILD)/architecture
@@ -359,12 +372,12 @@ check-boundaries: check-architecture $(BUILD)/test_architecture
 	PYTHONPATH="src/python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test*boundaries.py
 
 check-analysis:
-	$(PYTEST) tests/python/api/test_snapshot.py tests/python/tools/test_lattice.py tests/python/tools/test_converter.py
+	$(PYTEST) tests/python/api/test_snapshot.py tests/python/tools/test_lattice.py tests/python/tools/test_converter.py tests/python/tools/test_drift_speed.py
 
 check-models: project_gpu
 	SLOT_BITS=$(SLOT_BITS) $(PYTEST) --require-native -m native_yaml tests/python/integration
 
-$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/cpp/test_repeated_runs.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
+$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/cpp/test_repeated_runs.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(KOKKOS_DEPS) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 .PHONY: check-kokkos
@@ -432,18 +445,26 @@ $(TEST_OBJECTS) $(KOKKOS_COMPONENTS): Makefile
 
 # Host calls into shared lifecycle code need the backend compiler and headers.
 .PHONY: check-resident
-check-resident: $(BUILD)/$(call register_test,test_resident_protein)
-	$< --gtest_fail_if_no_test_linked
+check-resident: $(BUILD)/$(call register_test,test_resident_protein) $(BUILD)/$(call register_test,test_temporal_adaptation)
+	@set -e; for test in $^; do "$$test" --gtest_fail_if_no_test_linked; done
 
 check-kokkos: check-resident
-$(BUILD)/test_resident_protein: $(BUILD)/tests/cpp/test_resident_protein.o $(GTEST_OBJECTS) $(DEVICE_LINK_STAMP)
+$(BUILD)/test_resident_protein: $(BUILD)/tests/cpp/test_resident_protein.o $(GTEST_OBJECTS) $(KOKKOS_DEPS) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
 
-$(BUILD)/tests/cpp/test_resident_protein.o: tests/cpp/test_resident_protein.cpp $(DEVICE_STAMP) $(GTEST_HEADER) $(KOKKOS_CORE)
+$(BUILD)/tests/cpp/test_resident_protein.o: tests/cpp/test_resident_protein.cpp $(DEVICE_STAMP) $(GTEST_HEADER) $(KOKKOS_DEPS)
+	@mkdir -p $(@D)
+	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) $(GTEST_FLAGS) -I$(CORE) -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
+
+$(BUILD)/test_temporal_adaptation: $(BUILD)/tests/cpp/test_temporal_adaptation.o $(GTEST_OBJECTS) $(KOKKOS_DEPS) $(DEVICE_LINK_STAMP)
+	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
+
+$(BUILD)/tests/cpp/test_temporal_adaptation.o: tests/cpp/test_temporal_adaptation.cpp $(DEVICE_STAMP) $(GTEST_HEADER) $(KOKKOS_DEPS)
 	@mkdir -p $(@D)
 	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) $(GTEST_FLAGS) -I$(CORE) -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
 
 -include $(BUILD)/tests/cpp/test_resident_protein.d
+-include $(BUILD)/tests/cpp/test_temporal_adaptation.d
 
 .PHONY: check-example-pairs
 check-example-pairs: $(AUDIT)

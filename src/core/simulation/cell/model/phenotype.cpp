@@ -266,6 +266,13 @@ Motility::Motility()
 	chemotaxis_index = 0; 
 	chemotaxis_direction = 1; 
 	
+	temporal_chemotaxis = false;
+	temporal_substrate = 0;
+	temporal_half_saturation = 0.0;
+	temporal_adaptation_time = 0.0;
+	temporal_tumble_response = 0.0;
+	temporal_initial_adaptation = 0.0;
+	
 	return;
 }
 

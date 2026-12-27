@@ -17,6 +17,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     view.atp_rates.change_type(slot);
     view.biosynthesis.change_type(slot);
     view.hypoxia.change_type(slot, type.hypoxia);
+    view.temporal_adaptation.change_type(slot, type.motility);
     view.cycle.change_type(slot, cell, type);
     view.volume.change_type(slot, type.transform_target_nuclear);
     view.cell_damage.change_type(slot, type.damage);

@@ -106,13 +106,68 @@ Author sparse relationships by naming changed targets. An explicit zero override
 | `death` | Ordered entries configure apoptosis and necrosis, including rates, phase timing and volume changes. Each update to an existing model preserves its unspecified parameters. |
 | `volume` | Sets initial total and nuclear volumes, fractions, live-cell volume rates and relative rupture threshold. Geometry follows volume. |
 | `mechanics` | Sets pair forces, adhesion range, affinities and automatic springs. With both equilibrium options enabled, absolute distance applies after relative distance. |
-| `motility` | Sets speed, persistence and bias. `planar` restricts active migration to XY in 3D. Use `chemotaxis` for one substrate and `advanced_chemotaxis.sensitivities` for signed weights on several substrates. |
+| `motility` | Sets speed, persistence and bias. `planar` restricts active migration to XY in 3D. Use `chemotaxis` for one substrate and `advanced_chemotaxis.sensitivities` for signed weights on several substrates. `temporal_chemotaxis` adds per-cell adaptation and tumble-biased reorientation; see [Temporal chemotaxis](#temporal-chemotaxis). |
 | `secretion.<substrate>` | Supplies `rate`, saturation `target`, `uptake` and `export_rate` for ordinary exchange. |
 | `interactions`, `transformations`, `integrity` | Set target-specific interaction and transformation rates, attack duration and damage, and intrinsic damage and repair. General dead-cell phagocytosis supplies defaults for apoptosis and necrosis. |
 | `custom_data.<id>` | Supply a numeric scalar or vector with a common layout across cell types. `conserved: true` splits the quantity on division. Units default to `dimensionless`. |
 | `plate_attachment`, `spreading`, `matrix_response` | Set per-type substrate attachment, spreading and contact guidance. See the [well schema](../src/schema/well.fbs) for coefficients, units and initial traction alternatives. |
 
 In YAML, `sample: 1.0` under `custom_data` is a dimensionless scalar. Use a block with `value` and `units` to specify a unit. The typed Python form is `pc.CustomDatum(value=1.0)`.
+
+### Temporal chemotaxis
+
+`motility.temporal_chemotaxis` enables a per-cell adaptation state and run-and-tumble reorientation biased by the temporal change in a sensed substrate. Presence of the block with `enabled: true` selects temporal mode; `enabled` defaults to true when the block is present. Setting `enabled: false` disables temporal mode without using the remaining values. Whenever the block is present, though, the mandatory fields (`substrate`, `half_saturation`, `adaptation_time`, `tumble_response`) are still required and `substrate` must resolve to a declared substrate while reading the model. The coefficient finiteness and range checks, the `min`/`micron` unit requirement, and the chemotaxis and `migration_bias` combination checks apply only when temporal mode is enabled. Use one substrate name.
+
+| Field | Type and units | Default and range | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | Boolean | `true` when the block is present | Select temporal mode. |
+| `substrate` | Substrate identifier | Required whenever the block is present | Substrate sampled at the cell's diffusion voxel. |
+| `half_saturation` | Finite number in the substrate's field concentration units | Required, `> 0` | Receptor half-saturation `K`. |
+| `adaptation_time` | Finite number in minutes | Required, `> 0` | Adaptation time constant `τ_a`. |
+| `tumble_response` | Finite number | Required, `≥ 0` | Dimensionless tumble-bias sensitivity `α`. |
+| `initial_adaptation` | Finite number | Optional, `0.0`, in `[0, 1]` | Initial per-cell adaptation `p_0`. |
+
+An unknown substrate is rejected whenever the block is present. Enabled temporal mode requires `overall.time_units: min` and `overall.space_units: micron`. When enabled, validation also rejects non-finite coefficients, non-positive `half_saturation` or `adaptation_time`, negative `tumble_response`, `initial_adaptation` outside `[0, 1]`, non-positive `persistence_time`, and a negative speed. Temporal mode does not apply migration bias or gradient chemotaxis; validation rejects an enabled `chemotaxis` or `advanced_chemotaxis` block and any nonzero `migration_bias` rather than combining them with temporal mode.
+
+For concentration `C` at the cell's diffusion voxel and adaptation `p`, using the pre-update `p` for the signal:
+
+```
+f(C) = max(C, 0) / (K + max(C, 0))
+s = f(C) - p
+p_next = f(C) + (p - f(C)) * exp(-dt / τ_a)
+r = (1 / τ_run) * exp(-clamp(α * s, -30, 30))
+q = 1 - exp(-r * dt)
+```
+
+`τ_run` is the cell's `persistence_time` in minutes, including rule overrides, and `dt` is the mechanics time step. Positive `s` reduces the redraw probability and negative `s` increases it. Each mechanics step updates adaptation for living, movable, in-domain motile cells even when no redraw occurs. With `dt = 0`, `p` is unchanged and `q = 0`. On a redraw, direction is sampled from the existing uniform-sphere or `planar` uniform-circle distribution and velocity is `speed × direction`; otherwise the previous velocity is preserved.
+
+Temporal mode uses the exact exponential event probability `q = 1 - exp(-r * dt)` above. This is an intentional difference from legacy isotropic motility, whose redraw test uses the existing first-order hazard `dt / τ_run` (and, in the engine, redraws whenever `τ_run <= dt`). With `α = 0`, temporal mode is therefore exponential rather than first-order and does not match legacy event timing bit-for-bit.
+
+Adaptation is runtime-resident and follows the cell:
+
+- Seeding, scheduled insertion and slot reuse initialize `p` from the destination type's `initial_adaptation` (default `0.0`).
+- Division copies `p` to the parent and daughter before any daughter type change. An asymmetric type change then resets the daughter to its destination type's `initial_adaptation`; the parent retains its value.
+- Relocation and slot moves preserve `p`. A type change resets `p` to the destination type's `initial_adaptation`.
+- Checkpoint saves and restores the stored value exactly. Restore does not re-seed `p` or consume random draws. A run with temporal mode disabled writes no adaptation segment.
+- Death freezes `p` once the cell is dead; removal drops it. Ingestion and fusion do not transfer adaptation between cells.
+
+Disabled temporal mode has no effect: omitting the block or setting `enabled: false` preserves the legacy motility path and random draws. Temporal mode emits no new snapshot columns; `p` is saved in checkpoints but is not exposed through a snapshot observation column.
+
+```yaml
+motility:
+  enabled: true
+  speed: 12
+  persistence_time: 1
+  temporal_chemotaxis:
+    enabled: true
+    substrate: nutrient
+    half_saturation: 1
+    adaptation_time: 2
+    tumble_response: 2
+    initial_adaptation: 0.25
+```
+
+The example assumes a declared `nutrient` substrate. The coarse default mechanics step (`0.1` min) is much longer than a typical bacterial run or tumble; use a smaller `overall.dt_mechanics` when the run-and-tumble dynamics need to be resolved.
 
 ## Metabolism
 

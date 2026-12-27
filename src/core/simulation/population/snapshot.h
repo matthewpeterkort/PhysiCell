@@ -61,6 +61,7 @@ struct resident_snapshot
     buffer_snapshot buffer;
     biosynthesis_snapshot biosynthesis;
     hypoxia_snapshot hypoxia;
+    metabolic_readout temporal_adaptation;
     attachment_snapshot plate;
     extrusion_snapshot extrusion;
     footprint_snapshot footprints;
