@@ -5,6 +5,7 @@
 #include "simulation/cell/types.h"
 #include "simulation/cell/rules/evaluate.h"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -17,7 +18,8 @@ enum class resident_behavior : unsigned char
     migration_bias, persistence_time, chemotaxis, live_phagocytosis, dead_phagocytosis, fusion,
     immunogenicity, attack_damage, attack_duration, attachment_rate, detachment_rate, max_attachments,
     spring_elasticity, asymmetric_division, adhesion, repulsion, adhesion_affinity, adhesion_distance,
-    basement_adhesion, basement_repulsion
+    basement_adhesion, basement_repulsion, contractile_strain, migration_speed_fraction, cortical_tension,
+    fiber_alignment_fraction, active_area_tension
 };
 
 struct rule_target
@@ -150,9 +152,14 @@ struct snapshot_rule_rates
     std::vector<real> values;
     unsigned int width = 0;
 
+    bool tracks(rule_target target) const
+    {
+        return layout && std::ranges::any_of(layout->bindings, [&](const auto& b) { return b.key == target.key(); });
+    }
+
     rule_rate_rows rows() const
     {
-        return layout ? rule_rate_rows{layout->view(), values.data(), width} : rule_rate_rows{};
+        return layout && !values.empty() ? rule_rate_rows{layout->view(), values.data(), width} : rule_rate_rows{};
     }
 
     double resolve(std::size_t slot, unsigned int type, rule_target target, double base) const

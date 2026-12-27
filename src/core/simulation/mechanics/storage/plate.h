@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/contracts/binding.h"
+#include "simulation/mechanics/state/fiber_turnover.h"
 #include "simulation/mechanics/state/plate.h"
 
 namespace BioFVM
@@ -28,6 +29,18 @@ struct extrusion_binding
     static view_type bind(const requirements_type& needs, Columns& columns, cell_slot slots)
     {
         return column_binding<view_type>::bind(needs.extrusion, columns, slots);
+    }
+};
+
+struct fiber_turnover_binding
+{
+    using requirements_type = plate_requirements;
+    using view_type = resident_fiber_turnover;
+
+    template<class Columns>
+    static view_type bind(const requirements_type& needs, Columns& columns, cell_slot slots)
+    {
+        return column_binding<view_type>::bind(needs.turnover, columns, slots);
     }
 };
 

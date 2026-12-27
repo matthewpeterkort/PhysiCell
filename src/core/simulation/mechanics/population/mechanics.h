@@ -31,26 +31,15 @@ struct pack_mechanics_row
     resident_pair_cell* pairs;
     real* voxel_reach;
     resident_contact_geometry contacts;
-    cell_slot* keys;
-    cell_slot* slots;
-    unsigned int* masks;
+    bin_key_writer index;
 
     KOKKOS_FUNCTION real operator()(cell_slot row) const
     {
         const auto active = view.runtime.control->count;
         const auto voxel = row >= active ? -1 :
             (view.spatial.members ? view.spatial.members[row].voxel : view.kinematics.location(row).mechanics_voxel);
-        if (keys && row < view.runtime.capacity)
-        {
-            keys[row] = voxel < 0 ? contacts.voxels : static_cast<unsigned int>(voxel);
-            if (slots)
-                slots[row] = row;
-            if (masks && voxel >= 0)
-            {
-                const auto bin = static_cast<unsigned int>(voxel);
-                set_bits(masks + bin / 32, 1u << (bin % 32), view.runtime.distributed);
-            }
-        }
+        if (index.keys && row < view.runtime.capacity)
+            index.write(row, voxel, contacts.voxels, view.runtime.distributed);
         if (contacts.population)
         {
             if (row == 0)
@@ -194,6 +183,7 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         auto input = type.motility;
         input.voxel = static_cast<unsigned int>(voxel);
         view.kinematics.prepare(row, input);
+        input.speed *= view.rule_value(row, resident_behavior::migration_speed_fraction, 0, 1);
         input.bias = view.rule_value(row, resident_behavior::migration_bias, 0, input.bias);
         input.draw.persistence_time = view.rule_value(
             row, resident_behavior::persistence_time, 0, input.draw.persistence_time);

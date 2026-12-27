@@ -124,6 +124,12 @@ The [detailed CSV reader](../src/core/io/input/initial_cell_csv.cpp) resolves be
 
 [Initial interaction rates](../src/core/simulation/population/setup/initial_rates.cpp) share the [rate layout](../src/core/simulation/rule_program.h) used by behavior rules. A type reuses an existing column when a rule targets the same behavior. Different types can share a column number because each row has one type. The widest type sets the row width. Each additional column costs four bytes per reserved cell slot in FP32 or eight in FP64. The [seeding step](../src/core/simulation/population/lifecycle/seeding/initialize.cpp) uploads these values once. The existing mechanics kernels, division, type changes and checkpoint code use the same rows.
 
+### Planar sheet forces
+
+[Sheet mechanics](../src/core/simulation/mechanics/population/voronoi.cpp) measures the clipped polygons before it computes forces. Phenotype rules that read geometry get a fresh measurement at the phenotype step. Their tension and alignment outputs use the usual rule rows. The [sheet workspace](../src/core/simulation/mechanics/voronoi/workspace.h) holds temporary shapes and, when enabled, nuclear radii, neighbor turns and contact drag data. These buffers carry no state across cell events or checkpoints.
+
+The [snapshot measurement](../src/core/simulation/population/setup/sheet_observations.cpp) rebuilds neighbors from the saved positions. It uses the same [geometry](../src/core/simulation/mechanics/voronoi/geometry.h), [nuclear contact](../src/core/simulation/mechanics/voronoi/nuclear_contact.h) and [basal force allocation](../src/core/simulation/mechanics/voronoi/basal_fibers.h) as the device. The step velocity describes the last completed movement. The reconstructed forces describe the cells present at capture.
+
 ## How PhysiCell uses Kokkos
 
 [Kokkos Core](https://kokkos.org/projects/kokkos-core/) provides the C++ abstractions for parallel execution and memory access. PhysiCell defines the biological rules, numerical solvers and order of updates. The [build](../Makefile) selects a Kokkos [execution space](../src/core/gpu/execution.h) for NVIDIA CUDA or [Intel SYCL](user-guide.md#intel-gpus-with-sycl). At runtime the engine selects the devices that participate in the simulation.

@@ -87,6 +87,7 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
     cell.death = model;
     view.plate.on_death(slot, view.environment.types, cell.type);
     view.extrusion.on_death(slot);
+    view.fiber_turnover.release(slot);
     view.adjust_footprint(slot);
     view.chemistry.stop_cycle(slot);
     cell.enter_phase(type.deaths[model].first_phase, 0);
@@ -98,7 +99,7 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
 static void resident_phenotype(const ExecutionSpace& space, std::size_t work_items, cell_slot first, resident_view view,
                                const real* density, unsigned int voxels, real dt, std::uint64_t epoch, cell_slot begin,
                                cell_slot rows, unsigned int nx, unsigned int ny, unsigned int nz,
-                               gpu_gradient_spacing spacing, real time)
+                               gpu_gradient_spacing spacing, real time, sheet_rule_signals sheet)
 {
     Kokkos::parallel_for("resident_phenotype", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto local = first * resident_block + static_cast<cell_slot>(flat);
@@ -134,7 +135,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         {
             const auto& rule = view.rule_program.rules[i];
             const resident_signal_reader read_signal{
-                view, density, voxels, static_cast<unsigned int>(voxel), slot, nx, ny, nz, spacing, time};
+                view, density, voxels, static_cast<unsigned int>(voxel), slot, nx, ny, nz, spacing, time, sheet};
             const auto result = evaluate_rule(view.rule_program.signals, rule.rule, cell.death >= 0, read_signal);
             if (result == no_rule_result)
                 continue;
@@ -159,8 +160,13 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             case resident_behavior::export_rate:
             case resident_behavior::damage_rate:
             case resident_behavior::damage_repair_rate:
+            case resident_behavior::migration_speed_fraction:
             case resident_behavior::migration_bias:
             case resident_behavior::persistence_time:
+            case resident_behavior::contractile_strain:
+            case resident_behavior::cortical_tension:
+            case resident_behavior::active_area_tension:
+            case resident_behavior::fiber_alignment_fraction:
             case resident_behavior::chemotaxis:
             case resident_behavior::live_phagocytosis:
             case resident_behavior::dead_phagocytosis:

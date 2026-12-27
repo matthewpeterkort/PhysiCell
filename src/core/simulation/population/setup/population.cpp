@@ -263,6 +263,33 @@ static void finish_custom_rows(Population_Setup& initial, bool needs_values)
     }
 }
 
+static void prepare_traction(spreading_parameters& spread, const plate_surface& surface,
+                             const resident_type& type, const resident_rule_program& program)
+{
+    if (!spread.traction_min) return;
+    if (!surface.enabled)
+        throw std::invalid_argument("Traction requires plate_surface");
+    const double sites = surface.ligand_sites_per_um2;
+    const double support = surface.stiffness_kPa;
+    const auto modulus = support / (1 + support / spread.cell_modulus_kPa);
+    const auto occupied = sites / (sites + spread.ligand_half_per_um2);
+    const auto stress = 1000 * modulus * spread.contractile_strain * occupied;
+    const auto area = std::max(spread.target_area, spread.initial_area);
+    if (!std::isfinite(stress) || stress * area > largest_real)
+        throw std::invalid_argument("Invalid plate traction in selected precision");
+    spread.traction_pN_per_um2 = real(stress);
+    for (auto i = type.first_rule; i < type.last_rule; ++i)
+    {
+        const auto& entry = program.rules[i];
+        if (entry.target.behavior != resident_behavior::contractile_strain) continue;
+        const auto gain = 1000 * modulus * occupied;
+        const auto peak = std::max({entry.rule.minimum, entry.rule.maximum, entry.rule.base});
+        if (gain > largest_real || gain * peak * std::max(real(1), area) > largest_real)
+            throw std::invalid_argument("contractile_strain rule exceeds supported plate traction");
+        spread.traction_modulus_pN_per_um2 = real(gain);
+    }
+}
+
 struct Prepared_Population
 {
     Population_Setup initial{};
@@ -311,6 +338,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.metabolism = pack_metabolism(definitions, microenvironment, settings);
 	initial.tracks_buffer = microenvironment.options.buffer.active;
 	initial.buffer_initial_ph = real(microenvironment.options.buffer.initial_ph);
+    initial.sheet = settings.sheet;
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
     pack_intracellular_chemistry(definitions, microenvironment, settings.time_units, settings.space_units, initial);
     if (settings.flux_columns)
@@ -342,20 +370,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
             auto& plate = initial.plate.emplace_back(definition->phenotype.plate);
             if (plate.vertical != initial.plate.front().vertical)
                 throw std::invalid_argument("Specify vertical_mobility on all cell types or omit it on all");
-            auto& spreading = plate.spreading;
-            if (spreading.traction_min)
-            {
-                if (!settings.surface.enabled)
-                    throw std::invalid_argument("Traction requires plate_surface");
-                const double coating = settings.surface.ligand_sites_per_um2;
-                const double support = settings.surface.stiffness_kPa;
-                const auto modulus = support / (1 + support / spreading.cell_modulus_kPa);
-                const auto stress = 1000 * modulus * spreading.contractile_strain *
-                                    (coating / (coating + spreading.ligand_half_per_um2));
-                if (!std::isfinite(stress) || stress * std::max(spreading.target_area, spreading.initial_area) > largest_real)
-                    throw std::invalid_argument("Invalid plate traction in selected precision");
-                spreading.traction_pN_per_um2 = stress;
-            }
+            prepare_traction(plate.spreading, settings.surface, initial.types[initial.plate.size() - 1], initial.rule_program);
         }
         if (settings.time_units != "min" || (settings.space_units != "micron" && settings.space_units != "um" &&
                                               settings.space_units != "µm"))
@@ -377,7 +392,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const bool division_enabled = resident_division_possible(initial);
 
 	const bool linked = initial.linked_mechanics();
-    initial.sheet = settings.sheet;
     initial.coating = settings.surface.coating;
     if (initial.sheet.enabled() && (runtime_options.devices != 1 || linked ||
         (!initial.plate.empty() && initial.plate.front().vertical)))
@@ -779,10 +793,15 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
       definitions(definitions), steps(settings.time_steps)
 {
 	const auto started = std::chrono::steady_clock::now();
+	// Level Zero discovery can close descriptors reused by the import thread
+	// for the initial snapshot. Complete discovery before starting that thread.
+	const bool parallel_import = tissue.has_positions();
+	if (parallel_import)
+		initialize_execution();
 	// Parsing imports and allocating the device field only read the initial field.
 	// Keep that field available until any inline initial snapshot has finished.
 	double host_seconds = 0.0;
-	auto population = std::async(tissue.has_positions() ? std::launch::async : std::launch::deferred, [&] {
+	auto population = std::async(parallel_import ? std::launch::async : std::launch::deferred, [&] {
 		const auto begin = std::chrono::steady_clock::now();
 		auto model = prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
 		                                initial_path, resident_snapshot_mesh, time, format, insertions);

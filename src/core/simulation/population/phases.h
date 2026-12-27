@@ -23,6 +23,7 @@ class transported_population
 inline constexpr unsigned int invalid_chemistry_amount = 4u;
 inline constexpr unsigned int invalid_sheet_geometry = 8u;
 void advance_intracellular_chemistry(transported_population, double time);
+void sample_sheet_signals(gpu_resident_cells&);
 void advance_phenotype(gpu_resident_cells&, real phenotype_dt, real time);
 void release_removed_cell_metabolites(gpu_resident_cells&);
 void exchange_metabolites(gpu_resident_cells&, real diffusion_dt);

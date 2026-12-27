@@ -120,8 +120,62 @@ class FiniteVoronoi(object):
             return obj
         return None
 
+    # FiniteVoronoi
+    def CrowdingTension(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(28))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell._generated.CrowdingTension import CrowdingTension
+            obj = CrowdingTension()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # FiniteVoronoi
+    def NeighborAlignment(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(30))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell._generated.NeighborAlignment import NeighborAlignment
+            obj = NeighborAlignment()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # FiniteVoronoi
+    def EdgeAlignmentPerMin(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(32))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # FiniteVoronoi
+    def VelocityAlignmentPerMin(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(34))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # FiniteVoronoi
+    def NuclearRepulsionPn(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # FiniteVoronoi
+    def FreeEdgeTension(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell._generated.FreeEdgeTension import FreeEdgeTension
+            obj = FreeEdgeTension()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
 def FiniteVoronoiStart(builder):
-    builder.StartObject(12)
+    builder.StartObject(18)
 
 def Start(builder):
     FiniteVoronoiStart(builder)
@@ -198,6 +252,42 @@ def FiniteVoronoiAddAnchorage(builder, anchorage):
 def AddAnchorage(builder, anchorage):
     FiniteVoronoiAddAnchorage(builder, anchorage)
 
+def FiniteVoronoiAddCrowdingTension(builder, crowdingTension):
+    builder.PrependUOffsetTRelativeSlot(12, flatbuffers.number_types.UOffsetTFlags.py_type(crowdingTension), 0)
+
+def AddCrowdingTension(builder, crowdingTension):
+    FiniteVoronoiAddCrowdingTension(builder, crowdingTension)
+
+def FiniteVoronoiAddNeighborAlignment(builder, neighborAlignment):
+    builder.PrependUOffsetTRelativeSlot(13, flatbuffers.number_types.UOffsetTFlags.py_type(neighborAlignment), 0)
+
+def AddNeighborAlignment(builder, neighborAlignment):
+    FiniteVoronoiAddNeighborAlignment(builder, neighborAlignment)
+
+def FiniteVoronoiAddEdgeAlignmentPerMin(builder, edgeAlignmentPerMin):
+    builder.PrependFloat64Slot(14, edgeAlignmentPerMin, None)
+
+def AddEdgeAlignmentPerMin(builder, edgeAlignmentPerMin):
+    FiniteVoronoiAddEdgeAlignmentPerMin(builder, edgeAlignmentPerMin)
+
+def FiniteVoronoiAddVelocityAlignmentPerMin(builder, velocityAlignmentPerMin):
+    builder.PrependFloat64Slot(15, velocityAlignmentPerMin, None)
+
+def AddVelocityAlignmentPerMin(builder, velocityAlignmentPerMin):
+    FiniteVoronoiAddVelocityAlignmentPerMin(builder, velocityAlignmentPerMin)
+
+def FiniteVoronoiAddNuclearRepulsionPn(builder, nuclearRepulsionPn):
+    builder.PrependFloat64Slot(16, nuclearRepulsionPn, None)
+
+def AddNuclearRepulsionPn(builder, nuclearRepulsionPn):
+    FiniteVoronoiAddNuclearRepulsionPn(builder, nuclearRepulsionPn)
+
+def FiniteVoronoiAddFreeEdgeTension(builder, freeEdgeTension):
+    builder.PrependUOffsetTRelativeSlot(17, flatbuffers.number_types.UOffsetTFlags.py_type(freeEdgeTension), 0)
+
+def AddFreeEdgeTension(builder, freeEdgeTension):
+    FiniteVoronoiAddFreeEdgeTension(builder, freeEdgeTension)
+
 def FiniteVoronoiEnd(builder):
     return builder.EndObject()
 
@@ -205,6 +295,9 @@ def End(builder):
     return FiniteVoronoiEnd(builder)
 
 import physicell._generated.BasalFibers
+import physicell._generated.CrowdingTension
+import physicell._generated.FreeEdgeTension
+import physicell._generated.NeighborAlignment
 import physicell._generated.SheetAnchorage
 try:
     from typing import Optional
@@ -228,6 +321,12 @@ class FiniteVoronoiT(object):
         basalFibers = None,
         areaTensionPnPerUm = None,
         anchorage = None,
+        crowdingTension = None,
+        neighborAlignment = None,
+        edgeAlignmentPerMin = None,
+        velocityAlignmentPerMin = None,
+        nuclearRepulsionPn = None,
+        freeEdgeTension = None,
     ):
         self.radiusUm = radiusUm  # type: Optional[float]
         self.preferredHeightUm = preferredHeightUm  # type: Optional[float]
@@ -241,6 +340,12 @@ class FiniteVoronoiT(object):
         self.basalFibers = basalFibers  # type: Optional[physicell._generated.BasalFibers.BasalFibersT]
         self.areaTensionPnPerUm = areaTensionPnPerUm  # type: Optional[float]
         self.anchorage = anchorage  # type: Optional[physicell._generated.SheetAnchorage.SheetAnchorageT]
+        self.crowdingTension = crowdingTension  # type: Optional[physicell._generated.CrowdingTension.CrowdingTensionT]
+        self.neighborAlignment = neighborAlignment  # type: Optional[physicell._generated.NeighborAlignment.NeighborAlignmentT]
+        self.edgeAlignmentPerMin = edgeAlignmentPerMin  # type: Optional[float]
+        self.velocityAlignmentPerMin = velocityAlignmentPerMin  # type: Optional[float]
+        self.nuclearRepulsionPn = nuclearRepulsionPn  # type: Optional[float]
+        self.freeEdgeTension = freeEdgeTension  # type: Optional[physicell._generated.FreeEdgeTension.FreeEdgeTensionT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -277,6 +382,15 @@ class FiniteVoronoiT(object):
         self.areaTensionPnPerUm = finiteVoronoi.AreaTensionPnPerUm()
         if finiteVoronoi.Anchorage() is not None:
             self.anchorage = physicell._generated.SheetAnchorage.SheetAnchorageT.InitFromObj(finiteVoronoi.Anchorage())
+        if finiteVoronoi.CrowdingTension() is not None:
+            self.crowdingTension = physicell._generated.CrowdingTension.CrowdingTensionT.InitFromObj(finiteVoronoi.CrowdingTension())
+        if finiteVoronoi.NeighborAlignment() is not None:
+            self.neighborAlignment = physicell._generated.NeighborAlignment.NeighborAlignmentT.InitFromObj(finiteVoronoi.NeighborAlignment())
+        self.edgeAlignmentPerMin = finiteVoronoi.EdgeAlignmentPerMin()
+        self.velocityAlignmentPerMin = finiteVoronoi.VelocityAlignmentPerMin()
+        self.nuclearRepulsionPn = finiteVoronoi.NuclearRepulsionPn()
+        if finiteVoronoi.FreeEdgeTension() is not None:
+            self.freeEdgeTension = physicell._generated.FreeEdgeTension.FreeEdgeTensionT.InitFromObj(finiteVoronoi.FreeEdgeTension())
 
     # FiniteVoronoiT
     def Pack(self, builder):
@@ -284,6 +398,12 @@ class FiniteVoronoiT(object):
             basalFibers = self.basalFibers.Pack(builder)
         if self.anchorage is not None:
             anchorage = self.anchorage.Pack(builder)
+        if self.crowdingTension is not None:
+            crowdingTension = self.crowdingTension.Pack(builder)
+        if self.neighborAlignment is not None:
+            neighborAlignment = self.neighborAlignment.Pack(builder)
+        if self.freeEdgeTension is not None:
+            freeEdgeTension = self.freeEdgeTension.Pack(builder)
         FiniteVoronoiStart(builder)
         FiniteVoronoiAddRadiusUm(builder, self.radiusUm)
         FiniteVoronoiAddPreferredHeightUm(builder, self.preferredHeightUm)
@@ -299,5 +419,14 @@ class FiniteVoronoiT(object):
         FiniteVoronoiAddAreaTensionPnPerUm(builder, self.areaTensionPnPerUm)
         if self.anchorage is not None:
             FiniteVoronoiAddAnchorage(builder, anchorage)
+        if self.crowdingTension is not None:
+            FiniteVoronoiAddCrowdingTension(builder, crowdingTension)
+        if self.neighborAlignment is not None:
+            FiniteVoronoiAddNeighborAlignment(builder, neighborAlignment)
+        FiniteVoronoiAddEdgeAlignmentPerMin(builder, self.edgeAlignmentPerMin)
+        FiniteVoronoiAddVelocityAlignmentPerMin(builder, self.velocityAlignmentPerMin)
+        FiniteVoronoiAddNuclearRepulsionPn(builder, self.nuclearRepulsionPn)
+        if self.freeEdgeTension is not None:
+            FiniteVoronoiAddFreeEdgeTension(builder, freeEdgeTension)
         finiteVoronoi = FiniteVoronoiEnd(builder)
         return finiteVoronoi

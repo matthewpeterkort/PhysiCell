@@ -63,8 +63,44 @@ class BasalFibers(object):
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
+    # BasalFibers
+    def EdgeBandUm(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # BasalFibers
+    def EdgeForceLimitPnPerUm(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # BasalFibers
+    def ShapeGuidance(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell._generated.FiberShapeGuidance import FiberShapeGuidance
+            obj = FiberShapeGuidance()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # BasalFibers
+    def TractionSites(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell._generated.TractionSites import TractionSites
+            obj = TractionSites()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
 def BasalFibersStart(builder):
-    builder.StartObject(5)
+    builder.StartObject(9)
 
 def Start(builder):
     BasalFibersStart(builder)
@@ -99,12 +135,38 @@ def BasalFibersAddAlignedFraction(builder, alignedFraction):
 def AddAlignedFraction(builder, alignedFraction):
     BasalFibersAddAlignedFraction(builder, alignedFraction)
 
+def BasalFibersAddEdgeBandUm(builder, edgeBandUm):
+    builder.PrependFloat64Slot(5, edgeBandUm, None)
+
+def AddEdgeBandUm(builder, edgeBandUm):
+    BasalFibersAddEdgeBandUm(builder, edgeBandUm)
+
+def BasalFibersAddEdgeForceLimitPnPerUm(builder, edgeForceLimitPnPerUm):
+    builder.PrependFloat64Slot(6, edgeForceLimitPnPerUm, None)
+
+def AddEdgeForceLimitPnPerUm(builder, edgeForceLimitPnPerUm):
+    BasalFibersAddEdgeForceLimitPnPerUm(builder, edgeForceLimitPnPerUm)
+
+def BasalFibersAddShapeGuidance(builder, shapeGuidance):
+    builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(shapeGuidance), 0)
+
+def AddShapeGuidance(builder, shapeGuidance):
+    BasalFibersAddShapeGuidance(builder, shapeGuidance)
+
+def BasalFibersAddTractionSites(builder, tractionSites):
+    builder.PrependUOffsetTRelativeSlot(8, flatbuffers.number_types.UOffsetTFlags.py_type(tractionSites), 0)
+
+def AddTractionSites(builder, tractionSites):
+    BasalFibersAddTractionSites(builder, tractionSites)
+
 def BasalFibersEnd(builder):
     return builder.EndObject()
 
 def End(builder):
     return BasalFibersEnd(builder)
 
+import physicell._generated.FiberShapeGuidance
+import physicell._generated.TractionSites
 try:
     from typing import Optional
 except:
@@ -120,12 +182,20 @@ class BasalFibersT(object):
         basalFraction = None,
         polarFraction = None,
         alignedFraction = None,
+        edgeBandUm = None,
+        edgeForceLimitPnPerUm = None,
+        shapeGuidance = None,
+        tractionSites = None,
     ):
         self.halfAreaUm2 = halfAreaUm2  # type: Optional[float]
         self.areaHill = areaHill  # type: Optional[float]
         self.basalFraction = basalFraction  # type: Optional[float]
         self.polarFraction = polarFraction  # type: Optional[float]
         self.alignedFraction = alignedFraction  # type: Optional[float]
+        self.edgeBandUm = edgeBandUm  # type: Optional[float]
+        self.edgeForceLimitPnPerUm = edgeForceLimitPnPerUm  # type: Optional[float]
+        self.shapeGuidance = shapeGuidance  # type: Optional[physicell._generated.FiberShapeGuidance.FiberShapeGuidanceT]
+        self.tractionSites = tractionSites  # type: Optional[physicell._generated.TractionSites.TractionSitesT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -153,14 +223,30 @@ class BasalFibersT(object):
         self.basalFraction = basalFibers.BasalFraction()
         self.polarFraction = basalFibers.PolarFraction()
         self.alignedFraction = basalFibers.AlignedFraction()
+        self.edgeBandUm = basalFibers.EdgeBandUm()
+        self.edgeForceLimitPnPerUm = basalFibers.EdgeForceLimitPnPerUm()
+        if basalFibers.ShapeGuidance() is not None:
+            self.shapeGuidance = physicell._generated.FiberShapeGuidance.FiberShapeGuidanceT.InitFromObj(basalFibers.ShapeGuidance())
+        if basalFibers.TractionSites() is not None:
+            self.tractionSites = physicell._generated.TractionSites.TractionSitesT.InitFromObj(basalFibers.TractionSites())
 
     # BasalFibersT
     def Pack(self, builder):
+        if self.shapeGuidance is not None:
+            shapeGuidance = self.shapeGuidance.Pack(builder)
+        if self.tractionSites is not None:
+            tractionSites = self.tractionSites.Pack(builder)
         BasalFibersStart(builder)
         BasalFibersAddHalfAreaUm2(builder, self.halfAreaUm2)
         BasalFibersAddAreaHill(builder, self.areaHill)
         BasalFibersAddBasalFraction(builder, self.basalFraction)
         BasalFibersAddPolarFraction(builder, self.polarFraction)
         BasalFibersAddAlignedFraction(builder, self.alignedFraction)
+        BasalFibersAddEdgeBandUm(builder, self.edgeBandUm)
+        BasalFibersAddEdgeForceLimitPnPerUm(builder, self.edgeForceLimitPnPerUm)
+        if self.shapeGuidance is not None:
+            BasalFibersAddShapeGuidance(builder, shapeGuidance)
+        if self.tractionSites is not None:
+            BasalFibersAddTractionSites(builder, tractionSites)
         basalFibers = BasalFibersEnd(builder)
         return basalFibers

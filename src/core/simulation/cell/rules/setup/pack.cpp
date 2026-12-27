@@ -12,7 +12,7 @@ namespace PhysiCell
 using namespace BioFVM;
 
 static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, resident_rule_program& program,
-                          const metabolic_program& metabolism)
+                          const metabolic_program& metabolism, voronoi::parameters& sheet)
 {
     const auto first = static_cast<unsigned int>(program.signals.size());
     auto& contacts = program.contacts;
@@ -57,6 +57,21 @@ static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, r
             break;
         case Signal_Kind::gradient: packed.source = gpu_rule_input::gradient; packed.index = input.source.target; break;
         case Signal_Kind::volume: packed.source = gpu_rule_input::volume; break;
+        case Signal_Kind::sheet_area:
+        case Signal_Kind::sheet_local_area:
+        case Signal_Kind::sheet_free_edge_fraction:
+            if (!sheet.enabled())
+                throw std::invalid_argument("Sheet geometry signals require finite_voronoi");
+            sheet.reads_shape = true;
+            if (input.source.kind == Signal_Kind::sheet_local_area)
+            {
+                sheet.reads_local_area = true;
+                packed.source = gpu_rule_input::sheet_local_area;
+            }
+            else
+                packed.source = input.source.kind == Signal_Kind::sheet_area
+                    ? gpu_rule_input::sheet_area : gpu_rule_input::sheet_free_edge_fraction;
+            break;
         case Signal_Kind::custom_scalar: packed.source = gpu_rule_input::custom_scalar; packed.index = input.source.target; break;
         case Signal_Kind::time: packed.source = gpu_rule_input::time; break;
         case Signal_Kind::attacking: packed.source = gpu_rule_input::attacking; break;
@@ -119,6 +134,12 @@ void pack_resident_rules(const Signal_Behavior& dictionary,
         case Behavior_Kind::migration_speed:
             compiled.target.behavior = resident_behavior::migration_speed;
             break;
+        case Behavior_Kind::migration_speed_fraction:
+            if (std::min(rule.min_value, rule.max_value) < 0 || std::max(rule.min_value, rule.max_value) > 1)
+                throw std::invalid_argument("migration_speed_fraction rule limit must be in [0, 1] for " + definition.name);
+            compiled.target.behavior = resident_behavior::migration_speed_fraction;
+            compiled.rate_column = rate_width++;
+            break;
         case Behavior_Kind::apoptosis:
         case Behavior_Kind::necrosis:
         {
@@ -175,6 +196,46 @@ void pack_resident_rules(const Signal_Behavior& dictionary,
             break;
         case Behavior_Kind::persistence_time:
             compiled.target.behavior = resident_behavior::persistence_time;
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::contractile_strain:
+            if (!definition.phenotype.plate.spreading.traction_min)
+                throw std::invalid_argument("contractile_strain rule requires spreading.traction in " + definition.name);
+            if (std::min(rule.min_value, rule.max_value) < 0 ||
+                std::max(rule.min_value, rule.max_value) > largest_real)
+                throw std::invalid_argument("Invalid contractile_strain rule limit in " + definition.name);
+            compiled.target.behavior = resident_behavior::contractile_strain;
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::cortical_tension:
+        case Behavior_Kind::active_area_tension:
+        {
+            const bool area = descriptor.kind == Behavior_Kind::active_area_tension;
+            const std::string name = area ? "active_area_tension_pn_per_um" : "cortical_tension_pn";
+            if (!initial.sheet.enabled())
+                throw std::invalid_argument(name + " rule requires finite_voronoi in " + definition.name);
+            if (std::min(rule.min_value, rule.max_value) < 0 ||
+                std::max(rule.min_value, rule.max_value) > largest_real)
+                throw std::invalid_argument("Invalid " + name + " rule limit in " + definition.name);
+            if (area)
+            {
+                initial.sheet.regulated_area_tension = true;
+                compiled.target.behavior = resident_behavior::active_area_tension;
+            }
+            else
+            {
+                initial.sheet.regulated_cortex = true;
+                compiled.target.behavior = resident_behavior::cortical_tension;
+            }
+            compiled.rate_column = rate_width++;
+            break;
+        }
+        case Behavior_Kind::fiber_alignment_fraction:
+            if (!initial.sheet.basal_fibers.half_area_um2 || !definition.phenotype.plate.spreading.traction_min)
+                throw std::invalid_argument("fiber_alignment_fraction requires finite_voronoi.basal_fibers and spreading.traction in " + definition.name);
+            if (std::min(rule.min_value, rule.max_value) < 0 || std::max(rule.min_value, rule.max_value) > 1)
+                throw std::invalid_argument("fiber_alignment_fraction rule limit must be in [0, 1] for " + definition.name);
+            compiled.target.behavior = resident_behavior::fiber_alignment_fraction;
             compiled.rate_column = rate_width++;
             break;
         case Behavior_Kind::chemotaxis:
@@ -268,7 +329,7 @@ void pack_resident_rules(const Signal_Behavior& dictionary,
         }
         if (compiled.rate_column != no_rule_column)
             rates.bindings.push_back({compiled.target.key(), compiled.rate_column});
-        compiled.rule = pack_rule(rule, type_count, program, initial.metabolism);
+        compiled.rule = pack_rule(rule, type_count, program, initial.metabolism, initial.sheet);
         program.rules.push_back(compiled);
     }
     std::stable_sort(rates.bindings.begin() + first_binding, rates.bindings.end(),

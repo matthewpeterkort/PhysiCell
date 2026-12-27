@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simulation/cell/types.h"
 #include "simulation/mechanics/plate/parameters.h"
 #include "gpu/host_device.h"
 
@@ -38,13 +39,19 @@ struct cell_footprint
         return result;
     }
 
-    PC_HOST_DEVICE void divide(cell_footprint& other, const spreading_parameters& p, real volume,
-                               real radius, bool attached)
+    PC_HOST_DEVICE division_offsets divide(cell_footprint& other, const spreading_parameters& p, real volume,
+                                           real radius, bool attached)
     {
-        area = p.round_on_division ? pi * radius * radius : area * real(0.5);
-        traction = p.round_on_division ? 0 : traction * real(0.5);
+        const bool rounding = p.division == footprint_division::round;
+        area = rounding ? pi * radius * radius : area * real(0.5);
+        traction = rounding ? 0 : traction * real(0.5);
         adjust(p, volume, radius, attached);
         other = *this;
+        if (!attached || p.division != footprint_division::bisect) return {};
+        // A semicircle's centroid is 4R/(3π) from the diameter. The division
+        // vector already has the length of the undivided footprint radius.
+        constexpr real offset = 4 / (3 * pi);
+        return {-offset, offset};
     }
 
     // Integrate dA/dt = (target-A)/tau and dF/dt = (stress*A-F)/tau_F

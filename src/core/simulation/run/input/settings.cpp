@@ -111,7 +111,24 @@ static BioFVM::voronoi::parameters read_sheet(const physicell_api::FiniteVoronoi
     {
         fibers = {sheet_number(f->half_area_um2, "half_area_um2"), sheet_number(f->area_hill, "area_hill"),
                   sheet_fraction(f->basal_fraction, "basal_fraction"), sheet_fraction(f->polar_fraction, "polar_fraction"),
-                  sheet_fraction(f->aligned_fraction, "aligned_fraction")};
+                  sheet_fraction(f->aligned_fraction, "aligned_fraction"),
+                  f->edge_band_um ? sheet_number(f->edge_band_um, "basal_fibers.edge_band_um") : BioFVM::real(0),
+                  f->edge_force_limit_pn_per_um ?
+                      sheet_number(f->edge_force_limit_pn_per_um, "basal_fibers.edge_force_limit_pn_per_um") : BioFVM::real(0)};
+        if (const auto& g = f->shape_guidance)
+            fibers.shape_guidance = {sheet_number(g->half_area_um2, "basal_fibers.shape_guidance.half_area_um2"),
+                                     sheet_number(g->area_hill, "basal_fibers.shape_guidance.area_hill"),
+                                     sheet_number(g->edge_weight.value_or(0), "basal_fibers.shape_guidance.edge_weight", true)};
+        if (const auto& sites = f->traction_sites)
+        {
+            const auto count = required(sites->isotropic_pairs, "basal_fibers.traction_sites.isotropic_pairs");
+            if (count < 2 || count >= std::numeric_limits<int>::max() / 8)
+                throw std::invalid_argument("Invalid finite_voronoi.basal_fibers.traction_sites.isotropic_pairs");
+            const auto reach = sheet_number(sites->reach_fraction, "basal_fibers.traction_sites.reach_fraction");
+            if (*sites->reach_fraction > 1)
+                throw std::invalid_argument("finite_voronoi.basal_fibers.traction_sites.reach_fraction cannot exceed one");
+            fibers.traction_sites = {count, reach};
+        }
     }
     const auto tension = node.area_tension_pn_per_um ? sheet_number(node.area_tension_pn_per_um, "area_tension_pn_per_um", true) : BioFVM::real(0);
     BioFVM::voronoi::anchorage_parameters anchor{};
@@ -123,10 +140,33 @@ static BioFVM::voronoi::parameters read_sheet(const physicell_api::FiniteVoronoi
         if ((1. + anchor.crowded_drag_ratio) * (1. + anchor.edge_drag_ratio) * substrate_drag > BioFVM::largest_real)
             throw std::invalid_argument("finite_voronoi.anchorage drag is out of range");
     }
+    BioFVM::voronoi::crowding_tension_parameters crowding_tension{};
+    if (const auto& c = node.crowding_tension)
+    {
+        crowding_tension = {sheet_number(c->half_area_um2, "half_area_um2"),
+                            sheet_number(c->area_hill, "area_hill"),
+                            sheet_number(c->maximum_pn_per_um, "maximum_pn_per_um", true)};
+    }
+    BioFVM::voronoi::neighbor_alignment_parameters alignment{};
+    if (const auto& a = node.neighbor_alignment)
+    {
+        alignment = {sheet_number(a->radius_um, "neighbor_alignment.radius_um"),
+                     sheet_number(a->rate_per_min, "neighbor_alignment.rate_per_min", true)};
+    }
+    BioFVM::voronoi::free_edge_tension_parameters boundary{};
+    if (const auto& f = node.free_edge_tension)
+    {
+        boundary = {sheet_number(f->tension_pn, "free_edge_tension.tension_pn", true),
+                    sheet_number(f->junction_force_limit_pn, "free_edge_tension.junction_force_limit_pn")};
+    }
     return {sheet_number(node.radius_um, "radius_um"), sheet_number(node.preferred_height_um, "preferred_height_um"),
             sheet_number(node.area_modulus_pn_per_um3, "area_modulus_pn_per_um3", true),
             sheet_number(node.perimeter_modulus_pn_per_um, "perimeter_modulus_pn_per_um", true), sheet_number(node.preferred_shape_index, "preferred_shape_index"),
-            substrate_drag, sheet_number(node.alignment_per_min, "alignment_per_min", true), edge, drag, fibers, tension, anchor};
+            substrate_drag, sheet_number(node.alignment_per_min, "alignment_per_min", true),
+            edge, drag, fibers, tension, anchor, crowding_tension, alignment,
+            sheet_number(node.edge_alignment_per_min.value_or(0), "edge_alignment_per_min", true),
+            sheet_number(node.velocity_alignment_per_min.value_or(0), "velocity_alignment_per_min", true),
+            sheet_number(node.nuclear_repulsion_pn.value_or(0), "nuclear_repulsion_pn", true), boundary};
 }
 
 // Experiment metadata is validated without changing simulation settings.

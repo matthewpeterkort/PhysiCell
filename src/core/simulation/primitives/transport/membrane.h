@@ -12,8 +12,8 @@ struct membrane_carrier
     unsigned int competitor;
 };
 
-// Mao et al. Eq. S8 membrane mass-transfer coefficients in micron/min and
-// initial intracellular concentration in mM.
+// Mao et al. Eq. S8. Inward includes the field-to-mM conversion so the
+// implicit solver differentiates flux in the external field's units.
 struct resident_membrane
 {
     real inward, outward, initial, release, transfer;

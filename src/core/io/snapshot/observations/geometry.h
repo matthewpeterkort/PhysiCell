@@ -156,6 +156,11 @@ struct motility_observations
             const auto& c = r.schema.snapshot.cell(r.record);
             return c.kinematics.speed;
         });
+        if (schema.speed_fraction)
+            visit([](auto) { return "migration_speed_fraction"; }, "none", 1, Sharing::shareable,
+                  [](const Snapshot_Row& r, unsigned int) {
+                return r.resolve(resident_behavior::migration_speed_fraction, 0, 1.0);
+            });
         visit([](auto) { return "migration_bias_direction"; }, "none", 3, Sharing::projected,
               [](const Snapshot_Row& r, unsigned int i) {
             const auto& c = r.schema.snapshot.cell(r.record);

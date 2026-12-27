@@ -6,8 +6,6 @@
 
 namespace BioFVM
 {
-enum class plate_initialization { base, attachment, placement };
-
 class resident_extrusion final : public slot_column<live_extrusion>
 {
   public:
@@ -130,11 +128,12 @@ class resident_footprints final : public slot_column<cell_footprint>
     }
 
     template<class Cell>
-    PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, const Cell& parent,
-                               const plate_parameters* types, bool attached) const
+    PC_HOST_DEVICE division_offsets divide(cell_slot from, cell_slot to, const Cell& parent,
+                                           const plate_parameters* types, bool attached) const
     {
-        if (enabled()) write(from).divide(write(to), types[parent.type].spreading,
-                                      parent.volume.total_volume, parent.volume.radius, attached);
+        if (!enabled()) return {};
+        return write(from).divide(write(to), types[parent.type].spreading, parent.volume.total_volume,
+                                  parent.volume.radius, attached);
     }
 
     template<class Cell>

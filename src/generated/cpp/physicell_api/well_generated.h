@@ -29,6 +29,10 @@ struct BasalTraction;
 struct BasalTractionBuilder;
 struct BasalTractionT;
 
+struct FiberTurnover;
+struct FiberTurnoverBuilder;
+struct FiberTurnoverT;
+
 struct PlateAttachment;
 struct PlateAttachmentBuilder;
 struct PlateAttachmentT;
@@ -387,6 +391,11 @@ struct BasalTractionT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> relaxation_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> initial_pn = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<bool> initial_equilibrium = ::flatbuffers::nullopt;
+  std::unique_ptr<physicell_api::FiberTurnoverT> turnover{};
+  BasalTractionT() = default;
+  BasalTractionT(const BasalTractionT &o);
+  BasalTractionT(BasalTractionT&&) FLATBUFFERS_NOEXCEPT = default;
+  BasalTractionT &operator=(BasalTractionT o) FLATBUFFERS_NOEXCEPT;
 };
 
 struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -399,7 +408,8 @@ struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LIGAND_HALF_PER_UM2 = 8,
     VT_RELAXATION_MIN = 10,
     VT_INITIAL_PN = 12,
-    VT_INITIAL_EQUILIBRIUM = 14
+    VT_INITIAL_EQUILIBRIUM = 14,
+    VT_TURNOVER = 16
   };
   ::flatbuffers::Optional<double> cell_modulus_kpa() const {
     return GetOptional<double, double>(VT_CELL_MODULUS_KPA);
@@ -419,6 +429,9 @@ struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<bool> initial_equilibrium() const {
     return GetOptional<uint8_t, bool>(VT_INITIAL_EQUILIBRIUM);
   }
+  const physicell_api::FiberTurnover *turnover() const {
+    return GetPointer<const physicell_api::FiberTurnover *>(VT_TURNOVER);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return cell_modulus_kpa();
@@ -427,6 +440,7 @@ struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 3) return relaxation_min();
     else if constexpr (Index == 4) return initial_pn();
     else if constexpr (Index == 5) return initial_equilibrium();
+    else if constexpr (Index == 6) return turnover();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -438,6 +452,8 @@ struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<double>(verifier, VT_RELAXATION_MIN, 8) &&
            VerifyField<double>(verifier, VT_INITIAL_PN, 8) &&
            VerifyField<uint8_t>(verifier, VT_INITIAL_EQUILIBRIUM, 1) &&
+           VerifyOffset(verifier, VT_TURNOVER) &&
+           verifier.VerifyTable(turnover()) &&
            verifier.EndTable();
   }
   BasalTractionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -467,6 +483,9 @@ struct BasalTractionBuilder {
   void add_initial_equilibrium(bool initial_equilibrium) {
     fbb_.AddElement<uint8_t>(BasalTraction::VT_INITIAL_EQUILIBRIUM, static_cast<uint8_t>(initial_equilibrium));
   }
+  void add_turnover(::flatbuffers::Offset<physicell_api::FiberTurnover> turnover) {
+    fbb_.AddOffset(BasalTraction::VT_TURNOVER, turnover);
+  }
   explicit BasalTractionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -485,13 +504,15 @@ inline ::flatbuffers::Offset<BasalTraction> CreateBasalTraction(
     ::flatbuffers::Optional<double> ligand_half_per_um2 = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> relaxation_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> initial_pn = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> initial_equilibrium = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<bool> initial_equilibrium = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::FiberTurnover> turnover = 0) {
   BasalTractionBuilder builder_(_fbb);
   if(initial_pn) { builder_.add_initial_pn(*initial_pn); }
   if(relaxation_min) { builder_.add_relaxation_min(*relaxation_min); }
   if(ligand_half_per_um2) { builder_.add_ligand_half_per_um2(*ligand_half_per_um2); }
   if(contractile_strain) { builder_.add_contractile_strain(*contractile_strain); }
   if(cell_modulus_kpa) { builder_.add_cell_modulus_kpa(*cell_modulus_kpa); }
+  builder_.add_turnover(turnover);
   if(initial_equilibrium) { builder_.add_initial_equilibrium(*initial_equilibrium); }
   return builder_.Finish();
 }
@@ -501,20 +522,132 @@ struct BasalTraction::Traits {
   static auto constexpr Create = CreateBasalTraction;
   static constexpr auto name = "BasalTraction";
   static constexpr auto fully_qualified_name = "physicell_api.BasalTraction";
-  static constexpr size_t fields_number = 6;
+  static constexpr size_t fields_number = 7;
   static constexpr std::array<const char *, fields_number> field_names = {
     "cell_modulus_kpa",
     "contractile_strain",
     "ligand_half_per_um2",
     "relaxation_min",
     "initial_pn",
-    "initial_equilibrium"
+    "initial_equilibrium",
+    "turnover"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
 ::flatbuffers::Offset<BasalTraction> CreateBasalTraction(::flatbuffers::FlatBufferBuilder &_fbb, const BasalTractionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct FiberTurnoverT : public ::flatbuffers::NativeTable {
+  typedef FiberTurnover TableType;
+  ::flatbuffers::Optional<double> assembly_per_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> disassembly_per_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> resting_fraction = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> initially_assembled = ::flatbuffers::nullopt;
+};
+
+struct FiberTurnover FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef FiberTurnoverT NativeTableType;
+  typedef FiberTurnoverBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ASSEMBLY_PER_MIN = 4,
+    VT_DISASSEMBLY_PER_MIN = 6,
+    VT_RESTING_FRACTION = 8,
+    VT_INITIALLY_ASSEMBLED = 10
+  };
+  ::flatbuffers::Optional<double> assembly_per_min() const {
+    return GetOptional<double, double>(VT_ASSEMBLY_PER_MIN);
+  }
+  ::flatbuffers::Optional<double> disassembly_per_min() const {
+    return GetOptional<double, double>(VT_DISASSEMBLY_PER_MIN);
+  }
+  ::flatbuffers::Optional<double> resting_fraction() const {
+    return GetOptional<double, double>(VT_RESTING_FRACTION);
+  }
+  ::flatbuffers::Optional<bool> initially_assembled() const {
+    return GetOptional<uint8_t, bool>(VT_INITIALLY_ASSEMBLED);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return assembly_per_min();
+    else if constexpr (Index == 1) return disassembly_per_min();
+    else if constexpr (Index == 2) return resting_fraction();
+    else if constexpr (Index == 3) return initially_assembled();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<double>(verifier, VT_ASSEMBLY_PER_MIN, 8) &&
+           VerifyField<double>(verifier, VT_DISASSEMBLY_PER_MIN, 8) &&
+           VerifyField<double>(verifier, VT_RESTING_FRACTION, 8) &&
+           VerifyField<uint8_t>(verifier, VT_INITIALLY_ASSEMBLED, 1) &&
+           verifier.EndTable();
+  }
+  FiberTurnoverT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(FiberTurnoverT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<FiberTurnover> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const FiberTurnoverT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct FiberTurnoverBuilder {
+  typedef FiberTurnover Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_assembly_per_min(double assembly_per_min) {
+    fbb_.AddElement<double>(FiberTurnover::VT_ASSEMBLY_PER_MIN, assembly_per_min);
+  }
+  void add_disassembly_per_min(double disassembly_per_min) {
+    fbb_.AddElement<double>(FiberTurnover::VT_DISASSEMBLY_PER_MIN, disassembly_per_min);
+  }
+  void add_resting_fraction(double resting_fraction) {
+    fbb_.AddElement<double>(FiberTurnover::VT_RESTING_FRACTION, resting_fraction);
+  }
+  void add_initially_assembled(bool initially_assembled) {
+    fbb_.AddElement<uint8_t>(FiberTurnover::VT_INITIALLY_ASSEMBLED, static_cast<uint8_t>(initially_assembled));
+  }
+  explicit FiberTurnoverBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<FiberTurnover> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<FiberTurnover>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<FiberTurnover> CreateFiberTurnover(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> assembly_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> disassembly_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> resting_fraction = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> initially_assembled = ::flatbuffers::nullopt) {
+  FiberTurnoverBuilder builder_(_fbb);
+  if(resting_fraction) { builder_.add_resting_fraction(*resting_fraction); }
+  if(disassembly_per_min) { builder_.add_disassembly_per_min(*disassembly_per_min); }
+  if(assembly_per_min) { builder_.add_assembly_per_min(*assembly_per_min); }
+  if(initially_assembled) { builder_.add_initially_assembled(*initially_assembled); }
+  return builder_.Finish();
+}
+
+struct FiberTurnover::Traits {
+  using type = FiberTurnover;
+  static auto constexpr Create = CreateFiberTurnover;
+  static constexpr auto name = "FiberTurnover";
+  static constexpr auto fully_qualified_name = "physicell_api.FiberTurnover";
+  static constexpr size_t fields_number = 4;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "assembly_per_min",
+    "disassembly_per_min",
+    "resting_fraction",
+    "initially_assembled"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<FiberTurnover> CreateFiberTurnover(::flatbuffers::FlatBufferBuilder &_fbb, const FiberTurnoverT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct PlateAttachmentT : public ::flatbuffers::NativeTable {
   typedef PlateAttachment TableType;
@@ -3420,6 +3553,27 @@ inline ::flatbuffers::Offset<CellSpreading> CellSpreading::Pack(::flatbuffers::F
       _traction);
 }
 
+inline BasalTractionT::BasalTractionT(const BasalTractionT &o)
+      : cell_modulus_kpa(o.cell_modulus_kpa),
+        contractile_strain(o.contractile_strain),
+        ligand_half_per_um2(o.ligand_half_per_um2),
+        relaxation_min(o.relaxation_min),
+        initial_pn(o.initial_pn),
+        initial_equilibrium(o.initial_equilibrium),
+        turnover((o.turnover) ? new physicell_api::FiberTurnoverT(*o.turnover) : nullptr) {
+}
+
+inline BasalTractionT &BasalTractionT::operator=(BasalTractionT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(cell_modulus_kpa, o.cell_modulus_kpa);
+  std::swap(contractile_strain, o.contractile_strain);
+  std::swap(ligand_half_per_um2, o.ligand_half_per_um2);
+  std::swap(relaxation_min, o.relaxation_min);
+  std::swap(initial_pn, o.initial_pn);
+  std::swap(initial_equilibrium, o.initial_equilibrium);
+  std::swap(turnover, o.turnover);
+  return *this;
+}
+
 inline BasalTractionT *BasalTraction::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<BasalTractionT>();
   UnPackTo(_o.get(), _resolver);
@@ -3435,6 +3589,7 @@ inline void BasalTraction::UnPackTo(BasalTractionT *_o, const ::flatbuffers::res
   { auto _e = relaxation_min(); _o->relaxation_min = _e; }
   { auto _e = initial_pn(); _o->initial_pn = _e; }
   { auto _e = initial_equilibrium(); _o->initial_equilibrium = _e; }
+  { auto _e = turnover(); if (_e) { if(_o->turnover) { _e->UnPackTo(_o->turnover.get(), _resolver); } else { _o->turnover = std::unique_ptr<physicell_api::FiberTurnoverT>(_e->UnPack(_resolver)); } } else if (_o->turnover) { _o->turnover.reset(); } }
 }
 
 inline ::flatbuffers::Offset<BasalTraction> CreateBasalTraction(::flatbuffers::FlatBufferBuilder &_fbb, const BasalTractionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3451,6 +3606,7 @@ inline ::flatbuffers::Offset<BasalTraction> BasalTraction::Pack(::flatbuffers::F
   auto _relaxation_min = _o->relaxation_min;
   auto _initial_pn = _o->initial_pn;
   auto _initial_equilibrium = _o->initial_equilibrium;
+  auto _turnover = _o->turnover ? physicell_api::CreateFiberTurnover(_fbb, _o->turnover.get(), _rehasher) : 0;
   return physicell_api::CreateBasalTraction(
       _fbb,
       _cell_modulus_kpa,
@@ -3458,7 +3614,43 @@ inline ::flatbuffers::Offset<BasalTraction> BasalTraction::Pack(::flatbuffers::F
       _ligand_half_per_um2,
       _relaxation_min,
       _initial_pn,
-      _initial_equilibrium);
+      _initial_equilibrium,
+      _turnover);
+}
+
+inline FiberTurnoverT *FiberTurnover::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<FiberTurnoverT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void FiberTurnover::UnPackTo(FiberTurnoverT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = assembly_per_min(); _o->assembly_per_min = _e; }
+  { auto _e = disassembly_per_min(); _o->disassembly_per_min = _e; }
+  { auto _e = resting_fraction(); _o->resting_fraction = _e; }
+  { auto _e = initially_assembled(); _o->initially_assembled = _e; }
+}
+
+inline ::flatbuffers::Offset<FiberTurnover> CreateFiberTurnover(::flatbuffers::FlatBufferBuilder &_fbb, const FiberTurnoverT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return FiberTurnover::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<FiberTurnover> FiberTurnover::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const FiberTurnoverT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FiberTurnoverT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _assembly_per_min = _o->assembly_per_min;
+  auto _disassembly_per_min = _o->disassembly_per_min;
+  auto _resting_fraction = _o->resting_fraction;
+  auto _initially_assembled = _o->initially_assembled;
+  return physicell_api::CreateFiberTurnover(
+      _fbb,
+      _assembly_per_min,
+      _disassembly_per_min,
+      _resting_fraction,
+      _initially_assembled);
 }
 
 inline PlateAttachmentT::PlateAttachmentT(const PlateAttachmentT &o)

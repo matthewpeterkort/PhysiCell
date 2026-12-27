@@ -28,15 +28,24 @@ void advance_plate(gpu_resident_cells& p, real dt, double time)
         view.plate.limit_depth(row, local_depth);
         if (cell.death < 0)
         {
-            const auto parameters = view.environment.local(cell.type, view.kinematics.frame(), view.kinematics.location(row).position,
-                                                           view.mechanical_radius(row));
+            const auto& type = view.environment.types[cell.type];
+            const auto strain = view.rule_value(row, resident_behavior::contractile_strain, 0,
+                                                type.spreading.contractile_strain);
+            auto parameters = view.environment.local(type, view.kinematics.frame(), view.kinematics.location(row).position,
+                                                      view.mechanical_radius(row), strain);
             const auto was_attached = view.plate.attached(row);
+            if (was_attached)
+                view.fiber_turnover.advance(row, parameters.spreading, dt, view.runtime.seed, epoch, cell.id);
             view.footprints.advance(row, cell, parameters.spreading, dt, was_attached);
             const auto onset = view.plate.advance(row, parameters, view.extrusion, view.kinematics.pressure_values(),
                                                   dt, view.runtime.seed, epoch, cell.id);
             if (onset >= 0)
                 view.lineage.record_timed(cell.id, lineage_event_kind::live_extrusion, time + onset);
-            if (was_attached != view.plate.attached(row)) view.adjust_footprint(row);
+            if (was_attached != view.plate.attached(row))
+            {
+                if (was_attached) view.fiber_turnover.release(row);
+                view.adjust_footprint(row);
+            }
         }
         const auto height = view.environment.types[cell.type].vertical ?
             view.plate.confine(row, local_depth, view.axial(row).half_height) : view.plate.gap(row);

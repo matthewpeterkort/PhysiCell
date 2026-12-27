@@ -1,3 +1,4 @@
+#include "gpu/context.h"
 #include "gpu/execution.h"
 #include "device_group.h"
 #include "cleanup.h"
@@ -86,14 +87,14 @@ std::size_t device_group::stripe_size(std::size_t bytes) const
 
 namespace
 {
-void release_stripes(device_address base, std::size_t mapped, std::span<const std::size_t> stripes,
+void release_stripes(page_mappings& mappings, device_address base, std::size_t mapped, std::span<const std::size_t> stripes,
                      unsigned int devices) noexcept
 {
     std::size_t offset = 0;
     for (const auto stripe : stripes)
         for (unsigned int i = 0; i < devices && offset < mapped; ++i)
         {
-            discard_pages(base + offset, stripe);
+            mappings.discard(base + offset, stripe);
             offset += stripe;
         }
 }
@@ -111,14 +112,14 @@ void* device_group::map(std::span<const std::size_t> stripes)
         for (const auto stripe : stripes)
             for (const auto& device : devices)
             {
-                map_device_pages(base + mapped, stripe, device.ordinal);
+                mappings.map(base + mapped, stripe, device.ordinal);
                 mapped += stripe;
             }
         grant_access(base, bytes);
     }
     catch (...)
     {
-        release_stripes(base, mapped, stripes, size());
+        release_stripes(mappings, base, mapped, stripes, size());
         release_pages(base, bytes);
         throw;
     }
@@ -140,7 +141,7 @@ void device_group::unmap(void* ptr, std::span<const std::size_t> stripes) noexce
     const auto base = reinterpret_cast<device_address>(ptr);
     const auto per_device = std::accumulate(stripes.begin(), stripes.end(), std::size_t{});
     const auto bytes = per_device * size();
-    release_stripes(base, bytes, stripes, size());
+    release_stripes(mappings, base, bytes, stripes, size());
     release_pages(base, bytes);
     mapped_per_device -= per_device;
 }

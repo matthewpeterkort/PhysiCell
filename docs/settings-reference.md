@@ -46,6 +46,8 @@ Keep referenced CSV and field files available. Update identifiers in input CSVs 
 
 Supply increasing bounds on each active axis and a positive voxel spacing. A domain with `z` bounds is three-dimensional. For planar models, omit `z` and supply `thickness`. The engine uses one layer centered at zero and projects position, motion and division onto XY.
 
+Planar division draws a unit vector in XY. Before any wall constraints or subsequent motion, the new daughter moves one mechanical radius along it and the parent moves half a radius the other way. Earlier versions projected this vector a second time against the in-plane cell orientation. That could leave the centers nearly coincident. Planar trajectories can change from the first division, including after resuming an older checkpoint.
+
 ```yaml
 domain:
   x: [-500, 500]
@@ -114,6 +116,99 @@ Author sparse relationships by naming changed targets. An explicit zero override
 
 In YAML, `sample: 1.0` under `custom_data` is a dimensionless scalar. Use a block with `value` and `units` to specify a unit. The typed Python form is `pc.CustomDatum(value=1.0)`.
 
+When comparing older SYCL runs, check models that use chemotaxis or substrate gradients. Some Intel GPU builds returned zero for interior X gradients on a linear field. Gradient sampling now indexes both neighboring voxels from the start of the substrate field. SYCL builds also preserve division when converting position ticks to coordinates. These fixes can change trajectories without a change to the input.
+
+## Division on a plate
+
+Choose `spreading.division` for each cell type. The mechanical radius `R` comes from the parent's footprint just before division. The direction draw is the same for all three policies.
+
+| Policy | Area and traction | Placement along the division axis |
+| --- | --- | --- |
+| `round` | Round each cell and clear traction. | Move the parent by −R/2 and the daughter by R. |
+| `split` | Halve the area and traction. | Move the parent by −R/2 and the daughter by R. |
+| `bisect` | Halve the area and traction. | Place attached cells at the two semicircle centroids, −4R/(3π) and 4R/(3π). |
+
+The height limits and detachment policy still apply. With `bisect`, both centers stay inside the original disk and their midpoint stays at the original center when the well permits both moves. Cells that are detached or released at division use the placement for `split`. The two footprints remain circular and may overlap. Subsequent mechanics resolves forces between cells.
+
+## Basal fiber turnover
+
+Use `spreading.traction.turnover` to let an attached cell assemble or disassemble contractile fibers without changing cell type, cycle phase or migration heading. Omit the block for continuous recruitment. The following example spends one quarter of the time assembled at steady state.
+
+```yaml
+turnover:
+  assembly_per_min: 0.005
+  disassembly_per_min: 0.015
+  initially_assembled: false
+  resting_fraction: 0.1
+```
+
+Both rates must be nonnegative with a positive finite sum. The cell uses the fiber state at the start of each diffusion step. An assembled cell uses the full traction target. Otherwise `resting_fraction`, between zero and one, scales the target after strain regulation and coating coverage. Current load relaxes toward it over `traction.relaxation_min`. An equilibrium start includes this factor. A specified initial load or per-cell measurement takes precedence.
+
+For rates `a` and `b` and step `dt` in minutes, an unassembled cell ends assembled with probability `a / (a + b) × (1 − exp(−(a + b) × dt))`. Exchange the rates for the reverse transition. The endpoint probability accounts for repeated switches within the step. Load integration holds the starting state fixed, so use a short step relative to the turnover and relaxation times.
+
+Attached cells start with their type's `initially_assembled` setting and reset it on type change. Split footprints inherit the state. Rounding at division, release and death clear it. Reattached cells start unassembled. When any type uses turnover, `plate_fibers_assembled` records the state as zero or one. A type without turnover reports zero and keeps its full traction target.
+
+## Finite Voronoi sheets
+
+For a planar sheet, `finite_voronoi` uses a bounded Voronoi cell to measure area, perimeter, contacts and exposed edge length. The plate tracks a separate basal footprint and traction load. See the [sheet parameters](../src/schema/model.fbs) and the [MDCK island inputs](../examples/epithelial_mechanics/mdck_islands/islands.yaml).
+
+Set `nuclear_repulsion_pn` to a positive force scale to resist close approaches between cell centers. Each nucleus occupies a disk with the radius of a sphere of the same nuclear volume, capped at `radius_um`. For center separation `d` smaller than the sum `L` of two positive radii, the centers repel each other with magnitude `nuclear_repulsion_pn × (1 − d/L)²`. The force vanishes at and beyond contact. Use distinct initial centers. This soft force allows overlap.
+
+The engine recomputes the radii as nuclear volumes change. Snapshots record the net force on each cell in `sheet_nuclear_repulsion_pN` separately from `sheet_elastic_force_pN`. The substrate reaction already includes its contribution. Omitting the setting or setting it to zero disables the force and its output column.
+
+Use `free_edge_tension` for the extra line tension along exposed membrane, including the edges of gaps within the sheet. The [active finite Voronoi model](https://pmc.ncbi.nlm.nih.gov/articles/PMC10843280/) assigns an energy cost to this length. Specify a nonnegative `tension_pn` and a positive `junction_force_limit_pn`. Omitting the block or setting the tension to zero disables this contribution.
+
+Each end of a shared edge where two free arcs meet contributes an attraction along the line between centers. At separation `d` below twice the clipping radius `R`, the force per exposed end is `tension_pn / sqrt(1 − (d / (2R))²)`, capped at `junction_force_limit_pn`. The cap bounds the force as a contact forms. A third cell covering that end removes its contribution. The force acts equally and oppositely on the pair and contributes to `sheet_elastic_force_pN`. It uses no basal traction budget.
+
+When rerunning an older sheet, cells whose centers lie on or very near the same circle can change neighbors. The engine now checks ambiguous Voronoi corners using the stored position ticks. A shared point has zero contact length. This can change subsequent forces and motion.
+
+An optional `crowding_tension` adds an area-dependent tension to `area_tension_pn_per_um`. For Voronoi area `A` in µm², the increment in pN/µm is `maximum_pn_per_um / (1 + (A / half_area_um2)^area_hill)`. The maximum is nonnegative. The half-area and Hill exponent must be positive. Omitting this block disables the crowding contribution.
+
+The `active_area_tension_pn_per_um` rule adds a cell-specific contractile stress to the constant and crowding terms. It requires `finite_voronoi`, starts at zero and has a nonnegative limit in pN/µm. At each mechanics step, the latest rule value multiplies the derivative of projected area with respect to center position. Two clipped circular cells with contact length `L` feel an additional attraction of `(τ₁ + τ₂) L / 2`, where each `τ` is that cell's active area tension. This leaves the perimeter law and basal traction target unchanged. Snapshots include `sheet_active_area_tension_pN_per_um` when configured.
+
+The `cortical_tension_pn` rule adds a nonnegative line tension to the perimeter of each responding cell. The baseline is zero. At each mechanics step, a cell with perimeter `P` and preferred perimeter `P₀` contributes `perimeter_modulus_pn_per_um × (P − P₀) + cortical_tension_pn` in pN. Each side of a contact contributes its own perimeter derivative. The two centers feel equal and opposite forces, even when only one cell responds. The rule requires `finite_voronoi` and uses the latest phenotype update. It leaves the basal traction target unchanged. Models with the rule report `sheet_cortical_tension_pN` and include its effect in `sheet_elastic_force_pN`.
+
+With `basal_fibers`, the edge receives a share of the recruited traction load multiplied by `edge_propulsion_fraction`. By default that share is the exposed fraction of the perimeter. Two optional positive values modify the allocation.
+
+| Field in `finite_voronoi.basal_fibers` | Effect |
+| --- | --- |
+| `edge_band_um` | Replace the perimeter fraction with the band width times exposed edge length divided by basal footprint area, capped at one. |
+| `edge_force_limit_pn_per_um` | Cap the allocated force at this value times the exposed length. The remaining load is available for crawling and paired pulls. |
+
+Use `sheet_edge_load_pN` for the allocated magnitude and `sheet_edge_drive_pN` for the net vector. Forces on opposite parts of a curved edge can cancel. The `sheet_crawl_force_pN`, `sheet_aligned_load_pN` and `sheet_isotropic_load_pN` columns describe the remaining allocation.
+
+The `fiber_alignment_fraction` rule transfers part of the isotropic load to the aligned pair. It requires `basal_fibers` and `spreading.traction`. Its baseline is zero and its limit lies in [0, 1]. Each allocation first uses `aligned_fraction` and area recruitment to split the paired load. A rule value of 0.5 then moves half of the isotropic share to the aligned pair. This preserves the total paired load, edge drive and crawling force. Snapshots include `sheet_fiber_alignment_fraction` when the rule is present.
+
+The aligned load represents two equal, opposed pulls. To let local cell shape guide their direction, set `basal_fibers.shape_guidance` with positive `half_area_um2` and `area_hill`. This adds the two-component unit vector `sheet_fiber_axis` to snapshots. Either sign denotes the same axis. The vector is zero when the aligned load is zero. Paired pulls leave the net force, crawling direction and cell trajectory unchanged.
+
+At each save, the engine averages the doubled tangent angle along each Voronoi boundary as a vector. A round cell has zero directional preference. It averages these vectors and cell areas within twice the Voronoi radius using the same distance weights as anchorage. For mean area `A`, the weight of the shape vector is `1 / (1 + (half_area_um2 / A)^area_hill)`. The remaining weight goes to the doubled motility angle.
+
+The optional nonnegative `shape_guidance.edge_weight` biases the axis along the free edge. Each cell contributes the integral of its exposed outward normal divided by its perimeter. The engine averages these vectors with the same weights. It adds the doubled angle of the local tangent with a weight equal to `edge_weight` times the length of the averaged normal. The default is zero. Half the angle of the combined vector gives the fiber axis. An indeterminate direction falls back to the motility axis.
+
+Set `basal_fibers.traction_sites` to save the locations and forces of the paired pulls. Supply an integer `isotropic_pairs` of at least two and a `reach_fraction` in (0, 1]. Each pair extends equally in both directions up to the nearer Voronoi boundary or the cell's limiting radius. The fraction scales this distance. A coating disk with zero exterior ligand clips the resulting segment to the coated region.
+
+Each row of `sheet_pole_offsets_um` and `sheet_pole_forces_pN` has four values per pair, ordered by endpoint as `[x₁, y₁, x₂, y₂]`. Add the offsets to the cell center to locate the endpoints. The first pair follows the guided axis or, without guidance, the motility direction. The remaining pairs divide the isotropic load equally among directions spaced by π / `isotropic_pairs` starting at the x-axis. The two pulls point toward each other and each carries half the pair's load. A pair with no load or no coated length has zero offsets and forces.
+
+To reconstruct substrate traction, include the center force `sheet_substrate_reaction_pN` once and add the endpoint forces at their own locations. The center force already accounts for crawling and edge drive. The paired pulls contribute zero net force and torque but can carry a nonzero contractile moment. Omitting `traction_sites` removes the two columns without changing motion.
+
+Use `neighbor_alignment` to turn motile cells toward one another. Set a positive `radius_um` and a nonnegative `rate_per_min`. Each living, mobile, attached neighbor strictly inside that radius contributes `rate_per_min * sin(θ_neighbor - θ_cell)` radians per minute. The sum uses the headings at the beginning of the mechanics step. A cell with zero motility contributes no direction. Omit the block or set its rate to zero to disable this interaction.
+
+The turn preserves speed and precedes any stochastic redraw. The [neighbor alignment model](https://arxiv.org/abs/2102.09036) uses continuous angular noise. PhysiCell retains its persistence and redraw rules.
+
+Use `velocity_alignment_per_min` for feedback from the last completed mechanics step. It turns a living, mobile, attached cell toward its own `sheet_step_velocity_um_min`, including the effects of contact drag. With rate `J` and signed angle `δ` from heading to velocity, the turn rate is `J sin(δ)`. For a fixed velocity, `tan(δ / 2)` decays by a factor of `exp(−J dt)` per step. This uses the deterministic part of [Giavazzi et al., Eq. 3](https://arxiv.org/abs/1706.01113). A zero velocity, zero heading or exactly parallel or opposite directions produce no turn.
+
+This feedback follows neighbor alignment and precedes edge alignment. It preserves speed, and a stochastic redraw can replace the heading. The separate `alignment_per_min` acts after a redraw and uses the current provisional velocity before drag. Omit `velocity_alignment_per_min` or set it to zero to disable feedback from the previous step.
+
+Set `edge_alignment_per_min` to a positive rate to guide crawling along the free edge in either direction. Omit it or use zero to disable the turn. A living, mobile, attached cell senses the mean exposed normal of itself and nearby cells, with the same perimeter normalization and distance weights as fiber guidance. After neighbor alignment and before any redraw, the component of the heading across the edge is multiplied by `exp(-rate * dt * length_of_mean_normal)`. The engine restores the original speed. An exactly normal heading has no preferred turning direction and stays unchanged.
+
+To run one named island, append its record name to the YAML path. Both readers resolve cell CSVs relative to the YAML file.
+
+```sh
+./project_gpu examples/epithelial_mechanics/mdck_islands/islands.yaml#cn03_05 --snapshots on --run-dir output/cn03_05
+```
+
+For comparison with images, select the numbered snapshots at the acquisition times. The simulator includes the step at time zero and can advance one diffusion step beyond the last scheduled image before writing `final.json`.
+
 ## Metabolism
 
 Use `min` for time, `micron` for distance and `mM` or `uM` for concentration in this mechanism. Coefficients and yields are model inputs. The [metabolism example](../examples/metabolism/README.md) shows how to configure the fields.
@@ -129,6 +224,8 @@ An omitted `metabolism` block inherits the parent mechanism. A replacement with 
 ### Reversible membrane exchange
 
 Add `metabolism.membrane.<substrate>` with `kin` and `kout` in µm/min and an optional nonnegative `initial_concentration` in mM. With cell volume `V` in µm³, the signed membrane rate in fmol/min is `1e-3 × V^(2/3) × (kin × C_out - kout × C_in)`. Concentrations in this expression are in mM.
+
+For fields in µM, the engine converts the bath concentration and the uptake curve's `half_saturation` to mM for membrane exchange and intracellular consumption. The `intracellular_concentration` signal is always in mM. Older runs that treated micromolar field values as millimolar at the membrane will change. Review any manually rescaled input coefficients before rerunning them.
 
 Ordinary exchange requires positive coefficients and a matching uptake curve for intracellular consumption. `transport_only: true` allows zero coefficients and requires the substrate to be absent from metabolic and linear uptake. The implicit exchange balances the extracellular supply with intracellular amount and consumption. Division splits pool amount with volume. Type changes retain existing pool contents.
 
@@ -239,6 +336,16 @@ rules:
 ```
 
 A selector with no target is a string such as `pressure` or `cycle_entry`. Use a block mapping for a targeted selector, such as `contact: tumor` under `signal`. In Python, construct the corresponding typed record, such as `pc.Signal(kind="contact", cell="tumor")`. The `Signal` and `Behavior` records list supported selectors and their target fields. [Rule schema](../src/schema/run.fbs)
+
+With `finite_voronoi`, use `sheet_area_um2` for a cell's clipped area or `sheet_local_area_um2` for the mean area of nearby cells. Both signals and their `half_max` use µm². The mean includes the cell with weight 1 and other attached cells within twice the sheet radius R with weight `(1 − d²/(4R²))²` at center distance d. Cells outside the sheet contribute nothing and have zero area signals. Neither signal requires anchorage.
+
+The `sheet_free_edge_fraction` signal measures exposed length divided by perimeter. An isolated attached cell has a value of one. A fully surrounded cell and a cell outside the sheet both have zero. The exposure includes free arcs bordering gaps inside the tissue. Use a dimensionless `half_max`. This signal requires `finite_voronoi`.
+
+The engine samples sheet geometry from current positions before each phenotype update, including the first one. The resulting behavior persists until the next update. The snapshot areas, `sheet_free_edge_um` and `sheet_perimeter_um` describe positions at save time, which may have changed since the rule ran.
+
+Use `migration_speed_fraction` to slow cells while keeping differences in their assigned speeds. Its baseline is 1 and its dimensionless limit must be in [0, 1]. Each motility redraw multiplies the current `migration_speed` by the latest fraction from the phenotype step. A decrease toward zero at half saturation therefore halves both a 1 µm/min speed and a 3 µm/min speed. Repeated evaluations use the original speeds. If an absolute `migration_speed` rule also runs, it sets the speed before scaling. Snapshots report the speed, the fraction when configured and the current `motility_vector`, which persists between redraws.
+
+The `contractile_strain` behavior requires `spreading.traction` on the targeted cell type. Supply a nonnegative dimensionless limit. A phenotype update sets the target strain. The following plate updates use it to set the equilibrium traction, including local coating coverage. The load approaches that equilibrium over `spreading.traction.relaxation_min`. Models with this rule expose the target in `plate_contractile_strain` alongside the current load in `plate_traction_pN`.
 
 List external CBHG v3 CSV files under `rule_files`. The engine loads typed rules first, then enabled files, keeping the order of entries in each list. Resolve relative filenames from the YAML file’s directory or the Python model’s input root. A file is enabled by default. Set `enabled: false` to skip it.
 

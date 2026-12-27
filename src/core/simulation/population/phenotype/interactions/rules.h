@@ -15,6 +15,7 @@ struct resident_signal_reader
     unsigned int nx, ny, nz;
     gpu_gradient_spacing spacing;
     real time;
+    sheet_rule_signals sheet;
 
     KOKKOS_FUNCTION real operator()(const gpu_rule_signal& input) const
     {
@@ -48,6 +49,9 @@ struct resident_signal_reader
             return sqrt(gradient[0] * gradient[0] + gradient[1] * gradient[1] + gradient[2] * gradient[2]);
         }
         case gpu_rule_input::volume: return view.cells[slot].volume.total_volume;
+        case gpu_rule_input::sheet_area: return sheet.area(slot);
+        case gpu_rule_input::sheet_local_area: return sheet.local_area(slot);
+        case gpu_rule_input::sheet_free_edge_fraction: return sheet.free_edge_fraction(slot);
         case gpu_rule_input::custom_scalar: return view.custom_data.read(slot, input.index);
         case gpu_rule_input::time: return time;
         case gpu_rule_input::attacking: return view.attacks && view.attacks.target(slot) != gpu_no_contact ? real(1) : real(0);

@@ -19,6 +19,22 @@ table FiniteVoronoi {
   basal_fibers:BasalFibers;
   area_tension_pn_per_um:double = null;
   anchorage:SheetAnchorage;
+  crowding_tension:CrowdingTension;
+  neighbor_alignment:NeighborAlignment;
+  edge_alignment_per_min:double = null;
+  velocity_alignment_per_min:double = null;
+  nuclear_repulsion_pn:double = null;
+  free_edge_tension:FreeEdgeTension;
+}
+
+table FreeEdgeTension {
+  tension_pn:double = null (mandatory, units: "pN");
+  junction_force_limit_pn:double = null (mandatory, units: "pN");
+}
+
+table NeighborAlignment {
+  radius_um:double = null (mandatory);
+  rate_per_min:double = null (mandatory);
 }
 
 table SheetAnchorage {
@@ -28,12 +44,33 @@ table SheetAnchorage {
   edge_drag_ratio:double = null (mandatory);
 }
 
+table CrowdingTension {
+  half_area_um2:double = null (mandatory);
+  area_hill:double = null (mandatory);
+  maximum_pn_per_um:double = null (mandatory);
+}
+
 table BasalFibers {
   half_area_um2:double = null (mandatory);
   area_hill:double = null (mandatory);
   basal_fraction:double = null (mandatory);
   polar_fraction:double = null (mandatory);
   aligned_fraction:double = null (mandatory);
+  edge_band_um:double = null;
+  edge_force_limit_pn_per_um:double = null;
+  shape_guidance:FiberShapeGuidance;
+  traction_sites:TractionSites;
+}
+
+table FiberShapeGuidance {
+  half_area_um2:double = null (mandatory);
+  area_hill:double = null (mandatory);
+  edge_weight:double = null;
+}
+
+table TractionSites {
+  isotropic_pairs:uint = null (mandatory);
+  reach_fraction:double = null (mandatory);
 }
 
 table Model {

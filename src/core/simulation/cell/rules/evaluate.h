@@ -49,7 +49,12 @@ inline real evaluate_rule(const gpu_rule_signal* signals, const gpu_rule& rule,
     }
     if (!applies)
         return no_rule_result;
-    const real raised = rule.base + (rule.maximum - rule.base) * (up / (real(1) + up));
+    const real unbounded = rule.base + (rule.maximum - rule.base) * (up / (real(1) + up));
+    const real raised = up > 0 && unbounded > rule.maximum ? rule.maximum : unbounded;
+    // At high inhibition the fraction may round to one before the remaining
+    // activity is negligible. Evaluate the same curve from its lower limit.
+    if (down > 1)
+        return rule.minimum + (raised - rule.minimum) / (real(1) + down);
     return raised + (rule.minimum - raised) * (down / (real(1) + down));
 }
 

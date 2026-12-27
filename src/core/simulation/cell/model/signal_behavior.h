@@ -93,7 +93,8 @@ enum class Behavior_Kind
     adhesion_affinity, adhesion_distance, repulsion, basement_adhesion, basement_repulsion,
     apoptotic_phagocytosis, necrotic_phagocytosis, other_dead_phagocytosis, live_phagocytosis,
     fusion, asymmetric_division, immunogenicity, attachment_rate, detachment_rate,
-    max_attachments, attack_damage, attack_duration
+    max_attachments, attack_damage, attack_duration, contractile_strain, migration_speed_fraction, cortical_tension,
+    fiber_alignment_fraction, active_area_tension
 };
 
 enum class Initial_Override

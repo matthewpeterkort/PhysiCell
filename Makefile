@@ -52,7 +52,7 @@ GPU_SHARED := -shared
 ifeq ($(BACKEND),sycl)
 BUILD_ROOT := build/sycl
 SYCL_CXX ?= icpx
-SYCL_FLAGS ?= -O3 -std=c++20 -fsycl -ffp-contract=off
+SYCL_FLAGS ?= -O3 -std=c++20 -fsycl -ffp-contract=off -fno-reciprocal-math
 GPU_WARNINGS := -Werror=unused-variable -Werror=unused-but-set-variable
 GPU_CXX = $(SYCL_CXX) $(SYCL_FLAGS) -pthread
 KOKKOS_OPTIONS += -DCMAKE_CXX_COMPILER=$(SYCL_CXX) -DKokkos_ENABLE_SYCL=ON
@@ -142,6 +142,10 @@ $(BUILD)/_native.so: $(BUILD)/$(CORE)/python_module.o $(APP) $(FIELD) $(KOKKOS_E
 
 $(BUILD)/$(CORE)/io/input/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/$(CORE)/io/snapshot/snapshot.o: CPPFLAGS += -pthread
+ifeq ($(BACKEND),sycl)
+# Use the same rounding as the device when reconstructing sheet geometry and forces.
+$(BUILD)/$(CORE)/simulation/population/setup/sheet_observations.o: override CXXFLAGS += -ffp-contract=off
+endif
 
 $(HOST_STAMP): STAMP_KEYS := HOST_COMPILE CPPFLAGS PRECISION YAML_CFLAGS
 $(DEVICE_STAMP): STAMP_KEYS := DEVICE_COMPILE CPPFLAGS PRECISION

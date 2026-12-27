@@ -64,6 +64,7 @@ struct resident_snapshot
     attachment_snapshot plate;
     extrusion_snapshot extrusion;
     footprint_snapshot footprints;
+    fiber_turnover_snapshot fiber_turnover;
     sheet_snapshot sheet;
     void measure_sheet(const voronoi::parameters& law, const gpu_motion_grid& grid,
                        std::span<const resident_type> types, std::span<const real> affinities);

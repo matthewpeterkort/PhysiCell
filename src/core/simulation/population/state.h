@@ -20,6 +20,7 @@
 #include "simulation/population/storage/exchange.h"
 #include "simulation/intracellular/state/resident.h"
 #include "simulation/mechanics/state/plate.h"
+#include "simulation/mechanics/state/fiber_turnover.h"
 #include "simulation/mechanics/storage/plate_environment.h"
 #include "simulation/mechanics/contact/axial_extent.h"
 #include "simulation/mechanics/voronoi/workspace.h"
@@ -63,6 +64,7 @@ struct resident_view
     resident_plate_attachment plate{};
     resident_extrusion extrusion{};
     resident_footprints footprints{};
+    resident_fiber_turnover fiber_turnover{};
     resident_lineage lineage;
     resident_interaction_rates interaction_rates;
     resident_rule_program_view rule_program;

@@ -4,11 +4,17 @@
 
 namespace BioFVM::voronoi
 {
-// Evaluate the Hill response without raising a dimensional area to a power.
-PC_HOST_DEVICE inline real area_response(real area, real half, real hill)
+template<class Neighborhood, class Index, class Shapes>
+PC_HOST_DEVICE real local_area(const Neighborhood& cells, Index i, const Shapes& shapes, real radius)
 {
-    const real ratio = pow(fmin(area, half) / fmax(area, half), hill);
-    return (area < half ? ratio : real(1)) / (1 + ratio);
+    double total = shapes[i].area, weight = 1;
+    cells.each(i, [&](Index j, vector delta) {
+        const auto w = neighborhood_weight(delta, radius);
+        total += w * shapes[j].area;
+        weight += w;
+        return true;
+    });
+    return real(total / weight);
 }
 
 struct basal_anchorage
@@ -23,19 +29,9 @@ struct basal_anchorage
         const auto& a = law.anchorage;
         if (!a.half_area_um2) return {0, 1};
         const auto& cell = shapes[i];
-        double total = cell.area, weight = 1;
-        const auto reach = 2. * law.radius_um;
-        cells.each(i, [&](Index j, vector delta) {
-            // The compact kernel and its slope vanish at the pair search radius.
-            const auto distance = fmax(0., 1. - dot(delta, delta) / (reach * reach));
-            const auto w = distance * distance;
-            total += w * shapes[j].area;
-            weight += w;
-            return true;
-        });
-        const auto local = real(total / weight);
+        const auto local = local_area(cells, i, shapes, law.radius_um);
         const auto compact = area_response(a.half_area_um2, local, a.area_hill);
-        const auto exposed = cell.free_length / cell.perimeter;
+        const auto exposed = free_edge_fraction(cell);
         return {local, (1. + a.crowded_drag_ratio * compact) * (1. + a.edge_drag_ratio * exposed)};
     }
 };

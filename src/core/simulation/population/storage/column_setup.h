@@ -111,8 +111,13 @@ struct column_requirements
             case resident_behavior::export_rate:
             case resident_behavior::custom_scalar:
             case resident_behavior::movable:
+            case resident_behavior::migration_speed_fraction:
             case resident_behavior::migration_bias:
             case resident_behavior::persistence_time:
+            case resident_behavior::contractile_strain:
+            case resident_behavior::cortical_tension:
+            case resident_behavior::active_area_tension:
+            case resident_behavior::fiber_alignment_fraction:
             case resident_behavior::chemotaxis:
             case resident_behavior::live_phagocytosis:
             case resident_behavior::dead_phagocytosis:
@@ -243,9 +248,11 @@ inline prepared_columns prepared_columns::prepare_columns(
     static_assert(ColumnBinding<plate_binding, column_storage, cell_slot>);
     static_assert(ColumnBinding<extrusion_binding, column_storage, cell_slot>);
     static_assert(ColumnBinding<footprints_binding, column_storage, cell_slot>);
+    static_assert(ColumnBinding<fiber_turnover_binding, column_storage, cell_slot>);
     view.plate = plate_binding::bind(needs.plate, columns, slots);
     view.extrusion = extrusion_binding::bind(needs.plate, columns, slots);
     view.footprints = footprints_binding::bind(needs.plate, columns, slots);
+    view.fiber_turnover = fiber_turnover_binding::bind(needs.plate, columns, slots);
     static_assert(HostQueue<lineage_event_storage<>>);
     static_assert(PersistentBinding<lineage_binding<>, column_storage, cell_slot>);
     view.lineage = lineage_binding<>::bind({initial.track_lineage, needs.plate.extrusion}, p.lineage_events, columns, slots);

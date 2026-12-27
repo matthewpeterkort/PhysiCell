@@ -96,6 +96,22 @@ static_assert(sizeof(spatial_xyz) == 3 * sizeof(coordinate));
 
 enum class bin_layout { offsets, occupied, sorted_keys };
 
+struct bin_key_writer
+{
+    cell_slot* keys{};
+    cell_slot* slots{};
+    unsigned int* masks{};
+
+    KOKKOS_FUNCTION void write(cell_slot row, int voxel, unsigned int voxels, bool distributed) const
+    {
+        const auto bin = voxel < 0 ? voxels : static_cast<unsigned int>(voxel);
+        keys[row] = bin;
+        if (slots) slots[row] = row;
+        if (masks && voxel >= 0)
+            set_bits(masks + bin / 32, 1u << (bin % 32), distributed);
+    }
+};
+
 struct resident_bin_index
 {
     bin_layout layout = bin_layout::offsets;
@@ -205,13 +221,20 @@ struct spatial_workspace_storage
     cell_slot* moved_slots{};
     cell_slot* bin_keys{};
     std::array<device_buffer<cell_slot>, 2> bin_rows, snapshot_bin_rows;
-    resident_bin_index mechanics_index, diffusion_index;
+    resident_bin_index mechanics_index, diffusion_index, sheet_rule_index;
     partition_workspace partitions;
     bool diffusion_index_dirty = true;
 
     // Scratch aliases are valid only until the next index build. History
     // keeps its own row buffers across diffusion passes.
     void reset() { diffusion_index_dirty = true; }
+
+    bin_key_writer begin_index(resident_bin_index& index, cell_slot rows)
+    {
+        if (index.masks.data())
+            fill_bytes(index.masks.data(), 0, index.masks.capacity() * sizeof(unsigned int));
+        return {moved_slots, partitions.active(rows) ? nullptr : index.slots.front(), index.masks.data()};
+    }
 
     void distribute(auto spread)
     {

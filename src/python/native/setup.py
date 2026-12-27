@@ -42,7 +42,7 @@ class BuildGpuExtension(build_ext):
         platform_include = sysconfig.get_path("platinclude")
         includes = " ".join(f"-I{shlex.quote(path)}" for path in dict.fromkeys((include, platform_include)))
         nvcc_flags = os.environ.get("NVCC_FLAGS", "-O3 -std=c++20 -arch=sm_75")
-        sycl_flags = os.environ.get("SYCL_FLAGS", "-O3 -std=c++20 -fsycl -ffp-contract=off")
+        sycl_flags = os.environ.get("SYCL_FLAGS", "-O3 -std=c++20 -fsycl -ffp-contract=off -fno-reciprocal-math")
         cxx_flags = os.environ.get("CXXFLAGS", "-O3 -std=c++20")
         subprocess.run(
             [

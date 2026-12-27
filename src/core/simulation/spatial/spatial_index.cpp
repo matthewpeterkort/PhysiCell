@@ -146,6 +146,11 @@ void resident_prepare_indices(gpu_resident_cells& p)
     if (!linked)
         resident_prepare_index(p, p.keys.mechanics_index, mechanics, p.spatial.mechanics_voxels,
             sparse ? bin_layout::occupied : bin_layout::offsets);
+    // The last mechanics index can still belong to contact history. Phenotype
+    // measurements use the released diffusion rows, never those saved rows.
+    if (p.sheet.law.reads_shape)
+        resident_prepare_index(p, p.keys.sheet_rule_index, p.keys.bin_rows, p.spatial.mechanics_voxels,
+            sparse ? bin_layout::occupied : bin_layout::offsets);
     if (!p.execution.field.devices.multiple())
     {
         const auto bits = std::max(p.keys.diffusion_index.key_bits, p.keys.mechanics_index.key_bits);

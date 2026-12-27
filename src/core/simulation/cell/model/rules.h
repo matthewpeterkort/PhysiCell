@@ -80,7 +80,8 @@ enum class Signal_Kind
     contact_type, contact_apoptotic, contact_necrotic, constant_zero, custom_scalar, time, attacking,
     damage_delivered, total_attack_time, apoptotic, necrotic, metabolic_uptake, metabolic_consumption,
     metabolic_release, intracellular_concentration, hypoxia_memory,
-    atp_oxidative, atp_glycolytic, atp_total, extracellular_ph, biomass_production
+    atp_oxidative, atp_glycolytic, atp_total, extracellular_ph, biomass_production,
+    sheet_area, sheet_local_area, sheet_free_edge_fraction
 };
 
 struct Signal_Descriptor

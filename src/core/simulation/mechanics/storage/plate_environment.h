@@ -17,11 +17,10 @@ struct resident_plate_environment
 
     PC_HOST_DEVICE bool enabled() const { return types || well.grid || fibers; }
 
-    PC_HOST_DEVICE plate_parameters local(unsigned type, const position_frame& frame,
-                                           const coordinate* position, real radius) const
+    PC_HOST_DEVICE plate_parameters local(const plate_parameters& type, const position_frame& frame,
+                                          const coordinate* position, real radius, real strain) const
     {
-        return coating.radius_um > 0 ? local_plate(types[type], coated_fraction(coating, frame, position, radius))
-                                    : types[type];
+        return local_plate(type, coated_fraction(coating, frame, position, radius), strain);
     }
 };
 
