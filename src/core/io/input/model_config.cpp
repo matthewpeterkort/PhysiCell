@@ -130,6 +130,7 @@ FlatBuffer_Model::FlatBuffer_Model(std::span<const std::uint8_t> buffer)
     const auto* model = physicell_api::GetModel(buffer.data());
     validate(model);
     model->UnPackTo(&model_);
+    validate_authoring(model_, Authoring_Check{});
     if (model_.microenvironment_setup && model_.microenvironment_setup->options)
     {
         auto& fields = *model_.microenvironment_setup->options;

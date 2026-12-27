@@ -113,7 +113,7 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 check-schema: $(AUDIT)
 	$(AUDIT) schema
 	$(MAKE) $(BUILD)/schema_reader
-	PHYSICELL_SCHEMA_READER="$(abspath $(BUILD)/schema_reader)" $(PYTEST) tests/python/api/test_schema_contract.py tests/python/api/test_composition.py
+	PHYSICELL_SCHEMA_READER="$(abspath $(BUILD)/schema_reader)" $(PYTEST) tests/python/api/test_schema_contract.py tests/python/api/test_composition.py tests/python/api/test_authoring.py
 	@if [ -n "$(FLATC)" ] || [ -x "$(LOCAL_FLATC)" ] || command -v flatc >/dev/null; then \
 	    $(PYTHON) tools/codegen/generate_flatbuffers.py --check; \
 	else echo "Skipping FlatBuffers check (flatc unavailable)"; fi
@@ -233,3 +233,20 @@ $(BUILD)/tests/cpp/test_resident_protein.o: tests/cpp/test_resident_protein.cpp 
 	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) $(GTEST_FLAGS) -I$(CORE) -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
 
 -include $(BUILD)/tests/cpp/test_resident_protein.d
+
+# Link only the host preparation path, without requiring a device runtime.
+comma := ,
+GOLDEN := $(BUILD)/schema-golden
+GOLDEN_OBJS := $(patsubst $(BUILD)/%.o,$(GOLDEN)/%.o,$(APP) $(FIELD)) $(GOLDEN)/tests/cpp/$(call register_test,components/prepared_model).o
+$(GOLDEN)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(FLATBUFFERS_FLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -O0 -ffp-contract=off -DPHYSICELL_CAPTURE_PREPARED -ffunction-sections -fdata-sections -MMD -MP -c $< -o $@
+
+$(GOLDEN)/capture: $(GOLDEN_OBJS) $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(if $(filter Darwin,$(shell uname -s)),-Wl$(comma)-dead_strip,-Wl$(comma)--gc-sections) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -pthread -o $@
+
+.PHONY: check-schema-golden
+check-schema-golden: $(GOLDEN)/capture
+	PHYSICELL_GOLDEN_PRECISION=$(PRECISION) PHYSICELL_CAPTURE="$(abspath $<)" $(PYTEST) tests/python/integration/test_schema_migration.py
+
+-include $(GOLDEN_OBJS:.o=.d)

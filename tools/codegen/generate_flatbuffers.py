@@ -16,18 +16,122 @@ SCHEMAS = sorted((ROOT / "src/schema").glob("*.fbs"))
 SCALARS = {"bool", "long", "double", "uint", "ulong"}
 
 
-def read_contract(sources=None, *, locations=None):
+DESCRIPTORS = {
+    "map_key": "MAP_KEYS", "map_value": "MAP_VALUES", "inline_fields": "INLINE_FIELDS",
+    "preserve_empty": "PRESERVE_EMPTY", "identifier": "IDENTIFIERS", "reference": "REFERENCES",
+    "units": "UNITS", "length": "VECTOR_LENGTHS", "profile_block": "PROFILE_BLOCKS",
+    "sequence_role": "SEQUENCE_ROLES", "choice_group": "CHOICE_GROUPS",
+    "scalar_or_vector": "SCALAR_OR_VECTOR", "text_role": "TEXT_ROLES",
+    "authoring_default": "AUTHORING_DEFAULTS",
+}
+FLAGS = {"inline_fields", "profile_block", "scalar_or_vector", "mandatory", "required",
+         "deprecated", "preserve_empty", "type_column"}
+ROLES = {"ordered_program", "ordered_events", "repeated_updates", "ordered_groups", "measurements", "multi_target"}
+IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
+
+
+def attributes(text, location):
+    result = {}
+    while text:
+        match = re.match(r'(\w+)(?:\s*:\s*(?:"([^"]*)"|(\d+)))?\s*(?:,\s*(?=\w)|$)', text)
+        if not match:
+            raise ValueError(f"{location}: PC002 malformed attributes {text}")
+        key, value, number = match.groups()
+        if key == "id":
+            raise ValueError(f"{location}: PC002 explicit slot ID. Fix: Use declaration order.")
+        if key in {"length", "coordinates"}:
+            valid = number and int(number) > 0
+        elif key in FLAGS:
+            valid = value is None and number is None
+        else:
+            valid = (key in DESCRIPTORS or key in {"allowed", "column"}) and (value or key == "column")
+        if not valid or key in result:
+            raise ValueError(f"{location}: PC002 invalid or duplicate attribute {key}")
+        result[key] = int(number) if number else True if value is None else value
+        text = text[match.end():]
+    return result
+
+
+def validate_contract(tables, metadata, locations):
+    families = set(metadata["IDENTIFIERS"].values())
+    for name, table in tables.items():
+        for key, kind in table.items():
+            field = name, key
+            child = kind.strip("[]")
+            vector = kind.startswith("[")
+            attrs = {a: metadata[d][field] for a, d in DESCRIPTORS.items() if field in metadata[d]}
+
+            def require(condition, reason):
+                if not condition:
+                    raise ValueError(f"{locations[field]}: PC002 {name}.{key} {reason}")
+
+            mapping = attrs.get("map_key")
+            if mapping:
+                entry = tables.get(child, {})
+                require(vector and entry.get(mapping) == "string", "map_key must select a string member")
+                require(attrs.get("sequence_role", "repeated_updates") == "repeated_updates", "conflicting sequence_role")
+            if value := attrs.get("map_value"):
+                require(mapping and value != mapping and set(tables[child]) == {mapping, value},
+                        "map_value needs map_key and exactly one value member")
+            if role := attrs.get("sequence_role"):
+                require(vector and role in ROLES, "invalid sequence_role")
+            if "inline_fields" in attrs:
+                require(kind in tables, "inline_fields requires a record")
+            if "scalar_or_vector" in attrs:
+                require(vector and child in SCALARS - {"bool"} and not mapping, "expected a numeric vector")
+            if "length" in attrs:
+                require(vector, "length requires a vector")
+            if "preserve_empty" in attrs:
+                require(vector or kind == "string", "cannot preserve_empty")
+            if "profile_block" in attrs and (vector or kind == "string"):
+                require("preserve_empty" in attrs, "profile_block needs preserve_empty")
+            if "reference" in attrs or "identifier" in attrs:
+                family = attrs.get("reference", attrs.get("identifier"))
+                require(IDENTIFIER.fullmatch(family) and family in families, "unknown identifier or reference family")
+                require((mapping or child == "string") and not {"identifier", "reference"} <= attrs.keys(),
+                        "invalid identifier/reference attributes")
+
+    def public(name, parents):
+        if name in parents:
+            raise ValueError(f"{locations[name]}: PC002 recursive inline_fields in {name}")
+        result = {}
+        for key, kind in tables[name].items():
+            if (name, key) in metadata["INLINE_FIELDS"]:
+                fields = public(kind, parents | {name})
+            else:
+                fields = {key: kind}
+            if result.keys() & fields.keys():
+                raise ValueError(f"{locations[name, key]}: PC002 inline field collision in {name}")
+            result.update(fields)
+        return result
+
+    for name in tables:
+        public(name, set())
+
+
+def read_contract(sources=None, *, locations=None, metadata=None):
     """Read field types and native input attributes in declaration order."""
     tables, labels, choices, required, plate = {}, {}, {}, [], {}
+    if locations is None:
+        locations = {}
+    if metadata is None:
+        metadata = {}
+    metadata.update({key: {} for key in DESCRIPTORS.values()})
+    metadata["FILE_IDENTIFIER"] = None
     presence = {}
     legacy = set()
     if sources is None:
-        sources = {path.relative_to(ROOT): path.read_text() for path in SCHEMAS}
+        sources = {(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path): path.read_text() for path in SCHEMAS}
     for path, source in sources.items():
         name = None
         for number, line in enumerate(source.splitlines(), 1):
             location = f"{path}:{number}"
             line = line.partition("//")[0].strip()
+            if match := re.fullmatch(r'file_identifier "([ -~]{4})";', line):
+                if metadata["FILE_IDENTIFIER"] is not None:
+                    raise ValueError(f"{location}: PC002 duplicate file_identifier")
+                metadata["FILE_IDENTIFIER"] = match[1].encode()
+                continue
             if line == "}":
                 name = None
                 continue
@@ -47,10 +151,10 @@ def read_contract(sources=None, *, locations=None):
             key, kind, default, attrs = match.groups()
             if key in tables[name]:
                 raise ValueError(f"{location}: PC002 duplicate {name}.{key}. Fix: Keep one field declaration.")
-            attributes = re.sub(r'"[^"]*"', '""', attrs or "")
-            flags = [flag.strip() for flag in attributes.split(",") if ":" not in flag and flag.strip()]
-            if re.search(r"\bid\s*:", attributes):
-                raise ValueError(f"{location}: PC002 explicit slot ID for {name}.{key}. Fix: Use declaration order.")
+            flags = attributes(attrs, location)
+            for attr, value in flags.items():
+                if attr in DESCRIPTORS:
+                    metadata[DESCRIPTORS[attr]][name, key] = value
             if kind in SCALARS and not default:
                 raise ValueError(f"{location}: PC002 {name}.{key} loses presence. Fix: Use {key}:{kind} = null;")
             if locations is not None:
@@ -61,17 +165,18 @@ def read_contract(sources=None, *, locations=None):
                     presence.setdefault(name, []).append(key)
                 if "deprecated" in flags:
                     legacy.add((name, key))
-                if coordinates := re.search(r"coordinates: (\d+)", attrs):
+                if "coordinates" in flags:
                     plate["position"] = key
-                    plate["count"] = int(coordinates[1])
-                if "type_column" in attrs:
+                    plate["count"] = flags["coordinates"]
+                if "type_column" in flags:
                     plate["cell_type"] = key
-                if label := re.search(r'column: "([^"]*)"', attrs):
-                    labels[key] = label[1]
-                if allowed := re.search(r'allowed: "([^"]*)"', attrs):
-                    choices[name, key] = tuple(allowed[1].split(","))
+                if "column" in flags:
+                    labels[key] = flags["column"]
+                if "allowed" in flags:
+                    choices[name, key] = tuple(flags["allowed"].split(","))
                 if "mandatory" in flags or "required" in flags:
                     required.append((name, key))
+    validate_contract(tables, metadata, locations)
     return tables, labels, choices, required, plate, presence, legacy
 
 
@@ -133,12 +238,100 @@ def preserve_presence(dest, presence):
         path.write_text(text)
 
 
-def write_adapters(dest, tables, labels, choices, required, plate, presence, legacy):
+def read_expression(name, key, kind, index, metadata):
+    field = name, key
+    args = f"keys[{index}], object.{key}"
+    if field in metadata["INLINE_FIELDS"]:
+        return f"read.inline_record({args})"
+    if field in metadata["SCALAR_OR_VECTOR"]:
+        return f"read.numbers({args})"
+    if member := metadata["MAP_KEYS"].get(field):
+        child = kind[1:-1]
+        repeated = str(metadata["SEQUENCE_ROLES"].get(field) == "repeated_updates").lower()
+        empty = str(field in metadata["PRESERVE_EMPTY"]).lower()
+        args += f', "{member}", &{child}T::{member}, {repeated}, {empty}'
+        if value := metadata["MAP_VALUES"].get(field):
+            args += f", &{child}T::{value}"
+            if (child, value) in metadata["PRESERVE_EMPTY"]:
+                args += f", &{child}T::{value}_present"
+        return f"read.entries({args})"
+    return f"read({args})"
+
+
+def authoring_checks(tables, meta):
+    """Generate a shared post-read walk for native YAML and verified buffers."""
+    cpp = []
+    for name, table in tables.items():
+        blocks = [key for key in table if (name, key) in meta["PROFILE_BLOCKS"]]
+        if not blocks:
+            continue
+        cpp.extend(["", f"inline void substitute_profile({name}T& local, const {name}T& source)", "{",
+                    f"    {name}T copy(source);"])
+        for key in blocks:
+            present = (name, key) in meta["PRESERVE_EMPTY"]
+            test = f"local.has_{key}()" if present else f"local.{key}"
+            cpp.append(f"    if (!{test}) {{")
+            cpp.append(f"        local.{key} = std::move(copy.{key});")
+            if present:
+                cpp.append(f"        local.{key}_present = copy.{key}_present;")
+            cpp.append("    }")
+        cpp.append("}")
+
+    names = {name for group in ("MAP_KEYS", "IDENTIFIERS", "REFERENCES", "VECTOR_LENGTHS")
+             for name, key in meta[group]}
+    while True:
+        parents = {name for name, table in tables.items() if any(t.strip("[]") in names for t in table.values())}
+        if parents <= names:
+            break
+        names |= parents
+    if "Model" not in names:
+        return cpp + ["", "template<class Check> void validate_authoring(const ModelT&, Check) {}"]
+    for name in sorted(names):
+        cpp.append(f"template<class Check> void inspect(const {name}T&, Check&, const std::string&);")
+    for name in sorted(names):
+        cpp += ["", "template<class Check>",
+                f"void inspect(const {name}T& row, Check& check, const std::string& path)", "{"]
+        for key, kind in tables[name].items():
+            field = name, key
+            child = kind.strip("[]")
+            path = f'path + ".{key}"'
+            value = f"row.{key}"
+            if length := meta["VECTOR_LENGTHS"].get(field):
+                present = f"row.has_{key}()" if field in meta["PRESERVE_EMPTY"] else f"!{value}.empty()"
+                cpp.append(f"    if ({present}) check.length({path}, {value}.size(), {length});")
+            family = meta["IDENTIFIERS"].get(field) or meta["REFERENCES"].get(field)
+            member = meta["MAP_KEYS"].get(field)
+            if member:
+                unique = str(meta["SEQUENCE_ROLES"].get(field) != "repeated_updates").lower()
+                cpp.append(f"    check.keys({path}, {value}, &{child}T::{member}, {unique});")
+            if child not in names and not family:
+                continue
+            if kind.startswith("["):
+                cpp.append(f"    for (const auto& item : {value}) {{")
+                suffix = f"item->{member}" if member else "item"
+                if family:
+                    cpp.append(f'        check.identifier({path}, {suffix});')
+                if child in names:
+                    nested = f'{path} + "." + item->{member}' if member else path
+                    cpp.append(f"        inspect(*item, check, {nested});")
+                cpp.append("    }")
+            elif family:
+                present = f"row.has_{key}()" if field in meta["PRESERVE_EMPTY"] else f"!{value}.empty()"
+                cpp.append(f"    if ({present}) check.identifier({path}, {value});")
+            else:
+                cpp.append(f"    if ({value}) inspect(*{value}, check, {path});")
+        cpp.append("}")
+    return cpp + ["", "template<class Check> void validate_authoring(const ModelT& model, Check check)",
+                  '{ inspect(model, check, "model"); }']
+
+
+def write_adapters(dest, tables, labels, choices, required, plate, presence, legacy, metadata):
     # flatc supplies the names through Table::Traits and the member types through
     # TableT. Pair the two in declaration order for the native YAML reader.
     cpp = ["// Generated by tools/codegen/generate_flatbuffers.py", "#pragma once",
            '#include "model_generated.h"', "", "namespace physicell_api {"]
     visitors = set(model_tables(tables))
+    visitors.update(tables[t][k][1:-1] for t, k in metadata["MAP_KEYS"] if t in visitors)
     for name, table in tables.items():
         if name not in visitors:
             continue
@@ -148,8 +341,9 @@ def write_adapters(dest, tables, labels, choices, required, plate, presence, leg
             if (name, key) in legacy:
                 continue
             prefix = f"object.{key}_present = " if key in presence.get(name, ()) else ""
-            cpp.append(f"    {prefix}read(keys[{index}], object.{key});")
+            cpp.append(f"    {prefix}{read_expression(name, key, table[key], index, metadata)};")
         cpp.append("}")
+    cpp.extend(authoring_checks(tables, metadata))
     cpp.append("}")
     (dest / CPP / "yaml_generated.h").write_text("\n".join(cpp) + "\n")
     cell = tables["PlateCell"]
@@ -157,7 +351,7 @@ def write_adapters(dest, tables, labels, choices, required, plate, presence, leg
     groups = {k: v for k, v in labels.items() if cell[k] == "[NumberEntry]"}
     for table, key in legacy:
         del tables[table][key]
-    bindings = dict(FIELDS=tables, CHOICES=choices, REQUIRED=required)
+    bindings = dict(FIELDS=tables, CHOICES=choices, REQUIRED=required, **metadata)
     (dest / PYTHON / "_contract.py").write_text(
         "# Generated by tools/codegen/generate_flatbuffers.py\n" +
         "".join(f"{key} = {pformat(value, sort_dicts=False)}\n" for key, value in bindings.items())
@@ -187,8 +381,65 @@ def write_plate_labels(dest, cell, scalars, groups, plate):
     (dest / CPP / "plate_labels_generated.h").write_text("\n".join(cpp) + "\n")
 
 
+def constructors():
+    return '''
+from collections.abc import Mapping as _Mapping
+from inspect import Parameter as _Parameter, Signature as _Signature
+from ._contract import FILE_IDENTIFIER as _tag, INLINE_FIELDS as _inline, MAP_KEYS as _maps, SCALAR_OR_VECTOR as _numbers
+
+
+def _public(table):
+    for key, child in _FIELDS[table].items():
+        if (table, key) in _inline:
+            yield from _public(child)
+        else:
+            yield key
+
+
+def _install(cls, table):
+    original = cls.__init__
+    native = list(vars(cls()))
+    aliases = dict(zip(native, _FIELDS[table], strict=True))
+    public = tuple(_public(table))
+
+    def initialize(self, *args, **kwargs):
+        if not args and not kwargs:
+            original(self)
+            return
+        if not (_tag or _inline or _maps or _numbers) and all(
+            key in aliases and not isinstance(value, _Mapping)
+            and not (isinstance(value, (list, tuple)) and any(isinstance(x, _Mapping) for x in value))
+            for key, value in kwargs.items()
+        ):
+            original(self, *args, **kwargs)
+            return
+        if args and (_tag or len(args) > len(native)):
+            raise TypeError(f"{table} expects keyword arguments")
+        from physicell.messages import bind_constructor
+        original(self)
+        supplied = set()
+        for name, value in [*zip(native, args), *kwargs.items()]:
+            key = name if _tag or name in public else aliases.get(name, name)
+            if key not in public or key in supplied:
+                raise TypeError(f"{table}: unknown or duplicate keyword {name!r}")
+            supplied.add(key)
+            bind_constructor(self, table, key, value)
+
+    initialize.__signature__ = _Signature([
+        _Parameter("self", _Parameter.POSITIONAL_ONLY),
+        *(_Parameter(key, _Parameter.KEYWORD_ONLY, default=None) for key in public),
+    ])
+    cls.__init__ = initialize
+
+
+for _name in _FIELDS:
+    _install(globals()[_name], _name)
+'''
+
+
 def generate(flatc: str, dest: Path) -> None:
-    tables, labels, choices, required, plate, presence, legacy = read_contract()
+    metadata = {}
+    tables, labels, choices, required, plate, presence, legacy = read_contract(metadata=metadata)
     version = (ROOT / "third_party/flatbuffers/VERSION").read_text().strip()
     actual = subprocess.check_output([flatc, "--version"], text=True).strip()
     if actual != f"flatc version {version}":
@@ -219,7 +470,7 @@ def generate(flatc: str, dest: Path) -> None:
                  f'            raise ValueError("Legacy FlatBuffer {table}.{field}. '
                  'Export YAML with the original Python version and reload with Model.from_yaml().")\n')
         path.write_text(source.replace(marker, marker + guard))
-    write_adapters(dest, tables, labels, choices, required, plate, presence, legacy)
+    write_adapters(dest, tables, labels, choices, required, plate, presence, legacy, metadata)
     package = dest / PYTHON
     exports = ['"""Generated host configuration objects."""', ""]
     exports.extend(f"from .{name} import {name}T as {name}" for name in sorted(tables))
@@ -233,6 +484,12 @@ def generate(flatc: str, dest: Path) -> None:
         "    _cls = globals()[_name]",
         "    setattr(_cls, _cls.__name__, _cls)",
     ])
+    exports.append(constructors().rstrip())
+    if tag := metadata["FILE_IDENTIFIER"]:
+        path = package / "Model.py"
+        marker = "    def InitFromPackedBuf(cls, buf, pos=0):\n"
+        path.write_text(path.read_text().replace(marker, marker +
+            f"        if buf[pos+4:pos+8] != {tag!r}:\n            raise ValueError('Unsupported model identifier')\n"))
     (package / "__init__.py").write_text("\n".join(exports) + "\n")
     (package / "py.typed").touch()
 

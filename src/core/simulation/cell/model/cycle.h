@@ -124,6 +124,9 @@ class Cycle_Data
 	int current_phase_index;
 	double elapsed_time_in_phase;
 
+#ifdef PHYSICELL_CAPTURE_PREPARED
+	const auto& prepared_rates() const { return transition_rates; }
+#endif
 	Cycle_Data(); // done
 
 	// return current phase (by reference)

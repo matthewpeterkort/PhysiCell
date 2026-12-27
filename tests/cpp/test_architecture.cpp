@@ -1019,6 +1019,22 @@ TEST(Wiring, ObservationPlan)
     EXPECT_EQ(r.errors.size(), 3u);
 }
 const string schema_source = "table Model {\n enabled:bool = null;\n values:[double] (preserve_empty);\n}";
+TEST(Schema, FileIdentifiersDoNotBypassSlotChecks)
+{
+    Report r;
+    Schema original(r, {{"model.fbs", schema_source}});
+    Schema tagged(r, {{"model.fbs", schema_source + R"(file_identifier "PCM2";)"}});
+    tagged.compare_generation(r, tagged);
+    EXPECT_TRUE(r.errors.empty());
+    tagged.compare_generation(r, original);
+    EXPECT_TRUE(found(r, "PC002"));
+    Report changed;
+    Schema renamed(changed, {{"model.fbs", replace(schema_source, "enabled", "other") + R"(file_identifier "PCM2";)"}});
+    renamed.compare_generation(changed, tagged);
+    renamed.compare(changed, tagged.wire);
+    EXPECT_TRUE(found(changed, "PC002"));
+}
+
 TEST(Schema, WireSlots)
 {
     Report r;
@@ -1060,6 +1076,30 @@ object.values_present = read(keys[1],object.values);
     for (auto& bad : Words{replace(visitor, "read(keys[0],object.enabled);", ""),
                            replace(visitor, "object.values_present = ", ""), replace(visitor, "keys[1]", "keys[0]")})
         EXPECT_TRUE(found(check(header, bad), "PC002"));
+}
+TEST(Schema, ProjectedAdapters)
+{
+    string source = R"(table Model { rates:[Rate] (map_key: "target", map_value: "amount", preserve_empty); }
+                       table Rate { target:string; amount:double = null; })";
+    string header = R"(struct Model::Traits { static constexpr auto field_names = {"rates"}; };
+                       struct Rate::Traits { static constexpr auto field_names = {"target","amount"}; };)";
+    string visitor = R"(void visit(ModelT& object,Reader& read){
+        constexpr auto& keys = Model::Traits::field_names;
+        object.rates_present = read.entries(keys[0],object.rates,"target",&RateT::target,false,true,&RateT::amount);
+    }
+    void visit(RateT& object,Reader& read){
+        constexpr auto& keys = Rate::Traits::field_names;
+        read(keys[0],object.target);
+        read(keys[1],object.amount);
+    })";
+    auto check = [&](string v) {
+        Report r;
+        Schema schema(r, {{"model.fbs", source}});
+        schema.adapters(r, {{"header.h", header}, {"yaml.h", v}});
+        return r;
+    };
+    EXPECT_TRUE(check(visitor).errors.empty());
+    EXPECT_TRUE(found(check(replace(visitor, "&RateT::amount", "&RateT::target")), "PC002"));
 }
 TEST(Schema, PreInventoryLayouts)
 {

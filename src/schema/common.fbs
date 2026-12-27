@@ -4,6 +4,19 @@ attribute "allowed";
 attribute "column";
 attribute "mandatory";
 attribute "preserve_empty";
+attribute "map_key";
+attribute "map_value";
+attribute "inline_fields";
+attribute "identifier";
+attribute "reference";
+attribute "units";
+attribute "length";
+attribute "profile_block";
+attribute "sequence_role";
+attribute "choice_group";
+attribute "scalar_or_vector";
+attribute "text_role";
+attribute "authoring_default";
 
 table NumberEntry {
   key:string;

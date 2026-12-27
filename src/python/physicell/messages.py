@@ -1,6 +1,8 @@
 """YAML conversion and editable views over generated FlatBuffers objects."""
 
+import re
 from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
+from copy import deepcopy
 from functools import cache
 from math import isfinite
 from pathlib import PurePath
@@ -8,7 +10,21 @@ from pathlib import PurePath
 import numpy as np
 import physicell_api as api
 import yaml
-from physicell_api._contract import CHOICES, FIELDS, REQUIRED
+from physicell_api._contract import (
+    CHOICES,
+    FIELDS,
+    IDENTIFIERS,
+    INLINE_FIELDS,
+    MAP_KEYS,
+    MAP_VALUES,
+    PRESERVE_EMPTY,
+    REFERENCES,
+    REQUIRED,
+    SCALAR_OR_VECTOR,
+    SEQUENCE_ROLES,
+    VECTOR_LENGTHS,
+)
+from physicell_api._contract import FILE_IDENTIFIER as FILE_IDENTIFIER
 
 _TABLE_NAMES = {getattr(api, name): name for name in FIELDS}
 _MAPPING_TYPES = {f"[{name}]" for name, fields in FIELDS.items() if list(fields) == ["key", "value"]}
@@ -101,17 +117,93 @@ def to_object(value, kind="Model", path="native model"):
     return obj
 
 
+@cache
+def public_fields(kind):
+    paths = {}
+    for key, (_, child) in members(kind).items():
+        if (kind, key) in INLINE_FIELDS:
+            for name, path in public_fields(child).items():
+                paths[name] = (key, *path)
+        else:
+            paths[key] = (key,)
+    return paths
+
+
+def _owner(obj, kind, key, create):
+    for part in public_fields(kind)[key][:-1]:
+        attr, kind = members(kind)[part]
+        nested = getattr(obj, attr)
+        if nested is None:
+            if not create:
+                raise KeyError(key)
+            nested = getattr(api, kind)()
+            setattr(obj, attr, nested)
+        obj = nested
+    return obj, kind
+
+
+def _identifier(value, path):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", value):
+        raise ValueError(f"{path}: invalid identifier {value!r}, use lowercase snake_case")
+
+
+def _entry(field, kind, name, value, path):
+    key = MAP_KEYS[field]
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"{path}: expected a nonempty string key")
+    if field in REFERENCES or field in IDENTIFIERS:
+        _identifier(name, path)
+    if projected := MAP_VALUES.get(field):
+        return to_object({key: name, projected: value}, kind, path)
+    row = to_object(value, kind, path)
+    attr = members(kind)[key][0]
+    if row is None or getattr(row, attr) is not None:
+        raise ValueError(f"{path}: map owns {key}")
+    if row is value:
+        row = deepcopy(row)
+    _assign(row, kind, key, name, path)
+    return row
+
+
+def bind_constructor(obj, kind, key, value):
+    """Keep already typed Object API arguments, including NumPy vectors."""
+    owner, table = _owner(obj, kind, key, True)
+    attr, child = members(table)[key]
+    if (table, key) in MAP_KEYS or (table, key) in SCALAR_OR_VECTOR or isinstance(value, Mapping) or (
+        isinstance(value, (list, tuple)) and any(isinstance(x, Mapping) for x in value)
+    ):
+        _assign(owner, table, key, value, kind)
+    else:
+        setattr(owner, attr, value)
+
+
 def _assign(obj, kind, key, item, path):
-    if key not in members(kind):
+    if key not in public_fields(kind):
         if key == "extensions" and kind == "Model":
             raise ValueError("Compiled model extensions have been removed. Remove extensions and use built-in model settings.")
         raise ValueError(f"{path}: unexpected field {key!r}")
+    obj, kind = _owner(obj, kind, key, item is not None)
     attr, child = members(kind)[key]
     # Some native text fields also accept numeric tokens (seeds, quantities).
     if (child == "string" and item is not None and not isinstance(item, (str, PurePath, Mapping))
             and key not in ("random_seed", "value", "initial_pN")):
         raise ValueError(f"{path}.{key}: expected string")
-    value = to_object(item, child, f"{path}.{key}")
+    field = kind, key
+    if item is not None and field in MAP_KEYS:
+        if isinstance(item, Mapping):
+            value = [_entry(field, child[1:-1], k, v, f"{path}.{key}.{k}") for k, v in item.items()]
+        elif field in PRESERVE_EMPTY and isinstance(item, list) and not item:
+            value = []
+        elif SEQUENCE_ROLES.get(field) == "repeated_updates":
+            value = [to_object(row, child[1:-1], f"{path}.{key}[{i}]") for i, row in enumerate(item)]
+        else:
+            raise ValueError(f"{path}.{key}: expected a mapping")
+    else:
+        if field in SCALAR_OR_VECTOR and item is not None and not isinstance(item, (Sequence, np.ndarray, Vector)):
+            item = [item]
+        if field in SCALAR_OR_VECTOR and isinstance(item, str):
+            item = [item]
+        value = item if isinstance(item, np.ndarray) else to_object(item, child, f"{path}.{key}")
     setattr(obj, attr, value)
     # Only retain lexical differences, never a second settings tree.
     if (child not in FIELDS and not child.startswith("[") and not isinstance(item, PurePath)
@@ -153,21 +245,45 @@ class _MappingView(_View, MutableMapping):
 
 
 class Settings(_MappingView):
-    def __init__(self, obj):
+    def __init__(self, obj, hidden=None):
+        self.hidden = hidden
         self.obj = obj
         self.kind = _TABLE_NAMES[type(obj)]
-        self.fields = members(self.kind)
+        self.fields = public_fields(self.kind)
 
     def __iter__(self):
-        return (k for k, (attr, _) in self.fields.items() if getattr(self.obj, attr) is not None)
+        for key in self.fields:
+            try:
+                self._field(key)
+            except KeyError:
+                continue
+            yield key
+
+    def _field(self, key):
+        if key == self.hidden:
+            raise KeyError(key)
+        obj, kind = _owner(self.obj, self.kind, key, False)
+        attr, child = members(kind)[key]
+        if getattr(obj, attr) is None:
+            raise KeyError(key)
+        return obj, kind, attr, child
 
     def __getitem__(self, key):
-        attr, child = self.fields[key]
-        if getattr(self.obj, attr) is None:
-            raise KeyError(key)
-        return _read(self.obj, attr, child)
+        obj, kind, attr, child = self._field(key)
+        field = kind, key
+        if field in MAP_KEYS:
+            view = Entries(getattr(obj, attr), child[1:-1], field)
+            if SEQUENCE_ROLES.get(field) == "repeated_updates" and len(set(view)) != len(view):
+                return Vector(view.rows, view.kind)
+            return view
+        value = _read(obj, attr, child)
+        if field in SCALAR_OR_VECTOR and len(value) == 1:
+            return value[0]
+        return value
 
     def __setitem__(self, key, value):
+        if key == self.hidden:
+            raise KeyError(key)
         _assign(self.obj, self.kind, key, value, self.kind)
 
     def __delitem__(self, key):
@@ -177,12 +293,16 @@ class Settings(_MappingView):
 
 
 class Entries(_MappingView):
-    def __init__(self, rows, kind):
+    def __init__(self, rows, kind, field=None):
+        self.field = field
+        self.key = MAP_KEYS[field] if field else "key"
+        self.value = MAP_VALUES.get(field) if field else "value"
+        self.attr = members(kind)[self.key][0]
         self.rows = rows
         self.kind = kind
 
     def __iter__(self):
-        return (_text(row.key) for row in self.rows)
+        return (_text(getattr(row, self.attr)) for row in self.rows)
 
     def _index(self, key):
         for i, name in enumerate(self):
@@ -191,10 +311,14 @@ class Entries(_MappingView):
         raise KeyError(key)
 
     def __getitem__(self, key):
-        return _read(self.rows[self._index(key)], "value", FIELDS[self.kind]["value"])
+        row = self.rows[self._index(key)]
+        if self.value is None:
+            return Settings(row, self.key)
+        return Settings(row)[self.value]
 
     def __setitem__(self, key, value):
-        row = to_object({"key": key, "value": value}, self.kind)
+        row = (_entry(self.field, self.kind, key, value, str(key)) if self.field else
+               to_object({"key": key, "value": value}, self.kind))
         try:
             index = self._index(key)
         except KeyError:
@@ -288,6 +412,21 @@ def validate(obj, path="native model"):
             if (kind, key) in REQUIRED:
                 raise ValueError(f"{field} is required")
             continue
+        descriptor = kind, key
+        if descriptor in VECTOR_LENGTHS and len(value) != VECTOR_LENGTHS[descriptor]:
+            raise ValueError(f"{field}: expected length {VECTOR_LENGTHS[descriptor]}")
+        if descriptor in MAP_KEYS:
+            entries = Entries(value, child[1:-1], descriptor)
+            seen = set()
+            for name in entries:
+                if not name or (name in seen and SEQUENCE_ROLES.get(descriptor) != "repeated_updates"):
+                    raise ValueError(f"{field}: missing or duplicate key {name!r}")
+                if descriptor in REFERENCES or descriptor in IDENTIFIERS:
+                    _identifier(name, field)
+                seen.add(name)
+        elif descriptor in IDENTIFIERS or descriptor in REFERENCES:
+            for name in value if child.startswith("[") else [value]:
+                _identifier(_text(name), field)
         choices = CHOICES.get((kind, key))
         if choices and _text(value) not in choices:
             raise ValueError(f"{field}: expected one of {choices}")
@@ -299,7 +438,7 @@ def validate(obj, path="native model"):
                     raise ValueError(f"{field}: incompatible NumPy shape or dtype for {child}")
             elif not isinstance(value, (tuple, list)):
                 raise ValueError(f"{field}: expected a vector")
-            keys = set() if child in _MAPPING_TYPES else None
+            keys = set() if child in _MAPPING_TYPES and descriptor not in MAP_KEYS else None
             for i, item in enumerate(value):
                 _validate_value(item, child[1:-1], f"{field}[{i}]")
                 if keys is not None:

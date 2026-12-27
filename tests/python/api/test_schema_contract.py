@@ -17,7 +17,8 @@ from physicell_api._contract import CHOICES, FIELDS, REQUIRED
 from tools.codegen.generate_flatbuffers import PYTHON, ROOT, SCALARS, read_contract
 
 LOCATIONS = {}
-CONTRACT = read_contract(locations=LOCATIONS)
+METADATA = {}
+CONTRACT = read_contract(locations=LOCATIONS, metadata=METADATA)
 PRESENCE = CONTRACT[5]
 
 MODES = ["full", "zero", "omitted", "empty", "nested-empty", "nested-omitted"]
@@ -80,6 +81,8 @@ def test_generated_double_vector_rejects_integer_bytes():
 def test_python_metadata():
     tree = ast.parse((ROOT / PYTHON / "_contract.py").read_text())
     metadata = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body}
+    for key, value in METADATA.items():
+        assert metadata.pop(key) == value
     check_metadata(CONTRACT, metadata)
 
 

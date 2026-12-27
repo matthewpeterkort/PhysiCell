@@ -8,10 +8,45 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace PhysiCell {
+
+// Generated visitors select only annotated fields. V1 names are unrestricted.
+struct Authoring_Check
+{
+    void identifier(const std::string& path, std::string_view value) const
+    {
+        bool separator = true;
+        for (char c : value)
+        {
+            if (c >= 'a' && c <= 'z') separator = false;
+            else if (c >= '0' && c <= '9') separator = false;
+            else if (c == '_' && !separator) separator = true;
+            else throw std::invalid_argument(path + ": invalid identifier " + std::string(value));
+        }
+        if (separator || value.front() < 'a' || value.front() > 'z')
+            throw std::invalid_argument(path + ": expected lowercase snake_case identifier " + std::string(value));
+    }
+
+    void length(const std::string& path, std::size_t actual, std::size_t expected) const
+    {
+        if (actual != expected)
+            throw std::invalid_argument(path + ": expected length " + std::to_string(expected));
+    }
+
+    template<class T>
+    void keys(const std::string& path, const std::vector<std::unique_ptr<T>>& rows,
+              std::string T::*member, bool unique) const
+    {
+        std::unordered_set<std::string_view> seen;
+        for (const auto& row : rows)
+            if (!row || ((*row).*member).empty() || (unique && !seen.insert((*row).*member).second))
+                throw std::invalid_argument(path + ": missing or duplicate mapping key");
+    }
+};
 
 template<class T>
 using Model_List = std::vector<std::unique_ptr<T>>;

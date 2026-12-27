@@ -138,7 +138,7 @@ class Model:
     def to_bytes(self) -> bytes:
         """Pack the exact engine input with absolute paths."""
         builder = flatbuffers.Builder(1024)
-        builder.Finish(self._resolved().Pack(builder))
+        builder.Finish(self._resolved().Pack(builder), file_identifier=messages.FILE_IDENTIFIER)
         return bytes(builder.Output())
 
     def simulate(
