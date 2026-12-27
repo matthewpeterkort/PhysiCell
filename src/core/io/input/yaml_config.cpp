@@ -376,8 +376,8 @@ void Model_Config::resolve_input_paths(const std::string& source_path)
         if (const auto& initial = field->initial_condition)
             resolve(initial->filename);
     }
-    for (const auto& rules : model_.rules)
-        resolve(rules->filename);
+    for (const auto& rule_file : model_.rule_files)
+        resolve(rule_file->filename);
     for (const auto& row : model_.insertions)
         resolve(row->positions);
     if (model_.matrix)

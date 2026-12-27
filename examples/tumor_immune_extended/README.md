@@ -6,14 +6,14 @@ The [Python model](model.py) and [YAML model](model.yaml) describe the same five
 
 The model fills a 61 × 61 lattice from the center outward at 18 µm spacing. It places 2,000 tumor cells first, then 400 M0 macrophages and 400 naive T cells. At 1,440 minutes, 100 CD8 T cells enter from the left. At 2,880 minutes, another 100 enter from the right. Each arrival fills a 4 × 25 lattice. Neither file needs a coordinate table.
 
-In Python, start with `build_model()`. Compare `initial_tissue()` and `insertions()` with `initial_conditions` and `cell_insertions` in YAML. The Python model constructs the inputs directly with `physicell_api`.
+In Python, start with `build_model()`. The `initial` and `insertions` sections use the same fields in both files. The Python model constructs the inputs directly with `physicell_api`.
 
 ## Validate and run
 
-With the Python package and pytest installed, compare the complete FlatBuffers inputs from the repository root.
+With the Python package, pytest and the host C++ toolchain installed, compare the complete FlatBuffers inputs from the repository root.
 
 ```sh
-python -m pytest tests/python/integration/test_lattice_inputs.py::test_extended_model_equivalence
+make check-example-pairs
 ```
 
 On a GPU host with the matching Python backend, run `python examples/tumor_immune_extended/model.py`. It writes snapshots every 30 simulated minutes to `output/tumor-immune-python`. To run the YAML with the CUDA CLI, use the following commands. The YAML save folder is `output/tumor-immune`.
@@ -32,7 +32,7 @@ The paired example replaces the previous YAML’s fixed coordinates and adds two
 python3 -m tools.models.convert_tumor_immune_extended /path/to/PhysiCell_settings.xml /path/to/cell_rules.csv
 ```
 
-The converter preserves the rule table and generates the initial positions with Python's random stream. Positions and simulation trajectories can differ from the CPU example, which uses a different random stream. CUDA rules read contact counts from the previous mechanics pass.
+The converter preserves rule order, writes canonical identifiers to both CSVs, and generates the initial positions with Python's random stream. Positions and simulation trajectories can differ from the CPU example, which uses a different random stream. CUDA rules read contact counts from the previous mechanics pass.
 
 ## Reproduce the Figure 4 comparison
 
@@ -51,12 +51,13 @@ done
 for file in PhysiCell_settings.xml cell_rules.csv; do
     curl -fsSL "$upstream/tumor_immune_extended/config/$file" -o "$run_root/extended-input/$file"
 done
-python3 tools/models/convert_model_xml.py "$run_root/base/config/PhysiCell_settings.xml" "$run_root/base/model.yaml"
+python3 tools/models/convert_model_xml.py "$run_root/base/config/PhysiCell_settings.xml" "$run_root/base/model.yaml" \
+    --input-root "$run_root/base"
 python3 -m tools.models.convert_tumor_immune_extended "$run_root/extended-input/PhysiCell_settings.xml" \
     "$run_root/extended-input/cell_rules.csv" --output "$run_root/extended"
 ```
 
-Run inside a Linux allocation with one NVIDIA A40. On ARC, source `tools/arc/environment.sh` inside the allocation before building. The base model resolves its input CSV paths from its working directory.
+Run inside a Linux allocation with one NVIDIA A40. On ARC, source `tools/arc/environment.sh` inside the allocation before building. The converter resolves the base model's input CSV paths from the base project directory.
 
 ```sh
 make -j8 project_gpu PRECISION=fp32 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"
@@ -82,7 +83,7 @@ positions.flush();
 return positions ? 0 : 1;
 ```
 
-Copy `initial-cells.csv` over the generated `extended/cells.csv`. Use `options.random_seed` values `0`, `1`, `2` and `3` in the prepared YAML, with a separate `--run-dir` for each seed. Keep the CSV fixed. The seed changes the CUDA event draws. Use `initial.json`, the numbered snapshots and `final.json` with the [Python snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields) to count cells by type and death state.
+Copy `initial-cells.csv` over the generated `extended/cells.csv`. Use `options.seed` values `0`, `1`, `2` and `3` in the prepared YAML, with a separate `--run-dir` for each seed. Keep the CSV fixed. The seed changes the CUDA event draws. Use `initial.json`, the numbered snapshots and `final.json` with the [Python snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields) to count cells by type and death state.
 
 ### ARC results
 

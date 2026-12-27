@@ -8,7 +8,6 @@
 // modification: Elmar Bucher, Alexandre Bertin
 // original source code: https://github.com/MathCancer/PhysiCell
 
-#include "io/input/config_resolution.h"
 #include "run.h"
 #include "simulation/field/input/tissue_biology.h"
 #include "io/snapshot/snapshot_paths.h"
@@ -123,15 +122,8 @@ struct Run_Model
         return configure(input.object(), inputs);
     }
 
-    Prepared_Model configure(const physicell_api::ModelT& authored, checkpoint::Inputs* inputs)
+    Prepared_Model configure(const physicell_api::ModelT& model, checkpoint::Inputs* inputs)
     {
-        std::optional<physicell_api::ModelT> resolved;
-        if (authored.native_names)
-        {
-            resolved.emplace(authored);
-            lower_native_names(*resolved);
-        }
-        const auto& model = resolved ? *resolved : authored;
         const auto before_read = [inputs](const std::filesystem::path& input) {
             if (inputs)
                 inputs->add(input);
@@ -151,7 +143,7 @@ struct Run_Model
                 field.mesh, field.options.fixed_faces, *vessels, settings.time_steps.diffusion);
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
-        setup_cell_rules(model.rules, signals, definitions, before_read);
+        setup_cell_rules(model.rules, model.rule_files, signals, definitions, before_read);
         auto insertions = Insertion_Schedule::load(model.insertions, field, definitions, settings, inputs);
         finish_phase("cell_types");
         return {std::move(signals), std::move(tissue), std::move(insertions)};
@@ -429,14 +421,6 @@ static void validate_source(const Model_Source& source, const Run_Options& optio
         throw std::invalid_argument("Checkpoint and resume options require a simulation run");
     Run_Model model(gpu_options(options, false));
     const auto prepared = model.prepare_model(source);
-#ifdef PHYSICELL_CAPTURE_PREPARED
-    void capture_model(const PhysiCell_Settings&, const Microenvironment&, const Cell_Definitions&,
-                       const Initial_Tissue&, unsigned int);
-    void capture_batch(double, const std::vector<scheduled_cell>&, const std::vector<initial_measurement>&);
-    capture_model(model.settings, model.field, model.definitions, prepared.tissue, model.random.seed());
-    for (const auto& batch : prepared.insertions.prepared_batches())
-        capture_batch(batch.step, batch.cells, batch.measurements);
-#endif
     apply_output_options(model.settings, options);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
     validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,

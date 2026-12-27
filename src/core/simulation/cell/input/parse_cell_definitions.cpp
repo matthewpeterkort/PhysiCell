@@ -170,7 +170,7 @@ static Cell_Definition* initialize_cell_definition(const physicell_api::CellT& c
 	for (const auto& entry : traits.custom_data)
 	{
 		const auto& name = entry->key;
-		const auto& units = entry->value->units;
+		const std::string units = entry->value->units.empty() ? "dimensionless" : entry->value->units;
 		const bool conserved = entry->value->conserved.value_or(false);
         auto values = entry->value->value;
         if (values.empty())

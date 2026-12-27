@@ -66,12 +66,31 @@ def test_tagged_constructor_and_dict():
     import physicell_api as api
     from physicell import Model
 
-    cell = api.Cell(parent="cd8_t_cell", motility={"speed": 2})
+    cell = api.Cell(parent="cd8_t_cell", motility=api.Motility(speed=2))
     assert cell.parent == api.Cell(parent="cd8_t_cell").parent
     assert cell.traits.motility.speed == 2
-    assert Model(settings={"cells": {"cell": cell}}).to_object().cells[0].traits.motility.speed == 2
+    assert Model(settings=api.Model(cells={"cell": cell})).to_object().cells[0].traits.motility.speed == 2
     with pytest.raises(TypeError):
         api.Cell(parent_type="b")
+
+
+def test_constructors_require_typed_records(tmp_path):
+    import physicell_api as api
+    from physicell import Model
+
+    with pytest.raises(ValueError, match=r"secretion.oxygen: expected an api.Secretion"):
+        api.Cell(secretion={"oxygen": {"uptake": 10}})
+    with pytest.raises(TypeError, match="expects an api.Model"):
+        Model(settings={"cells": {"tumor": api.Cell()}})
+    with pytest.raises(ValueError, match=r"cells.tumor: expected an api.Cell"):
+        api.Model(cells={"tumor": {"secretion": {}}})
+    with pytest.raises(ValueError, match=r"death\[0\]: expected an api.Death"):
+        api.Cell(death=[{"model": "apoptosis", "rate": 0}])
+
+    source = tmp_path / "model.yaml"
+    source.write_text("cells: {tumor: {secretion: {oxygen: {uptake: 10}}}}")
+    candidate = api.Model(cells={"tumor": api.Cell(secretion={"oxygen": api.Secretion(uptake=10)})})
+    assert Model.from_yaml(source).to_bytes() == Model.from_object(candidate).to_bytes()
 
 
 def test_generated_projections(tmp_path, monkeypatch):
@@ -123,8 +142,8 @@ import pytest
 import physicell_api as api
 from physicell import Model, messages
 
-data = {"z": {"label": "CD8 T cell", "attack": {"z": 0, "a": 1}, "values": 2, "enabled": False,
-              "updates": [{"target": "a", "amount": 1}, {"target": "a", "amount": 2}]},
+data = {"z": api.Actor(label="CD8 T cell", attack={"z": 0, "a": 1}, values=2, enabled=False,
+                      updates=[api.Rate(target="a", amount=1), api.Rate(target="a", amount=2)]),
         "a": api.Actor(parent="z", attack=[], values=[])}
 model = Model(settings=api.Model(actors=data))
 rows = model.settings["actors"]
@@ -140,7 +159,7 @@ assert "traits" not in rows["z"]
 raw = model.to_bytes()
 assert raw[4:8] == b"PCM2"
 expected = messages.plain(model.settings)
-assert Model(settings=expected).to_bytes() == raw
+assert Model.from_object(messages.to_object(expected)).to_bytes() == raw
 assert Model.from_object(deepcopy(model.to_object())).to_bytes() == raw
 Path("input.bin").write_bytes(raw)
 Path("input.yaml").write_text(model.to_yaml())
@@ -155,7 +174,7 @@ assert read().returncode == 0
 assert api.Model.InitFromPackedBuf(Path("yaml.bin").read_bytes()).actors[0].traits.attack == []
 for invalid in ["CD8 T cell", "a__b", "a_", "2cell", "é", "a-b"]:
     with pytest.raises(ValueError):
-        Model(settings={"actors": {invalid: {}}}).validate()
+        Model(settings=api.Model(actors={invalid: api.Actor()})).validate()
     Path("input.yaml").write_text("actors: {" + invalid + ": {}}")
     assert read().returncode == 1
 for invalid in ["{z: {name: a}}", "{z: {}, z: {}}", "{z: {traits: {}}}", "{z: {parent: Bad}}"]:

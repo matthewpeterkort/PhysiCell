@@ -249,55 +249,36 @@ void register_typed_rule(const physicell_api::RuleT& row, const Signal_Behavior&
 {
     if (row.response != "increases" && row.response != "decreases")
         throw std::invalid_argument("Rule response must be increases or decreases");
-    register_rule(signals, definitions, required(row.cell, "rules.rows.cell"),
-                  native_selector(required(row.signal, "rules.rows.signal")), row.response,
-                  PhysiCell::native_selector(required(row.behavior, "rules.rows.behavior")), required(row.limit, "rules.rows.limit"),
-                  required(row.half_max, "rules.rows.half_max"), required(row.hill, "rules.rows.hill"),
+    register_rule(signals, definitions, required(row.cell, "rules.cell"),
+                  native_selector(required(row.signal, "rules.signal")), row.response,
+                  PhysiCell::native_selector(required(row.behavior, "rules.behavior")),
+                  required(row.limit, "rules.limit"),
+                  required(row.half_max, "rules.half_max"), required(row.hill, "rules.hill"),
                   row.apply_to_dead.value_or(false));
 }
 
 }
 
 void setup_cell_rules(
-    const Model_List<physicell_api::RulesetT>& rules, const Signal_Behavior& signals, Cell_Definitions& definitions,
+    const Model_List<physicell_api::RuleT>& rules, const Model_List<physicell_api::RuleFileT>& rule_files,
+    const Signal_Behavior& signals, Cell_Definitions& definitions,
     const std::function<void(const std::filesystem::path&)>& before_read)
 {
-	for (const auto& rule : rules)
-	{
-		if (!rule->enabled.value_or(true))
-			continue;
-		const auto format = rule->has_format() ? std::string_view(rule->format) : "csv";
-		const auto protocol = rule->has_protocol() ? std::string_view(rule->protocol) : "CBHG";
-		const auto version = rule->version.value_or(3.0);
-		if ((format != "csv" && format != "CSV") || protocol != "CBHG" || version < 3.0 - 1e-10)
-			throw std::invalid_argument("Cell rules require CBHG v3 CSV");
-        const auto sources = rule->has_filename() + rule->has_csv_data() + rule->has_rows();
-        if (sources != 1)
-            throw std::invalid_argument("An enabled ruleset requires exactly one source: rows, filename or csv_data");
-        if (rule->has_rows())
-        {
-            for (const auto& row : rule->rows)
-                register_typed_rule(*row, signals, definitions);
+    for (const auto& rule : rules)
+        register_typed_rule(*rule, signals, definitions);
+
+    for (const auto& rule_file : rule_files)
+    {
+        const auto& filename = required(rule_file->filename, "rule_files.filename");
+        if (!rule_file->enabled.value_or(true))
             continue;
-        }
-        const std::filesystem::path path = rule->filename;
-		if (const auto& csv = rule->csv_data; rule->has_csv_data())
-		{
-			const std::string data = csv;
-			if (data.find_first_not_of(" \r\n\t") == std::string::npos)
-				throw std::invalid_argument("Provide nonempty rules.csv_data");
-			std::istringstream stream(data);
-			parse_csv_rules_v3(stream, "rules.csv_data", signals, definitions);
-			continue;
-		}
-        if (path.empty())
-            throw std::invalid_argument("A rules filename cannot be empty");
-		before_read(path);
-		std::ifstream file(path);
-		if (!file)
-			throw std::runtime_error("Cannot open cell rules file " + path.string());
-		parse_csv_rules_v3(file, path.string(), signals, definitions);
-	}
+        const std::filesystem::path path = filename;
+        before_read(path);
+        std::ifstream file(path);
+        if (!file)
+            throw std::runtime_error("Cannot open cell rules file " + path.string());
+        parse_csv_rules_v3(file, path.string(), signals, definitions);
+    }
 }
 
 }

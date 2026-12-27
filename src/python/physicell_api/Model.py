@@ -258,8 +258,8 @@ class Model(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.Ruleset import Ruleset
-            obj = Ruleset()
+            from physicell_api.Rule import Rule
+            obj = Rule()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -277,8 +277,33 @@ class Model(object):
         return o == 0
 
     # Model
-    def Insertions(self, j):
+    def RuleFiles(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        if o != 0:
+            x = self._tab.Vector(o)
+            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
+            x = self._tab.Indirect(x)
+            from physicell_api.RuleFile import RuleFile
+            obj = RuleFile()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Model
+    def RuleFilesLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # Model
+    def RuleFilesIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        return o == 0
+
+    # Model
+    def Insertions(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -291,19 +316,19 @@ class Model(object):
 
     # Model
     def InsertionsLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
     def InsertionsIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(36))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
         return o == 0
 
     # Model
     def MediumSchedule(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -316,19 +341,19 @@ class Model(object):
 
     # Model
     def MediumScheduleLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
     def MediumScheduleIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
         return o == 0
 
     # Model
     def BoundarySchedule(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -341,19 +366,19 @@ class Model(object):
 
     # Model
     def BoundaryScheduleLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
     def BoundaryScheduleIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(40))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
         return o == 0
 
     # Model
     def PlateWashes(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(44))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
@@ -366,19 +391,19 @@ class Model(object):
 
     # Model
     def PlateWashesLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(44))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Model
     def PlateWashesIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(42))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(44))
         return o == 0
 
     # Model
     def WellFluid(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(44))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(46))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.WellFluid import WellFluid
@@ -389,27 +414,16 @@ class Model(object):
 
     # Model
     def TrackLineage(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(46))
-        if o != 0:
-            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
-        return None
-
-    # Model
-    def TrackMedium(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(48))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # Model
-    def NativeNames(self):
+    def TrackMedium(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(50))
         if o != 0:
-            x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.NativeNames import NativeNames
-            obj = NativeNames()
-            obj.Init(self._tab.Bytes, x)
-            return obj
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # Model
@@ -596,8 +610,26 @@ def ModelCreateRulesVector(builder, data):
 def CreateRulesVector(builder, data):
     return ModelCreateRulesVector(builder, data)
 
+def ModelAddRuleFiles(builder, ruleFiles):
+    builder.PrependUOffsetTRelativeSlot(16, flatbuffers.number_types.UOffsetTFlags.py_type(ruleFiles), 0)
+
+def AddRuleFiles(builder, ruleFiles):
+    ModelAddRuleFiles(builder, ruleFiles)
+
+def ModelStartRuleFilesVector(builder, numElems):
+    return builder.StartVector(4, numElems, 4)
+
+def StartRuleFilesVector(builder, numElems):
+    return ModelStartRuleFilesVector(builder, numElems)
+
+def ModelCreateRuleFilesVector(builder, data):
+    return builder.CreateVectorOfTables(data)
+
+def CreateRuleFilesVector(builder, data):
+    return ModelCreateRuleFilesVector(builder, data)
+
 def ModelAddInsertions(builder, insertions):
-    builder.PrependUOffsetTRelativeSlot(16, flatbuffers.number_types.UOffsetTFlags.py_type(insertions), 0)
+    builder.PrependUOffsetTRelativeSlot(17, flatbuffers.number_types.UOffsetTFlags.py_type(insertions), 0)
 
 def AddInsertions(builder, insertions):
     ModelAddInsertions(builder, insertions)
@@ -615,7 +647,7 @@ def CreateInsertionsVector(builder, data):
     return ModelCreateInsertionsVector(builder, data)
 
 def ModelAddMediumSchedule(builder, mediumSchedule):
-    builder.PrependUOffsetTRelativeSlot(17, flatbuffers.number_types.UOffsetTFlags.py_type(mediumSchedule), 0)
+    builder.PrependUOffsetTRelativeSlot(18, flatbuffers.number_types.UOffsetTFlags.py_type(mediumSchedule), 0)
 
 def AddMediumSchedule(builder, mediumSchedule):
     ModelAddMediumSchedule(builder, mediumSchedule)
@@ -633,7 +665,7 @@ def CreateMediumScheduleVector(builder, data):
     return ModelCreateMediumScheduleVector(builder, data)
 
 def ModelAddBoundarySchedule(builder, boundarySchedule):
-    builder.PrependUOffsetTRelativeSlot(18, flatbuffers.number_types.UOffsetTFlags.py_type(boundarySchedule), 0)
+    builder.PrependUOffsetTRelativeSlot(19, flatbuffers.number_types.UOffsetTFlags.py_type(boundarySchedule), 0)
 
 def AddBoundarySchedule(builder, boundarySchedule):
     ModelAddBoundarySchedule(builder, boundarySchedule)
@@ -651,7 +683,7 @@ def CreateBoundaryScheduleVector(builder, data):
     return ModelCreateBoundaryScheduleVector(builder, data)
 
 def ModelAddPlateWashes(builder, plateWashes):
-    builder.PrependUOffsetTRelativeSlot(19, flatbuffers.number_types.UOffsetTFlags.py_type(plateWashes), 0)
+    builder.PrependUOffsetTRelativeSlot(20, flatbuffers.number_types.UOffsetTFlags.py_type(plateWashes), 0)
 
 def AddPlateWashes(builder, plateWashes):
     ModelAddPlateWashes(builder, plateWashes)
@@ -669,28 +701,22 @@ def CreatePlateWashesVector(builder, data):
     return ModelCreatePlateWashesVector(builder, data)
 
 def ModelAddWellFluid(builder, wellFluid):
-    builder.PrependUOffsetTRelativeSlot(20, flatbuffers.number_types.UOffsetTFlags.py_type(wellFluid), 0)
+    builder.PrependUOffsetTRelativeSlot(21, flatbuffers.number_types.UOffsetTFlags.py_type(wellFluid), 0)
 
 def AddWellFluid(builder, wellFluid):
     ModelAddWellFluid(builder, wellFluid)
 
 def ModelAddTrackLineage(builder, trackLineage):
-    builder.PrependBoolSlot(21, trackLineage, None)
+    builder.PrependBoolSlot(22, trackLineage, None)
 
 def AddTrackLineage(builder, trackLineage):
     ModelAddTrackLineage(builder, trackLineage)
 
 def ModelAddTrackMedium(builder, trackMedium):
-    builder.PrependBoolSlot(22, trackMedium, None)
+    builder.PrependBoolSlot(23, trackMedium, None)
 
 def AddTrackMedium(builder, trackMedium):
     ModelAddTrackMedium(builder, trackMedium)
-
-def ModelAddNativeNames(builder, nativeNames):
-    builder.PrependUOffsetTRelativeSlot(23, flatbuffers.number_types.UOffsetTFlags.py_type(nativeNames), 0)
-
-def AddNativeNames(builder, nativeNames):
-    ModelAddNativeNames(builder, nativeNames)
 
 def ModelAddCustomMetadata(builder, customMetadata):
     builder.PrependUOffsetTRelativeSlot(24, flatbuffers.number_types.UOffsetTFlags.py_type(customMetadata), 0)
@@ -721,14 +747,14 @@ import physicell_api.FiniteVoronoi
 import physicell_api.InitialPopulation
 import physicell_api.Insertion
 import physicell_api.MediumEvent
-import physicell_api.NativeNames
 import physicell_api.Options
 import physicell_api.Overall
 import physicell_api.ParameterEntry
 import physicell_api.PerfusedVessels
 import physicell_api.PlateSurface
 import physicell_api.PlateWash
-import physicell_api.Ruleset
+import physicell_api.Rule
+import physicell_api.RuleFile
 import physicell_api.Save
 import physicell_api.Substrate
 import physicell_api.WellFluid
@@ -759,6 +785,7 @@ class ModelT(object):
         plateSurface = None,
         finiteVoronoi = None,
         rules = None,
+        ruleFiles = None,
         insertions = None,
         mediumSchedule = None,
         boundarySchedule = None,
@@ -766,7 +793,6 @@ class ModelT(object):
         wellFluid = None,
         trackLineage = None,
         trackMedium = None,
-        nativeNames = None,
         customMetadata = None,
         settings = None,
     ):
@@ -785,7 +811,8 @@ class ModelT(object):
         self.vascularSupply = vascularSupply  # type: Optional[physicell_api.PerfusedVessels.PerfusedVesselsT]
         self.plateSurface = plateSurface  # type: Optional[physicell_api.PlateSurface.PlateSurfaceT]
         self.finiteVoronoi = finiteVoronoi  # type: Optional[physicell_api.FiniteVoronoi.FiniteVoronoiT]
-        self.rules = rules  # type: Optional[List[physicell_api.Ruleset.RulesetT]]
+        self.rules = rules  # type: Optional[List[physicell_api.Rule.RuleT]]
+        self.ruleFiles = ruleFiles  # type: Optional[List[physicell_api.RuleFile.RuleFileT]]
         self.insertions = insertions  # type: Optional[List[physicell_api.Insertion.InsertionT]]
         self.mediumSchedule = mediumSchedule  # type: Optional[List[physicell_api.MediumEvent.MediumEventT]]
         self.boundarySchedule = boundarySchedule  # type: Optional[List[physicell_api.BoundaryEvent.BoundaryEventT]]
@@ -793,7 +820,6 @@ class ModelT(object):
         self.wellFluid = wellFluid  # type: Optional[physicell_api.WellFluid.WellFluidT]
         self.trackLineage = trackLineage  # type: Optional[bool]
         self.trackMedium = trackMedium  # type: Optional[bool]
-        self.nativeNames = nativeNames  # type: Optional[physicell_api.NativeNames.NativeNamesT]
         self.customMetadata = customMetadata  # type: Optional[physicell_api.YamlValue.YamlValueT]
         self.settings = settings  # type: Optional[physicell_api.YamlValue.YamlValueT]
 
@@ -880,8 +906,16 @@ class ModelT(object):
                 if model.Rules(i) is None:
                     self.rules.append(None)
                 else:
-                    ruleset_ = physicell_api.Ruleset.RulesetT.InitFromObj(model.Rules(i))
-                    self.rules.append(ruleset_)
+                    rule_ = physicell_api.Rule.RuleT.InitFromObj(model.Rules(i))
+                    self.rules.append(rule_)
+        if not model.RuleFilesIsNone():
+            self.ruleFiles = []
+            for i in range(model.RuleFilesLength()):
+                if model.RuleFiles(i) is None:
+                    self.ruleFiles.append(None)
+                else:
+                    ruleFile_ = physicell_api.RuleFile.RuleFileT.InitFromObj(model.RuleFiles(i))
+                    self.ruleFiles.append(ruleFile_)
         if not model.InsertionsIsNone():
             self.insertions = []
             for i in range(model.InsertionsLength()):
@@ -918,8 +952,6 @@ class ModelT(object):
             self.wellFluid = physicell_api.WellFluid.WellFluidT.InitFromObj(model.WellFluid())
         self.trackLineage = model.TrackLineage()
         self.trackMedium = model.TrackMedium()
-        if model.NativeNames() is not None:
-            self.nativeNames = physicell_api.NativeNames.NativeNamesT.InitFromObj(model.NativeNames())
         if model.CustomMetadata() is not None:
             self.customMetadata = physicell_api.YamlValue.YamlValueT.InitFromObj(model.CustomMetadata())
         if model.Settings() is not None:
@@ -989,6 +1021,14 @@ class ModelT(object):
             for i in reversed(range(len(self.rules))):
                 builder.PrependUOffsetTRelative(ruleslist[i])
             rules = builder.EndVector()
+        if self.ruleFiles is not None:
+            ruleFileslist = []
+            for i in range(len(self.ruleFiles)):
+                ruleFileslist.append(self.ruleFiles[i].Pack(builder))
+            ModelStartRuleFilesVector(builder, len(self.ruleFiles))
+            for i in reversed(range(len(self.ruleFiles))):
+                builder.PrependUOffsetTRelative(ruleFileslist[i])
+            ruleFiles = builder.EndVector()
         if self.insertions is not None:
             insertionslist = []
             for i in range(len(self.insertions)):
@@ -1023,8 +1063,6 @@ class ModelT(object):
             plateWashes = builder.EndVector()
         if self.wellFluid is not None:
             wellFluid = self.wellFluid.Pack(builder)
-        if self.nativeNames is not None:
-            nativeNames = self.nativeNames.Pack(builder)
         if self.customMetadata is not None:
             customMetadata = self.customMetadata.Pack(builder)
         if self.settings is not None:
@@ -1062,6 +1100,8 @@ class ModelT(object):
             ModelAddFiniteVoronoi(builder, finiteVoronoi)
         if self.rules is not None:
             ModelAddRules(builder, rules)
+        if self.ruleFiles is not None:
+            ModelAddRuleFiles(builder, ruleFiles)
         if self.insertions is not None:
             ModelAddInsertions(builder, insertions)
         if self.mediumSchedule is not None:
@@ -1074,8 +1114,6 @@ class ModelT(object):
             ModelAddWellFluid(builder, wellFluid)
         ModelAddTrackLineage(builder, self.trackLineage)
         ModelAddTrackMedium(builder, self.trackMedium)
-        if self.nativeNames is not None:
-            ModelAddNativeNames(builder, nativeNames)
         if self.customMetadata is not None:
             ModelAddCustomMetadata(builder, customMetadata)
         if self.settings is not None:

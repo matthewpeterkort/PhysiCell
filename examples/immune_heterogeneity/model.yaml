@@ -4,93 +4,47 @@ domain:
   y: [-120, 120]
   thickness: 20
   spacing: 20
+
 overall:
   max_time: 29.875
-  time_units: min
-  space_units: micron
   dt_diffusion: 0.125
   dt_mechanics: 0.5
   dt_phenotype: 0.5
-save:
-  folder: output/immune_heterogeneity
-  full_data:
-    interval: '5'
-    enabled: 'true'
+
 options:
   automated_spring_adhesions: false
   seed: 17
+
+save:
+  folder: output/immune_heterogeneity
+  full_data:
+    interval: 5
+    enabled: true
+
 substrates:
   nutrient:
-    units: dimensionless
     initial_condition: 1
-    diffusion_coefficient: 0
-    decay_rate: 0
-    boundary:
-      enabled: false
-      value: 0
+
 cells:
   tumor:
-    id: 0
     cycle:
       model: live
       transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0
+        - rate: 0
     death:
-    - model: apoptosis
-      rate: 0
-    - model: necrosis
-      rate: 0
+      - model: apoptosis
+        rate: 0
+      - model: necrosis
     integrity:
-      damage_rate: 0
       damage_repair_rate: 0.01
   cd8:
     parent: tumor
-    id: 1
-    cycle:
-      model: live
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0
-      asymmetric_division:
-        probabilities: {}
-    death:
-    - model: apoptosis
-      rate: 0
-    - model: necrosis
-      rate: 0
     mechanics:
       cell_cell_adhesion_strength: 0
       cell_cell_repulsion_strength: 0
       attachment_elastic_constant: 0
-      relative_maximum_adhesion_distance: 1.25
-    secretion: {}
-    motility:
-      enabled: false
-      chemotaxis:
-        enabled: false
-      advanced_chemotaxis:
-        enabled: false
-        sensitivities: {}
     interactions:
       attack_damage_rate: 0.01
-      attack_duration: 30
-      dead_phagocytosis_rate: 0
-      attack:
-        tumor: 0
-        cd8: 0
-      fusion: {}
-      live_phagocytosis: {}
-    transformations: {}
-initial:
-  enabled: 'true'
-  filename: cells.csv
-  random_per_type: 0
 
-native_names:
-  cells:
-    cd8: CD8
+initial:
+  filename: cells.csv

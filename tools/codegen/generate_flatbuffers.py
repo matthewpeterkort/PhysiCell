@@ -23,9 +23,10 @@ DESCRIPTORS = {
     "sequence_role": "SEQUENCE_ROLES", "choice_group": "CHOICE_GROUPS",
     "scalar_or_vector": "SCALAR_OR_VECTOR", "text_role": "TEXT_ROLES",
     "authoring_default": "AUTHORING_DEFAULTS", "selector_targets": "SELECTOR_TARGETS",
+    "inheritance": "INHERITANCE", "empty_clears": "EMPTY_CLEARS",
 }
 FLAGS = {"inline_fields", "profile_block", "scalar_or_vector", "mandatory", "required",
-         "preserve_empty", "type_column"}
+         "preserve_empty", "type_column", "deprecated"}
 ROLES = {"ordered_program", "ordered_events", "repeated_updates", "ordered_groups", "measurements", "multi_target"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 
@@ -151,6 +152,8 @@ def read_contract(sources=None, *, locations=None, metadata=None):
             if key in tables[name]:
                 raise ValueError(f"{location}: PC002 duplicate {name}.{key}. Fix: Keep one field declaration.")
             flags = attributes(attrs, location)
+            if "deprecated" in flags:
+                continue
             for attr, value in flags.items():
                 if attr in DESCRIPTORS:
                     metadata[DESCRIPTORS[attr]][name, key] = value
@@ -324,60 +327,6 @@ def authoring_checks(tables, meta):
                   '{ inspect(model, check, "model"); }']
 
 
-def native_names(tables, metadata):
-    """Generate one native lowering walk for annotated public names."""
-    families = set(tables.get("NativeNames", ())) - {"by_cell"}
-    fields = {
-        (table, key): family for category in ("IDENTIFIERS", "REFERENCES")
-        for (table, key), family in metadata[category].items()
-        if family in families
-    }
-    names = {for_table for for_table, _ in fields}
-    if "ReactionRegulator" in tables:
-        names.add("ReactionRegulator")
-    while True:
-        parents = {table for table, row in tables.items() if any(t.strip("[]") in names for t in row.values())}
-        if parents <= names:
-            break
-        names |= parents
-    cpp = [f"template<class Translate> void lower_names({table}T&, Translate&, std::string_view = {{}});"
-           for table in sorted(names)]
-    for table in sorted(names):
-        cpp.extend(["", "template<class Translate>",
-                    f"void lower_names({table}T& row, Translate& translate, std::string_view scope)", "{"])
-        if table == "Cell":
-            cpp.append("    const auto cell_scope = row.name;")
-            cpp.append("    scope = cell_scope;")
-        if table == "PlateCell":
-            cpp.append("    const auto cell_scope = row.cell_type;")
-            cpp.append("    if (!cell_scope.empty()) scope = cell_scope;")
-        if table in {"InitialPopulation", "Insertion"}:
-            cpp.append("    const auto cell_scope = row.defaults ? row.defaults->cell_type : std::string{};")
-            cpp.append("    if (!cell_scope.empty()) scope = cell_scope;")
-        if table == "ReactionRegulator":
-            for source, family in (("species", "species"), ("substrate", "substrates"), ("lesion", "lesion_classes")):
-                cpp.append(f'    if (row.source == "{source}") translate("{family}", row.name, false, scope);')
-        for key, kind in tables[table].items():
-            if family := fields.get((table, key)):
-                declares = str((table, key) in metadata["IDENTIFIERS"]).lower()
-                if kind == "string":
-                    cpp.append(f'    translate("{family}", row.{key}, {declares}, scope);')
-                elif kind == "[string]":
-                    cpp.append(f'    for (auto& value : row.{key}) translate("{family}", value, {declares}, scope);')
-                elif map_key := metadata["MAP_KEYS"].get((table, key)):
-                    cpp.append(f'    for (auto& item : row.{key}) translate("{family}", item->{map_key}, {declares}, scope);')
-                    if table == "ForkRemodeling" and key == "products":
-                        cpp.append(f'    for (auto& item : row.{key}) translate("{family}", item->value, false, scope);')
-            base = kind.strip("[]")
-            if base in names:
-                if kind.startswith("["):
-                    cpp.append(f"    for (auto& item : row.{key}) lower_names(*item, translate, scope);")
-                else:
-                    cpp.append(f"    if (row.{key}) lower_names(*row.{key}, translate, scope);")
-        cpp.append("}")
-    return cpp
-
-
 def write_adapters(dest, tables, labels, choices, required, plate, presence, metadata):
     # flatc supplies the names through Table::Traits and the member types through
     # TableT. Pair the two in declaration order for the native YAML reader.
@@ -403,7 +352,6 @@ def write_adapters(dest, tables, labels, choices, required, plate, presence, met
                 cpp.append(f'    if ({match}) return "{field}";')
         cpp.extend(["    return {};", "}"])
     cpp.extend(authoring_checks(tables, metadata))
-    cpp.extend(native_names(tables, metadata))
     cpp.append("}")
     (dest / CPP / "yaml_generated.h").write_text("\n".join(cpp) + "\n")
     cell = tables["PlateCell"]
@@ -530,8 +478,12 @@ def generate(flatc: str, dest: Path) -> None:
 
 
 def outputs(base: Path) -> set[Path]:
-    return {path.relative_to(base) for directory in (CPP, PYTHON)
-            for path in (base / directory).glob("*") if path.suffix in {".h", ".py", ".typed"}}
+    return {
+        path.relative_to(base)
+        for directory in (CPP, PYTHON)
+        for path in (base / directory).glob("*")
+        if path.suffix in {".h", ".py", ".typed"}
+    }
 
 
 def main() -> None:

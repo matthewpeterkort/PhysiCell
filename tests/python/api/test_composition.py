@@ -25,7 +25,7 @@ def test_named_operations_preserve_order_and_isolation():
     child.id = 1
     assert composition.require_cell(model, "child").id is None
     composition.replace_named(cells, child)
-    assert [item.id for item in cells] == [0, 1]
+    assert [item.id for item in cells] == [cell.id, 1]
     with pytest.raises(ValueError, match="duplicate"):
         composition.add_named(cells, child)
     with pytest.raises(ValueError, match="Missing"):

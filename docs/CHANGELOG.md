@@ -16,10 +16,12 @@
 
 ### Migration and removals
 
+- YAML and Python share ordered mappings, canonical IDs, cell profiles, typed rules and native lattices. The runtime accepts PCM2 for binary models. See the [paired examples](python-and-yaml-example.md).
+
 - Run from Python with `Model.simulate()`. The Python subprocess runner has been removed. The standalone CLI remains available.
 - Compact snapshots use schema version 4 and omit the duplicate elapsed phase time column. The legacy writer and older readers remain supported.
 - Use `Snapshot.cell_column("ID")` and `Snapshot.cell_column("attack_target")` for exact IDs. The separate ID accessors have been removed.
-- [Migrate Python configuration](user-guide.md#edit-model-inputs-in-python) to generated `physicell_api` objects or `Model.settings`. The domain dataclasses, composition estimates, XML loader and detached cell editors have been removed. Set the starting count through `user_parameters.number_of_cells`. Use `Model.validate_native()` for engine preparation checks.
+- [Migrate Python configuration](user-guide.md#edit-model-inputs-in-python) to generated `physicell_api` objects or `Model.settings`. The domain dataclasses, composition estimates, XML loader and detached cell editors have been removed. Set the starting count through `initial.random_per_type`. Use `Model.validate_native()` for engine preparation checks.
 - Removed unused C++ phase lookup methods, the rate-taking `Cycle_Model::add_phase_link` overload, the unused `Phenotype::sync_to_microenvironment` wrapper, and the unimplemented declaration of `Phenotype::sync_to_default_functions`.
 - Removed unused C++ phase constants `G0_phase`, `G1_phase`, `G1a_phase`, `G1b_phase`, `G1c_phase`, `G1pm_phase`, `G1ps_phase`, and `custom_phase`.
 - Removed the unused host molecular vectors. Existing snapshot columns still carry their fixed placeholder values.

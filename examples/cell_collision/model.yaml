@@ -4,67 +4,46 @@ domain:
   y: [-100, 100]
   thickness: 20
   spacing: 20
+
 overall:
   max_time: 120
-  time_units: min
-  space_units: micron
   dt_diffusion: 1
   dt_mechanics: 1
   dt_phenotype: 1
-save:
-  full_data:
-    interval: '4'
-    enabled: 'true'
+
 options:
-  virtual_wall_at_domain_edge: 'false'
   automated_spring_adhesions: false
   seed: 5
+
+save:
+  full_data:
+    interval: 4
+    enabled: true
+
 substrates:
-  inert:
-    units: dimensionless
-    initial_condition: 0
-    diffusion_coefficient: 0
-    decay_rate: 0
+  inert: {}
+
 cells:
   migrating_cell:
-    id: 0
     cycle:
       model: live
       transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0
+        - rate: 0
     death:
-    - model: apoptosis
-      rate: 0
-    - model: necrosis
-      rate: 0
-    volume:
-      total: 2494
-      nuclear: 540
-      fluid_fraction: 0.75
+      - model: apoptosis
+        rate: 0
+      - model: necrosis
+    volume: {}
     mechanics:
       cell_cell_adhesion_strength: 0
-      cell_cell_repulsion_strength: 10
-      relative_maximum_adhesion_distance: 1.25
     motility:
       speed: 0.5
       persistence_time: 1000000
-      migration_bias: 0
       enabled: true
-      planar: true
+
 initial:
-  enabled: 'true'
   defaults:
     cell_type: migrating_cell
   cells:
-  - position_um:
-    - '-8'
-    - '0'
-    - '0'
-  - position_um:
-    - '8'
-    - '0'
-    - '0'
-  random_per_type: 0
+    - position_um: [-8, 0, 0]
+    - position_um: [8, 0, 0]

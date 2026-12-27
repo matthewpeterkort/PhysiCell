@@ -764,10 +764,6 @@ void validate_population(Microenvironment& field, const Cell_Definitions& defini
     // An empty initial path keeps CSV overrides in memory, even for models with saves enabled.
     const auto prepared = prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
                                              {}, {}, 0.0, format, insertions);
-#ifdef PHYSICELL_CAPTURE_PREPARED
-    void capture_population(const Population_Setup&);
-    capture_population(prepared.initial);
-#endif
     if (!prepared.initial.chemistry.profiles.empty())
         Chemistry_Layout(prepared.initial.chemistry).report(std::cout, prepared.capacity);
 }

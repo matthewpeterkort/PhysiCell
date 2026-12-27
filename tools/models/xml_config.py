@@ -120,7 +120,7 @@ def canonical_namespace(declarations):
 
 
 def canonicalize_xml_names(model):
-    """Keep XML names at external interfaces and use canonical keys in the model."""
+    """Convert XML declarations and references to canonical identifiers."""
     custom_data = dict.fromkeys(
         name for cell in model.get("cells", {}).values() for name in cell.get("custom_data", {})
     )
@@ -171,14 +171,7 @@ def canonicalize_xml_names(model):
                 result[key] = item
         return result
 
-    result = record("Model", model)
-    bindings = {
-        family: {canonical: original for original, canonical in mapping.items() if canonical != original}
-        for family, mapping in names.items()
-    }
-    if any(bindings.values()):
-        result["native_names"] = {family: mapping for family, mapping in bindings.items() if mapping}
-    return result
+    return record("Model", model)
 
 
 def xml_domain(domain):
@@ -521,20 +514,29 @@ def read_xml(root):
                 converted[names[name]]["units"] = parameter["units"]
         model["parameters"] = converted
 
-    for old, new in (("cell_rules", "rules"), ("cell_insertions", "insertions")):
-        if old in model:
-            model[new] = model.pop(old)
-    for rules in model.get("rules", ()):
-        if "folder" in rules:
-            folder = rules.pop("folder")
-            if rules.get("filename"):
-                rules["filename"] = str(Path(folder) / rules["filename"])
-        rules.setdefault("enabled", False)
+    if "cell_rules" in model:
+        model["rule_files"] = []
+        for ruleset in model.pop("cell_rules"):
+            enabled = boolean(ruleset.get("enabled", False))
+            filename = ruleset.get("filename")
+            if enabled:
+                if (ruleset.get("protocol", "CBHG") != "CBHG"
+                        or ruleset.get("format", "csv").lower() != "csv"
+                        or float(ruleset.get("version", "3.0")) != 3.0):
+                    raise ValueError("Enabled XML cell rules require CBHG v3 CSV")
+                if not filename:
+                    raise ValueError("Enabled XML cell rules require a filename")
+            if filename:
+                entry = {"filename": str(Path(ruleset.get("folder", "")) / filename)}
+                if not enabled:
+                    entry["enabled"] = False
+                model["rule_files"].append(entry)
+    if "cell_insertions" in model:
+        model["insertions"] = model.pop("cell_insertions")
     if "save" in model:
         save = model["save"]
         save.pop("legacy_data", None)
-        if "SVG" in save:
-            save["svg"] = save.pop("SVG")
+        save.pop("SVG", None)
         if "enable" in save.get("full_data", {}):
             save["full_data"]["enabled"] = save["full_data"].pop("enable")
     for cell in model.get("cell_definitions", ()):

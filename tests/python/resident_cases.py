@@ -8,10 +8,12 @@ import re
 import struct
 import subprocess
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
 from physicell import Snapshot
+from physicell_api._contract import PROFILE_BLOCKS
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
@@ -19,14 +21,22 @@ SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 
 def read_model(filename):
     model = yaml.load(filename.read_text(), Loader=yaml.BaseLoader)
+    # Give variant builders independent copies of profile blocks they edit.
+    if profiles := model.get("cell_profiles"):
+        for cell in model["cells"].values():
+            if profile_name := cell.get("profile"):
+                profile = profiles[profile_name]
+                for table, field in PROFILE_BLOCKS:
+                    if table == "CellTraits" and field in profile and field not in cell:
+                        cell[field] = deepcopy(profile[field])
     # Tests commonly copy this model into a temporary directory.
     root = filename.absolute().parent
     initial = model.get("initial", {})
     if initial.get("filename"):
         initial["filename"] = str(root / initial["filename"])
-    for ruleset in model.get("rules", ()):
-        if ruleset.get("filename"):
-            ruleset["filename"] = str(root / ruleset["filename"])
+    for rule_file in model.get("rule_files", ()):
+        if rule_file.get("filename"):
+            rule_file["filename"] = str(root / rule_file["filename"])
     return model
 
 
@@ -47,28 +57,26 @@ def configure(directory, case):
     config["save"]["folder"] = str(output)
     config["save"]["full_data"]["enabled"] = "true"
     tumor = named(config["cells"], "tumor")
-    for definition in definitions.values():
+    for index, definition in enumerate(definitions.values()):
         phenotype = definition
         phenotype["motility"]["enabled"] = "false"
         phenotype["cycle"]["transitions"][0]["rate"] = "0"
         for model in phenotype["death"]:
             model["rate"] = "0"
         if case in ("division", "asymmetric", "fusion", "ingest"):
-            custom = definition["custom_data"]["sample"]
-            custom["conserved"] = "true"
-            custom["value"] = str(int(definition["id"]) + 1)
+            definition["custom_data"]["sample"] = {
+                "conserved": True,
+                "value": int(definition.get("id", index)) + 1,
+            }
     if case != "parity":
-        config["rules"][0]["enabled"] = "false"
+        config["rule_files"][0]["enabled"] = "false"
         config["overall"]["max_time"] = "0"
     if case in ("division", "asymmetric"):
         tumor["cycle"]["transitions"][0]["rate"] = "1"
     if case == "asymmetric":
-        probabilities = tumor["cycle"]["asymmetric_division"]
-        probabilities["enabled"] = "true"
-        for name in probabilities["probabilities"]:
-            probabilities["probabilities"][name] = "1" if name == "t_cell" else "0"
+        tumor["cycle"]["asymmetric_division"] = {"enabled": True, "probabilities": {"t_cell": 1}}
         for definition in tuple(definitions.values())[1:]:
-            definition["cycle"]["asymmetric_division"]["enabled"] = "true"
+            definition["cycle"]["asymmetric_division"] = {"enabled": True, "probabilities": {}}
     if case in ("death", "removal"):
         model = named(tumor["death"], "apoptosis", field="model")
         model["rate"] = "1"
@@ -90,28 +98,34 @@ def configure(directory, case):
             death["rate"] = "100"
             death.pop("transitions", None)
             death["durations"] = [{"phase": "0", "fixed_duration": "true", "duration": duration}]
-    if case == "fusion":
-        tumor["interactions"]["fusion"]["t_cell"] = "100"
-    if case == "ingest":
-        tumor["interactions"]["live_phagocytosis"]["t_cell"] = "100"
+    if case in ("fusion", "ingest", "attack", "ingest-chain"):
+        relationship = {"fusion": "fusion", "ingest": "live_phagocytosis",
+                        "attack": "attack", "ingest-chain": "live_phagocytosis"}[case]
+        # Keep descendants' incoming rates at zero for a tumor-only change.
+        inherited = tumor["interactions"]
+        for definition in definitions.values():
+            definition["interactions"] = {**inherited, **definition.get("interactions", {}), relationship: {}}
+        tumor["interactions"][relationship]["t_cell"] = 100
     if case in ("springs", "attack"):
         config["overall"]["max_time"] = "0.11"
     if case == "springs":
         config["options"]["automated_spring_adhesions"] = True
         for definition in definitions.values():
-            mechanics = definition["mechanics"]
+            mechanics = definition.setdefault("mechanics", {})
             mechanics["attachment_rate"] = "100"
             mechanics["detachment_rate"] = "100"
             mechanics["maximum_number_of_attachments"] = "2"
     if case == "attack":
         interactions = tumor["interactions"]
-        interactions["attack"]["t_cell"] = "100"
         interactions["attack_damage_rate"] = "2"
         interactions["attack_duration"] = "100"
     if case == "transformation":
-        tumor["transformations"]["t_cell"] = "10"
+        tumor["transformations"] = {"t_cell": 10}
+        for definition in tuple(definitions.values())[1:]:
+            definition["transformations"] = {}
         tumor["volume"]["fluid_change_rate"] = "0.123"
         named(config["cells"], "t_cell")["volume"]["fluid_change_rate"] = "0.456"
+        named(config["cells"], "macrophage")["volume"]["fluid_change_rate"] = "0.05"
     if case == "necrosis":
         config["overall"]["dt_phenotype"] = "0.1"
         config["overall"]["max_time"] = "0.25"
@@ -120,6 +134,9 @@ def configure(directory, case):
         model["parameters"]["relative_rupture_volume"] = "1.01"
         model["parameters"]["unlysed_fluid_change_rate"] = "10"
         model["parameters"]["lysed_fluid_change_rate"] = "0.08"
+        for definition in tuple(definitions.values())[1:]:
+            necrosis = named(definition["death"], "necrosis", field="model")
+            necrosis["parameters"]["relative_rupture_volume"] = 2
     if case in ("seed-v1", "seed-v2"):
         config["initial"]["random_per_type"] = "2"
         positions = config["initial"]
@@ -138,8 +155,7 @@ def configure(directory, case):
             ]
     if case == "ingest-chain":
         t_cell = named(config["cells"], "t_cell")
-        tumor["interactions"]["live_phagocytosis"]["t_cell"] = "100"
-        t_cell["interactions"]["live_phagocytosis"]["macrophage"] = "100"
+        t_cell["interactions"]["live_phagocytosis"] = {"macrophage": 100, "t_cell": 0}
         positions = config["initial"]
         positions["filename"] = str(directory / ("ingest-chain.csv"))
         (directory / "ingest-chain.csv").write_text(
@@ -196,7 +212,7 @@ def configure(directory, case):
             config["domain"][axis][1] = "3"
         for variable in config["substrates"].values():
             variable.update(diffusion_coefficient="0", decay_rate="0")
-        field = config["field_options"]["initial_condition"]
+        field = config.setdefault("field_options", {}).setdefault("initial_condition", {})
         matlab = case.startswith("field-matlab")
         field["type"] = "matlab" if matlab else "csv"
         field["enabled"] = "true"

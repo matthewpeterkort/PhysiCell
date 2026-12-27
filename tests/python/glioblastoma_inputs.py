@@ -25,15 +25,15 @@ def prepare(directory: Path, *, marker_map: Sequence[Sequence[float]] | None = N
     if marker_map is not None:
         profiles = marker_map
     with (directory / "tumor.csv").open("w", encoding="ascii", newline="") as cells:
-        cells.write("x,y,z,type,custom:oncoprotein,custom:EGFR_antigen_level,"
-                    "custom:IL13_antigen_level,custom:HER2_antigen_level\n")
+        cells.write("x,y,z,type,custom:oncoprotein,custom:egfr_antigen_level,"
+                    "custom:il13_antigen_level,custom:her2_antigen_level\n")
         for layer in range(10):
             for index, (egfr, il13, her2) in enumerate(profiles):
                 x = (index % 100 - 49.5) * 1.5 * radius
                 y = (index // 100 - 39.5) * 1.5 * radius
                 z = (layer - 4.5) * 1.5 * radius
                 oncoprotein = max(0, rng.gauss(1, 0.25))
-                cells.write(f"{x:.8f},{y:.8f},{z:.8f},cancer cell,{oncoprotein:.9f},{egfr},{il13},{her2}\n")
+                cells.write(f"{x:.8f},{y:.8f},{z:.8f},cancer_cell,{oncoprotein:.9f},{egfr},{il13},{her2}\n")
 
     # Occupy 300 distinct sites near the center and mix the three CAR types.
     sites = sorted((x*x + y*y + z*z, x, y, z) for x, y, z in product(range(-5, 6), repeat=3))[:300]
@@ -41,8 +41,8 @@ def prepare(directory: Path, *, marker_map: Sequence[Sequence[float]] | None = N
     with (directory / "dose.csv").open("w", encoding="ascii", newline="") as dose:
         dose.write("x,y,z,type\n")
         for index, (_, x, y, z) in enumerate(sites):
-            target = ("IL13", "EGFR", "HER2")[index // 100]
-            dose.write(f"{x * 9},{y * 9},{z * 9},immune cell {target}\n")
+            target = ("il13", "egfr", "her2")[index // 100]
+            dose.write(f"{x * 9},{y * 9},{z * 9},immune_cell_{target}\n")
 
 
 CUTOFF = np.array([45, 55, 40])
@@ -162,8 +162,8 @@ def write_model(directory: Path, levels: np.ndarray, schedule: str, seed: int) -
     if schedule == "sequential":
         header, *rows = (inputs / "dose.csv").read_text().splitlines()
         model.settings["insertions"] = []
-        for marker, minute in (("IL13", 0), ("HER2", 10080), ("EGFR", 20160)):
-            group = [r for r in rows if r.endswith("immune cell " + marker)]
+        for marker, minute in (("il13", 0), ("her2", 10080), ("egfr", 20160)):
+            group = [r for r in rows if r.endswith("immune_cell_" + marker)]
             if len(group) != 100:
                 raise ValueError(f"Expected 100 CAR T cells for {marker}")
             dose = inputs / f"{marker}.csv"

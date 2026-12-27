@@ -1,6 +1,6 @@
 # Glioblastoma model validation
 
-This page records results from the retired compiled model. For the original model and engine, use [the archived revision](https://github.com/matthewpeterkort/PhysiCell/tree/7cffbe190729821be9cd7bc2e7affdc9510ece44). The current YAML demo uses built-in attacks and different death rules.
+This page records results from the retired compiled model. For the original model and engine, use [the archived revision](https://github.com/matthewpeterkort/PhysiCell/tree/7cffbe190729821be9cd7bc2e7affdc9510ece44). The current demo uses built-in attacks and typed death rules in both authoring formats. [YAML](../examples/glioblastoma/model.yaml) · [Python](../examples/glioblastoma/model.py)
 
 The archived analysis compares the CUDA model with [Li et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Tab1) for one tissue, PBT025. The tissue projections use the archived 21.5 µm synthetic demo. The timing benchmarks use the same synthetic input at an 18 µm spring break distance. Use the [reconstructed tissue](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) for the paper comparison.
 

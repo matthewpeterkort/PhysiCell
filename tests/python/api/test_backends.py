@@ -2,6 +2,7 @@
 
 from unittest.mock import Mock, call
 
+import physicell_api as api
 import pytest
 from physicell import Model, runner
 
@@ -73,7 +74,7 @@ def test_never_retry_failed_simulation_on_another_gpu(load, tmp_path):
 
 @pytest.mark.native_binary
 def test_native_validation_does_not_require_visible_gpu(load):
-    model = Model(settings={"overall": {"max_time": 1}})
+    model = Model(settings=api.Model(overall=api.Overall(max_time=1)))
     model.validate()
     load.assert_not_called()
     model.validate_native()

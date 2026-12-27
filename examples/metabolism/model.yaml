@@ -1,4 +1,4 @@
-# Explicit numerical example fixture. The HCT116 label is a historic test
+# Explicit numerical example fixture. The hct116 cell type is a historic test
 # identifier; the coefficients below are caller-supplied test inputs, not
 # universal defaults or presets.
 domain:
@@ -6,47 +6,41 @@ domain:
   y: [-100, 100]
   thickness: 50
   spacing: 200
+
 overall:
   max_time: 59.75
-  time_units: min
-  space_units: micron
   dt_diffusion: 0.25
   dt_phenotype: 1
   dt_mechanics: 1
-save:
-  folder: output/metabolism
-  full_data:
-    interval: '5'
-    enabled: 'true'
+
 options:
   automated_spring_adhesions: false
   seed: 17
+
+save:
+  folder: output/metabolism
+  full_data:
+    interval: 5
+    enabled: true
+
 substrates:
   glucose:
     units: mM
     initial_condition: 1
-    diffusion_coefficient: 0
-    decay_rate: 0
   oxygen:
     units: mM
     initial_condition: 0.2
-    diffusion_coefficient: 0
-    decay_rate: 0
+
 cells:
   hct116:
-    id: 0
     cycle:
       model: live
       transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0
+        - rate: 0
     death:
-    - model: apoptosis
-      rate: 0
-    - model: necrosis
-      rate: 0
+      - model: apoptosis
+        rate: 0
+      - model: necrosis
     metabolism:
       uptake:
         glucose:
@@ -55,9 +49,6 @@ cells:
         oxygen:
           max_rate: 3.81
           half_saturation: 0.00133
+
 initial:
   random_per_type: 1
-
-native_names:
-  cells:
-    hct116: HCT116

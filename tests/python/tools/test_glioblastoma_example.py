@@ -20,14 +20,14 @@ from glioblastoma_inputs import (
 from physicell import Model
 
 RESULTS = EXAMPLE / "results"
+DOSE_SHA256 = "6d147801a8c583087f1c8e9fe3a21c42716a2083053caa08fd2079d093516948"
 
 
-def test_seed_and_dose_inputs_match_archived_run(tmp_path):
-    demo = json.loads((RESULTS / "measurements.json").read_text())["demo_run"]
-    hashes = demo["sha256"]
+def test_seed_and_dose_inputs_use_canonical_identifiers(tmp_path):
     prepare(tmp_path)
-    for path in (tmp_path / "tumor.csv", tmp_path / "dose.csv"):
-        assert sha256(path.read_bytes()).hexdigest() == hashes[path.name]
+    tumor = sha256((tmp_path / "tumor.csv").read_bytes()).hexdigest()
+    assert tumor == "831edb7f7bb3e14732d75c05b9fa18416fc79724040c831c3b66c43bbc73319b"
+    assert sha256((tmp_path / "dose.csv").read_bytes()).hexdigest() == DOSE_SHA256
 
 
 def test_demo_lattices_round_trip():
@@ -49,12 +49,14 @@ def test_demo_uses_builtin_attacks_and_damage_rules():
     assert "extensions" not in model
     _, *actors = model["cells"].values()
     for actor in actors:
-        interaction = actor["interactions"]
+        interaction = model["cell_profiles"][actor["profile"]]["interactions"]
         assert set(interaction["attack"]) == {"cancer_cell"}
-        assert interaction["attack_damage_rate"] > 0
-    rules = model["rules"][0]["csv_data"]
-    assert "cancer cell,damage,increases,apoptosis," in rules
-    assert "cancer cell,oxygen,decreases,necrosis," in rules
+        assert interaction["attack"]["cancer_cell"] > 0
+    rows = model["rules"]
+    assert [(rule["cell"], rule["signal"], rule["behavior"]) for rule in rows] == [
+        ("cancer_cell", {"substrate": "oxygen"}, "necrosis"),
+        ("cancer_cell", "damage", "apoptosis"),
+    ]
 
 
 def test_marker_estimates_respect_both_individual_and_joint_counts():
@@ -81,17 +83,14 @@ def test_reconstructed_schedule_preserves_the_dose_and_engine_settings(tmp_path)
     original = Model.from_yaml(EXAMPLE / "model.yaml").settings
     for section in ("domain", "overall", "cells", "substrates"):
         assert model[section] == original[section]
-    [rule] = model["rules"]
-    assert rule["csv_data"] == original["rules"][0]["csv_data"]
+    assert model["rules"] == original["rules"]
     assert int(model["options"]["seed"]) == 108
     inputs = tmp_path / "input"
-    assert sha256((inputs / "dose.csv").read_bytes()).hexdigest() == json.loads(
-        (RESULTS / "measurements.json").read_text()
-    )["sha256"]["dose.csv"]
+    assert sha256((inputs / "dose.csv").read_bytes()).hexdigest() == DOSE_SHA256
     assert [int(event["time"]) for event in model["insertions"]] == [0, 10080, 20160]
-    for event, marker in zip(model["insertions"], ("IL13", "HER2", "EGFR"), strict=True):
+    for event, marker in zip(model["insertions"], ("il13", "her2", "egfr"), strict=True):
         group = Path(event["positions"]).read_text().splitlines()[1:]
-        assert len(group) == 100 and all(row.endswith("immune cell " + marker) for row in group)
+        assert len(group) == 100 and all(row.endswith("immune_cell_" + marker) for row in group)
     written = np.loadtxt(inputs / "tumor.csv", delimiter=",", skiprows=1, usecols=(5, 6, 7))
     np.testing.assert_array_equal(written, np.tile(levels, (10, 1)))
 

@@ -1,36 +1,32 @@
 #pragma once
-#include "config_schema.h"
-#include "config_source.h"
+#include "config_compact.h"
 
 namespace audit
 {
-struct ConfigField
+inline bool configuration_number_or_bool(std::string_view type)
 {
-    string qualified;
-    string type;
-};
+    return type == "bool" || type == "long" || type == "ulong" || type == "uint" || type == "double";
+}
 
-inline std::optional<ConfigField> config_field(const Schema& schema, const string& table, std::string_view key, Names visited = {})
+inline bool inline_configuration_vector(const Schema& schema, const ConfigField& field)
 {
-    if (!schema.wire.contains(table) || !visited.insert(table).second)
-        return {};
-    for (const auto& slot : schema.wire.at(table))
-    {
-        if (slot.ends_with(":deprecated"))
-            continue;
-        const auto colon = slot.find(':');
-        const auto name = slot.substr(0, colon);
-        const auto type = slot.substr(colon + 1, slot.find(':', colon + 1) - colon - 1);
-        const auto qualified = table + "." + name;
-        if (!schema.attribute(qualified, "inline_fields").empty())
-        {
-            if (auto nested = config_field(schema, type, key, visited))
-                return nested;
-        }
-        else if (key == name)
-            return ConfigField{qualified, type};
-    }
-    return {};
+    return !schema.attribute(field.qualified, "coordinates").empty() ||
+           one(schema.attribute(field.qualified, "length"), {"2", "3"}) ||
+           one(field.qualified, {"CellLattice.counts", "CellLattice.origin_um", "CellLattice.spacing_um",
+                                 "WellGeometry.center_um", "Positions.mesh_multipliers"});
+}
+
+inline bool matches_authoring_default(const Schema& schema, const ConfigField& field, const ConfigNode& value)
+{
+    const auto metadata = schema.attribute(field.qualified, "authoring_default");
+    if (metadata.size() < 2 || metadata.front() != '"' || metadata.back() != '"')
+        return false;
+    const ConfigNode expected{ConfigNode::text, value.line, metadata.substr(1, metadata.size() - 2)};
+    if (field.type == "bool")
+        return expected.flag() && value.flag() == expected.flag();
+    if (configuration_number_or_bool(field.type))
+        return expected.numeric() && value.numeric() == expected.numeric();
+    return field.type == "string" && value.str() == expected.str();
 }
 
 inline string selector_field(const Schema& schema, const string& table, std::string_view token)
@@ -82,9 +78,11 @@ class ExampleConfig
     const string path;
     const Schema& schema;
     AuthoredYaml yaml;
+    bool check_style;
     std::map<string, Names> declarations;
     std::vector<Reference> references;
     std::set<const yaml_node_t*> active;
+    std::set<const yaml_node_t*> inline_vectors;
 
     static string unquote(const string& value)
     {
@@ -124,6 +122,39 @@ class ExampleConfig
     void visit_value(const ConfigField& property, AuthoredNode value)
     {
         const auto attr = [&](const string& key) { return unquote(schema.attribute(property.qualified, key)); };
+        if (check_style)
+        {
+            const std::string_view type = property.type;
+            const auto element = type.starts_with('[') ? type.substr(1, type.size() - 2) : type;
+            const auto check_scalar = [&](AuthoredNode scalar) {
+                if (scalar.node->type != YAML_SCALAR_NODE)
+                    return;
+                if (scalar.node->data.scalar.style != YAML_PLAIN_SCALAR_STYLE)
+                    report.add(path, scalar.line(), "PC713", property.qualified + " uses text for a number or boolean.",
+                               "Write the number or boolean without quotes.");
+            };
+            if (value.node && configuration_number_or_bool(element))
+            {
+                if (value.node->type == YAML_SEQUENCE_NODE)
+                {
+                    if (element != "bool" && inline_configuration_vector(schema, property))
+                    {
+                        inline_vectors.insert(value.node);
+                        if (value.node->data.sequence.style != YAML_FLOW_SEQUENCE_STYLE ||
+                            value.node->start_mark.line != value.node->end_mark.line)
+                            report.add(path, value.line(), "PC713", property.qualified + " requires an inline numeric vector.",
+                                       "Write the vector on one line, such as [-32, 0, 0].");
+                    }
+                    yaml.items(value, check_scalar);
+                }
+                else if (!type.starts_with('[') || !schema.attribute(property.qualified, "scalar_or_vector").empty())
+                    check_scalar(value);
+            }
+            if (value.node && value.node->type == YAML_SCALAR_NODE &&
+                matches_authoring_default(schema, property, {ConfigNode::text, value.line(), string(value.scalar())}))
+                report.add(path, value.line(), "PC713", property.qualified + " repeats its declared default.",
+                           "Omit the field to use its default.");
+        }
         if (property.type == "string")
             identifier(value, attr("identifier"), attr("reference"));
         else if (property.type == "[string]")
@@ -167,9 +198,22 @@ class ExampleConfig
 
     void visit_record(const string& table, AuthoredNode node)
     {
-        if (!node.node || !schema.wire.contains(table) || one(table, {"YamlValue", "NumberMap"}) ||
+        if (!node.node || !schema.wire.contains(table) || table == "YamlValue" ||
             !active.insert(node.node).second)
             return;
+        const auto visit_projected = [&](const string& key, AuthoredNode value) {
+            if (const auto field = config_field(schema, table, key))
+                visit_value(*field, value);
+        };
+        if (table == "NumberMap")
+        {
+            if (const auto field = config_field(schema, "NumberEntry", "value"))
+                yaml.pairs(node, [&](AuthoredNode, AuthoredNode value) { visit_value(*field, value); });
+            active.erase(node.node);
+            return;
+        }
+        if (table == "CustomDatum" && node.node->type == YAML_SCALAR_NODE)
+            visit_projected("value", node);
         Names keys;
         AuthoredNode code;
         yaml.pairs(node, [&](AuthoredNode name, AuthoredNode child) {
@@ -182,8 +226,7 @@ class ExampleConfig
             if (key == "code")
                 code = name;
             const auto target = selector_field(schema, table, key);
-            if (auto property = config_field(schema, table, target.empty() ? key : target))
-                visit_value(*property, child);
+            visit_projected(target.empty() ? key : target, child);
         });
         if (code.node && keys.contains("model"))
             report.add(path, code.line(), "PC710", "A numeric code accompanies a named model.",
@@ -191,13 +234,34 @@ class ExampleConfig
         active.erase(node.node);
     }
 
+    void check_collection_style()
+    {
+        yaml.nodes([&](AuthoredNode value) {
+            const auto& node = *value.node;
+            if (node.type == YAML_MAPPING_NODE && node.data.mapping.style == YAML_FLOW_MAPPING_STYLE &&
+                node.data.mapping.pairs.start != node.data.mapping.pairs.top)
+                report.add(path, value.line(), "PC713", "Use block YAML for mappings.",
+                           "Put each mapping key on its own indented line. Use {} for an explicit empty mapping.");
+            if (node.type == YAML_SEQUENCE_NODE && node.data.sequence.style == YAML_FLOW_SEQUENCE_STYLE &&
+                node.data.sequence.items.start != node.data.sequence.items.top && !inline_vectors.contains(value.node))
+                report.add(path, value.line(), "PC713", "Use block YAML for non-vector sequences.",
+                           "Put each list item on its own indented line starting with a dash.");
+        });
+    }
+
 public:
-    ExampleConfig(Report& report, const string& path, const Schema& schema, std::string_view source)
-        : report(report), path(path), schema(schema), yaml(report, path, source) {}
+    ExampleConfig(Report& report, const string& path, const Schema& schema, std::string_view source,
+                  bool authored_style = true)
+        : report(report), path(path), schema(schema), yaml(report, path, source),
+          check_style(authored_style && path.starts_with("examples/")) {}
 
     void check()
     {
         visit_record("Model", yaml.root());
+        if (check_style)
+            check_collection_style();
+        if (path.starts_with("examples/"))
+            CompactConfig(report, path, schema, authored_tree(yaml)).check();
         for (const auto& [space, value, line] : references)
             if (!declarations[space].contains(value))
                 report.add(path, line, "PC709", "Unknown " + space + " identifier \"" + value + "\".",
@@ -207,10 +271,10 @@ public:
 
 inline void check_config_examples(Report& report, const Schema& schema)
 {
-    for (const auto& directory : fs::directory_iterator("examples"))
+    for (const auto& entry : fs::recursive_directory_iterator("examples"))
     {
-        auto path = directory.path() / "model.yaml";
-        if (fs::is_regular_file(path))
+        const auto& path = entry.path();
+        if (entry.is_regular_file() && one(path.extension().string(), {".yaml", ".yml"}))
             ExampleConfig(report, path.generic_string(), schema, read(path)).check();
     }
     if (fs::is_directory("tests/fixtures/schema"))

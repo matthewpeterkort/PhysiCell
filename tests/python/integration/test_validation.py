@@ -130,7 +130,7 @@ def test_models(model, tmp_path):
 
 
 @pytest.mark.parametrize(("change", "error"), [
-    ({"substrate": "unknown"}, "Unknown substrates reference"),
+    ({"substrate": "unknown"}, "Unknown metabolic substrate"),
     ({"substrate": "oxygen"}, "map owns substrate"),
     ({"max_rate": -0.5}, "must be positive"),
     ({"half_saturation": 0}, "must be positive"),
@@ -153,7 +153,7 @@ def test_invalid_metabolism(tmp_path, change, error):
 
 
 @pytest.mark.parametrize(("change", "error"), [
-    ({"substrate": "missing"}, "Unknown substrates reference"),
+    ({"substrate": "missing"}, "Unknown metabolic substrate"),
     ({"substrate": "lactate"}, "requires uptake"),
     ({"kin": 0}, "must be positive"),
     ({"kout": -1}, "must be positive"),
@@ -180,7 +180,7 @@ def test_invalid_membrane(tmp_path, change, error):
 
 @pytest.mark.parametrize(("entry", "error"), [
     ({"time": 0.1, "substrate": "glucose", "action": "replace", "fraction": 0.5}, "Invalid medium schedule"),
-    ({"time": 0, "substrate": "missing", "action": "replace", "fraction": 0.5}, "Unknown substrates reference"),
+    ({"time": 0, "substrate": "missing", "action": "replace", "fraction": 0.5}, "Invalid medium schedule"),
     ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": 1.1}, "Invalid medium schedule"),
     ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": -0.1}, "Invalid medium schedule"),
     ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": 0.5, "concentration": -1},
@@ -212,7 +212,7 @@ def test_duplicate_medium_event_rejected(tmp_path):
 
 @pytest.mark.parametrize(("change", "error"), [
     ({"unknown": 1}, "Unknown ATP setting"),
-    ({"oxygen": "missing"}, "Unknown substrates reference"),
+    ({"oxygen": "missing"}, "Unknown metabolic substrate"),
     ({"oxygen": "glutamate"}, "requires uptake"),
     ({"lactate": "glutamate"}, "requires release"),
     ({"p_to_o2": 0}, "p_to_o2 must be positive"),
@@ -242,8 +242,8 @@ def test_invalid_atp_accounting(tmp_path, change, error):
 def test_atp_rule_requires_accounting(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
     rules = tmp_path / "rules.csv"
-    rules.write_text("HCT116,total ATP production,increases,cycle entry,1,1,1,0\n")
-    settings["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    rules.write_text("hct116,total ATP production,increases,cycle entry,1,1,1,0\n")
+    settings["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     path = tmp_path / "model.yaml"
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
@@ -276,8 +276,8 @@ def test_hypoxic_uptake_requires_adaptation(tmp_path):
 
 @pytest.mark.parametrize(("change", "error"), [
     ({"glucose": "lactate"}, "different substrates"),
-    ({"glucose": "unavailable"}, "Unknown substrates reference"),
-    ({"lactate": "missing"}, "Unknown substrates reference"),
+    ({"glucose": "unavailable"}, "Unknown metabolic substrate"),
+    ({"lactate": "missing"}, "Unknown metabolic substrate"),
     ({"lactate_per_glucose": 2.1}, "between zero and two"),
     ({"hypoxic_lactate_per_glucose": -1}, "between zero and two"),
     ({"hypoxic_lactate_per_glucose": 1.25}, "requires a hypoxia response"),
@@ -333,7 +333,7 @@ def test_glycolysis_yield_bound_is_structural(tmp_path):
 
 @pytest.mark.parametrize(("change", "error"), [
     ({"unknown": 1}, "Unknown conversion setting"),
-    ({"product": "missing"}, "Unknown substrates reference"),
+    ({"product": "missing"}, "Unknown metabolic substrate"),
     ({"product": "glutamine"}, "must be different"),
     ({"substrate": "serine"}, "requires uptake"),
     ({"yield_per_uptake": -1}, "finite and nonnegative"),
@@ -401,15 +401,15 @@ def test_conflicting_metabolism(tmp_path, source):
         cell["secretion"] = {'glucose': {'uptake': 0.1}}
         error = "cannot combine"
     elif source == "rule":
-        (tmp_path / "rules.csv").write_text("HCT116,oxygen,increases,glucose uptake,1,0.5,1,0\n")
-        model["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+        (tmp_path / "rules.csv").write_text("hct116,oxygen,increases,glucose uptake,1,0.5,1,0\n")
+        model["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     elif source == "signal":
         del cell["metabolism"]["uptake"]["oxygen"]
-        (tmp_path / "rules.csv").write_text("HCT116,metabolic uptake of oxygen,increases,cycle entry,1,0.5,1,0\n")
-        model["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+        (tmp_path / "rules.csv").write_text("hct116,metabolic uptake of oxygen,increases,cycle entry,1,0.5,1,0\n")
+        model["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
         error = "no metabolic uptake of oxygen configured for hct116"
     elif source == "csv":
-        (tmp_path / "cells.csv").write_text("x,y,z,type,glucose uptake\n0,0,0,HCT116,1\n")
+        (tmp_path / "cells.csv").write_text("x,y,z,type,glucose uptake\n0,0,0,hct116,1\n")
         model["initial"] = {
             "enabled": True, "filename": str(tmp_path / "cells.csv")
         }
@@ -536,7 +536,7 @@ def test_rejects_missing_phase_links(tmp_path, start, end, death):
 def test_rule_aliases_share_one_target(tmp_path):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["initial"]["enabled"] = False
-    model.settings["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    model.settings["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     source = tmp_path / "model.yaml"
     source.write_text(model.to_yaml(), encoding="utf-8")
     rules = tmp_path / "rules.csv"
@@ -694,9 +694,8 @@ def test_asymmetric_division_rule_rejects_negative_probability(tmp_path):
     }
     rules = tmp_path / "rules.csv"
     rules.write_text("spheroid,volume,decreases,asymmetric division to spheroid,-0.25,1,1,0\n")
-    model["rules"] = [
-        {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
-         "filename": str(rules)},
+    model["rule_files"] = [
+        {"filename": str(rules)},
     ]
     path.write_text(yaml.safe_dump(model, sort_keys=False))
 
@@ -713,7 +712,7 @@ def test_behavior_base_values_follow_cell_definition_order(tmp_path):
         definition["id"] = type_id
 
     tumor = definitions["tumor"]
-    tumor["mechanics"]["affinities"] = {"tumor": "0.1", "t_cell": "0.2", "macrophage": "0.8"}
+    tumor.setdefault("mechanics", {})["affinities"] = {"tumor": "0.1", "t_cell": "0.2", "macrophage": "0.8"}
     tumor["distributions"] = [
             {
                 "type": "uniform",
@@ -864,7 +863,7 @@ def test_impossible_initial_distribution_finishes(tmp_path, kind, lower, upper, 
 def test_fixed_field_faces(tmp_path):
     model = tmp_path / "fixed.yaml"
     config = read_model(SOURCE)
-    face = config["substrates"]["anti_tumoral_factor"]["faces"]["xmin"]
+    face = config["substrates"]["anti_tumoral_factor"].setdefault("faces", {}).setdefault("xmin", {})
     face.update(enabled=True, value=38)
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     result = validate("--validate", model)

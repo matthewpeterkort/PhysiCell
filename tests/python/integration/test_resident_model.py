@@ -43,7 +43,6 @@ def check_yaml_errors(directory):
     for option, value in (
         ("gpu_mechanics_bin_width", "17"),
         ("gpu_spring_degree", "0"),
-        ("gpu_mechanics_work", "slab"),
     ):
         config = read_model(SOURCE)
         config["options"][option] = value
@@ -292,9 +291,8 @@ def test_generated_cells(tmp_path):
 def set_rules(model, directory, rules):
     path = directory / "rules.csv"
     path.write_text(rules)
-    model["rules"] = [
-        {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
-         "folder": str(directory), "filename": path.name}
+    model["rule_files"] = [
+        {"filename": str(path)}
     ]
 
 
@@ -532,7 +530,7 @@ def test_internalized_substrates_follow_cell_events(tmp_path, event, count):
         cells += "28,27,27,t_cell\n"
     (tmp_path / "cells.csv").write_text(cells)
 
-    model["field_options"]["track_internalized_substrates"] = "true"
+    model.setdefault("field_options", {})["track_internalized_substrates"] = True
     solute = "anti_tumoral_factor"
     substrate = model["substrates"][solute]
     substrate["initial_condition"] = "1"

@@ -32,7 +32,26 @@ ACCESSIBLE = "chromatin_accessible_site"
 def rule(model, directory, cell, signal):
     path = directory / "rules.csv"
     path.write_text(f"{cell},{signal},increases,cycle entry,1,1,1,0\n")
-    model.settings["rules"] = [{"enabled": True, "filename": str(path)}]
+    model.settings["rule_files"] = [{"filename": str(path)}]
+
+
+@pytest.mark.native
+def test_typed_rules_load_before_enabled_files(tmp_path, validate_input):
+    model = one_voxel()
+    duplicate = tmp_path / "duplicate.csv"
+    duplicate.write_text("hct116,pressure,increases,cycle entry,1,1,1,0\n")
+    model.settings["rules"] = [
+        dict(cell="hct116", signal="pressure", response="increases", behavior="cycle_entry",
+             limit=1, half_max=1, hill=1),
+    ]
+    model.settings["rule_files"] = [
+        dict(filename=str(tmp_path / "disabled.csv"), enabled=False),
+        dict(filename=str(duplicate)),
+        dict(filename=str(tmp_path / "later.csv")),
+    ]
+    validate_input(model, "duplicate.csv:1: Duplicate signal")
+    del model.settings["rule_files"][1:]
+    validate_input(model)
 
 
 @pytest.mark.native
@@ -44,12 +63,12 @@ def test_oxidation_release_rule(tmp_path, validate_input):
     metabolism["oxidation"] = dict(
         substrate="glucose", oxygen="oxygen", product="product", oxygen_per_substrate=1, product_per_substrate=2
     )
-    rule(model, tmp_path, "HCT116", "metabolic release of product")
+    rule(model, tmp_path, "hct116", "metabolic release of product")
     validate_input(model)
-    rule(model, tmp_path, "HCT116", "metabolic release of oxygen")
+    rule(model, tmp_path, "hct116", "metabolic release of oxygen")
     validate_input(model, "No metabolic release of oxygen configured")
     del metabolism["oxidation"]
-    rule(model, tmp_path, "HCT116", "metabolic release of product")
+    rule(model, tmp_path, "hct116", "metabolic release of product")
     validate_input(model, "No metabolic release of product configured")
 
 
@@ -62,7 +81,7 @@ def test_inherit_replace_or_clear_metabolism(tmp_path, validate_input):
     validate_input(model)
     child.traits = api.CellTraits(metabolism=api.Metabolism(uptake=[]))
     validate_input(model, "No metabolic uptake of glucose configured")
-    del model.settings["rules"]
+    del model.settings["rule_files"]
     validate_input(model)
     child.traits.metabolism = api.Metabolism()
     validate_input(model, "missing required field uptake")
@@ -82,6 +101,29 @@ def test_schema_witnesses(validate_input):
 
 @pytest.mark.gpu
 @pytest.mark.usefixtures("native_extension")
+@pytest.mark.parametrize("rate", [100, 0])
+def test_parentless_death_updates_both_readers(tmp_path, rate):
+    model = one_voxel(steps=3)
+    cell = model.settings["cells"]["hct116"]
+    assert "parent" not in cell
+    cell["death"] = [
+        dict(model="apoptosis", rate=rate, parameters={
+            "unlysed_fluid_change_rate": 0.25, "nuclear_biomass_change_rate": 0.5,
+        }),
+        dict(model="apoptosis", parameters={"nuclear_biomass_change_rate": 0}),
+        dict(model="necrosis", rate=0),
+    ]
+    cli = run_yaml(model, tmp_path, "legacy")
+    run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="legacy", cell_capacity=8)
+    for final in (Snapshot(cli / "final.json"), run.final_snapshot):
+        assert final.cell_column("dead").tolist() == [bool(rate)]
+        if rate:
+            assert_column(final, "fluid_change_rate", "1/min", {0: 0.25})
+            assert_column(final, "nuclear_biomass_change_rate", "1/min", {0: 0})
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("native_extension")
 @pytest.mark.parametrize("enabled", [True, False])
 def test_limited_supply_both_readers(tmp_path, enabled):
     model = composed_model()
@@ -89,7 +131,7 @@ def test_limited_supply_both_readers(tmp_path, enabled):
         composition.require_cell(model, "hct116").traits.metabolism.conversions = None
     cli = run_yaml(model, tmp_path)
     run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
-    columns = [UPTAKE, "chemical_pool_A", "chemical_pool_B"]
+    columns = [UPTAKE, "chemical_pool_a", "chemical_pool_b"]
     if enabled:
         columns.append(RELEASE)
     assert_same_observations(frames(cli), frames(run.directory), columns)
@@ -100,8 +142,8 @@ def test_limited_supply_both_readers(tmp_path, enabled):
     assert supply == pytest.approx(2)
     assert final.substrate("glucose").item() == pytest.approx(0)
     assert_column(final, UPTAKE, "fmol/min", {0: supply / (2 * DT), 1: supply / (2 * DT)})
-    assert_column(final, "chemical_pool_A", "fmol", {0: 2 - DT, 1: 2 - DT})
-    assert_column(final, "chemical_pool_B", "fmol", {0: DT, 1: DT})
+    assert_column(final, "chemical_pool_a", "fmol", {0: 2 - DT, 1: 2 - DT})
+    assert_column(final, "chemical_pool_b", "fmol", {0: DT, 1: DT})
     assert final.substrate("product").item() * scale == pytest.approx(1.5 * supply if enabled else 0)
     if enabled:
         assert_column(final, RELEASE, "fmol/min", {0: 6, 1: 6})
@@ -214,7 +256,6 @@ def opening_products_model():
         model, cell, species=[api.IntracellularSpecies(name='c', initial_fmol=0)],
         reactions=[api.IntracellularReaction(name='second', law='constant', rate=1, reactants={'b': 1}, products={'c': 1})],
     )
-    model.settings["native_names"]["species"]["c"] = "C"
     return model
 
 
@@ -229,7 +270,7 @@ def test_exhausted_source_and_opening_products_both_readers(tmp_path):
     model = opening_products_model()
     run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
     saved = frames(run.directory)
-    pools = ["chemical_pool_A", "chemical_pool_B", "chemical_pool_C"]
+    pools = ["chemical_pool_a", "chemical_pool_b", "chemical_pool_c"]
     assert_same_observations(frames(run_yaml(model, tmp_path)), saved, [UPTAKE, RELEASE, *pools])
     opening = [2.0, 0.0, 0.0]
     for step in (1, 2):

@@ -135,8 +135,6 @@ void validate_parameters(const physicell_api::ModelT& root)
     for (const auto& entry : root.parameters)
     {
         const auto& name = entry->key;
-        if (name == "number_of_cells" || name == "random_seed")
-            throw std::invalid_argument("Use initial.random_per_type and options.seed for simulation controls");
         const auto& value = *entry->value;
         const auto choices = value.integer.has_value() + value.number.has_value() +
                              value.flag.has_value() + value.has_text();
@@ -150,9 +148,6 @@ void configure_options(const physicell_api::OptionsT* options, PhysiCell_Setting
     if (!options)
         return;
 
-    if (const auto& layout = options->gpu_mechanics_work; options->has_gpu_mechanics_work() &&
-        std::string_view(layout) != "spatial")
-        throw std::invalid_argument("Mechanics layout is automatic. Remove options.gpu_mechanics_work.");
     const auto width = checked_integer(options->gpu_mechanics_bin_width.value_or(10));
     if (width != 10 && width != 15 && width != 30)
         throw std::invalid_argument("options.gpu_mechanics_bin_width must be 10, 15, or 30");
@@ -219,7 +214,7 @@ void configure_microenvironment(const physicell_api::ModelT& root, BioFVM::Micro
     for (const auto& substrate : substrates)
     {
         const auto& name = substrate->name;
-        const auto& units = substrate->units;
+        const std::string units = substrate->units.empty() ? "dimensionless" : substrate->units;
         if (options.initial_condition_vector.empty())
             field.set_density(0, name, units);
         else

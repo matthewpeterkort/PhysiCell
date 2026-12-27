@@ -62,6 +62,9 @@ $(BUILD)/test_lattice: $(BUILD)/tests/cpp/test_lattice.o \
 
 $(BUILD)/test_flatbuffers: $(BUILD)/tests/cpp/test_flatbuffers.o \
     $(BUILD)/$(CORE)/io/input/model_config.o $(BUILD)/$(CORE)/io/input/yaml_config.o \
+    $(BUILD)/$(CORE)/simulation/cell/input/fate/cycle.o \
+    $(addprefix $(BUILD)/$(CORE)/simulation/cell/model/,cell_definitions.o constants.o custom.o cycle.o phenotype.o standard_models.o) \
+    $(BUILD)/$(CORE)/simulation/field/host/mesh.o \
     $(BUILD)/$(CORE)/simulation/run/input/output_schedule.o \
     $(BUILD)/$(CORE)/simulation/cell/input/expression/translation.o \
     $(BUILD)/$(CORE)/simulation/intracellular/input/values.o \
@@ -114,7 +117,8 @@ check-config-schema: $(AUDIT)
 	$(AUDIT) config-schema
 
 check-config-examples: $(AUDIT)
-	$(AUDIT) config-examples "$(PYTHON)"
+	$(AUDIT) config-examples
+	$(PYTHON) -m tools.architecture.check_config_python
 
 check-schema: $(AUDIT) check-config-schema
 	$(AUDIT) schema
@@ -126,13 +130,14 @@ check-schema: $(AUDIT) check-config-schema
 
 .PHONY: check-links check-state
 check-links: $(AUDIT)
-	git ls-files -z | $(AUDIT) links
+	git ls-files -z --cached --others --exclude-standard | $(AUDIT) links
 
 check-state: $(AUDIT)
 	$(AUDIT) state
 
 lint: check-architecture check-links
 	$(PYTHON) -m ruff check src/python tools tests examples
+	$(PYTEST) tests/python/tools/test_documented_commands.py
 
 check-includes: $(AUDIT)
 	@$(AUDIT) repository $(addsuffix .cpp,$(CHECKS) $(SPECIAL_TESTS))
@@ -240,19 +245,6 @@ $(BUILD)/tests/cpp/test_resident_protein.o: tests/cpp/test_resident_protein.cpp 
 
 -include $(BUILD)/tests/cpp/test_resident_protein.d
 
-# Link only the host preparation path, without requiring a device runtime.
-comma := ,
-GOLDEN := $(BUILD)/schema-golden
-GOLDEN_OBJS := $(patsubst $(BUILD)/%.o,$(GOLDEN)/%.o,$(APP) $(FIELD)) $(GOLDEN)/tests/cpp/$(call register_test,components/prepared_model).o
-$(GOLDEN)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
-	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(FLATBUFFERS_FLAGS) $(PRECISION_FLAGS) -I$(CORE) $(CXXFLAGS) $(HOST_WARNINGS) -O0 -ffp-contract=off -DPHYSICELL_CAPTURE_PREPARED -ffunction-sections -fdata-sections -MMD -MP -c $< -o $@
-
-$(GOLDEN)/capture: $(GOLDEN_OBJS) $(HOST_LINK_STAMP)
-	$(CXX) $(LDFLAGS) $(if $(filter Darwin,$(shell uname -s)),-Wl$(comma)-dead_strip,-Wl$(comma)--gc-sections) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -pthread -o $@
-
-.PHONY: check-schema-golden
-check-schema-golden: $(GOLDEN)/capture
-	PHYSICELL_GOLDEN_PRECISION=$(PRECISION) PHYSICELL_CAPTURE="$(abspath $<)" $(PYTEST) tests/python/integration/test_schema_migration.py
-
--include $(GOLDEN_OBJS:.o=.d)
+.PHONY: check-example-pairs
+check-example-pairs: $(AUDIT)
+	PHYSICELL_CONFIG_AUDIT="$(abspath $(AUDIT))" $(PYTEST) tests/python/integration/test_example_pairs.py -k authored

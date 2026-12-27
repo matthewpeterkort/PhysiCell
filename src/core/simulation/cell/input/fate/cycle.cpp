@@ -244,7 +244,7 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 			// get death model parameters
 
 			Death_Parameters death_params;
-			if (death_model_already_exists && pParent)
+			if (death_model_already_exists)
 				death_params = pD->parameters(death_index);
 
 			if (const auto& params = node->parameters)

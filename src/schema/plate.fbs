@@ -136,7 +136,7 @@ table CellLattice {
 }
 
 table InitialPopulation {
-  random_per_type:ulong = null;
+  random_per_type:ulong = null (authoring_default: "0");
   enabled:bool = null;
   defaults:PlateDefaults;
   cells:[PlateCell] (preserve_empty);
@@ -155,8 +155,8 @@ table Positions {
   csv_data:string (text_role: "csv");
   cells:[PlateCell];
   defaults:PlateDefaults;
-  distribution:string (text_role: "native_name");
-  cell_type:string (text_role: "native_name");
+  distribution:string (text_role: "user_text");
+  cell_type:string (text_role: "user_text");
   seed:ulong = null;
   g1_min:double = null;
   s_min:double = null;
@@ -177,7 +177,7 @@ table ReplicateInputEntry {
 }
 
 table FounderFieldEntry {
-  key:string (text_role: "native_name");
+  key:string (text_role: "user_text");
   value:FounderField;
 }
 

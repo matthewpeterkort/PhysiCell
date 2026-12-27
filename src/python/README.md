@@ -19,7 +19,7 @@ result = model.simulate(output_dir="output/demo", snapshots=True)
 print(result.cell_count)
 ```
 
-[User guide](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/user-guide.md) · [Supported settings](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/settings-reference.md) · [Source](https://github.com/matthewpeterkort/PhysiCell)
+[User guide](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/user-guide.md) · [Configuration reference](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/settings-reference.md) · [Source](https://github.com/matthewpeterkort/PhysiCell)
 
 ## Configuration objects
 
@@ -36,7 +36,7 @@ updated = Model.from_object(api.Model.InitFromPackedBuf(packed))
 
 Python and the native engine require PCM2 binary models. Use an unsigned integer for a seed override and `options.clock_seed: true` in model settings to seed from the system clock. Resuming a Python checkpoint requires byte-identical packed input, matching package versions, and the original paths.
 
-Use the generated `physicell_api` classes for specialist inputs. For example, `MichaelisMenten` uses `maxRate` for the YAML key `max_rate`. The base package supports `model.validate()` for structural checks on partial models. With a matching backend installed, `model.validate_native()` checks a complete model using C++ preparation without starting a simulation.
+Generated `physicell_api` constructors use the same snake_case keywords as YAML. For example, write `api.MichaelisMenten(max_rate=5.0, half_saturation=0.1)`. The underlying object exposes `maxRate` and `halfSaturation` attributes. The base package supports `model.validate()` for structural checks on partial models. With a matching backend installed, `model.validate_native()` checks a complete model using C++ preparation without starting a simulation.
 
 For changes to the configuration contract, edit `src/schema/*.fbs` and run `make flatbuffers`. This uses a matching `FLATC` or installs the pinned compiler under `build/flatbuffers/bin` when needed. The source fallback requires CMake and a C++ compiler. The generated object bindings ship in the wheel. Users loading YAML need no compiler.
 

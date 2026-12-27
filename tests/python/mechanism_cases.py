@@ -56,7 +56,6 @@ def composed_model():
     composition.add_conversion(model, cell, api.Conversion(
         substrate="glucose", product="product", yield_per_uptake=1.5
     ))
-    model.settings["native_names"]["species"] = {"a": "A", "b": "B"}
     return model
 
 
@@ -76,7 +75,6 @@ def explicit_model():
     phenotype.metabolism.conversions = [
         api.Conversion(substrate="glucose", product="product", yield_per_uptake=1.5)
     ]
-    model.settings["native_names"]["species"] = {"a": "A", "b": "B"}
     return model
 
 

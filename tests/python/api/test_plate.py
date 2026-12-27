@@ -14,10 +14,10 @@ def test_plate_controls_round_trip(tmp_path, initial):
     spreading = api.CellSpreading(initial_area_um2=100, target_area_um2=200, relaxation_min=1,
                                   minimum_height_um=1, maximum_height_um=20, division="round",
                                   detachment="relax", traction=traction)
-    model = Model(settings={
-        "plate_surface": api.PlateSurface(stiffness_kpa=0, ligand_sites_per_um2=200),
-        "cells": {"cell": {"plate_attachment": contact, "spreading": spreading}},
-    })
+    model = Model.from_object(api.Model(
+        plate_surface=api.PlateSurface(stiffness_kpa=0, ligand_sites_per_um2=200),
+        cells={"cell": api.Cell(plate_attachment=contact, spreading=spreading)},
+    ))
     path = tmp_path / "plate.yaml"
     path.write_text(model.to_yaml())
     assert Model.from_yaml(path).to_bytes() == model.to_bytes()
@@ -37,7 +37,7 @@ def test_plate_embedded_in_each_native_call(tmp_path, monkeypatch):
             defaults=api.PlateDefaults(cell_type="founder"),
             cells=[api.PlateCell(position_um=[well, 0, 0])],
         )
-        model = Model(settings={"initial": positions})
+        model = Model(settings=api.Model(initial=positions))
         output = tmp_path / str(well)
         model.simulate(output_dir=output)
         packed = native.simulate_flatbuffer.call_args.args[0]

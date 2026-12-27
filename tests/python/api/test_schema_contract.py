@@ -54,7 +54,7 @@ def reachable(tables, root):
 
 def check_witnesses(tables, baseline, locations, covered):
     for name in sorted(reachable(tables, "Model")):
-        for key in list(tables[name])[len(baseline.get(name, ())) :]:
+        for key in tables[name].keys() - {entry.split(":", 1)[0] for entry in baseline.get(name, ())}:
             if (name, key) not in covered:
                 fail(
                     locations[name, key],
@@ -89,8 +89,8 @@ def test_generated_double_vector_rejects_integer_bytes():
 def test_constructors_require_typed_numbers_but_yaml_decodes_scalar_text():
     with pytest.raises(ValueError, match="expected a Python"):
         api.Options(seed="7")
-    with pytest.raises(ValueError, match="expected a Python"):
-        api.Cell(custom_data={"marker": "0.5"})
+    with pytest.raises(ValueError, match=r"custom_data.marker.value: expected an api.CustomDatum"):
+        api.Cell(custom_data={"marker": {"value": 0.5}})
     with pytest.raises(ValueError, match="expected Python"):
         api.Domain(x=["0", "2"])
     assert messages.to_object({"seed": "7"}, "Options").seed == 7
@@ -164,8 +164,6 @@ def authored(root, mode):
             return scalar, scalar
         raw, obj = {}, getattr(api, kind)()
         for key, (attr, child) in messages.members(kind).items():
-            if kind == "Ruleset" and key in {"filename", "csv_data"} and mode not in {"empty", "nested-empty"}:
-                continue
             preserve = key in PRESENCE.get(kind, ())
             identifier = (kind, key) in IDENTIFIERS or (kind, key) in REFERENCES
             # Keep outer vectors populated in the nested pass so their
@@ -280,6 +278,8 @@ def test_native_readers(reader, tmp_path, mode):
         ("custom_metadata: &cycle {here: *cycle}", None, "cyclic"),
         ("domain: {x: [0, 1], y: [0, 1], z: [], spacing: 1}", None, "expected length 2"),
         ("domain: {x_min: 0}", None, "unknown"),
+        ("options: {gpu_mechanics_work: spatial}", None, "gpu_mechanics_work"),
+        ("save: {svg: {enabled: false}}", None, "svg"),
         ("cell_definitions: [{name: founder}]", None, "unknown model setting cell_definitions"),
         ("cells: {founder: {phenotype: {}}}", None, "unknown founder setting phenotype"),
         ("cells: {founder: {label: ''}}", None, "nonempty label"),
@@ -297,6 +297,8 @@ def test_native_rejection(reader, tmp_path, text, data, error):
     "overall: {max_time: 1_000}",
     "overall: {max_time: ' 1'}",
     "cell_definitions: [{name: founder}]",
+    "options: {gpu_mechanics_work: spatial}",
+    "save: {svg: {enabled: false}}",
     "cells: {founder: {phenotype: {}}}",
 ])
 def test_python_yaml_protections(tmp_path, text):
@@ -316,7 +318,6 @@ def test_python_parity(root, mode):
     if mode == "full":
         messages.validate(converted)
         covered = set(witnessed(obj, root)) | set(SELECTOR_TARGETS)
-        covered.update({("Ruleset", "filename"), ("Ruleset", "csv_data")})
         for name in reachable(FIELDS, root):
             for key in FIELDS[name]:
                 if (name, key) not in covered:
@@ -374,8 +375,8 @@ def witnessed(obj, table="Model", *, empty=False):
                 yield from witnessed(row, child, empty=empty)
 
 
-def test_schema_coverage(tmp_path):
-    inventory = (ROOT / "src/schema/wire-baseline.txt").read_text()
+def test_schema_coverage():
+    inventory = (ROOT / "src/schema/wire-baseline-pcm2.txt").read_text()
     baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
     tables, locations = CONTRACT[0], LOCATIONS
     model = reachable(FIELDS, "Model")
@@ -397,13 +398,6 @@ def test_schema_coverage(tmp_path):
                     "Extend authored() in test_schema_contract.py to reach this field.",
                 )
     covered = {field for path in schema_witnesses() for field in witnessed(Model.from_yaml(path).to_object())}
-    from schema_golden import RESIDENT, SHORT, inputs
-
-    for case in SHORT + RESIDENT:
-        directory = tmp_path / case
-        directory.mkdir()
-        model, _ = inputs(case, directory)
-        covered.update(witnessed(model.to_object()))
     check_witnesses(tables, baseline, locations, covered)
 
 

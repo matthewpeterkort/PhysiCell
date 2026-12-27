@@ -1,1333 +1,378 @@
-rules:
-  - protocol: CBHG
-    version: 3.0
-    format: csv
-    enabled: true
-    csv_data: |
-      tumor,pressure,decreases,cycle entry,0,0.25,3,0
-      tumor,oxygen,increases,cycle entry,0.0072,21.5,4,0
-      tumor,oxygen,decreases,necrosis,0,3.75,8,0
-      tumor,damage,increases,apoptosis,0.023,45,16,0
-      tumor,dead,increases,debris secretion,0.017,0.1,10,1
-      M0 macrophage,contact with dead cell,decreases,migration speed,0.1,0.1,4,0
-      M0 macrophage,contact with dead cell,increases,transform to M1 macrophage,0.05,0.1,10,0
-      M0 macrophage,dead,increases,debris secretion,0.017,0.1,10,1
-      M1 macrophage,contact with dead cell,decreases,migration speed,0.1,0.1,4,0
-      M1 macrophage,oxygen,decreases,transform to M2 macrophage,0,5,4,0
-      M1 macrophage,dead,increases,debris secretion,0.017,0.1,10,1
-      M2 macrophage,contact with dead cell,decreases,migration speed,0.1,0.1,4,0
-      M2 macrophage,dead,increases,debris secretion,0.017,0.1,10,1
-      naive T cell,IL-10,decreases,transform to CD8 T cell,0,0.25,2,0
-      naive T cell,IFN-gamma,increases,transform to CD8 T cell,0.01,0.25,2,0
-      naive T cell,dead,increases,debris secretion,0.017,0.1,10,1
-      CD8 T cell,IL-10,decreases,attack tumor,0,0.25,2,0
-      CD8 T cell,IL-10,decreases,migration speed,0.1,0.25,2,0
-      CD8 T cell,contact with tumor,decreases,migration speed,0.1,0.1,2,0
-      CD8 T cell,IFN-gamma,increases,cycle entry,0.00041,0.25,2,0
-      CD8 T cell,IL-10,increases,transform to exhausted T cell,0.005,0.25,4,0
-      CD8 T cell,dead,increases,debris secretion,0.017,0.1,10,1
-      exhausted T cell,dead,increases,debris secretion,0.017,0.1,10,1
 domain:
   x: [-750, 750]
   y: [-750, 750]
   thickness: 20
   spacing: 20
+
 overall:
   max_time: 7200
-  time_units: min
-  space_units: micron
-  dt_diffusion: 0.01
-  dt_mechanics: 0.1
-  dt_phenotype: 6
+
+options:
+  virtual_wall_at_domain_edge: true
+
 save:
   folder: output/tumor-immune
   full_data:
-    interval: '30'
-    enabled: 'true'
-options:
-  virtual_wall_at_domain_edge: 'true'
-  seed: 0
+    interval: 30
+    enabled: true
+
 substrates:
   debris:
-    units: dimensionless
-    initial_condition: 0.0
     diffusion_coefficient: 1
-    decay_rate: 0.0
-    boundary:
-      enabled: false
-      value: 0.0
-    faces:
-      xmin:
-        enabled: false
-        value: 0.0
-      xmax:
-        enabled: false
-        value: 0.0
-      ymin:
-        enabled: false
-        value: 0.0
-      ymax:
-        enabled: false
-        value: 0.0
-      zmin:
-        enabled: false
-        value: 0.0
-      zmax:
-        enabled: false
-        value: 0.0
   oxygen:
-    units: dimensionless
     initial_condition: 38.0
     diffusion_coefficient: 100000.0
     decay_rate: 0.1
     boundary:
       enabled: true
       value: 38.0
-    faces:
-      xmin:
-        enabled: true
-        value: 38.0
-      xmax:
-        enabled: true
-        value: 38.0
-      ymin:
-        enabled: true
-        value: 38.0
-      ymax:
-        enabled: true
-        value: 38.0
-      zmin:
-        enabled: true
-        value: 20
-      zmax:
-        enabled: true
-        value: 20
   ifn_gamma:
-    units: dimensionless
-    initial_condition: 0.0
     diffusion_coefficient: 1000
     decay_rate: 0.1
-    boundary:
-      enabled: false
-      value: 0.0
-    faces:
-      xmin:
-        enabled: false
-        value: 0.0
-      xmax:
-        enabled: false
-        value: 0.0
-      ymin:
-        enabled: false
-        value: 0.0
-      ymax:
-        enabled: false
-        value: 0.0
-      zmin:
-        enabled: false
-        value: 0.0
-      zmax:
-        enabled: false
-        value: 0.0
   il_10:
-    units: dimensionless
-    initial_condition: 0.0
     diffusion_coefficient: 1000
     decay_rate: 0.1
-    boundary:
-      enabled: false
-      value: 0.0
-    faces:
-      xmin:
-        enabled: false
-        value: 0.0
-      xmax:
-        enabled: false
-        value: 0.0
-      ymin:
-        enabled: false
-        value: 0.0
-      ymax:
-        enabled: false
-        value: 0.0
-      zmin:
-        enabled: false
-        value: 0.0
-      zmax:
-        enabled: false
-        value: 0.0
-field_options:
-  track_internalized_substrates: false
+
+cell_profiles:
+  immune:
+    death:
+      - model: apoptosis
+        rate: 7.2e-05
+      - model: necrosis
+        rate: 0
+    mechanics:
+      cell_cell_adhesion_strength: 0.0
+
 cells:
   tumor:
     custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
-    id: 0
+      sample: 1.0
     cycle:
       model: live
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0.00072
-      asymmetric_division:
-        enabled: false
-        probabilities:
-          tumor: 1.0
-          m0_macrophage: 0
-          m1_macrophage: 0
-          m2_macrophage: 0
-          naive_t_cell: 0
-          cd8_t_cell: 0
-          exhausted_t_cell: 0
     death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 5.31667e-05
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0.0028
+      - model: apoptosis
+        parameters: &death_volume_rates
+          lysed_fluid_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0.0166667
+          nuclear_biomass_change_rate: 0.00583333
+        rate: 5.31667e-05
+      - model: necrosis
+        parameters: *death_volume_rates
+        durations:
+          - fixed_duration: true
+          - fixed_duration: true
+            phase: 1
+            duration: 86400
+        rate: 0.0028
     volume:
-      total: 2494
-      fluid_fraction: 0.75
-      nuclear: 540
-      fluid_change_rate: 0.05
       cytoplasmic_biomass_change_rate: 0.0045
       nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
     mechanics:
-      cell_cell_adhesion_strength: 0.4
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      cell_bm_adhesion_strength: 4.0
       cell_bm_repulsion_strength: 10.0
-      affinities:
-        tumor: 1
-        m0_macrophage: 1.0
-        m1_macrophage: 1.0
-        m2_macrophage: 1.0
-        naive_t_cell: 1.0
-        cd8_t_cell: 1.0
-        exhausted_t_cell: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
     motility:
       speed: 0
       persistence_time: 5
-      migration_bias: 0
       enabled: true
       chemotaxis:
         enabled: false
         substrate: oxygen
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          debris: 0.0
-          oxygen: 0.0
-          ifn_gamma: 0.0
-          il_10: 0.0
-      planar: true
     secretion:
       debris:
-        rate: 0.0
         target: 1
-        uptake: 0.0
-        export_rate: 0.0
       oxygen:
-        rate: 0
         target: 1
         uptake: 10
-        export_rate: 0
       ifn_gamma:
-        rate: 0.0
         target: 1
-        uptake: 0.0
-        export_rate: 0.0
       il_10:
-        rate: 0.0
         target: 1
-        uptake: 0.0
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0
-      necrotic_phagocytosis_rate: 0
-      other_dead_phagocytosis_rate: 0
-      attack_damage_rate: 1
-      attack_duration: 30
-      dead_phagocytosis_rate: 0
-      attack:
-        tumor: 0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      fusion:
-        tumor: 0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      live_phagocytosis:
-        tumor: 0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      tumor: 0
-      m0_macrophage: 0.0
-      m1_macrophage: 0.0
-      m2_macrophage: 0.0
-      naive_t_cell: 0.0
-      cd8_t_cell: 0.0
-      exhausted_t_cell: 0.0
   m0_macrophage:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
     parent: tumor
-    id: 1
+    profile: immune
     cycle:
       model: live
       transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0.0
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 7.2e-05
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0
-    volume:
-      total: 2494
-      fluid_fraction: 0.75
-      nuclear: 540
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
-    mechanics:
-      cell_cell_adhesion_strength: 0.0
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      cell_bm_adhesion_strength: 4.0
-      cell_bm_repulsion_strength: 10.0
-      affinities:
-        tumor: 1.0
-        m0_macrophage: 1.0
-        m1_macrophage: 1.0
-        m2_macrophage: 1.0
-        naive_t_cell: 1.0
-        cd8_t_cell: 1.0
-        exhausted_t_cell: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
+        - rate: 0.0
     motility:
       speed: 1
-      persistence_time: 5
       migration_bias: 0.25
-      enabled: true
       chemotaxis:
-        enabled: true
         substrate: debris
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          debris: 0.0
-          oxygen: 0.0
-          ifn_gamma: 0.0
-          il_10: 0.0
-      planar: true
     secretion:
       debris:
-        rate: 0.0
-        target: 1
         uptake: 1
-        export_rate: 0.0
-      oxygen:
-        rate: 0
-        target: 1
-        uptake: 10.0
-        export_rate: 0
-      ifn_gamma:
-        rate: 0
-        target: 1
-        uptake: 0.0
-        export_rate: 0.0
-      il_10:
-        rate: 0
-        target: 1
-        uptake: 0.0
-        export_rate: 0.0
     interactions:
       apoptotic_phagocytosis_rate: 0.1
       necrotic_phagocytosis_rate: 0.017
       other_dead_phagocytosis_rate: 0.01
-      attack_damage_rate: 1
-      attack_duration: 30
-      dead_phagocytosis_rate: 0
-      attack:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      fusion:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      live_phagocytosis:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      tumor: 0.0
-      m0_macrophage: 0.0
-      m1_macrophage: 0.0
-      m2_macrophage: 0.0
-      naive_t_cell: 0.0
-      cd8_t_cell: 0.0
-      exhausted_t_cell: 0.0
   m1_macrophage:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
-    parent: tumor
-    id: 2
-    cycle:
-      model: live
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0.0
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 7.2e-05
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0
-    volume:
-      total: 2494
-      fluid_fraction: 0.75
-      nuclear: 540
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
-    mechanics:
-      cell_cell_adhesion_strength: 0.0
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      cell_bm_adhesion_strength: 4.0
-      cell_bm_repulsion_strength: 10.0
-      affinities:
-        tumor: 1.0
-        m0_macrophage: 1.0
-        m1_macrophage: 1.0
-        m2_macrophage: 1.0
-        naive_t_cell: 1.0
-        cd8_t_cell: 1.0
-        exhausted_t_cell: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
-    motility:
-      speed: 1
-      persistence_time: 5
-      migration_bias: 0.25
-      enabled: true
-      chemotaxis:
-        enabled: true
-        substrate: debris
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          debris: 0.0
-          oxygen: 0.0
-          ifn_gamma: 0.0
-          il_10: 0.0
-      planar: true
+    parent: m0_macrophage
     secretion:
-      debris:
-        rate: 0.0
-        target: 1
-        uptake: 1
-        export_rate: 0.0
-      oxygen:
-        rate: 0
-        target: 1
-        uptake: 10.0
-        export_rate: 0
       ifn_gamma:
         rate: 10
-        target: 1
-        uptake: 1.0
-        export_rate: 0.0
-      il_10:
-        rate: 0
-        target: 1
-        uptake: 0.0
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0.1
-      necrotic_phagocytosis_rate: 0.017
-      other_dead_phagocytosis_rate: 0.01
-      attack_damage_rate: 1
-      attack_duration: 30
-      dead_phagocytosis_rate: 0
-      attack:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      fusion:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      live_phagocytosis:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
+        uptake: 1
     transformations:
-      tumor: 0.0
-      m0_macrophage: 0.0
-      m1_macrophage: 0.0
       m2_macrophage: 0.01
-      naive_t_cell: 0.0
-      cd8_t_cell: 0.0
-      exhausted_t_cell: 0.0
   m2_macrophage:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
-    parent: tumor
-    id: 3
-    cycle:
-      model: live
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0.0
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 7.2e-05
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0
-    volume:
-      total: 2494
-      fluid_fraction: 0.75
-      nuclear: 540
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
-    mechanics:
-      cell_cell_adhesion_strength: 0.0
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      cell_bm_adhesion_strength: 4.0
-      cell_bm_repulsion_strength: 10.0
-      affinities:
-        tumor: 1.0
-        m0_macrophage: 1.0
-        m1_macrophage: 1.0
-        m2_macrophage: 1.0
-        naive_t_cell: 1.0
-        cd8_t_cell: 1.0
-        exhausted_t_cell: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
-    motility:
-      speed: 1
-      persistence_time: 5
-      migration_bias: 0.25
-      enabled: true
-      chemotaxis:
-        enabled: true
-        substrate: debris
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          debris: 0.0
-          oxygen: 0.0
-          ifn_gamma: 0.0
-          il_10: 0.0
-      planar: true
+    parent: m0_macrophage
     secretion:
-      debris:
-        rate: 0.0
-        target: 1
-        uptake: 1
-        export_rate: 0.0
-      oxygen:
-        rate: 0
-        target: 1
-        uptake: 10.0
-        export_rate: 0
       ifn_gamma:
-        rate: 0
-        target: 1
-        uptake: 1.0
-        export_rate: 0.0
+        uptake: 1
       il_10:
         rate: 10
-        target: 1
-        uptake: 0.0
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0.1
-      necrotic_phagocytosis_rate: 0.017
-      other_dead_phagocytosis_rate: 0.01
-      attack_damage_rate: 1
-      attack_duration: 30
-      dead_phagocytosis_rate: 0
-      attack:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      fusion:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      live_phagocytosis:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      tumor: 0.0
-      m0_macrophage: 0.0
-      m1_macrophage: 0.0
-      m2_macrophage: 0.0
-      naive_t_cell: 0.0
-      cd8_t_cell: 0.0
-      exhausted_t_cell: 0.0
   naive_t_cell:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
     parent: tumor
-    id: 4
+    profile: immune
     cycle:
       model: live
       transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 7.2e-05
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 7.2e-05
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0
-    volume:
-      total: 2494
-      fluid_fraction: 0.75
-      nuclear: 540
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
-    mechanics:
-      cell_cell_adhesion_strength: 0.0
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      cell_bm_adhesion_strength: 4.0
-      cell_bm_repulsion_strength: 10.0
-      affinities:
-        tumor: 1.0
-        m0_macrophage: 1.0
-        m1_macrophage: 1.0
-        m2_macrophage: 1.0
-        naive_t_cell: 1.0
-        cd8_t_cell: 1.0
-        exhausted_t_cell: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
+        - rate: 7.2e-05
     motility:
       speed: 1
-      persistence_time: 5
       migration_bias: 0.5
-      enabled: true
       chemotaxis:
-        enabled: true
         substrate: ifn_gamma
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          debris: 0.0
-          oxygen: 0.0
-          ifn_gamma: 0.0
-          il_10: 0.0
-      planar: true
     secretion:
-      debris:
-        rate: 0.0
-        target: 1
-        uptake: 0
-        export_rate: 0.0
-      oxygen:
-        rate: 0
-        target: 1
-        uptake: 10.0
-        export_rate: 0
       ifn_gamma:
-        rate: 0
-        target: 1
         uptake: 1
-        export_rate: 0.0
       il_10:
-        rate: 0
-        target: 1
         uptake: 1
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0.0
-      necrotic_phagocytosis_rate: 0.0
-      other_dead_phagocytosis_rate: 0.0
-      attack_damage_rate: 1
-      attack_duration: 30
-      dead_phagocytosis_rate: 0
-      attack:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      fusion:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      live_phagocytosis:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
     transformations:
-      tumor: 0.0
-      m0_macrophage: 0.0
-      m1_macrophage: 0.0
-      m2_macrophage: 0.0
-      naive_t_cell: 0.0
       cd8_t_cell: 0.001
-      exhausted_t_cell: 0.0
   cd8_t_cell:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
-    parent: tumor
-    id: 5
-    cycle:
-      model: live
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 7.2e-05
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 7.2e-05
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0
-    volume:
-      total: 2494
-      fluid_fraction: 0.75
-      nuclear: 540
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
-    mechanics:
-      cell_cell_adhesion_strength: 0.0
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      cell_bm_adhesion_strength: 4.0
-      cell_bm_repulsion_strength: 10.0
-      affinities:
-        tumor: 1.0
-        m0_macrophage: 1.0
-        m1_macrophage: 1.0
-        m2_macrophage: 1.0
-        naive_t_cell: 1.0
-        cd8_t_cell: 1.0
-        exhausted_t_cell: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
-    motility:
-      speed: 1
-      persistence_time: 5
-      migration_bias: 0.5
-      enabled: true
-      chemotaxis:
-        enabled: true
-        substrate: ifn_gamma
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          debris: 0.0
-          oxygen: 0.0
-          ifn_gamma: 0.0
-          il_10: 0.0
-      planar: true
-    secretion:
-      debris:
-        rate: 0.0
-        target: 1
-        uptake: 0
-        export_rate: 0.0
-      oxygen:
-        rate: 0
-        target: 1
-        uptake: 10.0
-        export_rate: 0
-      ifn_gamma:
-        rate: 0
-        target: 1
-        uptake: 1
-        export_rate: 0.0
-      il_10:
-        rate: 0
-        target: 1
-        uptake: 1
-        export_rate: 0.0
+    parent: naive_t_cell
+    transformations: {}
     interactions:
-      apoptotic_phagocytosis_rate: 0.0
-      necrotic_phagocytosis_rate: 0.0
-      other_dead_phagocytosis_rate: 0.0
-      attack_damage_rate: 1
-      attack_duration: 15.0
-      dead_phagocytosis_rate: 0
+      attack_duration: 15
       attack:
         tumor: 0.1
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      fusion:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      live_phagocytosis:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      tumor: 0.0
-      m0_macrophage: 0.0
-      m1_macrophage: 0.0
-      m2_macrophage: 0.0
-      naive_t_cell: 0.0
-      cd8_t_cell: 0.0
-      exhausted_t_cell: 0.0
   exhausted_t_cell:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
     parent: tumor
-    id: 6
+    profile: immune
     cycle:
       model: live
       transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 7.2e-05
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0
-    volume:
-      total: 2494
-      fluid_fraction: 0.75
-      nuclear: 540
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
-    mechanics:
-      cell_cell_adhesion_strength: 0.0
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      affinities:
-        tumor: 1.0
-        m0_macrophage: 1.0
-        m1_macrophage: 1.0
-        m2_macrophage: 1.0
-        naive_t_cell: 1.0
-        cd8_t_cell: 1.0
-        exhausted_t_cell: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
+        - rate: 0
     motility:
       speed: 0.01
-      persistence_time: 5
       migration_bias: 0.1
-      enabled: true
       chemotaxis:
-        enabled: true
         substrate: ifn_gamma
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          debris: 0.0
-          oxygen: 0.0
-          ifn_gamma: 0.0
-          il_10: 0.0
-      planar: true
     secretion:
-      debris:
-        rate: 0.0
-        target: 1
-        uptake: 0
-        export_rate: 0.0
       oxygen:
-        rate: 0
-        target: 1
         uptake: 1.0
-        export_rate: 0
       ifn_gamma:
-        rate: 0
-        target: 1
         uptake: 1
-        export_rate: 0.0
       il_10:
-        rate: 0
-        target: 1
         uptake: 1
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0.0
-      necrotic_phagocytosis_rate: 0.0
-      other_dead_phagocytosis_rate: 0.0
-      attack_damage_rate: 1
-      attack_duration: 30
-      dead_phagocytosis_rate: 0
-      attack:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      fusion:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-      live_phagocytosis:
-        tumor: 0.0
-        m0_macrophage: 0.0
-        m1_macrophage: 0.0
-        m2_macrophage: 0.0
-        naive_t_cell: 0.0
-        cd8_t_cell: 0.0
-        exhausted_t_cell: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      tumor: 0.0
-      m0_macrophage: 0.0
-      m1_macrophage: 0.0
-      m2_macrophage: 0.0
-      naive_t_cell: 0.0
-      cd8_t_cell: 0.0
-      exhausted_t_cell: 0.0
+
+rules:
+  - cell: tumor
+    signal: pressure
+    response: decreases
+    behavior: cycle_entry
+    limit: 0
+    half_max: 0.25
+    hill: 3
+  - cell: tumor
+    signal:
+      substrate: oxygen
+    response: increases
+    behavior: cycle_entry
+    limit: 0.0072
+    half_max: 21.5
+    hill: 4
+  - cell: tumor
+    signal:
+      substrate: oxygen
+    response: decreases
+    behavior: necrosis
+    limit: 0
+    half_max: 3.75
+    hill: 8
+  - cell: tumor
+    signal: damage
+    response: increases
+    behavior: apoptosis
+    limit: 0.023
+    half_max: 45
+    hill: 16
+  - cell: tumor
+    signal: dead
+    response: increases
+    behavior:
+      secretion: debris
+    limit: 0.017
+    half_max: 0.1
+    hill: 10
+    apply_to_dead: true
+  - cell: m0_macrophage
+    signal: contact_dead
+    response: decreases
+    behavior: migration_speed
+    limit: 0.1
+    half_max: 0.1
+    hill: 4
+  - cell: m0_macrophage
+    signal: contact_dead
+    response: increases
+    behavior:
+      transformation: m1_macrophage
+    limit: 0.05
+    half_max: 0.1
+    hill: 10
+  - cell: m0_macrophage
+    signal: dead
+    response: increases
+    behavior:
+      secretion: debris
+    limit: 0.017
+    half_max: 0.1
+    hill: 10
+    apply_to_dead: true
+  - cell: m1_macrophage
+    signal: contact_dead
+    response: decreases
+    behavior: migration_speed
+    limit: 0.1
+    half_max: 0.1
+    hill: 4
+  - cell: m1_macrophage
+    signal:
+      substrate: oxygen
+    response: decreases
+    behavior:
+      transformation: m2_macrophage
+    limit: 0
+    half_max: 5
+    hill: 4
+  - cell: m1_macrophage
+    signal: dead
+    response: increases
+    behavior:
+      secretion: debris
+    limit: 0.017
+    half_max: 0.1
+    hill: 10
+    apply_to_dead: true
+  - cell: m2_macrophage
+    signal: contact_dead
+    response: decreases
+    behavior: migration_speed
+    limit: 0.1
+    half_max: 0.1
+    hill: 4
+  - cell: m2_macrophage
+    signal: dead
+    response: increases
+    behavior:
+      secretion: debris
+    limit: 0.017
+    half_max: 0.1
+    hill: 10
+    apply_to_dead: true
+  - cell: naive_t_cell
+    signal:
+      substrate: il_10
+    response: decreases
+    behavior:
+      transformation: cd8_t_cell
+    limit: 0
+    half_max: 0.25
+    hill: 2
+  - cell: naive_t_cell
+    signal:
+      substrate: ifn_gamma
+    response: increases
+    behavior:
+      transformation: cd8_t_cell
+    limit: 0.01
+    half_max: 0.25
+    hill: 2
+  - cell: naive_t_cell
+    signal: dead
+    response: increases
+    behavior:
+      secretion: debris
+    limit: 0.017
+    half_max: 0.1
+    hill: 10
+    apply_to_dead: true
+  - cell: cd8_t_cell
+    signal:
+      substrate: il_10
+    response: decreases
+    behavior:
+      attack: tumor
+    limit: 0
+    half_max: 0.25
+    hill: 2
+  - cell: cd8_t_cell
+    signal:
+      substrate: il_10
+    response: decreases
+    behavior: migration_speed
+    limit: 0.1
+    half_max: 0.25
+    hill: 2
+  - cell: cd8_t_cell
+    signal:
+      contact: tumor
+    response: decreases
+    behavior: migration_speed
+    limit: 0.1
+    half_max: 0.1
+    hill: 2
+  - cell: cd8_t_cell
+    signal:
+      substrate: ifn_gamma
+    response: increases
+    behavior: cycle_entry
+    limit: 0.00041
+    half_max: 0.25
+    hill: 2
+  - cell: cd8_t_cell
+    signal:
+      substrate: il_10
+    response: increases
+    behavior:
+      transformation: exhausted_t_cell
+    limit: 0.005
+    half_max: 0.25
+    hill: 4
+  - cell: cd8_t_cell
+    signal: dead
+    response: increases
+    behavior:
+      secretion: debris
+    limit: 0.017
+    half_max: 0.1
+    hill: 10
+    apply_to_dead: true
+  - cell: exhausted_t_cell
+    signal: dead
+    response: increases
+    behavior:
+      secretion: debris
+    limit: 0.017
+    half_max: 0.1
+    hill: 10
+    apply_to_dead: true
+
 initial:
-  enabled: 'true'
   lattice:
-    counts:
-    - '61'
-    - '61'
-    - '1'
-    origin_um:
-    - '-540'
-    - '-540'
-    - '0'
-    spacing_um:
-    - '18'
-    - '18'
-    - '18'
-    nearest_center: 'true'
+    counts: [61, 61, 1]
+    origin_um: [-540, -540, 0]
+    spacing_um: [18, 18, 18]
+    nearest_center: true
     groups:
-    - cell_type: tumor
-      count: '2000'
-    - cell_type: m0_macrophage
-      count: '400'
-    - cell_type: naive_t_cell
-      count: '400'
-  random_per_type: 0
+      - cell_type: tumor
+        count: 2000
+      - cell_type: m0_macrophage
+        count: 400
+      - cell_type: naive_t_cell
+        count: 400
+
 insertions:
   - time: 1440
     lattice:
@@ -1341,15 +386,3 @@ insertions:
       counts: [4, 25, 1]
       origin_um: [576, -216, 0]
       spacing_um: [18, 18, 18]
-
-native_names:
-  cells:
-    m0_macrophage: M0 macrophage
-    m1_macrophage: M1 macrophage
-    m2_macrophage: M2 macrophage
-    naive_t_cell: naive T cell
-    cd8_t_cell: CD8 T cell
-    exhausted_t_cell: exhausted T cell
-  substrates:
-    ifn_gamma: IFN-gamma
-    il_10: IL-10

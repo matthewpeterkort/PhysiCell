@@ -35,13 +35,6 @@ jobs:
           node-version: '24'
       - name: Precision comparison
         run: make -j3 check-precision
-      - name: Compare resolved v1 inputs and replay short runs on the host
-        run: |
-          make build/kokkos-src/CMakeLists.txt
-          cmake -S build/kokkos-src -B build/kokkos-serial -DKokkos_ENABLE_SERIAL=ON \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/build/serial"
-          cmake --build build/kokkos-serial -j3 --target install
-          KOKKOS_PREFIX="$PWD/build/serial" bash tests/fixtures/schema_migration/serial/check.sh
       - uses: actions/cache@v5
         with:
           path: build/flatbuffers/bin
@@ -54,7 +47,7 @@ jobs:
         run: make -j3 check-includes check-state check-config-schema check-config-examples BACKEND=sycl
       - name: Check native architecture rules and generated bindings
         run: |
-          make check-boundaries lint BACKEND=cuda
+          make check-boundaries lint check-example-pairs BACKEND=cuda
       - name: Run Python tests with the native schema reader
         run: PHYSICELL_SCHEMA_READER="$PWD/build/fp32/schema_reader" python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
       - name: C++ unused code and move safety

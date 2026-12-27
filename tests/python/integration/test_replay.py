@@ -33,6 +33,8 @@ def test_linked_parity(tmp_path, pytestconfig):
     print(f"Candidate SHA-256 {candidate_hash}", flush=True)
     scratch = tmp_path
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
+    # The pinned reference uses the earlier rule schema. These entries are disabled.
+    del config["rule_files"]
     for axis in "xyz":
         config["domain"][axis][1] = "150"
     config["initial"]["random_per_type"] = "2000"
@@ -160,8 +162,9 @@ def test_repeated_runs(tmp_path, pytestconfig):
     )
 
     bad_model = read_model(first_model)
-    ruleset = bad_model["rules"][0]
-    ruleset.update(enabled="true", filename=str(root / "broken.csv"))
+    rule_file = bad_model["rule_files"][0]
+    rule_file["filename"] = str(root / "broken.csv")
+    rule_file.pop("enabled", None)
     bad_model_path = root / "broken.yaml"
     write_model(bad_model, bad_model_path)
     for expected, contents in (

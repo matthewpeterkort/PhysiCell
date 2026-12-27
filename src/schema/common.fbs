@@ -18,15 +18,17 @@ attribute "choice_group";
 attribute "scalar_or_vector";
 attribute "text_role";
 attribute "authoring_default";
+attribute "inheritance";
+attribute "empty_clears";
 
 table NumberEntry {
-  key:string (text_role: "native_name");
+  key:string (text_role: "user_text");
   value:double = null;
 }
 
 table StringEntry {
-  key:string (text_role: "native_name");
-  value:string (text_role: "native_name");
+  key:string (text_role: "user_text");
+  value:string (text_role: "user_text");
 }
 
 table NumberMap {
@@ -34,12 +36,12 @@ table NumberMap {
 }
 
 table YamlValue {
-  scalar:string (preserve_empty, text_role: "native_name");
+  scalar:string (preserve_empty, text_role: "user_text");
   sequence:[YamlValue] (preserve_empty);
   mapping:[YamlEntry] (preserve_empty);
 }
 
 table YamlEntry {
-  key:string (text_role: "native_name");
+  key:string (text_role: "user_text");
   value:YamlValue;
 }

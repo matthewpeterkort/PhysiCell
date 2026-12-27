@@ -146,6 +146,8 @@ def to_object(value, kind="Model", path="native model", *, typed=False):
         return None
     if kind in FIELDS and isinstance(value, getattr(api, kind)):
         return value
+    if typed and kind in FIELDS and kind != "NumberMap":
+        raise ValueError(f"{path}: expected an api.{kind} instance")
     if kind in _SELECTORS:
         return _selector(value, kind, path, typed=typed)
     if kind == "YamlValue":
@@ -161,7 +163,7 @@ def to_object(value, kind="Model", path="native model", *, typed=False):
     if kind in _MAPPING_TYPES:
         if not isinstance(value, Mapping):
             raise ValueError(f"{path}: expected a mapping")
-        return [to_object({"key": key, "value": item}, kind[1:-1], f"{path}.{key}", typed=typed)
+        return [_bind_record({"key": key, "value": item}, kind[1:-1], f"{path}.{key}", typed=typed)
                 for key, item in value.items()]
     if kind.startswith("["):
         if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
@@ -177,6 +179,10 @@ def to_object(value, kind="Model", path="native model", *, typed=False):
         return api.CustomDatum(value=_scalar(value, "double", path, typed=typed))
     if not isinstance(value, Mapping):
         raise ValueError(f"{path}: expected a {kind} mapping")
+    return _bind_record(value, kind, path, typed=typed)
+
+
+def _bind_record(value, kind, path, *, typed):
     obj = getattr(api, kind)()
     for key, item in value.items():
         _assign(obj, kind, key, item, path, typed=typed)
@@ -220,7 +226,7 @@ def _entry(field, kind, name, value, path, *, typed=False):
     if field in REFERENCES or field in IDENTIFIERS:
         _identifier(name, path)
     if projected := MAP_VALUES.get(field):
-        return to_object({key: name, projected: value}, kind, path, typed=typed)
+        return _bind_record({key: name, projected: value}, kind, path, typed=typed)
     row = to_object(value, kind, path, typed=typed)
     attr = members(kind)[key][0]
     if row is None or getattr(row, attr) is not None:
@@ -241,7 +247,7 @@ def bind_constructor(obj, kind, key, value):
         any(isinstance(item, str) for item in value)
     ):
         raise ValueError(f"{kind}.{key}: expected Python {child[1:-1]} values")
-    if child in _SELECTORS or (table, key) in MAP_KEYS or (table, key) in SCALAR_OR_VECTOR or isinstance(value, Mapping) or (
+    if child in FIELDS or child in _NUMERIC_FIELDS or (table, key) in MAP_KEYS or (table, key) in SCALAR_OR_VECTOR or isinstance(value, Mapping) or (
         isinstance(value, (list, tuple)) and any(isinstance(x, Mapping) for x in value)
     ):
         _assign(owner, table, key, value, kind, typed=True)
@@ -310,6 +316,33 @@ class _MappingView(_View, MutableMapping):
 
     def __len__(self):
         return sum(1 for _ in self)
+
+
+class _TargetedSelector(_MappingView):
+    def __init__(self, obj, token, field):
+        self.obj = obj
+        self.token = token
+        self.field = field
+
+    def __iter__(self):
+        yield self.token
+
+    def __getitem__(self, key):
+        if key != self.token:
+            raise KeyError(key)
+        return _text(getattr(self.obj, self.field))
+
+    def __setitem__(self, key, value):
+        if key != self.token:
+            raise KeyError(key)
+        kind = _TABLE_NAMES[type(self.obj)]
+        selector = _selector({key: value}, kind, kind)
+        setattr(self.obj, self.field, getattr(selector, self.field))
+
+    def __delitem__(self, key):
+        if key != self.token:
+            raise KeyError(key)
+        raise TypeError("A targeted selector requires a target. Replace the whole selector instead.")
 
 
 class Settings(_MappingView):
@@ -433,7 +466,7 @@ def _view(obj, kind):
     if kind in _SELECTORS:
         token = _text(obj.kind)
         field = _SELECTORS[kind].get(token)
-        return {token: _text(getattr(obj, field))} if field else token
+        return _TargetedSelector(obj, token, field) if field else token
     if kind == "YamlValue":
         if obj.mapping is not None:
             return Entries(obj.mapping, "YamlEntry")

@@ -1,5 +1,8 @@
 #include "io/input/model_config.h"
 #include "physicell_api/model_generated.h"
+#include "simulation/cell/input/cell_config.h"
+#include "simulation/cell/model/constants.h"
+#include "simulation/field/host/microenvironment.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/run/input/settings.h"
 
@@ -73,6 +76,42 @@ TEST(FlatBuffers, ScalarPresence)
     const auto restored = round_trip(activity);
     EXPECT_EQ(restored.on_rate_per_min, 0.0);
     EXPECT_FALSE(restored.off_rate_per_min);
+}
+
+TEST(FlatBuffers, ParentlessDeathUpdates)
+{
+    const auto yaml = parse(R"(
+cells:
+  tumor:
+    death:
+      - model: apoptosis
+        rate: 0.125
+        parameters:
+          unlysed_fluid_change_rate: 0.25
+          nuclear_biomass_change_rate: 0.5
+      - model: apoptosis
+        parameters:
+          nuclear_biomass_change_rate: 0
+)");
+    flatbuffers::FlatBufferBuilder builder;
+    physicell_api::FinishModelBuffer(builder, physicell_api::Model::Pack(builder, &yaml.object()));
+    const FlatBuffer_Model packed({builder.GetBufferPointer(), builder.GetSize()});
+
+    for (const auto* source : {&yaml.object(), &packed.object()})
+    {
+        SCOPED_TRACE(source == &yaml.object() ? "YAML" : "FlatBuffer");
+        BioFVM::Microenvironment field;
+        const Cell_Definitions definitions;
+        Cell_Definition cell(field, definitions);
+        configure_cycle_and_death(cell, nullptr, *source->cells.at(0)->traits, definitions);
+
+        auto& death = cell.phenotype.death;
+        ASSERT_EQ(death.rates.size(), 1u);
+        EXPECT_EQ(death.model(0).code, PhysiCell_constants::apoptosis_death_model);
+        EXPECT_DOUBLE_EQ(death.rates[0], 0.125);
+        EXPECT_DOUBLE_EQ(death.parameters(0).unlysed_fluid_change_rate, 0.25);
+        EXPECT_DOUBLE_EQ(death.parameters(0).nuclear_biomass_change_rate, 0);
+    }
 }
 
 TEST(FlatBuffers, ExpressionLoader)

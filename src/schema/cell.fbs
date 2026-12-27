@@ -22,25 +22,25 @@ table CellProfile {
 }
 
 table CellTraits {
-  intracellular_chemistry:IntracellularChemistry (profile_block);
-  metabolism:Metabolism (profile_block);
-  protein_synthesis:ProteinSynthesis (profile_block);
-  volume:CellVolume (profile_block);
-  cycle:Cycle (profile_block);
-  death:[Death] (sequence_role: "repeated_updates", preserve_empty, profile_block);
-  secretion:[Secretion] (map_key: "name", preserve_empty, profile_block);
-  motility:Motility (profile_block);
-  mechanics:Mechanics (profile_block);
-  interactions:CellInteractions (profile_block);
-  transformations:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, profile_block);
-  integrity:CellIntegrity (profile_block);
-  plate_attachment:PlateAttachment (profile_block);
-  spreading:CellSpreading (profile_block);
-  growth:GrowthControl (profile_block);
-  adaptation:HypoxiaResponse (profile_block);
-  matrix_response:ContactGuidance (profile_block);
-  custom_data:[CustomDatumEntry] (map_key: "key", map_value: "value", preserve_empty, profile_block);
-  distributions:[Distribution] (sequence_role: "ordered_program", preserve_empty, profile_block);
+  intracellular_chemistry:IntracellularChemistry (profile_block, inheritance: "Replace mechanism");
+  metabolism:Metabolism (profile_block, inheritance: "Replace mechanism");
+  protein_synthesis:ProteinSynthesis (profile_block, inheritance: "Replace mechanism");
+  volume:CellVolume (profile_block, inheritance: "Field-wise update");
+  cycle:Cycle (profile_block, inheritance: "Matching model with timing updates");
+  death:[Death] (sequence_role: "repeated_updates", preserve_empty, profile_block, inheritance: "Ordered updates by model");
+  secretion:[Secretion] (map_key: "name", preserve_empty, profile_block, inheritance: "Substrate and coefficient updates", empty_clears: "Clear all inherited secretion coefficients");
+  motility:Motility (profile_block, inheritance: "Field-wise update");
+  mechanics:Mechanics (profile_block, inheritance: "Field-wise update");
+  interactions:CellInteractions (profile_block, inheritance: "Field-wise and sparse updates");
+  transformations:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, profile_block, inheritance: "Sparse target updates", empty_clears: "Set all target values to 0");
+  integrity:CellIntegrity (profile_block, inheritance: "Field-wise update");
+  plate_attachment:PlateAttachment (profile_block, inheritance: "Replace mechanism");
+  spreading:CellSpreading (profile_block, inheritance: "Replace mechanism");
+  growth:GrowthControl (profile_block, inheritance: "Replace mechanism");
+  adaptation:HypoxiaResponse (profile_block, inheritance: "Replace mechanism");
+  matrix_response:ContactGuidance (profile_block, inheritance: "Replace mechanism");
+  custom_data:[CustomDatumEntry] (map_key: "key", map_value: "value", preserve_empty, profile_block, inheritance: "Ordered named updates", empty_clears: "Clear inherited custom quantities");
+  distributions:[Distribution] (sequence_role: "ordered_program", preserve_empty, profile_block, inheritance: "Local initialization");
 }
 
 table CellVolume {
@@ -74,7 +74,7 @@ table Mechanics {
   detachment_rate:double = null;
   relative_maximum_adhesion_distance:double = null;
   maximum_number_of_attachments:long = null;
-  affinities:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
+  affinities:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, empty_clears: "Set all affinities to 1");
   relative_equilibrium:EquilibriumDistance;
   absolute_equilibrium:EquilibriumDistance;
 }
@@ -93,7 +93,7 @@ table Chemotaxis {
 table AdvancedChemotaxis {
   enabled:bool = null;
   normalize_each_gradient:bool = null;
-  sensitivities:[Sensitivity] (map_key: "substrate", map_value: "value", preserve_empty);
+  sensitivities:[Sensitivity] (map_key: "substrate", map_value: "value", preserve_empty, empty_clears: "Set all target values to 0");
 }
 
 table Motility {
@@ -126,9 +126,9 @@ table CellInteractions {
   other_dead_phagocytosis_rate:double = null;
   attack_damage_rate:double = null;
   attack_duration:double = null;
-  live_phagocytosis:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
-  attack:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
-  fusion:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
+  live_phagocytosis:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, empty_clears: "Set all target values to 0");
+  attack:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, empty_clears: "Set all target values to 0");
+  fusion:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, empty_clears: "Set all target values to 0");
 }
 
 table PhaseTransition {
@@ -147,7 +147,7 @@ table PhaseDuration {
 
 table DivisionProbabilities {
   enabled:bool = null;
-  probabilities:[NamedValue] (map_key: "name", map_value: "value", preserve_empty);
+  probabilities:[NamedValue] (map_key: "name", map_value: "value", preserve_empty, empty_clears: "Set all target values to 0");
 }
 
 table DeathParameters {
@@ -181,7 +181,7 @@ table Distribution {
 }
 
 table CustomDatum {
-  units:string (text_role: "units");
+  units:string (text_role: "units", authoring_default: "dimensionless");
   conserved:bool = null;
   value:[double] (scalar_or_vector, preserve_empty);
 }

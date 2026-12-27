@@ -1,6 +1,6 @@
 # Glioblastoma and CAR T cells in 3D
 
-The current YAML uses built-in attacks and illustrative damage and oxygen rules. The measurements below describe the retired compiled extension. See the [migration notes](../../docs/user-guide.md#migrate-compiled-model-extensions).
+The [YAML](model.yaml) and [standalone Python builder](model.py) use built-in attacks and illustrative damage and oxygen rules. Both describe the same sampled tissue and ordered dose groups. The measurements below describe the retired compiled extension.
 
 [![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](results/pbt025-day21.png)
 
@@ -88,9 +88,9 @@ from physicell.visualization import cell_cloud
 frame = Snapshot("output/glioblastoma/pbt025/simultaneous-17/run/output00000021.json")
 cells = cell_cloud(frame)
 positive = (
-    (frame.cell_column("EGFR_antigen_level") >= 45)
-    | (frame.cell_column("IL13_antigen_level") >= 55)
-    | (frame.cell_column("HER2_antigen_level") >= 40)
+    (frame.cell_column("egfr_antigen_level") >= 45)
+    | (frame.cell_column("il13_antigen_level") >= 55)
+    | (frame.cell_column("her2_antigen_level") >= 40)
 )
 cells["marker_positive"] = ((cells["cell_type"] == 0) & positive).astype("uint8")
 cells.save("day21.vtp")
@@ -182,9 +182,9 @@ run = Path(sys.argv[1])
 
 def positive(frame):
     markers = (
-        (frame.cell_column("EGFR_antigen_level") >= 45)
-        | (frame.cell_column("IL13_antigen_level") >= 55)
-        | (frame.cell_column("HER2_antigen_level") >= 40)
+        (frame.cell_column("egfr_antigen_level") >= 45)
+        | (frame.cell_column("il13_antigen_level") >= 55)
+        | (frame.cell_column("her2_antigen_level") >= 40)
     )
     return np.count_nonzero((frame.cell_column("cell_type") == 0) & markers)
 

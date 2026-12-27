@@ -1,614 +1,161 @@
-rules:
-  - protocol: CBHG
-    version: 3.0
-    format: csv
-    enabled: true
-    filename: cell_rules.csv
 domain:
   x: [0.0, 63.0]
   y: [0.0, 63.0]
   z: [-4.0, 4.0]
   spacing: 1.0
+
 overall:
   max_time: 0.5
-  time_units: min
-  space_units: micron
-  dt_diffusion: 0.01
-  dt_mechanics: 0.1
-  dt_phenotype: 6
-save:
-  folder: output
-  full_data:
-    interval: '0.25'
-    enabled: 'false'
+
 options:
-  virtual_wall_at_domain_edge: 'true'
+  virtual_wall_at_domain_edge: true
   automated_spring_adhesions: false
   seed: 5
+
+save:
+  full_data:
+    interval: 0.25
+
 substrates:
   anti_tumoral_factor:
-    units: dimensionless
-    initial_condition: 0.0
     diffusion_coefficient: 3
     decay_rate: 0.001
-    boundary:
-      enabled: false
-      value: 0.0
-    faces:
-      xmin:
-        enabled: false
-      xmax:
-        enabled: false
-      ymin:
-        enabled: false
-      ymax:
-        enabled: false
-      zmin:
-        enabled: false
-      zmax:
-        enabled: false
   pro_tumoral_factor:
-    units: dimensionless
-    initial_condition: 0
     diffusion_coefficient: 3
     decay_rate: 0.001
-    boundary:
-      enabled: false
-      value: 0
-    faces:
-      xmin:
-        enabled: false
-        value: 0
-      xmax:
-        enabled: false
-        value: 0
-      ymin:
-        enabled: false
-        value: 0
-      ymax:
-        enabled: false
-        value: 0
-      zmin:
-        enabled: false
-        value: 0
-      zmax:
-        enabled: false
-        value: 0
   drug_1:
-    units: dimensionless
-    initial_condition: 0
-    diffusion_coefficient: 0
-    decay_rate: 5e-2
-    boundary:
-      enabled: false
-      value: 0
-    faces:
-      xmin:
-        enabled: false
-        value: 0
-      xmax:
-        enabled: false
-        value: 0
-      ymin:
-        enabled: false
-        value: 0
-      ymax:
-        enabled: false
-        value: 0
-      zmin:
-        enabled: false
-        value: 0
-      zmax:
-        enabled: false
-        value: 0
+    decay_rate: 0.05
   tumor_molecule:
-    units: dimensionless
-    initial_condition: 0
     diffusion_coefficient: 2
     decay_rate: 0.1
-    boundary:
-      enabled: false
-      value: 0
-    faces:
-      xmin:
-        enabled: false
-        value: 0
-      xmax:
-        enabled: false
-        value: 0
-      ymin:
-        enabled: false
-        value: 0
-      ymax:
-        enabled: false
-        value: 0
-      zmin:
-        enabled: false
-        value: 0
-      zmax:
-        enabled: false
-        value: 0
   cytokine:
-    units: dimensionless
-    initial_condition: 0.0
     diffusion_coefficient: 0.003
     decay_rate: 0.01
-    boundary:
-      enabled: false
-      value: 0.0
-    faces:
-      xmin:
-        enabled: false
-      xmax:
-        enabled: false
-      ymin:
-        enabled: false
-      ymax:
-        enabled: false
-      zmin:
-        enabled: false
-      zmax:
-        enabled: false
-field_options:
-  initial_condition:
-    type: matlab
-    enabled: false
-  dirichlet_nodes:
-    type: matlab
-    enabled: false
-  track_internalized_substrates: false
-cells:
-  tumor:
-    distributions: []
+
+cell_profiles:
+  immune:
     custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 1.0
-    id: 0
+      sample: 0.0
     cycle:
       model: live
       transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 3e-4
-      asymmetric_division:
-        enabled: false
-        probabilities:
-          tumor: 1.0
-          t_cell: 0
-          macrophage: 0
+        - rate: 0
     death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 516
-      rate: 1e-6
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      durations:
-      - fixed_duration: true
-        phase: 0
-        duration: 0
-      - fixed_duration: true
-        phase: 1
-        duration: 86400
-      rate: 0
+      - model: apoptosis
+        transitions:
+          - end: 1
+            rate: 0.001938
+        rate: 0
+      - model: necrosis
+        parameters:
+          unlysed_fluid_change_rate: 0.0111667
+          lysed_fluid_change_rate: 0.000833333
+          cytoplasmic_biomass_change_rate: 5.33333e-05
+          nuclear_biomass_change_rate: 0.000216667
+          calcification_rate: 7.0e-05
+        transitions:
+          - end: 1
+            rate: 9000000000.0
+          - fixed_duration: true
+            start: 1
+            end: 2
+            rate: 1.15741e-05
+    volume:
+      total: 2
+    mechanics:
+      affinities:
+        t_cell: 0
+        macrophage: 0
+
+cells:
+  tumor:
+    custom_data:
+      sample: 1.0
+    interactions:
+      attack_damage_rate: 0
+      attack_duration: 0
+    cycle:
+      model: live
+      transitions:
+        - rate: 0.0003
+    death:
+      - model: apoptosis
+        parameters:
+          lysed_fluid_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0.0166667
+          nuclear_biomass_change_rate: 0.00583333
+        rate: 1.0e-06
+      - model: necrosis
+        parameters:
+          lysed_fluid_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0.0166667
+          nuclear_biomass_change_rate: 0.00583333
+        durations:
+          - fixed_duration: true
+          - fixed_duration: true
+            phase: 1
+            duration: 86400
     volume:
       total: 3
-      fluid_fraction: 0.75
       nuclear: 2
-      fluid_change_rate: 0.05
       cytoplasmic_biomass_change_rate: 0.0045
       nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0
-      calcification_rate: 0
-      relative_rupture_volume: 2.0
-    mechanics:
-      cell_cell_adhesion_strength: 0.4
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      affinities:
-        t_cell: 1.0
-        macrophage: 1.0
-        tumor: 1
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
     motility:
       speed: 0.0
       persistence_time: 0.0
-      migration_bias: 0.0
-      enabled: false
-      chemotaxis:
-        enabled: false
-        substrate: anti_tumoral_factor
-        direction: 1
-      advanced_chemotaxis:
-        enabled: false
-        normalize_each_gradient: false
-        sensitivities:
-          anti_tumoral_factor: 0.0
-          pro_tumoral_factor: 0.0
-          drug_1: 0.0
-          tumor_molecule: 0.0
-          cytokine: 0.0
-      planar: false
     secretion:
       anti_tumoral_factor:
-        rate: 0.0
         target: 1.0
-        uptake: 0
-        export_rate: 0.0
       pro_tumoral_factor:
-        rate: 0.0
         target: 1.0
-        uptake: 0
-        export_rate: 0.0
       drug_1:
-        rate: 0.0
         target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
       tumor_molecule:
         rate: 1.0
         target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
       cytokine:
-        rate: 0.0
         target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0
-      necrotic_phagocytosis_rate: 0
-      other_dead_phagocytosis_rate: 0
-      attack_damage_rate: 0.0
-      attack_duration: 0.0
-      dead_phagocytosis_rate: 0
-      attack:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0
-      fusion:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0
-      live_phagocytosis:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      t_cell: 0.0
-      macrophage: 0.0
-      tumor: 0
   t_cell:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 0.0
     parent: tumor
-    id: 1
-    cycle:
-      model: live
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 1
-        rate: 0.001938
-      rate: 0
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.0111667
-        lysed_fluid_change_rate: 0.000833333
-        cytoplasmic_biomass_change_rate: 5.33333e-05
-        nuclear_biomass_change_rate: 0.000216667
-        calcification_rate: 7e-05
-        relative_rupture_volume: 2.0
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 1
-        rate: 9000000000.0
-      - fixed_duration: true
-        start: 1
-        end: 2
-        rate: 1.15741e-05
-      rate: 0.0
-    volume:
-      total: 2
-      fluid_fraction: 0.75
-      nuclear: 2
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0.0
-      calcification_rate: 0.0
-      relative_rupture_volume: 2
-    mechanics:
-      cell_cell_adhesion_strength: 0.4
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      affinities:
-        t_cell: 0
-        macrophage: 0
-        tumor: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
+    profile: immune
     motility:
       speed: 0.1
       persistence_time: 1
       migration_bias: 0.6
       enabled: true
-      chemotaxis:
-        enabled: false
-        substrate: anti_tumoral_factor
-        direction: 1
       advanced_chemotaxis:
-        enabled: true
-        normalize_each_gradient: false
         sensitivities:
           anti_tumoral_factor: 0.3
-          pro_tumoral_factor: 0
-          drug_1: 0.0
-          tumor_molecule: 0.0
-          cytokine: 0.0
-      planar: false
     secretion:
       anti_tumoral_factor:
-        rate: 0.0
-        target: 1.0
         uptake: 1.0
-        export_rate: 0.0
       pro_tumoral_factor:
-        rate: 0.0
-        target: 1.0
         uptake: 1.0
-        export_rate: 0.0
-      drug_1:
-        rate: 0.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
       tumor_molecule:
         rate: 0.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
       cytokine:
         rate: 1.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0.0
-      necrotic_phagocytosis_rate: 0.0
-      other_dead_phagocytosis_rate: 0.0
-      attack_damage_rate: 0.0
-      attack_duration: 0.0
-      dead_phagocytosis_rate: 0
-      attack:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0.0
-      fusion:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0.0
-      live_phagocytosis:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      t_cell: 0.0
-      macrophage: 0.0
-      tumor: 0.0
   macrophage:
-    custom_data:
-      sample:
-        conserved: false
-        units: dimensionless
-        value: 0.0
     parent: tumor
-    id: 2
-    cycle:
-      model: live
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 0
-        rate: 0
-      asymmetric_division:
-        enabled: false
-        probabilities: {}
-    death:
-    - model: apoptosis
-      parameters:
-        unlysed_fluid_change_rate: 0.05
-        lysed_fluid_change_rate: 0
-        cytoplasmic_biomass_change_rate: 0.0166667
-        nuclear_biomass_change_rate: 0.00583333
-        calcification_rate: 0
-        relative_rupture_volume: 2.0
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 1
-        rate: 0.001938
-      rate: 0
-    - model: necrosis
-      parameters:
-        unlysed_fluid_change_rate: 0.0111667
-        lysed_fluid_change_rate: 0.000833333
-        cytoplasmic_biomass_change_rate: 5.33333e-05
-        nuclear_biomass_change_rate: 0.000216667
-        calcification_rate: 7e-05
-        relative_rupture_volume: 2.0
-      transitions:
-      - fixed_duration: false
-        start: 0
-        end: 1
-        rate: 9000000000.0
-      - fixed_duration: true
-        start: 1
-        end: 2
-        rate: 1.15741e-05
-      rate: 0.0
-    volume:
-      total: 2
-      fluid_fraction: 0.75
-      nuclear: 2
-      fluid_change_rate: 0.05
-      cytoplasmic_biomass_change_rate: 0.0045
-      nuclear_biomass_change_rate: 0.0055
-      calcified_fraction: 0.0
-      calcification_rate: 0.0
-      relative_rupture_volume: 2
-    mechanics:
-      cell_cell_adhesion_strength: 0.4
-      cell_cell_repulsion_strength: 10.0
-      relative_maximum_adhesion_distance: 1.25
-      attachment_elastic_constant: 0.01
-      attachment_rate: 0.0
-      detachment_rate: 0.0
-      maximum_number_of_attachments: 12
-      affinities:
-        t_cell: 0
-        macrophage: 0
-        tumor: 1.0
-      relative_equilibrium:
-        enabled: false
-        value: 1.8
-      absolute_equilibrium:
-        enabled: false
-        value: 15.12
+    profile: immune
     motility:
       speed: 0.1
       persistence_time: 1
       migration_bias: 0.6
       enabled: true
       chemotaxis:
-        enabled: true
         substrate: tumor_molecule
-        direction: 1
       advanced_chemotaxis:
         enabled: false
-        normalize_each_gradient: true
         sensitivities:
           anti_tumoral_factor: 0.3
           pro_tumoral_factor: -0.15
-          drug_1: 0.0
-          tumor_molecule: 0.0
-          cytokine: 0.0
-      planar: false
     secretion:
-      anti_tumoral_factor:
-        rate: 0.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
-      pro_tumoral_factor:
-        rate: 0.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
-      drug_1:
-        rate: 0.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
       tumor_molecule:
         rate: 0.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
-      cytokine:
-        rate: 0.0
-        target: 1.0
-        uptake: 0.0
-        export_rate: 0.0
-    interactions:
-      apoptotic_phagocytosis_rate: 0.0
-      necrotic_phagocytosis_rate: 0.0
-      other_dead_phagocytosis_rate: 0.0
-      attack_damage_rate: 0.0
-      attack_duration: 0.0
-      dead_phagocytosis_rate: 0
-      attack:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0.0
-      fusion:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0.0
-      live_phagocytosis:
-        t_cell: 0.0
-        macrophage: 0.0
-        tumor: 0.0
-    integrity:
-      damage_rate: 0.0
-      damage_repair_rate: 0.0
-    transformations:
-      t_cell: 0.0
-      macrophage: 0.0
-      tumor: 0.0
+
+rule_files:
+  - filename: cell_rules.csv
+
 initial:
-  enabled: 'true'
   filename: cells.csv
-  random_per_type: 0
