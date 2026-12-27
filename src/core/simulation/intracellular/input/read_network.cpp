@@ -151,8 +151,8 @@ void configure_intracellular_chemistry(Cell_Definition& cell, const physicell_ap
         reaction.inhibitor = item->inhibitor;
         reaction.catalyst = item->catalyst;
         reaction.rate = number(item->rate, "rate");
-        reaction.half = number(item->half_mM, "half_mM");
-        reaction.inhibition_half = number(item->inhibition_half_mM, "inhibition_half_mM");
+        reaction.half = number(item->half_mm, "half_mm");
+        reaction.inhibition_half = number(item->inhibition_half_mm, "inhibition_half_mm");
         reaction.reactants = terms(item->reactants);
         reaction.products = terms(item->products);
         reaction.external = item->external.value_or(false);
@@ -172,7 +172,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, const physicell_ap
         if (transport)
         {
             reaction.area_um2 = number(item->area_um2, "area_um2");
-            if (!item->rate || !reaction.area_um2 || item->half_mM || reaction.external ||
+            if (!item->rate || !reaction.area_um2 || item->half_mm || reaction.external ||
                 reaction.reactants.size() != 1 || reaction.products.size() != 1 ||
                 reaction.reactants.front().first != reaction.driver ||
                 reaction.reactants.front().second != 1 || reaction.products.front().second != 1)
@@ -195,7 +195,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, const physicell_ap
             const auto& terms = reaction.reactants;
             const bool pair = terms.size() == 2 && terms[0].second == 1 && terms[1].second == 1;
             const bool dimer = terms.size() == 1 && terms[0].second == 2;
-            if (item->has_driver() || item->half_mM || !item->rate || !(pair || dimer))
+            if (item->has_driver() || item->half_mm || !item->rate || !(pair || dimer))
                 throw std::invalid_argument("Mass action requires two unit reactants or two copies in " + reaction.name);
         }
         if (!reaction_names.insert(reaction.name).second ||

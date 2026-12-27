@@ -2,45 +2,34 @@
 
 import pytest
 from physicell import Snapshot
-from resident_cases import ROOT, launch, named, read_model, write_model
+from resident_cases import ROOT, launch, read_model, write_model
 
 DT = 0.25
 
 
 def write_oxygen_switch(directory):
     model = read_model(ROOT / "examples/metabolism/model.yaml")
-    model["domain"].update({
-        f"{axis}_{bound}": value
-        for axis in "xyz"
-        for bound, value in (("min", -20), ("max", 20))
-    })
-    model["domain"].update(dx=40, dy=40, dz=40, use_2D=False)
+    model["domain"] = {axis: [-20, 20] for axis in "xyz"}
+    model["domain"]["spacing"] = 40
     model["overall"].update(max_time=0.75, dt_diffusion=DT, dt_phenotype=DT, dt_mechanics=DT)
     model["save"]["full_data"]["interval"] = DT
 
-    substrates = model["microenvironment_setup"]["substrates"]
-    named(substrates, "glucose")["initial_condition"] = 0.5
-    named(substrates, "oxygen").update(
-        initial_condition=0.02, Dirichlet_options=[{"ID": "xmin", "enabled": True, "value": 0.02}],
+    substrates = model["substrates"]
+    substrates["glucose"]["initial_condition"] = 0.5
+    substrates["oxygen"].update(
+        initial_condition=0.02, faces={"xmin": {"enabled": True, "value": 0.02}},
     )
-    substrates.append({
-        "name": "lactate", "units": "mM", "initial_condition": 0,
-        "physical_parameter_set": {"diffusion_coefficient": 0, "decay_rate": 0},
-    })
+    substrates["lactate"] = dict(units="mM", initial_condition=0, diffusion_coefficient=0, decay_rate=0)
     model["boundary_schedule"] = [{"time": 0.5, "substrate": "oxygen", "concentration": 0.2, "face": "xmin"}]
-    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype = next(iter(model["cells"].values()))
     phenotype["adaptation"] = {"oxygen": "oxygen", "threshold": 0.05, "induction_time": 0.25, "recovery_time": 0.25}
-    phenotype["metabolism"]["uptake"] = [
-        entry for entry in phenotype["metabolism"]["uptake"] if entry["substrate"] == "glucose"
-    ]
+    del phenotype["metabolism"]["uptake"]["oxygen"]
     phenotype["metabolism"]["glycolysis"] = {
         "glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 0.5, "hypoxic_lactate_per_glucose": 1.5,
     }
     (directory / "cells.csv").write_text("x,y,z,type\n0,0,0,HCT116\n")
-    model["initial_conditions"] = {
-        "cell_positions": {"type": "csv", "enabled": True, "folder": str(directory), "filename": "cells.csv"},
-    }
-    model["user_parameters"]["number_of_cells"]["value"] = 0
+    model["initial"] = {"enabled": True, "filename": str(directory / "cells.csv")}
+    model["initial"]["random_per_type"] = 0
     path = directory / "oxygen-switch.yaml"
     write_model(model, path)
     return path

@@ -381,11 +381,12 @@ inline ::flatbuffers::Offset<CellSpreading> CreateCellSpreadingDirect(
 
 struct BasalTractionT : public ::flatbuffers::NativeTable {
   typedef BasalTraction TableType;
-  ::flatbuffers::Optional<double> cell_modulus_kPa = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> cell_modulus_kpa = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> contractile_strain = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> ligand_half_per_um2 = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> relaxation_min = ::flatbuffers::nullopt;
-  std::string initial_pN{};
+  ::flatbuffers::Optional<double> initial_pn = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> initial_equilibrium = ::flatbuffers::nullopt;
 };
 
 struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -397,9 +398,10 @@ struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CONTRACTILE_STRAIN = 6,
     VT_LIGAND_HALF_PER_UM2 = 8,
     VT_RELAXATION_MIN = 10,
-    VT_INITIAL_PN = 12
+    VT_INITIAL_PN = 12,
+    VT_INITIAL_EQUILIBRIUM = 14
   };
-  ::flatbuffers::Optional<double> cell_modulus_kPa() const {
+  ::flatbuffers::Optional<double> cell_modulus_kpa() const {
     return GetOptional<double, double>(VT_CELL_MODULUS_KPA);
   }
   ::flatbuffers::Optional<double> contractile_strain() const {
@@ -411,16 +413,20 @@ struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> relaxation_min() const {
     return GetOptional<double, double>(VT_RELAXATION_MIN);
   }
-  const ::flatbuffers::String *initial_pN() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_INITIAL_PN);
+  ::flatbuffers::Optional<double> initial_pn() const {
+    return GetOptional<double, double>(VT_INITIAL_PN);
+  }
+  ::flatbuffers::Optional<bool> initial_equilibrium() const {
+    return GetOptional<uint8_t, bool>(VT_INITIAL_EQUILIBRIUM);
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return cell_modulus_kPa();
+         if constexpr (Index == 0) return cell_modulus_kpa();
     else if constexpr (Index == 1) return contractile_strain();
     else if constexpr (Index == 2) return ligand_half_per_um2();
     else if constexpr (Index == 3) return relaxation_min();
-    else if constexpr (Index == 4) return initial_pN();
+    else if constexpr (Index == 4) return initial_pn();
+    else if constexpr (Index == 5) return initial_equilibrium();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -430,8 +436,8 @@ struct BasalTraction FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<double>(verifier, VT_CONTRACTILE_STRAIN, 8) &&
            VerifyField<double>(verifier, VT_LIGAND_HALF_PER_UM2, 8) &&
            VerifyField<double>(verifier, VT_RELAXATION_MIN, 8) &&
-           VerifyOffset(verifier, VT_INITIAL_PN) &&
-           verifier.VerifyString(initial_pN()) &&
+           VerifyField<double>(verifier, VT_INITIAL_PN, 8) &&
+           VerifyField<uint8_t>(verifier, VT_INITIAL_EQUILIBRIUM, 1) &&
            verifier.EndTable();
   }
   BasalTractionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -443,8 +449,8 @@ struct BasalTractionBuilder {
   typedef BasalTraction Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_cell_modulus_kPa(double cell_modulus_kPa) {
-    fbb_.AddElement<double>(BasalTraction::VT_CELL_MODULUS_KPA, cell_modulus_kPa);
+  void add_cell_modulus_kpa(double cell_modulus_kpa) {
+    fbb_.AddElement<double>(BasalTraction::VT_CELL_MODULUS_KPA, cell_modulus_kpa);
   }
   void add_contractile_strain(double contractile_strain) {
     fbb_.AddElement<double>(BasalTraction::VT_CONTRACTILE_STRAIN, contractile_strain);
@@ -455,8 +461,11 @@ struct BasalTractionBuilder {
   void add_relaxation_min(double relaxation_min) {
     fbb_.AddElement<double>(BasalTraction::VT_RELAXATION_MIN, relaxation_min);
   }
-  void add_initial_pN(::flatbuffers::Offset<::flatbuffers::String> initial_pN) {
-    fbb_.AddOffset(BasalTraction::VT_INITIAL_PN, initial_pN);
+  void add_initial_pn(double initial_pn) {
+    fbb_.AddElement<double>(BasalTraction::VT_INITIAL_PN, initial_pn);
+  }
+  void add_initial_equilibrium(bool initial_equilibrium) {
+    fbb_.AddElement<uint8_t>(BasalTraction::VT_INITIAL_EQUILIBRIUM, static_cast<uint8_t>(initial_equilibrium));
   }
   explicit BasalTractionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -471,17 +480,19 @@ struct BasalTractionBuilder {
 
 inline ::flatbuffers::Offset<BasalTraction> CreateBasalTraction(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> cell_modulus_kPa = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> cell_modulus_kpa = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> contractile_strain = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> ligand_half_per_um2 = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> relaxation_min = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::String> initial_pN = 0) {
+    ::flatbuffers::Optional<double> initial_pn = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> initial_equilibrium = ::flatbuffers::nullopt) {
   BasalTractionBuilder builder_(_fbb);
+  if(initial_pn) { builder_.add_initial_pn(*initial_pn); }
   if(relaxation_min) { builder_.add_relaxation_min(*relaxation_min); }
   if(ligand_half_per_um2) { builder_.add_ligand_half_per_um2(*ligand_half_per_um2); }
   if(contractile_strain) { builder_.add_contractile_strain(*contractile_strain); }
-  if(cell_modulus_kPa) { builder_.add_cell_modulus_kPa(*cell_modulus_kPa); }
-  builder_.add_initial_pN(initial_pN);
+  if(cell_modulus_kpa) { builder_.add_cell_modulus_kpa(*cell_modulus_kpa); }
+  if(initial_equilibrium) { builder_.add_initial_equilibrium(*initial_equilibrium); }
   return builder_.Finish();
 }
 
@@ -490,34 +501,18 @@ struct BasalTraction::Traits {
   static auto constexpr Create = CreateBasalTraction;
   static constexpr auto name = "BasalTraction";
   static constexpr auto fully_qualified_name = "physicell_api.BasalTraction";
-  static constexpr size_t fields_number = 5;
+  static constexpr size_t fields_number = 6;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "cell_modulus_kPa",
+    "cell_modulus_kpa",
     "contractile_strain",
     "ligand_half_per_um2",
     "relaxation_min",
-    "initial_pN"
+    "initial_pn",
+    "initial_equilibrium"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
-
-inline ::flatbuffers::Offset<BasalTraction> CreateBasalTractionDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> cell_modulus_kPa = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> contractile_strain = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> ligand_half_per_um2 = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> relaxation_min = ::flatbuffers::nullopt,
-    const char *initial_pN = nullptr) {
-  auto initial_pN__ = initial_pN ? _fbb.CreateString(initial_pN) : 0;
-  return physicell_api::CreateBasalTraction(
-      _fbb,
-      cell_modulus_kPa,
-      contractile_strain,
-      ligand_half_per_um2,
-      relaxation_min,
-      initial_pN__);
-}
 
 ::flatbuffers::Offset<BasalTraction> CreateBasalTraction(::flatbuffers::FlatBufferBuilder &_fbb, const BasalTractionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
@@ -1051,7 +1046,7 @@ struct LiquidEventT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> withdraw_ml = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> evaporate_ml = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> add_ml = ::flatbuffers::nullopt;
-  std::vector<std::unique_ptr<physicell_api::NumberEntryT>> fresh_mM{};
+  std::vector<std::unique_ptr<physicell_api::NumberEntryT>> fresh_mm{};
   ::flatbuffers::Optional<bool> return_sample = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> duration_min = ::flatbuffers::nullopt;
   std::vector<double> withdrawal_mask{};
@@ -1061,8 +1056,8 @@ struct LiquidEventT : public ::flatbuffers::NativeTable {
   LiquidEventT(const LiquidEventT &o);
   LiquidEventT(LiquidEventT&&) FLATBUFFERS_NOEXCEPT = default;
   LiquidEventT &operator=(LiquidEventT o) FLATBUFFERS_NOEXCEPT;
-  bool fresh_mM_present = false;
-  bool has_fresh_mM() const { return fresh_mM_present || !fresh_mM.empty(); }
+  bool fresh_mm_present = false;
+  bool has_fresh_mm() const { return fresh_mm_present || !fresh_mm.empty(); }
   bool withdrawal_mask_present = false;
   bool has_withdrawal_mask() const { return withdrawal_mask_present || !withdrawal_mask.empty(); }
   bool addition_mask_present = false;
@@ -1099,7 +1094,7 @@ struct LiquidEvent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> add_ml() const {
     return GetOptional<double, double>(VT_ADD_ML);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NumberEntry>> *fresh_mM() const {
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NumberEntry>> *fresh_mm() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NumberEntry>> *>(VT_FRESH_MM);
   }
   ::flatbuffers::Optional<bool> return_sample() const {
@@ -1123,7 +1118,7 @@ struct LiquidEvent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 1) return withdraw_ml();
     else if constexpr (Index == 2) return evaporate_ml();
     else if constexpr (Index == 3) return add_ml();
-    else if constexpr (Index == 4) return fresh_mM();
+    else if constexpr (Index == 4) return fresh_mm();
     else if constexpr (Index == 5) return return_sample();
     else if constexpr (Index == 6) return duration_min();
     else if constexpr (Index == 7) return withdrawal_mask();
@@ -1139,8 +1134,8 @@ struct LiquidEvent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<double>(verifier, VT_EVAPORATE_ML, 8) &&
            VerifyField<double>(verifier, VT_ADD_ML, 8) &&
            VerifyOffset(verifier, VT_FRESH_MM) &&
-           verifier.VerifyVector(fresh_mM()) &&
-           verifier.VerifyVectorOfTables(fresh_mM()) &&
+           verifier.VerifyVector(fresh_mm()) &&
+           verifier.VerifyVectorOfTables(fresh_mm()) &&
            VerifyField<uint8_t>(verifier, VT_RETURN_SAMPLE, 1) &&
            VerifyField<double>(verifier, VT_DURATION_MIN, 8) &&
            VerifyOffset(verifier, VT_WITHDRAWAL_MASK) &&
@@ -1172,8 +1167,8 @@ struct LiquidEventBuilder {
   void add_add_ml(double add_ml) {
     fbb_.AddElement<double>(LiquidEvent::VT_ADD_ML, add_ml);
   }
-  void add_fresh_mM(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NumberEntry>>> fresh_mM) {
-    fbb_.AddOffset(LiquidEvent::VT_FRESH_MM, fresh_mM);
+  void add_fresh_mm(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NumberEntry>>> fresh_mm) {
+    fbb_.AddOffset(LiquidEvent::VT_FRESH_MM, fresh_mm);
   }
   void add_return_sample(bool return_sample) {
     fbb_.AddElement<uint8_t>(LiquidEvent::VT_RETURN_SAMPLE, static_cast<uint8_t>(return_sample));
@@ -1207,7 +1202,7 @@ inline ::flatbuffers::Offset<LiquidEvent> CreateLiquidEvent(
     ::flatbuffers::Optional<double> withdraw_ml = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> evaporate_ml = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> add_ml = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NumberEntry>>> fresh_mM = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NumberEntry>>> fresh_mm = 0,
     ::flatbuffers::Optional<bool> return_sample = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> duration_min = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::Vector<double>> withdrawal_mask = 0,
@@ -1222,7 +1217,7 @@ inline ::flatbuffers::Offset<LiquidEvent> CreateLiquidEvent(
   builder_.add_evaporation_mask(evaporation_mask);
   builder_.add_addition_mask(addition_mask);
   builder_.add_withdrawal_mask(withdrawal_mask);
-  builder_.add_fresh_mM(fresh_mM);
+  builder_.add_fresh_mm(fresh_mm);
   if(return_sample) { builder_.add_return_sample(*return_sample); }
   return builder_.Finish();
 }
@@ -1238,7 +1233,7 @@ struct LiquidEvent::Traits {
     "withdraw_ml",
     "evaporate_ml",
     "add_ml",
-    "fresh_mM",
+    "fresh_mm",
     "return_sample",
     "duration_min",
     "withdrawal_mask",
@@ -1255,13 +1250,13 @@ inline ::flatbuffers::Offset<LiquidEvent> CreateLiquidEventDirect(
     ::flatbuffers::Optional<double> withdraw_ml = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> evaporate_ml = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> add_ml = ::flatbuffers::nullopt,
-    const std::vector<::flatbuffers::Offset<physicell_api::NumberEntry>> *fresh_mM = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::NumberEntry>> *fresh_mm = nullptr,
     ::flatbuffers::Optional<bool> return_sample = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> duration_min = ::flatbuffers::nullopt,
     const std::vector<double> *withdrawal_mask = nullptr,
     const std::vector<double> *addition_mask = nullptr,
     const std::vector<double> *evaporation_mask = nullptr) {
-  auto fresh_mM__ = fresh_mM ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>>(*fresh_mM) : 0;
+  auto fresh_mm__ = fresh_mm ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>>(*fresh_mm) : 0;
   auto withdrawal_mask__ = withdrawal_mask ? _fbb.CreateVector<double>(*withdrawal_mask) : 0;
   auto addition_mask__ = addition_mask ? _fbb.CreateVector<double>(*addition_mask) : 0;
   auto evaporation_mask__ = evaporation_mask ? _fbb.CreateVector<double>(*evaporation_mask) : 0;
@@ -1271,7 +1266,7 @@ inline ::flatbuffers::Offset<LiquidEvent> CreateLiquidEventDirect(
       withdraw_ml,
       evaporate_ml,
       add_ml,
-      fresh_mM__,
+      fresh_mm__,
       return_sample,
       duration_min,
       withdrawal_mask__,
@@ -1284,7 +1279,7 @@ inline ::flatbuffers::Offset<LiquidEvent> CreateLiquidEventDirect(
 struct SurfaceGasT : public ::flatbuffers::NativeTable {
   typedef SurfaceGas TableType;
   std::string substrate{};
-  ::flatbuffers::Optional<double> equilibrium_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> equilibrium_mm = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> velocity_um_per_min = ::flatbuffers::nullopt;
 };
 
@@ -1300,7 +1295,7 @@ struct SurfaceGas FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *substrate() const {
     return GetPointer<const ::flatbuffers::String *>(VT_SUBSTRATE);
   }
-  ::flatbuffers::Optional<double> equilibrium_mM() const {
+  ::flatbuffers::Optional<double> equilibrium_mm() const {
     return GetOptional<double, double>(VT_EQUILIBRIUM_MM);
   }
   ::flatbuffers::Optional<double> velocity_um_per_min() const {
@@ -1309,7 +1304,7 @@ struct SurfaceGas FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return substrate();
-    else if constexpr (Index == 1) return equilibrium_mM();
+    else if constexpr (Index == 1) return equilibrium_mm();
     else if constexpr (Index == 2) return velocity_um_per_min();
     else static_assert(Index != -1, "Invalid Field Index");
   }
@@ -1334,8 +1329,8 @@ struct SurfaceGasBuilder {
   void add_substrate(::flatbuffers::Offset<::flatbuffers::String> substrate) {
     fbb_.AddOffset(SurfaceGas::VT_SUBSTRATE, substrate);
   }
-  void add_equilibrium_mM(double equilibrium_mM) {
-    fbb_.AddElement<double>(SurfaceGas::VT_EQUILIBRIUM_MM, equilibrium_mM);
+  void add_equilibrium_mm(double equilibrium_mm) {
+    fbb_.AddElement<double>(SurfaceGas::VT_EQUILIBRIUM_MM, equilibrium_mm);
   }
   void add_velocity_um_per_min(double velocity_um_per_min) {
     fbb_.AddElement<double>(SurfaceGas::VT_VELOCITY_UM_PER_MIN, velocity_um_per_min);
@@ -1354,11 +1349,11 @@ struct SurfaceGasBuilder {
 inline ::flatbuffers::Offset<SurfaceGas> CreateSurfaceGas(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> substrate = 0,
-    ::flatbuffers::Optional<double> equilibrium_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> equilibrium_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> velocity_um_per_min = ::flatbuffers::nullopt) {
   SurfaceGasBuilder builder_(_fbb);
   if(velocity_um_per_min) { builder_.add_velocity_um_per_min(*velocity_um_per_min); }
-  if(equilibrium_mM) { builder_.add_equilibrium_mM(*equilibrium_mM); }
+  if(equilibrium_mm) { builder_.add_equilibrium_mm(*equilibrium_mm); }
   builder_.add_substrate(substrate);
   return builder_.Finish();
 }
@@ -1371,7 +1366,7 @@ struct SurfaceGas::Traits {
   static constexpr size_t fields_number = 3;
   static constexpr std::array<const char *, fields_number> field_names = {
     "substrate",
-    "equilibrium_mM",
+    "equilibrium_mm",
     "velocity_um_per_min"
   };
   template<size_t Index>
@@ -1381,13 +1376,13 @@ struct SurfaceGas::Traits {
 inline ::flatbuffers::Offset<SurfaceGas> CreateSurfaceGasDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *substrate = nullptr,
-    ::flatbuffers::Optional<double> equilibrium_mM = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> equilibrium_mm = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> velocity_um_per_min = ::flatbuffers::nullopt) {
   auto substrate__ = substrate ? _fbb.CreateString(substrate) : 0;
   return physicell_api::CreateSurfaceGas(
       _fbb,
       substrate__,
-      equilibrium_mM,
+      equilibrium_mm,
       velocity_um_per_min);
 }
 
@@ -1637,6 +1632,12 @@ struct ExtracellularChemistryT : public ::flatbuffers::NativeTable {
   ExtracellularChemistryT(const ExtracellularChemistryT &o);
   ExtracellularChemistryT(ExtracellularChemistryT&&) FLATBUFFERS_NOEXCEPT = default;
   ExtracellularChemistryT &operator=(ExtracellularChemistryT o) FLATBUFFERS_NOEXCEPT;
+  bool binding_present = false;
+  bool has_binding() const { return binding_present || !binding.empty(); }
+  bool adsorption_present = false;
+  bool has_adsorption() const { return adsorption_present || !adsorption.empty(); }
+  bool conversions_present = false;
+  bool has_conversions() const { return conversions_present || !conversions.empty(); }
 };
 
 struct ExtracellularChemistry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1788,7 +1789,7 @@ struct MobileBindingT : public ::flatbuffers::NativeTable {
   std::string solute{};
   std::string partner{};
   std::string complex{};
-  ::flatbuffers::Optional<double> association_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> association_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> dissociation_per_min = ::flatbuffers::nullopt;
 };
 
@@ -1816,7 +1817,7 @@ struct MobileBinding FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *complex() const {
     return GetPointer<const ::flatbuffers::String *>(VT_COMPLEX);
   }
-  ::flatbuffers::Optional<double> association_per_mM_min() const {
+  ::flatbuffers::Optional<double> association_per_mm_min() const {
     return GetOptional<double, double>(VT_ASSOCIATION_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> dissociation_per_min() const {
@@ -1828,7 +1829,7 @@ struct MobileBinding FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 1) return solute();
     else if constexpr (Index == 2) return partner();
     else if constexpr (Index == 3) return complex();
-    else if constexpr (Index == 4) return association_per_mM_min();
+    else if constexpr (Index == 4) return association_per_mm_min();
     else if constexpr (Index == 5) return dissociation_per_min();
     else static_assert(Index != -1, "Invalid Field Index");
   }
@@ -1868,8 +1869,8 @@ struct MobileBindingBuilder {
   void add_complex(::flatbuffers::Offset<::flatbuffers::String> complex) {
     fbb_.AddOffset(MobileBinding::VT_COMPLEX, complex);
   }
-  void add_association_per_mM_min(double association_per_mM_min) {
-    fbb_.AddElement<double>(MobileBinding::VT_ASSOCIATION_PER_MM_MIN, association_per_mM_min);
+  void add_association_per_mm_min(double association_per_mm_min) {
+    fbb_.AddElement<double>(MobileBinding::VT_ASSOCIATION_PER_MM_MIN, association_per_mm_min);
   }
   void add_dissociation_per_min(double dissociation_per_min) {
     fbb_.AddElement<double>(MobileBinding::VT_DISSOCIATION_PER_MIN, dissociation_per_min);
@@ -1891,11 +1892,11 @@ inline ::flatbuffers::Offset<MobileBinding> CreateMobileBinding(
     ::flatbuffers::Offset<::flatbuffers::String> solute = 0,
     ::flatbuffers::Offset<::flatbuffers::String> partner = 0,
     ::flatbuffers::Offset<::flatbuffers::String> complex = 0,
-    ::flatbuffers::Optional<double> association_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> association_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> dissociation_per_min = ::flatbuffers::nullopt) {
   MobileBindingBuilder builder_(_fbb);
   if(dissociation_per_min) { builder_.add_dissociation_per_min(*dissociation_per_min); }
-  if(association_per_mM_min) { builder_.add_association_per_mM_min(*association_per_mM_min); }
+  if(association_per_mm_min) { builder_.add_association_per_mm_min(*association_per_mm_min); }
   builder_.add_complex(complex);
   builder_.add_partner(partner);
   builder_.add_solute(solute);
@@ -1914,7 +1915,7 @@ struct MobileBinding::Traits {
     "solute",
     "partner",
     "complex",
-    "association_per_mM_min",
+    "association_per_mm_min",
     "dissociation_per_min"
   };
   template<size_t Index>
@@ -1927,7 +1928,7 @@ inline ::flatbuffers::Offset<MobileBinding> CreateMobileBindingDirect(
     const char *solute = nullptr,
     const char *partner = nullptr,
     const char *complex = nullptr,
-    ::flatbuffers::Optional<double> association_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> association_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> dissociation_per_min = ::flatbuffers::nullopt) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto solute__ = solute ? _fbb.CreateString(solute) : 0;
@@ -1939,7 +1940,7 @@ inline ::flatbuffers::Offset<MobileBinding> CreateMobileBindingDirect(
       solute__,
       partner__,
       complex__,
-      association_per_mM_min,
+      association_per_mm_min,
       dissociation_per_min);
 }
 
@@ -1950,7 +1951,7 @@ struct SurfaceBindingT : public ::flatbuffers::NativeTable {
   std::string name{};
   std::string solute{};
   ::flatbuffers::Optional<double> initial_occupancy = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> association_per_mM_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> association_per_mm_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> dissociation_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> loss_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> capacity_fmol = ::flatbuffers::nullopt;
@@ -1984,7 +1985,7 @@ struct SurfaceBinding FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> initial_occupancy() const {
     return GetOptional<double, double>(VT_INITIAL_OCCUPANCY);
   }
-  ::flatbuffers::Optional<double> association_per_mM_min() const {
+  ::flatbuffers::Optional<double> association_per_mm_min() const {
     return GetOptional<double, double>(VT_ASSOCIATION_PER_MM_MIN);
   }
   ::flatbuffers::Optional<double> dissociation_per_min() const {
@@ -2007,7 +2008,7 @@ struct SurfaceBinding FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
          if constexpr (Index == 0) return name();
     else if constexpr (Index == 1) return solute();
     else if constexpr (Index == 2) return initial_occupancy();
-    else if constexpr (Index == 3) return association_per_mM_min();
+    else if constexpr (Index == 3) return association_per_mm_min();
     else if constexpr (Index == 4) return dissociation_per_min();
     else if constexpr (Index == 5) return loss_per_min();
     else if constexpr (Index == 6) return capacity_fmol();
@@ -2050,8 +2051,8 @@ struct SurfaceBindingBuilder {
   void add_initial_occupancy(double initial_occupancy) {
     fbb_.AddElement<double>(SurfaceBinding::VT_INITIAL_OCCUPANCY, initial_occupancy);
   }
-  void add_association_per_mM_min(double association_per_mM_min) {
-    fbb_.AddElement<double>(SurfaceBinding::VT_ASSOCIATION_PER_MM_MIN, association_per_mM_min);
+  void add_association_per_mm_min(double association_per_mm_min) {
+    fbb_.AddElement<double>(SurfaceBinding::VT_ASSOCIATION_PER_MM_MIN, association_per_mm_min);
   }
   void add_dissociation_per_min(double dissociation_per_min) {
     fbb_.AddElement<double>(SurfaceBinding::VT_DISSOCIATION_PER_MIN, dissociation_per_min);
@@ -2084,7 +2085,7 @@ inline ::flatbuffers::Offset<SurfaceBinding> CreateSurfaceBinding(
     ::flatbuffers::Offset<::flatbuffers::String> name = 0,
     ::flatbuffers::Offset<::flatbuffers::String> solute = 0,
     ::flatbuffers::Optional<double> initial_occupancy = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> association_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> association_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> dissociation_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> loss_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> capacity_fmol = ::flatbuffers::nullopt,
@@ -2095,7 +2096,7 @@ inline ::flatbuffers::Offset<SurfaceBinding> CreateSurfaceBinding(
   if(capacity_fmol) { builder_.add_capacity_fmol(*capacity_fmol); }
   if(loss_per_min) { builder_.add_loss_per_min(*loss_per_min); }
   if(dissociation_per_min) { builder_.add_dissociation_per_min(*dissociation_per_min); }
-  if(association_per_mM_min) { builder_.add_association_per_mM_min(*association_per_mM_min); }
+  if(association_per_mm_min) { builder_.add_association_per_mm_min(*association_per_mm_min); }
   if(initial_occupancy) { builder_.add_initial_occupancy(*initial_occupancy); }
   builder_.add_site_weights(site_weights);
   builder_.add_solute(solute);
@@ -2113,7 +2114,7 @@ struct SurfaceBinding::Traits {
     "name",
     "solute",
     "initial_occupancy",
-    "association_per_mM_min",
+    "association_per_mm_min",
     "dissociation_per_min",
     "loss_per_min",
     "capacity_fmol",
@@ -2129,7 +2130,7 @@ inline ::flatbuffers::Offset<SurfaceBinding> CreateSurfaceBindingDirect(
     const char *name = nullptr,
     const char *solute = nullptr,
     ::flatbuffers::Optional<double> initial_occupancy = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> association_per_mM_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> association_per_mm_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> dissociation_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> loss_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> capacity_fmol = ::flatbuffers::nullopt,
@@ -2143,7 +2144,7 @@ inline ::flatbuffers::Offset<SurfaceBinding> CreateSurfaceBindingDirect(
       name__,
       solute__,
       initial_occupancy,
-      association_per_mM_min,
+      association_per_mm_min,
       dissociation_per_min,
       loss_per_min,
       capacity_fmol,
@@ -2302,6 +2303,8 @@ struct BufferModelT : public ::flatbuffers::NativeTable {
   BufferModelT(const BufferModelT &o);
   BufferModelT(BufferModelT&&) FLATBUFFERS_NOEXCEPT = default;
   BufferModelT &operator=(BufferModelT o) FLATBUFFERS_NOEXCEPT;
+  bool components_present = false;
+  bool has_components() const { return components_present || !components.empty(); }
 };
 
 struct BufferModel FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2445,8 +2448,8 @@ struct BufferComponentT : public ::flatbuffers::NativeTable {
   std::string name{};
   ::flatbuffers::Optional<double> pka = ::flatbuffers::nullopt;
   std::string kind{};
-  ::flatbuffers::Optional<double> total_mM = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> co2_mM = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> total_mm = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> co2_mm = ::flatbuffers::nullopt;
   bool kind_present = false;
   bool has_kind() const { return kind_present || !kind.empty(); }
 };
@@ -2471,10 +2474,10 @@ struct BufferComponent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *kind() const {
     return GetPointer<const ::flatbuffers::String *>(VT_KIND);
   }
-  ::flatbuffers::Optional<double> total_mM() const {
+  ::flatbuffers::Optional<double> total_mm() const {
     return GetOptional<double, double>(VT_TOTAL_MM);
   }
-  ::flatbuffers::Optional<double> co2_mM() const {
+  ::flatbuffers::Optional<double> co2_mm() const {
     return GetOptional<double, double>(VT_CO2_MM);
   }
   template<size_t Index>
@@ -2482,8 +2485,8 @@ struct BufferComponent FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
          if constexpr (Index == 0) return name();
     else if constexpr (Index == 1) return pka();
     else if constexpr (Index == 2) return kind();
-    else if constexpr (Index == 3) return total_mM();
-    else if constexpr (Index == 4) return co2_mM();
+    else if constexpr (Index == 3) return total_mm();
+    else if constexpr (Index == 4) return co2_mm();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -2516,11 +2519,11 @@ struct BufferComponentBuilder {
   void add_kind(::flatbuffers::Offset<::flatbuffers::String> kind) {
     fbb_.AddOffset(BufferComponent::VT_KIND, kind);
   }
-  void add_total_mM(double total_mM) {
-    fbb_.AddElement<double>(BufferComponent::VT_TOTAL_MM, total_mM);
+  void add_total_mm(double total_mm) {
+    fbb_.AddElement<double>(BufferComponent::VT_TOTAL_MM, total_mm);
   }
-  void add_co2_mM(double co2_mM) {
-    fbb_.AddElement<double>(BufferComponent::VT_CO2_MM, co2_mM);
+  void add_co2_mm(double co2_mm) {
+    fbb_.AddElement<double>(BufferComponent::VT_CO2_MM, co2_mm);
   }
   explicit BufferComponentBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -2538,11 +2541,11 @@ inline ::flatbuffers::Offset<BufferComponent> CreateBufferComponent(
     ::flatbuffers::Offset<::flatbuffers::String> name = 0,
     ::flatbuffers::Optional<double> pka = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> kind = 0,
-    ::flatbuffers::Optional<double> total_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> co2_mM = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> total_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> co2_mm = ::flatbuffers::nullopt) {
   BufferComponentBuilder builder_(_fbb);
-  if(co2_mM) { builder_.add_co2_mM(*co2_mM); }
-  if(total_mM) { builder_.add_total_mM(*total_mM); }
+  if(co2_mm) { builder_.add_co2_mm(*co2_mm); }
+  if(total_mm) { builder_.add_total_mm(*total_mm); }
   if(pka) { builder_.add_pka(*pka); }
   builder_.add_kind(kind);
   builder_.add_name(name);
@@ -2559,8 +2562,8 @@ struct BufferComponent::Traits {
     "name",
     "pka",
     "kind",
-    "total_mM",
-    "co2_mM"
+    "total_mm",
+    "co2_mm"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -2571,8 +2574,8 @@ inline ::flatbuffers::Offset<BufferComponent> CreateBufferComponentDirect(
     const char *name = nullptr,
     ::flatbuffers::Optional<double> pka = ::flatbuffers::nullopt,
     const char *kind = nullptr,
-    ::flatbuffers::Optional<double> total_mM = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> co2_mM = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> total_mm = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> co2_mm = ::flatbuffers::nullopt) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto kind__ = kind ? _fbb.CreateString(kind) : 0;
   return physicell_api::CreateBufferComponent(
@@ -2580,8 +2583,8 @@ inline ::flatbuffers::Offset<BufferComponent> CreateBufferComponentDirect(
       name__,
       pka,
       kind__,
-      total_mM,
-      co2_mM);
+      total_mm,
+      co2_mm);
 }
 
 ::flatbuffers::Offset<BufferComponent> CreateBufferComponent(::flatbuffers::FlatBufferBuilder &_fbb, const BufferComponentT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2997,7 +3000,7 @@ struct CoatingDisk::Traits {
 
 struct PlateSurfaceT : public ::flatbuffers::NativeTable {
   typedef PlateSurface TableType;
-  ::flatbuffers::Optional<double> stiffness_kPa = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> stiffness_kpa = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> ligand_sites_per_um2 = ::flatbuffers::nullopt;
   std::unique_ptr<physicell_api::CoatingDiskT> coating_disk{};
   PlateSurfaceT() = default;
@@ -3015,7 +3018,7 @@ struct PlateSurface FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LIGAND_SITES_PER_UM2 = 6,
     VT_COATING_DISK = 8
   };
-  ::flatbuffers::Optional<double> stiffness_kPa() const {
+  ::flatbuffers::Optional<double> stiffness_kpa() const {
     return GetOptional<double, double>(VT_STIFFNESS_KPA);
   }
   ::flatbuffers::Optional<double> ligand_sites_per_um2() const {
@@ -3026,7 +3029,7 @@ struct PlateSurface FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   template<size_t Index>
   auto get_field() const {
-         if constexpr (Index == 0) return stiffness_kPa();
+         if constexpr (Index == 0) return stiffness_kpa();
     else if constexpr (Index == 1) return ligand_sites_per_um2();
     else if constexpr (Index == 2) return coating_disk();
     else static_assert(Index != -1, "Invalid Field Index");
@@ -3049,8 +3052,8 @@ struct PlateSurfaceBuilder {
   typedef PlateSurface Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_stiffness_kPa(double stiffness_kPa) {
-    fbb_.AddElement<double>(PlateSurface::VT_STIFFNESS_KPA, stiffness_kPa);
+  void add_stiffness_kpa(double stiffness_kpa) {
+    fbb_.AddElement<double>(PlateSurface::VT_STIFFNESS_KPA, stiffness_kpa);
   }
   void add_ligand_sites_per_um2(double ligand_sites_per_um2) {
     fbb_.AddElement<double>(PlateSurface::VT_LIGAND_SITES_PER_UM2, ligand_sites_per_um2);
@@ -3071,12 +3074,12 @@ struct PlateSurfaceBuilder {
 
 inline ::flatbuffers::Offset<PlateSurface> CreatePlateSurface(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> stiffness_kPa = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> stiffness_kpa = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> ligand_sites_per_um2 = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<physicell_api::CoatingDisk> coating_disk = 0) {
   PlateSurfaceBuilder builder_(_fbb);
   if(ligand_sites_per_um2) { builder_.add_ligand_sites_per_um2(*ligand_sites_per_um2); }
-  if(stiffness_kPa) { builder_.add_stiffness_kPa(*stiffness_kPa); }
+  if(stiffness_kpa) { builder_.add_stiffness_kpa(*stiffness_kpa); }
   builder_.add_coating_disk(coating_disk);
   return builder_.Finish();
 }
@@ -3088,7 +3091,7 @@ struct PlateSurface::Traits {
   static constexpr auto fully_qualified_name = "physicell_api.PlateSurface";
   static constexpr size_t fields_number = 3;
   static constexpr std::array<const char *, fields_number> field_names = {
-    "stiffness_kPa",
+    "stiffness_kpa",
     "ligand_sites_per_um2",
     "coating_disk"
   };
@@ -3426,11 +3429,12 @@ inline BasalTractionT *BasalTraction::UnPack(const ::flatbuffers::resolver_funct
 inline void BasalTraction::UnPackTo(BasalTractionT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = cell_modulus_kPa(); _o->cell_modulus_kPa = _e; }
+  { auto _e = cell_modulus_kpa(); _o->cell_modulus_kpa = _e; }
   { auto _e = contractile_strain(); _o->contractile_strain = _e; }
   { auto _e = ligand_half_per_um2(); _o->ligand_half_per_um2 = _e; }
   { auto _e = relaxation_min(); _o->relaxation_min = _e; }
-  { auto _e = initial_pN(); if (_e) _o->initial_pN = _e->str(); }
+  { auto _e = initial_pn(); _o->initial_pn = _e; }
+  { auto _e = initial_equilibrium(); _o->initial_equilibrium = _e; }
 }
 
 inline ::flatbuffers::Offset<BasalTraction> CreateBasalTraction(::flatbuffers::FlatBufferBuilder &_fbb, const BasalTractionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3441,18 +3445,20 @@ inline ::flatbuffers::Offset<BasalTraction> BasalTraction::Pack(::flatbuffers::F
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const BasalTractionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _cell_modulus_kPa = _o->cell_modulus_kPa;
+  auto _cell_modulus_kpa = _o->cell_modulus_kpa;
   auto _contractile_strain = _o->contractile_strain;
   auto _ligand_half_per_um2 = _o->ligand_half_per_um2;
   auto _relaxation_min = _o->relaxation_min;
-  auto _initial_pN = _o->initial_pN.empty() ? 0 : _fbb.CreateString(_o->initial_pN);
+  auto _initial_pn = _o->initial_pn;
+  auto _initial_equilibrium = _o->initial_equilibrium;
   return physicell_api::CreateBasalTraction(
       _fbb,
-      _cell_modulus_kPa,
+      _cell_modulus_kpa,
       _contractile_strain,
       _ligand_half_per_um2,
       _relaxation_min,
-      _initial_pN);
+      _initial_pn,
+      _initial_equilibrium);
 }
 
 inline PlateAttachmentT::PlateAttachmentT(const PlateAttachmentT &o)
@@ -3658,9 +3664,9 @@ inline LiquidEventT::LiquidEventT(const LiquidEventT &o)
   evaporation_mask_present = o.evaporation_mask_present;
   addition_mask_present = o.addition_mask_present;
   withdrawal_mask_present = o.withdrawal_mask_present;
-  fresh_mM_present = o.fresh_mM_present;
-  fresh_mM.reserve(o.fresh_mM.size());
-  for (const auto &fresh_mM_ : o.fresh_mM) { fresh_mM.emplace_back((fresh_mM_) ? new physicell_api::NumberEntryT(*fresh_mM_) : nullptr); }
+  fresh_mm_present = o.fresh_mm_present;
+  fresh_mm.reserve(o.fresh_mm.size());
+  for (const auto &fresh_mm_ : o.fresh_mm) { fresh_mm.emplace_back((fresh_mm_) ? new physicell_api::NumberEntryT(*fresh_mm_) : nullptr); }
 }
 
 inline LiquidEventT &LiquidEventT::operator=(LiquidEventT o) FLATBUFFERS_NOEXCEPT {
@@ -3668,8 +3674,8 @@ inline LiquidEventT &LiquidEventT::operator=(LiquidEventT o) FLATBUFFERS_NOEXCEP
   std::swap(withdraw_ml, o.withdraw_ml);
   std::swap(evaporate_ml, o.evaporate_ml);
   std::swap(add_ml, o.add_ml);
-  std::swap(fresh_mM_present, o.fresh_mM_present);
-  std::swap(fresh_mM, o.fresh_mM);
+  std::swap(fresh_mm_present, o.fresh_mm_present);
+  std::swap(fresh_mm, o.fresh_mm);
   std::swap(return_sample, o.return_sample);
   std::swap(duration_min, o.duration_min);
   std::swap(withdrawal_mask_present, o.withdrawal_mask_present);
@@ -3694,8 +3700,8 @@ inline void LiquidEvent::UnPackTo(LiquidEventT *_o, const ::flatbuffers::resolve
   { auto _e = withdraw_ml(); _o->withdraw_ml = _e; }
   { auto _e = evaporate_ml(); _o->evaporate_ml = _e; }
   { auto _e = add_ml(); _o->add_ml = _e; }
-  _o->fresh_mM_present = fresh_mM() != nullptr;
-  { auto _e = fresh_mM(); if (_e) { _o->fresh_mM.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->fresh_mM[_i]) { _e->Get(_i)->UnPackTo(_o->fresh_mM[_i].get(), _resolver); } else { _o->fresh_mM[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->fresh_mM.resize(0); } }
+  _o->fresh_mm_present = fresh_mm() != nullptr;
+  { auto _e = fresh_mm(); if (_e) { _o->fresh_mm.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->fresh_mm[_i]) { _e->Get(_i)->UnPackTo(_o->fresh_mm[_i].get(), _resolver); } else { _o->fresh_mm[_i] = std::unique_ptr<physicell_api::NumberEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->fresh_mm.resize(0); } }
   { auto _e = return_sample(); _o->return_sample = _e; }
   { auto _e = duration_min(); _o->duration_min = _e; }
   _o->withdrawal_mask_present = withdrawal_mask() != nullptr;
@@ -3718,7 +3724,7 @@ inline ::flatbuffers::Offset<LiquidEvent> LiquidEvent::Pack(::flatbuffers::FlatB
   auto _withdraw_ml = _o->withdraw_ml;
   auto _evaporate_ml = _o->evaporate_ml;
   auto _add_ml = _o->add_ml;
-  auto _fresh_mM = _o->has_fresh_mM() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->fresh_mM.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->fresh_mM[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _fresh_mm = _o->has_fresh_mm() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NumberEntry>> (_o->fresh_mm.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNumberEntry(*__va->__fbb, __va->__o->fresh_mm[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _return_sample = _o->return_sample;
   auto _duration_min = _o->duration_min;
   auto _withdrawal_mask = _o->has_withdrawal_mask() ? _fbb.CreateVector(_o->withdrawal_mask) : 0;
@@ -3730,7 +3736,7 @@ inline ::flatbuffers::Offset<LiquidEvent> LiquidEvent::Pack(::flatbuffers::FlatB
       _withdraw_ml,
       _evaporate_ml,
       _add_ml,
-      _fresh_mM,
+      _fresh_mm,
       _return_sample,
       _duration_min,
       _withdrawal_mask,
@@ -3748,7 +3754,7 @@ inline void SurfaceGas::UnPackTo(SurfaceGasT *_o, const ::flatbuffers::resolver_
   (void)_o;
   (void)_resolver;
   { auto _e = substrate(); if (_e) _o->substrate = _e->str(); }
-  { auto _e = equilibrium_mM(); _o->equilibrium_mM = _e; }
+  { auto _e = equilibrium_mm(); _o->equilibrium_mm = _e; }
   { auto _e = velocity_um_per_min(); _o->velocity_um_per_min = _e; }
 }
 
@@ -3761,12 +3767,12 @@ inline ::flatbuffers::Offset<SurfaceGas> SurfaceGas::Pack(::flatbuffers::FlatBuf
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SurfaceGasT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _substrate = _o->substrate.empty() ? 0 : _fbb.CreateString(_o->substrate);
-  auto _equilibrium_mM = _o->equilibrium_mM;
+  auto _equilibrium_mm = _o->equilibrium_mm;
   auto _velocity_um_per_min = _o->velocity_um_per_min;
   return physicell_api::CreateSurfaceGas(
       _fbb,
       _substrate,
-      _equilibrium_mM,
+      _equilibrium_mm,
       _velocity_um_per_min);
 }
 
@@ -3841,6 +3847,9 @@ inline ::flatbuffers::Offset<WellGeometry> WellGeometry::Pack(::flatbuffers::Fla
 
 inline ExtracellularChemistryT::ExtracellularChemistryT(const ExtracellularChemistryT &o)
       : substeps(o.substeps) {
+  conversions_present = o.conversions_present;
+  adsorption_present = o.adsorption_present;
+  binding_present = o.binding_present;
   inventories.reserve(o.inventories.size());
   for (const auto &inventories_ : o.inventories) { inventories.emplace_back((inventories_) ? new physicell_api::InventoryEntryT(*inventories_) : nullptr); }
   binding.reserve(o.binding.size());
@@ -3854,8 +3863,11 @@ inline ExtracellularChemistryT::ExtracellularChemistryT(const ExtracellularChemi
 inline ExtracellularChemistryT &ExtracellularChemistryT::operator=(ExtracellularChemistryT o) FLATBUFFERS_NOEXCEPT {
   std::swap(substeps, o.substeps);
   std::swap(inventories, o.inventories);
+  std::swap(binding_present, o.binding_present);
   std::swap(binding, o.binding);
+  std::swap(adsorption_present, o.adsorption_present);
   std::swap(adsorption, o.adsorption);
+  std::swap(conversions_present, o.conversions_present);
   std::swap(conversions, o.conversions);
   return *this;
 }
@@ -3871,8 +3883,11 @@ inline void ExtracellularChemistry::UnPackTo(ExtracellularChemistryT *_o, const 
   (void)_resolver;
   { auto _e = substeps(); _o->substeps = _e; }
   { auto _e = inventories(); if (_e) { _o->inventories.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->inventories[_i]) { _e->Get(_i)->UnPackTo(_o->inventories[_i].get(), _resolver); } else { _o->inventories[_i] = std::unique_ptr<physicell_api::InventoryEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->inventories.resize(0); } }
+  _o->binding_present = binding() != nullptr;
   { auto _e = binding(); if (_e) { _o->binding.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->binding[_i]) { _e->Get(_i)->UnPackTo(_o->binding[_i].get(), _resolver); } else { _o->binding[_i] = std::unique_ptr<physicell_api::MobileBindingT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->binding.resize(0); } }
+  _o->adsorption_present = adsorption() != nullptr;
   { auto _e = adsorption(); if (_e) { _o->adsorption.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->adsorption[_i]) { _e->Get(_i)->UnPackTo(_o->adsorption[_i].get(), _resolver); } else { _o->adsorption[_i] = std::unique_ptr<physicell_api::SurfaceBindingT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->adsorption.resize(0); } }
+  _o->conversions_present = conversions() != nullptr;
   { auto _e = conversions(); if (_e) { _o->conversions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->conversions[_i]) { _e->Get(_i)->UnPackTo(_o->conversions[_i].get(), _resolver); } else { _o->conversions[_i] = std::unique_ptr<physicell_api::ExtracellularConversionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->conversions.resize(0); } }
 }
 
@@ -3886,9 +3901,9 @@ inline ::flatbuffers::Offset<ExtracellularChemistry> ExtracellularChemistry::Pac
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ExtracellularChemistryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _substeps = _o->substeps;
   auto _inventories = _o->inventories.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::InventoryEntry>> (_o->inventories.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateInventoryEntry(*__va->__fbb, __va->__o->inventories[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _binding = _o->binding.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MobileBinding>> (_o->binding.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMobileBinding(*__va->__fbb, __va->__o->binding[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _adsorption = _o->adsorption.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SurfaceBinding>> (_o->adsorption.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSurfaceBinding(*__va->__fbb, __va->__o->adsorption[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _conversions = _o->conversions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ExtracellularConversion>> (_o->conversions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateExtracellularConversion(*__va->__fbb, __va->__o->conversions[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _binding = _o->has_binding() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MobileBinding>> (_o->binding.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMobileBinding(*__va->__fbb, __va->__o->binding[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _adsorption = _o->has_adsorption() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::SurfaceBinding>> (_o->adsorption.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSurfaceBinding(*__va->__fbb, __va->__o->adsorption[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _conversions = _o->has_conversions() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ExtracellularConversion>> (_o->conversions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateExtracellularConversion(*__va->__fbb, __va->__o->conversions[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateExtracellularChemistry(
       _fbb,
       _substeps,
@@ -3911,7 +3926,7 @@ inline void MobileBinding::UnPackTo(MobileBindingT *_o, const ::flatbuffers::res
   { auto _e = solute(); if (_e) _o->solute = _e->str(); }
   { auto _e = partner(); if (_e) _o->partner = _e->str(); }
   { auto _e = complex(); if (_e) _o->complex = _e->str(); }
-  { auto _e = association_per_mM_min(); _o->association_per_mM_min = _e; }
+  { auto _e = association_per_mm_min(); _o->association_per_mm_min = _e; }
   { auto _e = dissociation_per_min(); _o->dissociation_per_min = _e; }
 }
 
@@ -3927,7 +3942,7 @@ inline ::flatbuffers::Offset<MobileBinding> MobileBinding::Pack(::flatbuffers::F
   auto _solute = _o->solute.empty() ? 0 : _fbb.CreateString(_o->solute);
   auto _partner = _o->partner.empty() ? 0 : _fbb.CreateString(_o->partner);
   auto _complex = _o->complex.empty() ? 0 : _fbb.CreateString(_o->complex);
-  auto _association_per_mM_min = _o->association_per_mM_min;
+  auto _association_per_mm_min = _o->association_per_mm_min;
   auto _dissociation_per_min = _o->dissociation_per_min;
   return physicell_api::CreateMobileBinding(
       _fbb,
@@ -3935,7 +3950,7 @@ inline ::flatbuffers::Offset<MobileBinding> MobileBinding::Pack(::flatbuffers::F
       _solute,
       _partner,
       _complex,
-      _association_per_mM_min,
+      _association_per_mm_min,
       _dissociation_per_min);
 }
 
@@ -3951,7 +3966,7 @@ inline void SurfaceBinding::UnPackTo(SurfaceBindingT *_o, const ::flatbuffers::r
   { auto _e = name(); if (_e) _o->name = _e->str(); }
   { auto _e = solute(); if (_e) _o->solute = _e->str(); }
   { auto _e = initial_occupancy(); _o->initial_occupancy = _e; }
-  { auto _e = association_per_mM_min(); _o->association_per_mM_min = _e; }
+  { auto _e = association_per_mm_min(); _o->association_per_mm_min = _e; }
   { auto _e = dissociation_per_min(); _o->dissociation_per_min = _e; }
   { auto _e = loss_per_min(); _o->loss_per_min = _e; }
   { auto _e = capacity_fmol(); _o->capacity_fmol = _e; }
@@ -3971,7 +3986,7 @@ inline ::flatbuffers::Offset<SurfaceBinding> SurfaceBinding::Pack(::flatbuffers:
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
   auto _solute = _o->solute.empty() ? 0 : _fbb.CreateString(_o->solute);
   auto _initial_occupancy = _o->initial_occupancy;
-  auto _association_per_mM_min = _o->association_per_mM_min;
+  auto _association_per_mm_min = _o->association_per_mm_min;
   auto _dissociation_per_min = _o->dissociation_per_min;
   auto _loss_per_min = _o->loss_per_min;
   auto _capacity_fmol = _o->capacity_fmol;
@@ -3982,7 +3997,7 @@ inline ::flatbuffers::Offset<SurfaceBinding> SurfaceBinding::Pack(::flatbuffers:
       _name,
       _solute,
       _initial_occupancy,
-      _association_per_mM_min,
+      _association_per_mm_min,
       _dissociation_per_min,
       _loss_per_min,
       _capacity_fmol,
@@ -4049,6 +4064,7 @@ inline BufferModelT::BufferModelT(const BufferModelT &o)
         initial_ph(o.initial_ph),
         water_p_kw(o.water_p_kw),
         share_voxel_response(o.share_voxel_response) {
+  components_present = o.components_present;
   components.reserve(o.components.size());
   for (const auto &components_ : o.components) { components.emplace_back((components_) ? new physicell_api::BufferComponentT(*components_) : nullptr); }
 }
@@ -4057,6 +4073,7 @@ inline BufferModelT &BufferModelT::operator=(BufferModelT o) FLATBUFFERS_NOEXCEP
   std::swap(acid_field, o.acid_field);
   std::swap(initial_ph, o.initial_ph);
   std::swap(water_p_kw, o.water_p_kw);
+  std::swap(components_present, o.components_present);
   std::swap(components, o.components);
   std::swap(share_voxel_response, o.share_voxel_response);
   return *this;
@@ -4074,6 +4091,7 @@ inline void BufferModel::UnPackTo(BufferModelT *_o, const ::flatbuffers::resolve
   { auto _e = acid_field(); if (_e) _o->acid_field = _e->str(); }
   { auto _e = initial_ph(); _o->initial_ph = _e; }
   { auto _e = water_p_kw(); _o->water_p_kw = _e; }
+  _o->components_present = components() != nullptr;
   { auto _e = components(); if (_e) { _o->components.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->components[_i]) { _e->Get(_i)->UnPackTo(_o->components[_i].get(), _resolver); } else { _o->components[_i] = std::unique_ptr<physicell_api::BufferComponentT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->components.resize(0); } }
   { auto _e = share_voxel_response(); _o->share_voxel_response = _e; }
 }
@@ -4089,7 +4107,7 @@ inline ::flatbuffers::Offset<BufferModel> BufferModel::Pack(::flatbuffers::FlatB
   auto _acid_field = _o->acid_field.empty() ? 0 : _fbb.CreateString(_o->acid_field);
   auto _initial_ph = _o->initial_ph;
   auto _water_p_kw = _o->water_p_kw;
-  auto _components = _o->components.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BufferComponent>> (_o->components.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateBufferComponent(*__va->__fbb, __va->__o->components[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _components = _o->has_components() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BufferComponent>> (_o->components.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateBufferComponent(*__va->__fbb, __va->__o->components[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _share_voxel_response = _o->share_voxel_response;
   return physicell_api::CreateBufferModel(
       _fbb,
@@ -4113,8 +4131,8 @@ inline void BufferComponent::UnPackTo(BufferComponentT *_o, const ::flatbuffers:
   { auto _e = pka(); _o->pka = _e; }
   _o->kind_present = kind() != nullptr;
   { auto _e = kind(); if (_e) _o->kind = _e->str(); }
-  { auto _e = total_mM(); _o->total_mM = _e; }
-  { auto _e = co2_mM(); _o->co2_mM = _e; }
+  { auto _e = total_mm(); _o->total_mm = _e; }
+  { auto _e = co2_mm(); _o->co2_mm = _e; }
 }
 
 inline ::flatbuffers::Offset<BufferComponent> CreateBufferComponent(::flatbuffers::FlatBufferBuilder &_fbb, const BufferComponentT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4128,15 +4146,15 @@ inline ::flatbuffers::Offset<BufferComponent> BufferComponent::Pack(::flatbuffer
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
   auto _pka = _o->pka;
   auto _kind = !_o->has_kind() ? 0 : _fbb.CreateString(_o->kind);
-  auto _total_mM = _o->total_mM;
-  auto _co2_mM = _o->co2_mM;
+  auto _total_mm = _o->total_mm;
+  auto _co2_mm = _o->co2_mm;
   return physicell_api::CreateBufferComponent(
       _fbb,
       _name,
       _pka,
       _kind,
-      _total_mM,
-      _co2_mM);
+      _total_mm,
+      _co2_mm);
 }
 
 inline FiberMatrixT *FiberMatrix::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -4274,13 +4292,13 @@ inline ::flatbuffers::Offset<CoatingDisk> CoatingDisk::Pack(::flatbuffers::FlatB
 }
 
 inline PlateSurfaceT::PlateSurfaceT(const PlateSurfaceT &o)
-      : stiffness_kPa(o.stiffness_kPa),
+      : stiffness_kpa(o.stiffness_kpa),
         ligand_sites_per_um2(o.ligand_sites_per_um2),
         coating_disk((o.coating_disk) ? new physicell_api::CoatingDiskT(*o.coating_disk) : nullptr) {
 }
 
 inline PlateSurfaceT &PlateSurfaceT::operator=(PlateSurfaceT o) FLATBUFFERS_NOEXCEPT {
-  std::swap(stiffness_kPa, o.stiffness_kPa);
+  std::swap(stiffness_kpa, o.stiffness_kpa);
   std::swap(ligand_sites_per_um2, o.ligand_sites_per_um2);
   std::swap(coating_disk, o.coating_disk);
   return *this;
@@ -4295,7 +4313,7 @@ inline PlateSurfaceT *PlateSurface::UnPack(const ::flatbuffers::resolver_functio
 inline void PlateSurface::UnPackTo(PlateSurfaceT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = stiffness_kPa(); _o->stiffness_kPa = _e; }
+  { auto _e = stiffness_kpa(); _o->stiffness_kpa = _e; }
   { auto _e = ligand_sites_per_um2(); _o->ligand_sites_per_um2 = _e; }
   { auto _e = coating_disk(); if (_e) { if(_o->coating_disk) { _e->UnPackTo(_o->coating_disk.get(), _resolver); } else { _o->coating_disk = std::unique_ptr<physicell_api::CoatingDiskT>(_e->UnPack(_resolver)); } } else if (_o->coating_disk) { _o->coating_disk.reset(); } }
 }
@@ -4308,12 +4326,12 @@ inline ::flatbuffers::Offset<PlateSurface> PlateSurface::Pack(::flatbuffers::Fla
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const PlateSurfaceT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _stiffness_kPa = _o->stiffness_kPa;
+  auto _stiffness_kpa = _o->stiffness_kpa;
   auto _ligand_sites_per_um2 = _o->ligand_sites_per_um2;
   auto _coating_disk = _o->coating_disk ? physicell_api::CreateCoatingDisk(_fbb, _o->coating_disk.get(), _rehasher) : 0;
   return physicell_api::CreatePlateSurface(
       _fbb,
-      _stiffness_kPa,
+      _stiffness_kpa,
       _ligand_sites_per_um2,
       _coating_disk);
 }

@@ -8,6 +8,7 @@
 // modification: Elmar Bucher, Alexandre Bertin
 // original source code: https://github.com/MathCancer/PhysiCell
 
+#include "io/input/config_resolution.h"
 #include "run.h"
 #include "simulation/field/input/tissue_biology.h"
 #include "io/snapshot/snapshot_paths.h"
@@ -117,12 +118,20 @@ struct Run_Model
         }
         const auto [filename, record] = model_location(std::get<std::string>(source));
         if (inputs) inputs->add(filename, record);
-        const Model_Config input(filename, record);
+        Model_Config input(filename, record);
+        input.resolve_input_paths(filename);
         return configure(input.object(), inputs);
     }
 
-    Prepared_Model configure(const physicell_api::ModelT& model, checkpoint::Inputs* inputs)
+    Prepared_Model configure(const physicell_api::ModelT& authored, checkpoint::Inputs* inputs)
     {
+        std::optional<physicell_api::ModelT> resolved;
+        if (authored.native_names)
+        {
+            resolved.emplace(authored);
+            lower_native_names(*resolved);
+        }
+        const auto& model = resolved ? *resolved : authored;
         const auto before_read = [inputs](const std::filesystem::path& input) {
             if (inputs)
                 inputs->add(input);
@@ -142,8 +151,8 @@ struct Run_Model
                 field.mesh, field.options.fixed_faces, *vessels, settings.time_steps.diffusion);
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
-        setup_cell_rules(model.cell_rules, signals, definitions, before_read);
-        auto insertions = Insertion_Schedule::load(model.cell_insertions, field, definitions, settings, inputs);
+        setup_cell_rules(model.rules, signals, definitions, before_read);
+        auto insertions = Insertion_Schedule::load(model.insertions, field, definitions, settings, inputs);
         finish_phase("cell_types");
         return {std::move(signals), std::move(tissue), std::move(insertions)};
     }

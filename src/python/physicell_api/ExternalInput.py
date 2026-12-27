@@ -32,28 +32,21 @@ class ExternalInput(object):
         return None
 
     # ExternalInput
-    def Folder(self):
+    def Filename(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
     # ExternalInput
-    def Filename(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
-        if o != 0:
-            return self._tab.String(o + self._tab.Pos)
-        return None
-
-    # ExternalInput
     def Enabled(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
 def ExternalInputStart(builder):
-    builder.StartObject(4)
+    builder.StartObject(3)
 
 def Start(builder):
     ExternalInputStart(builder)
@@ -64,20 +57,14 @@ def ExternalInputAddType(builder, type):
 def AddType(builder, type):
     ExternalInputAddType(builder, type)
 
-def ExternalInputAddFolder(builder, folder):
-    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(folder), 0)
-
-def AddFolder(builder, folder):
-    ExternalInputAddFolder(builder, folder)
-
 def ExternalInputAddFilename(builder, filename):
-    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(filename), 0)
+    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(filename), 0)
 
 def AddFilename(builder, filename):
     ExternalInputAddFilename(builder, filename)
 
 def ExternalInputAddEnabled(builder, enabled):
-    builder.PrependBoolSlot(3, enabled, None)
+    builder.PrependBoolSlot(2, enabled, None)
 
 def AddEnabled(builder, enabled):
     ExternalInputAddEnabled(builder, enabled)
@@ -99,12 +86,10 @@ class ExternalInputT(object):
     def __init__(
         self,
         type = None,
-        folder = None,
         filename = None,
         enabled = None,
     ):
         self.type = type  # type: Optional[str]
-        self.folder = folder  # type: Optional[str]
         self.filename = filename  # type: Optional[str]
         self.enabled = enabled  # type: Optional[bool]
 
@@ -130,7 +115,6 @@ class ExternalInputT(object):
         if externalInput is None:
             return
         self.type = externalInput.Type()
-        self.folder = externalInput.Folder()
         self.filename = externalInput.Filename()
         self.enabled = externalInput.Enabled()
 
@@ -138,15 +122,11 @@ class ExternalInputT(object):
     def Pack(self, builder):
         if self.type is not None:
             type = builder.CreateString(self.type)
-        if self.folder is not None:
-            folder = builder.CreateString(self.folder)
         if self.filename is not None:
             filename = builder.CreateString(self.filename)
         ExternalInputStart(builder)
         if self.type is not None:
             ExternalInputAddType(builder, type)
-        if self.folder is not None:
-            ExternalInputAddFolder(builder, folder)
         if self.filename is not None:
             ExternalInputAddFilename(builder, filename)
         ExternalInputAddEnabled(builder, self.enabled)

@@ -109,21 +109,21 @@ class IntrinsicApoptosis(object):
         return None
 
     # IntrinsicApoptosis
-    def AssemblyPerMMMin(self):
+    def AssemblyPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(28))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # IntrinsicApoptosis
-    def Activation9PerMMMin(self):
+    def Activation9PerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(30))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # IntrinsicApoptosis
-    def Activation3PerMMMin(self):
+    def Activation3PerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(32))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -144,7 +144,7 @@ class IntrinsicApoptosis(object):
         return None
 
     # IntrinsicApoptosis
-    def CleavagePerMMMin(self):
+    def CleavagePerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(38))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -260,23 +260,23 @@ def IntrinsicApoptosisAddConductanceUm3PerPoreMin(builder, conductanceUm3PerPore
 def AddConductanceUm3PerPoreMin(builder, conductanceUm3PerPoreMin):
     IntrinsicApoptosisAddConductanceUm3PerPoreMin(builder, conductanceUm3PerPoreMin)
 
-def IntrinsicApoptosisAddAssemblyPerMMMin(builder, assemblyPerMMMin):
-    builder.PrependFloat64Slot(12, assemblyPerMMMin, None)
+def IntrinsicApoptosisAddAssemblyPerMmMin(builder, assemblyPerMmMin):
+    builder.PrependFloat64Slot(12, assemblyPerMmMin, None)
 
-def AddAssemblyPerMMMin(builder, assemblyPerMMMin):
-    IntrinsicApoptosisAddAssemblyPerMMMin(builder, assemblyPerMMMin)
+def AddAssemblyPerMmMin(builder, assemblyPerMmMin):
+    IntrinsicApoptosisAddAssemblyPerMmMin(builder, assemblyPerMmMin)
 
-def IntrinsicApoptosisAddActivation9PerMMMin(builder, activation9PerMMMin):
-    builder.PrependFloat64Slot(13, activation9PerMMMin, None)
+def IntrinsicApoptosisAddActivation9PerMmMin(builder, activation9PerMmMin):
+    builder.PrependFloat64Slot(13, activation9PerMmMin, None)
 
-def AddActivation9PerMMMin(builder, activation9PerMMMin):
-    IntrinsicApoptosisAddActivation9PerMMMin(builder, activation9PerMMMin)
+def AddActivation9PerMmMin(builder, activation9PerMmMin):
+    IntrinsicApoptosisAddActivation9PerMmMin(builder, activation9PerMmMin)
 
-def IntrinsicApoptosisAddActivation3PerMMMin(builder, activation3PerMMMin):
-    builder.PrependFloat64Slot(14, activation3PerMMMin, None)
+def IntrinsicApoptosisAddActivation3PerMmMin(builder, activation3PerMmMin):
+    builder.PrependFloat64Slot(14, activation3PerMmMin, None)
 
-def AddActivation3PerMMMin(builder, activation3PerMMMin):
-    IntrinsicApoptosisAddActivation3PerMMMin(builder, activation3PerMMMin)
+def AddActivation3PerMmMin(builder, activation3PerMmMin):
+    IntrinsicApoptosisAddActivation3PerMmMin(builder, activation3PerMmMin)
 
 def IntrinsicApoptosisAddApafSubunits(builder, apafSubunits):
     builder.PrependInt64Slot(15, apafSubunits, None)
@@ -290,11 +290,11 @@ def IntrinsicApoptosisAddCleavageTarget(builder, cleavageTarget):
 def AddCleavageTarget(builder, cleavageTarget):
     IntrinsicApoptosisAddCleavageTarget(builder, cleavageTarget)
 
-def IntrinsicApoptosisAddCleavagePerMMMin(builder, cleavagePerMMMin):
-    builder.PrependFloat64Slot(17, cleavagePerMMMin, None)
+def IntrinsicApoptosisAddCleavagePerMmMin(builder, cleavagePerMmMin):
+    builder.PrependFloat64Slot(17, cleavagePerMmMin, None)
 
-def AddCleavagePerMMMin(builder, cleavagePerMMMin):
-    IntrinsicApoptosisAddCleavagePerMMMin(builder, cleavagePerMMMin)
+def AddCleavagePerMmMin(builder, cleavagePerMmMin):
+    IntrinsicApoptosisAddCleavagePerMmMin(builder, cleavagePerMmMin)
 
 def IntrinsicApoptosisAddMode(builder, mode):
     builder.PrependUOffsetTRelativeSlot(18, flatbuffers.number_types.UOffsetTFlags.py_type(mode), 0)
@@ -349,12 +349,12 @@ class IntrinsicApoptosisT(object):
         mitochondrialFraction = None,
         cytosolicFraction = None,
         conductanceUm3PerPoreMin = None,
-        assemblyPerMMMin = None,
-        activation9PerMMMin = None,
-        activation3PerMMMin = None,
+        assemblyPerMmMin = None,
+        activation9PerMmMin = None,
+        activation3PerMmMin = None,
         apafSubunits = None,
         cleavageTarget = None,
-        cleavagePerMMMin = None,
+        cleavagePerMmMin = None,
         mode = None,
         targetSites = None,
         poreCounting = None,
@@ -372,12 +372,12 @@ class IntrinsicApoptosisT(object):
         self.mitochondrialFraction = mitochondrialFraction  # type: Optional[float]
         self.cytosolicFraction = cytosolicFraction  # type: Optional[float]
         self.conductanceUm3PerPoreMin = conductanceUm3PerPoreMin  # type: Optional[float]
-        self.assemblyPerMMMin = assemblyPerMMMin  # type: Optional[float]
-        self.activation9PerMMMin = activation9PerMMMin  # type: Optional[float]
-        self.activation3PerMMMin = activation3PerMMMin  # type: Optional[float]
+        self.assemblyPerMmMin = assemblyPerMmMin  # type: Optional[float]
+        self.activation9PerMmMin = activation9PerMmMin  # type: Optional[float]
+        self.activation3PerMmMin = activation3PerMmMin  # type: Optional[float]
         self.apafSubunits = apafSubunits  # type: Optional[int]
         self.cleavageTarget = cleavageTarget  # type: Optional[str]
-        self.cleavagePerMMMin = cleavagePerMMMin  # type: Optional[float]
+        self.cleavagePerMmMin = cleavagePerMmMin  # type: Optional[float]
         self.mode = mode  # type: Optional[str]
         self.targetSites = targetSites  # type: Optional[int]
         self.poreCounting = poreCounting  # type: Optional[str]
@@ -416,12 +416,12 @@ class IntrinsicApoptosisT(object):
         self.mitochondrialFraction = intrinsicApoptosis.MitochondrialFraction()
         self.cytosolicFraction = intrinsicApoptosis.CytosolicFraction()
         self.conductanceUm3PerPoreMin = intrinsicApoptosis.ConductanceUm3PerPoreMin()
-        self.assemblyPerMMMin = intrinsicApoptosis.AssemblyPerMMMin()
-        self.activation9PerMMMin = intrinsicApoptosis.Activation9PerMMMin()
-        self.activation3PerMMMin = intrinsicApoptosis.Activation3PerMMMin()
+        self.assemblyPerMmMin = intrinsicApoptosis.AssemblyPerMmMin()
+        self.activation9PerMmMin = intrinsicApoptosis.Activation9PerMmMin()
+        self.activation3PerMmMin = intrinsicApoptosis.Activation3PerMmMin()
         self.apafSubunits = intrinsicApoptosis.ApafSubunits()
         self.cleavageTarget = intrinsicApoptosis.CleavageTarget()
-        self.cleavagePerMMMin = intrinsicApoptosis.CleavagePerMMMin()
+        self.cleavagePerMmMin = intrinsicApoptosis.CleavagePerMmMin()
         self.mode = intrinsicApoptosis.Mode()
         self.targetSites = intrinsicApoptosis.TargetSites()
         self.poreCounting = intrinsicApoptosis.PoreCounting()
@@ -478,13 +478,13 @@ class IntrinsicApoptosisT(object):
         IntrinsicApoptosisAddMitochondrialFraction(builder, self.mitochondrialFraction)
         IntrinsicApoptosisAddCytosolicFraction(builder, self.cytosolicFraction)
         IntrinsicApoptosisAddConductanceUm3PerPoreMin(builder, self.conductanceUm3PerPoreMin)
-        IntrinsicApoptosisAddAssemblyPerMMMin(builder, self.assemblyPerMMMin)
-        IntrinsicApoptosisAddActivation9PerMMMin(builder, self.activation9PerMMMin)
-        IntrinsicApoptosisAddActivation3PerMMMin(builder, self.activation3PerMMMin)
+        IntrinsicApoptosisAddAssemblyPerMmMin(builder, self.assemblyPerMmMin)
+        IntrinsicApoptosisAddActivation9PerMmMin(builder, self.activation9PerMmMin)
+        IntrinsicApoptosisAddActivation3PerMmMin(builder, self.activation3PerMmMin)
         IntrinsicApoptosisAddApafSubunits(builder, self.apafSubunits)
         if self.cleavageTarget is not None:
             IntrinsicApoptosisAddCleavageTarget(builder, cleavageTarget)
-        IntrinsicApoptosisAddCleavagePerMMMin(builder, self.cleavagePerMMMin)
+        IntrinsicApoptosisAddCleavagePerMmMin(builder, self.cleavagePerMmMin)
         if self.mode is not None:
             IntrinsicApoptosisAddMode(builder, mode)
         IntrinsicApoptosisAddTargetSites(builder, self.targetSites)

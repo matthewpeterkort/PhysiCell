@@ -46,7 +46,7 @@ class SurfaceBinding(object):
         return None
 
     # SurfaceBinding
-    def AssociationPerMMMin(self):
+    def AssociationPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -131,11 +131,11 @@ def SurfaceBindingAddInitialOccupancy(builder, initialOccupancy):
 def AddInitialOccupancy(builder, initialOccupancy):
     SurfaceBindingAddInitialOccupancy(builder, initialOccupancy)
 
-def SurfaceBindingAddAssociationPerMMMin(builder, associationPerMMMin):
-    builder.PrependFloat64Slot(3, associationPerMMMin, None)
+def SurfaceBindingAddAssociationPerMmMin(builder, associationPerMmMin):
+    builder.PrependFloat64Slot(3, associationPerMmMin, None)
 
-def AddAssociationPerMMMin(builder, associationPerMMMin):
-    SurfaceBindingAddAssociationPerMMMin(builder, associationPerMMMin)
+def AddAssociationPerMmMin(builder, associationPerMmMin):
+    SurfaceBindingAddAssociationPerMmMin(builder, associationPerMmMin)
 
 def SurfaceBindingAddDissociationPerMin(builder, dissociationPerMin):
     builder.PrependFloat64Slot(4, dissociationPerMin, None)
@@ -202,7 +202,7 @@ class SurfaceBindingT(object):
         name = None,
         solute = None,
         initialOccupancy = None,
-        associationPerMMMin = None,
+        associationPerMmMin = None,
         dissociationPerMin = None,
         lossPerMin = None,
         capacityFmol = None,
@@ -212,7 +212,7 @@ class SurfaceBindingT(object):
         self.name = name  # type: Optional[str]
         self.solute = solute  # type: Optional[str]
         self.initialOccupancy = initialOccupancy  # type: Optional[float]
-        self.associationPerMMMin = associationPerMMMin  # type: Optional[float]
+        self.associationPerMmMin = associationPerMmMin  # type: Optional[float]
         self.dissociationPerMin = dissociationPerMin  # type: Optional[float]
         self.lossPerMin = lossPerMin  # type: Optional[float]
         self.capacityFmol = capacityFmol  # type: Optional[float]
@@ -243,7 +243,7 @@ class SurfaceBindingT(object):
         self.name = surfaceBinding.Name()
         self.solute = surfaceBinding.Solute()
         self.initialOccupancy = surfaceBinding.InitialOccupancy()
-        self.associationPerMMMin = surfaceBinding.AssociationPerMMMin()
+        self.associationPerMmMin = surfaceBinding.AssociationPerMmMin()
         self.dissociationPerMin = surfaceBinding.DissociationPerMin()
         self.lossPerMin = surfaceBinding.LossPerMin()
         self.capacityFmol = surfaceBinding.CapacityFmol()
@@ -276,7 +276,7 @@ class SurfaceBindingT(object):
         if self.solute is not None:
             SurfaceBindingAddSolute(builder, solute)
         SurfaceBindingAddInitialOccupancy(builder, self.initialOccupancy)
-        SurfaceBindingAddAssociationPerMMMin(builder, self.associationPerMMMin)
+        SurfaceBindingAddAssociationPerMmMin(builder, self.associationPerMmMin)
         SurfaceBindingAddDissociationPerMin(builder, self.dissociationPerMin)
         SurfaceBindingAddLossPerMin(builder, self.lossPerMin)
         SurfaceBindingAddCapacityFmol(builder, self.capacityFmol)

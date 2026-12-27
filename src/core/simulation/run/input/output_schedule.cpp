@@ -11,8 +11,8 @@ void configure_schedule(const physicell_api::ModelT& root, PhysiCell_Settings& s
     const auto& overall = required(root.overall, "overall");
 
     settings.max_time = required(overall.max_time, "max_time");
-    settings.time_units = overall.time_units;
-    settings.space_units = overall.space_units;
+    if (overall.has_time_units()) settings.time_units = overall.time_units;
+    if (overall.has_space_units()) settings.space_units = overall.space_units;
     auto& dt = settings.time_steps;
     dt.diffusion = overall.dt_diffusion.value_or(dt.diffusion);
     dt.mechanics = overall.dt_mechanics.value_or(dt.mechanics);
@@ -22,7 +22,7 @@ void configure_schedule(const physicell_api::ModelT& root, PhysiCell_Settings& s
     const auto& full = or_empty(save.full_data);
     settings.folder = save.has_folder() ? save.folder : "output";
     settings.full_save_interval = full.interval.value_or(settings.full_save_interval);
-    settings.enable_full_saves = full.enable.value_or(false);
+    settings.enable_full_saves = full.enabled.value_or(false);
     if (full.has_flux_columns())
         settings.flux_columns = full.flux_columns;
 

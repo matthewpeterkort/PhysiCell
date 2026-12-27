@@ -1,5 +1,7 @@
 #include "schema.h"
 #include "boundaries.h"
+#include "config_examples.h"
+#include "config_python.h"
 #include "links.h"
 #include "records.h"
 #include "simulation.h"
@@ -15,6 +17,30 @@ try
     string mode = argc > 1 ? argv[1] : "";
     if (mode == "schema")
         check_schema(report);
+    else if (mode == "config-schema")
+    {
+        const Schema schema(report, sources("src/schema", "src/schema/", true));
+        check_config_field_names(report, schema);
+        check_config_numeric_types(report, schema);
+        check_config_wrappers(report, schema);
+        check_named_collections(report, schema);
+    }
+    else if (mode == "config-examples")
+    {
+        const Schema schema(report, sources("src/schema", "src/schema/", true));
+        check_config_examples(report, schema);
+        const string python = argc > 2 ? argv[2] : "python3";
+        for (const auto& directory : fs::directory_iterator("examples"))
+        {
+            const auto path = (directory.path() / "model.py").generic_string();
+            if (fs::is_regular_file(path))
+            {
+                const auto syntax = command_output({python, "tools/architecture/python_config_ast.py", path},
+                                                   "Could not read Python configuration syntax for " + path + ".");
+                PythonConfig(report, path, schema, syntax).check();
+            }
+        }
+    }
     else if (mode == "repository")
     {
         examples(report, ".");
@@ -60,7 +86,7 @@ try
         }
     }
     else
-        throw std::runtime_error("Expected schema, state, links, repository [tests...] or "
+        throw std::runtime_error("Expected schema, config-schema, config-examples, state, links, repository [tests...] or "
                                  "includes <cuda|sycl> --host ... --device ...");
     for (auto& message : report.errors)
         std::cerr << message << '\n';

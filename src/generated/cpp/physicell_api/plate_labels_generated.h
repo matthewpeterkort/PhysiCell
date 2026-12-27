@@ -16,7 +16,7 @@ inline constexpr std::array<Field<decltype(&physicell_api::PlateCellT::phase_ind
     {names[4], "volume", &physicell_api::PlateCellT::volume_um3},
     {names[5], "motility_angle_rad", &physicell_api::PlateCellT::motility_angle_rad},
     {names[6], "plate_area_um2", &physicell_api::PlateCellT::plate_area_um2},
-    {names[7], "plate_traction_pN", &physicell_api::PlateCellT::plate_traction_pN},
+    {names[7], "plate_traction_pN", &physicell_api::PlateCellT::plate_traction_pn},
     {names[8], "plate_gap_um", &physicell_api::PlateCellT::plate_gap_um},
     {names[9], "plate_attached", &physicell_api::PlateCellT::plate_attached},
     {names[10], "replication_fraction", &physicell_api::PlateCellT::replication_fraction},
@@ -27,9 +27,8 @@ inline constexpr std::array<Field<decltype(&physicell_api::PlateCellT::phase_ind
     {names[15], "dna_nucleotide_fmol", &physicell_api::PlateCellT::dna_nucleotide_fmol},
     {names[16], "dna_analog_fmol", &physicell_api::PlateCellT::dna_analog_fmol},
 }};
-inline constexpr std::array<Field<decltype(&physicell_api::PlateCellT::pools_fmol)>, 3> groups{{
+inline constexpr std::array<Field<decltype(&physicell_api::PlateCellT::pools_fmol)>, 2> groups{{
     {names[17], "pool_fmol.", &physicell_api::PlateCellT::pools_fmol},
     {names[18], "dna_lesions.", &physicell_api::PlateCellT::lesions_by_class},
-    {names[19], "", &physicell_api::PlateCellT::behaviors},
 }};
 }

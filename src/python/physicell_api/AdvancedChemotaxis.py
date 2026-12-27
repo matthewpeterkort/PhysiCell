@@ -39,7 +39,7 @@ class AdvancedChemotaxis(object):
         return None
 
     # AdvancedChemotaxis
-    def ChemotacticSensitivities(self, j):
+    def Sensitivities(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             x = self._tab.Vector(o)
@@ -52,14 +52,14 @@ class AdvancedChemotaxis(object):
         return None
 
     # AdvancedChemotaxis
-    def ChemotacticSensitivitiesLength(self):
+    def SensitivitiesLength(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # AdvancedChemotaxis
-    def ChemotacticSensitivitiesIsNone(self):
+    def SensitivitiesIsNone(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         return o == 0
 
@@ -81,23 +81,23 @@ def AdvancedChemotaxisAddNormalizeEachGradient(builder, normalizeEachGradient):
 def AddNormalizeEachGradient(builder, normalizeEachGradient):
     AdvancedChemotaxisAddNormalizeEachGradient(builder, normalizeEachGradient)
 
-def AdvancedChemotaxisAddChemotacticSensitivities(builder, chemotacticSensitivities):
-    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(chemotacticSensitivities), 0)
+def AdvancedChemotaxisAddSensitivities(builder, sensitivities):
+    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(sensitivities), 0)
 
-def AddChemotacticSensitivities(builder, chemotacticSensitivities):
-    AdvancedChemotaxisAddChemotacticSensitivities(builder, chemotacticSensitivities)
+def AddSensitivities(builder, sensitivities):
+    AdvancedChemotaxisAddSensitivities(builder, sensitivities)
 
-def AdvancedChemotaxisStartChemotacticSensitivitiesVector(builder, numElems):
+def AdvancedChemotaxisStartSensitivitiesVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartChemotacticSensitivitiesVector(builder, numElems):
-    return AdvancedChemotaxisStartChemotacticSensitivitiesVector(builder, numElems)
+def StartSensitivitiesVector(builder, numElems):
+    return AdvancedChemotaxisStartSensitivitiesVector(builder, numElems)
 
-def AdvancedChemotaxisCreateChemotacticSensitivitiesVector(builder, data):
+def AdvancedChemotaxisCreateSensitivitiesVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateChemotacticSensitivitiesVector(builder, data):
-    return AdvancedChemotaxisCreateChemotacticSensitivitiesVector(builder, data)
+def CreateSensitivitiesVector(builder, data):
+    return AdvancedChemotaxisCreateSensitivitiesVector(builder, data)
 
 def AdvancedChemotaxisEnd(builder):
     return builder.EndObject()
@@ -118,11 +118,11 @@ class AdvancedChemotaxisT(object):
         self,
         enabled = None,
         normalizeEachGradient = None,
-        chemotacticSensitivities = None,
+        sensitivities = None,
     ):
         self.enabled = enabled  # type: Optional[bool]
         self.normalizeEachGradient = normalizeEachGradient  # type: Optional[bool]
-        self.chemotacticSensitivities = chemotacticSensitivities  # type: Optional[List[physicell_api.Sensitivity.SensitivityT]]
+        self.sensitivities = sensitivities  # type: Optional[List[physicell_api.Sensitivity.SensitivityT]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -147,29 +147,29 @@ class AdvancedChemotaxisT(object):
             return
         self.enabled = advancedChemotaxis.Enabled()
         self.normalizeEachGradient = advancedChemotaxis.NormalizeEachGradient()
-        if not advancedChemotaxis.ChemotacticSensitivitiesIsNone():
-            self.chemotacticSensitivities = []
-            for i in range(advancedChemotaxis.ChemotacticSensitivitiesLength()):
-                if advancedChemotaxis.ChemotacticSensitivities(i) is None:
-                    self.chemotacticSensitivities.append(None)
+        if not advancedChemotaxis.SensitivitiesIsNone():
+            self.sensitivities = []
+            for i in range(advancedChemotaxis.SensitivitiesLength()):
+                if advancedChemotaxis.Sensitivities(i) is None:
+                    self.sensitivities.append(None)
                 else:
-                    sensitivity_ = physicell_api.Sensitivity.SensitivityT.InitFromObj(advancedChemotaxis.ChemotacticSensitivities(i))
-                    self.chemotacticSensitivities.append(sensitivity_)
+                    sensitivity_ = physicell_api.Sensitivity.SensitivityT.InitFromObj(advancedChemotaxis.Sensitivities(i))
+                    self.sensitivities.append(sensitivity_)
 
     # AdvancedChemotaxisT
     def Pack(self, builder):
-        if self.chemotacticSensitivities is not None:
-            chemotacticSensitivitieslist = []
-            for i in range(len(self.chemotacticSensitivities)):
-                chemotacticSensitivitieslist.append(self.chemotacticSensitivities[i].Pack(builder))
-            AdvancedChemotaxisStartChemotacticSensitivitiesVector(builder, len(self.chemotacticSensitivities))
-            for i in reversed(range(len(self.chemotacticSensitivities))):
-                builder.PrependUOffsetTRelative(chemotacticSensitivitieslist[i])
-            chemotacticSensitivities = builder.EndVector()
+        if self.sensitivities is not None:
+            sensitivitieslist = []
+            for i in range(len(self.sensitivities)):
+                sensitivitieslist.append(self.sensitivities[i].Pack(builder))
+            AdvancedChemotaxisStartSensitivitiesVector(builder, len(self.sensitivities))
+            for i in reversed(range(len(self.sensitivities))):
+                builder.PrependUOffsetTRelative(sensitivitieslist[i])
+            sensitivities = builder.EndVector()
         AdvancedChemotaxisStart(builder)
         AdvancedChemotaxisAddEnabled(builder, self.enabled)
         AdvancedChemotaxisAddNormalizeEachGradient(builder, self.normalizeEachGradient)
-        if self.chemotacticSensitivities is not None:
-            AdvancedChemotaxisAddChemotacticSensitivities(builder, chemotacticSensitivities)
+        if self.sensitivities is not None:
+            AdvancedChemotaxisAddSensitivities(builder, sensitivities)
         advancedChemotaxis = AdvancedChemotaxisEnd(builder)
         return advancedChemotaxis

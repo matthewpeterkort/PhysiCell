@@ -113,32 +113,19 @@ const int PhysiCell_constants::necrotic_lysed=102;
 const int PhysiCell_constants::necrotic=103; 
 const int PhysiCell_constants::debris=104; 
 
-static const std::unordered_map<std::string,int> cycle_model_codes = {
-
-    { "Ki67 (advanced)", PhysiCell_constants::advanced_Ki67_cycle_model}, 
-    { "Ki67 (basic)" ,PhysiCell_constants::basic_Ki67_cycle_model},
-    { "Flow cytometry model (basic)",PhysiCell_constants::flow_cytometry_cycle_model},
-// { ,PhysiCell_constants::live_apoptotic_cycle_model}, // not implemented 
-	// { ,PhysiCell_constants::total_cells_cycle_model}, // not implemented 
-	{ "Live",PhysiCell_constants::live_cells_cycle_model}, 
-	{ "Flow cytometry model (separated)",PhysiCell_constants::flow_cytometry_separated_cycle_model}, 
-	{ "Cycling-Quiescent model",PhysiCell_constants::cycling_quiescent_model}, 
-	
-	// currently recognized death models 
-	{ "Apoptosis",PhysiCell_constants::apoptosis_death_model}, 
-	{ "Necrosis",PhysiCell_constants::necrosis_death_model} , 
-	// { ,PhysiCell_constants::autophagy_death_model}, // not implemented 
-	
-	{ "ki67 (advanced)", PhysiCell_constants::advanced_Ki67_cycle_model}, 
-	{ "ki67 (basic)" ,PhysiCell_constants::basic_Ki67_cycle_model},
-	{ "flow cytometry model (basic)",PhysiCell_constants::flow_cytometry_cycle_model},
-	{ "live",PhysiCell_constants::live_cells_cycle_model}, 
-	{ "flow cytometry model (separated)",PhysiCell_constants::flow_cytometry_separated_cycle_model}, 
-	{ "cycling-quiescent model",PhysiCell_constants::cycling_quiescent_model}, 
-	{ "apoptosis",PhysiCell_constants::apoptosis_death_model}, 
-	{ "necrosis",PhysiCell_constants::necrosis_death_model} 
-	
-}; 
+static const std::unordered_map<std::string, int> cycle_model_codes = {
+    {"ki67_advanced", PhysiCell_constants::advanced_Ki67_cycle_model},
+    {"ki67_basic", PhysiCell_constants::basic_Ki67_cycle_model},
+    {"flow_cytometry_basic", PhysiCell_constants::flow_cytometry_cycle_model},
+    {"live_apoptotic", PhysiCell_constants::live_apoptotic_cycle_model},
+    {"total_cells", PhysiCell_constants::total_cells_cycle_model},
+    {"live", PhysiCell_constants::live_cells_cycle_model},
+    {"flow_cytometry_separated", PhysiCell_constants::flow_cytometry_separated_cycle_model},
+    {"cycling_quiescent", PhysiCell_constants::cycling_quiescent_model},
+    {"apoptosis", PhysiCell_constants::apoptosis_death_model},
+    {"necrosis", PhysiCell_constants::necrosis_death_model},
+    {"autophagy", PhysiCell_constants::autophagy_death_model},
+};
 
 int find_cycle_model_code( const std::string& model_name )
 {

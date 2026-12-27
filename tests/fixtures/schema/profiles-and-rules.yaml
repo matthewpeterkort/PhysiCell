@@ -1,0 +1,62 @@
+domain:
+  x: [-60, 60]
+  y: [-60, 60]
+  spacing: 20
+  thickness: 20
+options:
+  seed: 9
+overall:
+  max_time: 0
+substrates:
+  nutrient:
+    units: dimensionless
+    initial_condition: 1
+cell_profiles:
+  motile:
+    volume: {total: 2500, nuclear: 540}
+    motility: {enabled: true, speed: 2}
+cells:
+  founder:
+    label: Founder
+    id: 3
+    profile: motile
+    cycle: {model: live}
+    custom_data: {reporter: 0.5}
+  offspring:
+    parent: founder
+    profile: motile
+    motility: {}
+rules:
+  - enabled: true
+    rows:
+      - cell: founder
+        signal: {substrate: nutrient}
+        response: increases
+        behavior: {cycle_exit: 0}
+        limit: 0.01
+        half_max: 0.25
+        hill: 2
+        apply_to_dead: false
+      - cell: founder
+        signal: {custom: reporter}
+        response: increases
+        behavior: {secretion: nutrient}
+        limit: 0.03
+        half_max: 0.25
+        hill: 2
+      - cell: founder
+        signal: {contact: offspring}
+        response: increases
+        behavior: {adhesion_affinity: offspring}
+        limit: 2
+        half_max: 1
+        hill: 2
+      - cell: offspring
+        signal: pressure
+        response: increases
+        behavior: {custom: reporter}
+        limit: 1
+        half_max: 0.25
+        hill: 2
+initial:
+  random_per_type: 1

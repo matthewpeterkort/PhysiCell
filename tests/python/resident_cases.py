@@ -7,6 +7,7 @@ import os
 import re
 import struct
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
@@ -17,100 +18,112 @@ SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 
 
 def read_model(filename):
-    return yaml.load(filename.read_text(), Loader=yaml.BaseLoader)
+    model = yaml.load(filename.read_text(), Loader=yaml.BaseLoader)
+    # Tests commonly copy this model into a temporary directory.
+    root = filename.absolute().parent
+    initial = model.get("initial", {})
+    if initial.get("filename"):
+        initial["filename"] = str(root / initial["filename"])
+    for ruleset in model.get("rules", ()):
+        if ruleset.get("filename"):
+            ruleset["filename"] = str(root / ruleset["filename"])
+    return model
 
 
 def write_model(model, filename):
     filename.write_text(yaml.safe_dump(model, sort_keys=False))
 
 
-def named(items, name):
-    return next(item for item in items if item["name"] == name)
+def named(items, name, *, field="name"):
+    if isinstance(items, Mapping):
+        return items[name]
+    return next(item for item in items if item[field] == name)
 
 
 def configure(directory, case):
     config = read_model(SOURCE)
-    definitions = config["cell_definitions"]
+    definitions = config["cells"]
     output = directory / (case + "-gpu")
     config["save"]["folder"] = str(output)
-    config["save"]["full_data"]["enable"] = "true"
-    tumor = named(config["cell_definitions"], "tumor")["phenotype"]
-    for definition in definitions:
-        phenotype = definition["phenotype"]
-        phenotype["motility"]["options"]["enabled"] = "false"
-        phenotype["cycle"]["phase_transition_rates"][0]["value"] = "0"
+    config["save"]["full_data"]["enabled"] = "true"
+    tumor = named(config["cells"], "tumor")
+    for definition in definitions.values():
+        phenotype = definition
+        phenotype["motility"]["enabled"] = "false"
+        phenotype["cycle"]["transitions"][0]["rate"] = "0"
         for model in phenotype["death"]:
-            model["death_rate"] = "0"
+            model["rate"] = "0"
         if case in ("division", "asymmetric", "fusion", "ingest"):
             custom = definition["custom_data"]["sample"]
             custom["conserved"] = "true"
-            custom["value"] = str(int(definition["ID"]) + 1)
+            custom["value"] = str(int(definition["id"]) + 1)
     if case != "parity":
-        config["cell_rules"][0]["enabled"] = "false"
+        config["rules"][0]["enabled"] = "false"
         config["overall"]["max_time"] = "0"
     if case in ("division", "asymmetric"):
-        tumor["cycle"]["phase_transition_rates"][0]["value"] = "1"
+        tumor["cycle"]["transitions"][0]["rate"] = "1"
     if case == "asymmetric":
-        probabilities = tumor["cycle"]["standard_asymmetric_division"]
+        probabilities = tumor["cycle"]["asymmetric_division"]
         probabilities["enabled"] = "true"
-        for probability in probabilities["probabilities"]:
-            probability["value"] = "1" if probability["name"] == "t_cell" else "0"
+        for name in probabilities["probabilities"]:
+            probabilities["probabilities"][name] = "1" if name == "t_cell" else "0"
+        for definition in tuple(definitions.values())[1:]:
+            definition["cycle"]["asymmetric_division"]["enabled"] = "true"
     if case in ("death", "removal"):
-        model = named(tumor["death"], "apoptosis")
-        model["death_rate"] = "1"
+        model = named(tumor["death"], "apoptosis", field="model")
+        model["rate"] = "1"
         if case == "removal":
             config["overall"]["dt_phenotype"] = "0.1"
             config["overall"]["max_time"] = "0.25"
-            model["death_rate"] = "100"
+            model["rate"] = "100"
             # The reference shares the apoptosis phase model across cell types.
-            for definition in definitions:
-                apoptosis = named(definition["phenotype"]["death"], "apoptosis")
-                apoptosis.pop("phase_transition_rates", None)
-                apoptosis["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": "0.05"}]
+            for definition in definitions.values():
+                apoptosis = named(definition["death"], "apoptosis", field="model")
+                apoptosis.pop("transitions", None)
+                apoptosis["durations"] = [{"phase": "0", "fixed_duration": "true", "duration": "0.05"}]
     if case == "death-template-isolation":
         config["overall"]["dt_phenotype"] = "0.1"
         config["overall"]["max_time"] = "0.25"
         for cell_type, duration in (("tumor", "0.05"), ("t_cell", "10")):
             definition = named(definitions, cell_type)
-            death = named(definition["phenotype"]["death"], "apoptosis")
-            death["death_rate"] = "100"
-            death.pop("phase_transition_rates", None)
-            death["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": duration}]
+            death = named(definition["death"], "apoptosis", field="model")
+            death["rate"] = "100"
+            death.pop("transitions", None)
+            death["durations"] = [{"phase": "0", "fixed_duration": "true", "duration": duration}]
     if case == "fusion":
-        named(tumor["cell_interactions"]["fusion_rates"], "t_cell")["value"] = "100"
+        tumor["interactions"]["fusion"]["t_cell"] = "100"
     if case == "ingest":
-        named(tumor["cell_interactions"]["live_phagocytosis_rates"], "t_cell")["value"] = "100"
+        tumor["interactions"]["live_phagocytosis"]["t_cell"] = "100"
     if case in ("springs", "attack"):
         config["overall"]["max_time"] = "0.11"
     if case == "springs":
-        config["options"]["disable_automated_spring_adhesions"] = "false"
-        for definition in definitions:
-            mechanics = definition["phenotype"]["mechanics"]
+        config["options"]["automated_spring_adhesions"] = True
+        for definition in definitions.values():
+            mechanics = definition["mechanics"]
             mechanics["attachment_rate"] = "100"
             mechanics["detachment_rate"] = "100"
             mechanics["maximum_number_of_attachments"] = "2"
     if case == "attack":
-        interactions = tumor["cell_interactions"]
-        named(interactions["attack_rates"], "t_cell")["value"] = "100"
+        interactions = tumor["interactions"]
+        interactions["attack"]["t_cell"] = "100"
         interactions["attack_damage_rate"] = "2"
         interactions["attack_duration"] = "100"
     if case == "transformation":
-        named(tumor["cell_transformations"]["transformation_rates"], "t_cell")["value"] = "10"
+        tumor["transformations"]["t_cell"] = "10"
         tumor["volume"]["fluid_change_rate"] = "0.123"
-        named(config["cell_definitions"], "t_cell")["phenotype"]["volume"]["fluid_change_rate"] = "0.456"
+        named(config["cells"], "t_cell")["volume"]["fluid_change_rate"] = "0.456"
     if case == "necrosis":
         config["overall"]["dt_phenotype"] = "0.1"
         config["overall"]["max_time"] = "0.25"
-        model = named(tumor["death"], "necrosis")
-        model["death_rate"] = "100"
+        model = named(tumor["death"], "necrosis", field="model")
+        model["rate"] = "100"
         model["parameters"]["relative_rupture_volume"] = "1.01"
         model["parameters"]["unlysed_fluid_change_rate"] = "10"
         model["parameters"]["lysed_fluid_change_rate"] = "0.08"
     if case in ("seed-v1", "seed-v2"):
-        config["user_parameters"]["number_of_cells"]["value"] = "2"
-        positions = config["initial_conditions"]["cell_positions"]
-        positions["folder"] = str(directory)
-        positions["filename"] = case + ".csv"
+        config["initial"]["random_per_type"] = "2"
+        positions = config["initial"]
+        positions["filename"] = str(directory / (case + ".csv"))
         if case == "seed-v1":
             (directory / (case + ".csv")).write_text("1,2,3,0\n4,5,6,1\n")
         else:
@@ -119,38 +132,34 @@ def configure(directory, case):
                 "1,2,3,tumor,skip,8,0.31,3.125,0.0007\n"
                 "4,5,6,t_cell,3000,,0.41,skip,skip\n"
             )
-            definition = named(config["cell_definitions"], "tumor")
-            distributions = definition["initial_parameter_distributions"]
-            distributions["enabled"] = "true"
-            distributions["distributions"] = [
-                {"type": "Uniform", "check_base": "false", "behavior": "volume", "min": "2800", "max": "2900"}
+            definition = named(config["cells"], "tumor")
+            definition["distributions"] = [
+                {"type": "uniform", "check_base": "false", "behavior": "volume", "min": "2800", "max": "2900"}
             ]
     if case == "ingest-chain":
-        t_cell = named(config["cell_definitions"], "t_cell")["phenotype"]
-        named(tumor["cell_interactions"]["live_phagocytosis_rates"], "t_cell")["value"] = "100"
-        named(t_cell["cell_interactions"]["live_phagocytosis_rates"], "macrophage")["value"] = "100"
-        positions = config["initial_conditions"]["cell_positions"]
-        positions["folder"] = str(directory)
-        positions["filename"] = "ingest-chain.csv"
+        t_cell = named(config["cells"], "t_cell")
+        tumor["interactions"]["live_phagocytosis"]["t_cell"] = "100"
+        t_cell["interactions"]["live_phagocytosis"]["macrophage"] = "100"
+        positions = config["initial"]
+        positions["filename"] = str(directory / ("ingest-chain.csv"))
         (directory / "ingest-chain.csv").write_text(
             "x,y,z,type\n28,28,0,tumor\n28.1,28,0,t_cell\n28.2,28,0,macrophage\n"
         )
     if case == "generated":
-        config["initial_conditions"]["cell_positions"]["enabled"] = "false"
-        config["user_parameters"]["number_of_cells"]["value"] = "64"
-        for index, variable in enumerate(config["microenvironment_setup"]["substrates"]):
+        config["initial"]["enabled"] = "false"
+        config["initial"]["random_per_type"] = "64"
+        for index, variable in enumerate(config["substrates"].values()):
             variable["initial_condition"] = str((index + 1) / 8)
         for axis in "xyz":
-            config["domain"][f"{axis}_min"] = "0"
-            config["domain"][f"{axis}_max"] = "8"
+            config["domain"][axis][0] = "0"
+            config["domain"][axis][1] = "8"
     if case in ("compact-bins", "wide-contacts"):
         for axis, extent in zip("xyz", (150, 90, 90)):
-            config["domain"][f"{axis}_min"] = "0"
-            config["domain"][f"{axis}_max"] = str(extent)
-            config["domain"][f"d{axis}"] = "30"
-        positions = config["initial_conditions"]["cell_positions"]
-        positions["folder"] = str(directory)
-        positions["filename"] = case + ".csv"
+            config["domain"][axis][0] = "0"
+            config["domain"][axis][1] = str(extent)
+        config["domain"]["spacing"] = "30"
+        positions = config["initial"]
+        positions["filename"] = str(directory / (case + ".csv"))
         if case == "wide-contacts":
             tumor["volume"]["total"] = str(4 * math.pi * 20**3 / 3)
             rows = "29,44,44,tumor\n61,44,44,tumor\n135,75,75,tumor\n"
@@ -159,38 +168,35 @@ def configure(directory, case):
         (directory / (case + ".csv")).write_text("x,y,z,type\n" + rows)
     if case in ("transport-order", "transport-shared"):
         for axis, extent in zip("xyz", (2, 1, 1)):
-            config["domain"][f"{axis}_min"] = "0"
-            config["domain"][f"{axis}_max"] = str(extent)
-            config["domain"][f"d{axis}"] = "1"
-        positions = config["initial_conditions"]["cell_positions"]
-        positions["folder"] = str(directory)
-        positions["filename"] = case + ".csv"
+            config["domain"][axis][0] = "0"
+            config["domain"][axis][1] = str(extent)
+        config["domain"]["spacing"] = "1"
+        positions = config["initial"]
+        positions["filename"] = str(directory / (case + ".csv"))
         rows = "x,y,z,type\n0.5,0.5,0.5,tumor\n"
         tumor["volume"]["total"] = "1"
         tumor["volume"]["nuclear"] = "0.3"
-        variable = named(config["microenvironment_setup"]["substrates"], "anti_tumoral_factor")
-        variable["physical_parameter_set"]["diffusion_coefficient"] = "100"
-        variable["physical_parameter_set"]["decay_rate"] = "0"
-        rates = named(tumor["secretion"], "anti_tumoral_factor")
-        rates["secretion_rate"] = "100"
-        rates["secretion_target"] = "2"
+        variable = config["substrates"]["anti_tumoral_factor"]
+        variable["diffusion_coefficient"] = "100"
+        variable["decay_rate"] = "0"
+        rates = tumor["secretion"]["anti_tumoral_factor"]
+        rates["rate"] = "100"
+        rates["target"] = "2"
         if case == "transport-shared":
             rows += "0.6,0.5,0.5,t_cell\n"
-            t_cell = named(definitions, "t_cell")["phenotype"]
+            t_cell = named(definitions, "t_cell")
             t_cell["volume"].update(total="1", nuclear="0.3")
-            rates = named(t_cell["secretion"], "anti_tumoral_factor")
-            rates.update(secretion_rate="100", secretion_target="0", uptake_rate="0")
+            rates = t_cell["secretion"]["anti_tumoral_factor"]
+            rates.update(rate="100", target="0", uptake="0")
         (directory / positions["filename"]).write_text(rows)
     if case.startswith("field-"):
-        config["initial_conditions"]["cell_positions"]["enabled"] = "false"
+        config["initial"]["enabled"] = "false"
         for axis in "xyz":
-            config["domain"][f"{axis}_min"] = "0"
-            config["domain"][f"{axis}_max"] = "3"
-        for variable in config["microenvironment_setup"]["substrates"]:
-            params = variable["physical_parameter_set"]
-            params["diffusion_coefficient"] = "0"
-            params["decay_rate"] = "0"
-        field = config["microenvironment_setup"]["options"]["initial_condition"]
+            config["domain"][axis][0] = "0"
+            config["domain"][axis][1] = "3"
+        for variable in config["substrates"].values():
+            variable.update(diffusion_coefficient="0", decay_rate="0")
+        field = config["field_options"]["initial_condition"]
         matlab = case.startswith("field-matlab")
         field["type"] = "matlab" if matlab else "csv"
         field["enabled"] = "true"
@@ -216,13 +222,13 @@ def configure(directory, case):
                 + b"".join(struct.pack(f"<{len(rows)}d", *column) for column in zip(*rows))
             )
         else:
-            substrates = [node.get("name") for node in config["microenvironment_setup"]["substrates"]]
+            substrates = list(config["substrates"])
             unlabeled = case == "field-csv-unlabeled"
             header = "" if unlabeled else ",".join(["x", "y", "z", *substrates]) + "\n"
             contents = header + "".join(",".join(map(str, row)) + "\n" for row in rows)
             source.write_bytes((contents.replace("\n", "\r\n") if unlabeled else contents).encode())
     if case == "empty":
-        config["initial_conditions"]["cell_positions"]["enabled"] = "false"
+        config["initial"]["enabled"] = "false"
     filename = output.with_suffix(".yaml")
     write_model(config, filename)
     return filename, output

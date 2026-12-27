@@ -25,114 +25,101 @@ class Options(object):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # Options
-    def LegacyRandomPointsOnSphereInDivide(self):
+    def AutomatedSpringAdhesions(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # Options
-    def DisableAutomatedSpringAdhesions(self):
+    def VirtualWallAtDomainEdge(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
     # Options
-    def VirtualWallAtDomainEdge(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
-        if o != 0:
-            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
-        return None
-
-    # Options
     def GpuMechanicsBinWidth(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Int64Flags, o + self._tab.Pos)
         return None
 
     # Options
     def GpuSpringDegree(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Int64Flags, o + self._tab.Pos)
         return None
 
     # Options
     def GpuMechanicsWork(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+        if o != 0:
+            return self._tab.String(o + self._tab.Pos)
+        return None
+
+    # Options
+    def Seed(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
         if o != 0:
-            return self._tab.String(o + self._tab.Pos)
+            return self._tab.Get(flatbuffers.number_types.Uint32Flags, o + self._tab.Pos)
         return None
 
     # Options
-    def RandomSeed(self):
+    def ClockSeed(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
-        if o != 0:
-            return self._tab.String(o + self._tab.Pos)
-        return None
-
-    # Options
-    def LegacyCellDefaultsCopy(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
 def OptionsStart(builder):
-    builder.StartObject(8)
+    builder.StartObject(7)
 
 def Start(builder):
     OptionsStart(builder)
 
-def OptionsAddLegacyRandomPointsOnSphereInDivide(builder, legacyRandomPointsOnSphereInDivide):
-    builder.PrependBoolSlot(0, legacyRandomPointsOnSphereInDivide, None)
+def OptionsAddAutomatedSpringAdhesions(builder, automatedSpringAdhesions):
+    builder.PrependBoolSlot(0, automatedSpringAdhesions, None)
 
-def AddLegacyRandomPointsOnSphereInDivide(builder, legacyRandomPointsOnSphereInDivide):
-    OptionsAddLegacyRandomPointsOnSphereInDivide(builder, legacyRandomPointsOnSphereInDivide)
-
-def OptionsAddDisableAutomatedSpringAdhesions(builder, disableAutomatedSpringAdhesions):
-    builder.PrependBoolSlot(1, disableAutomatedSpringAdhesions, None)
-
-def AddDisableAutomatedSpringAdhesions(builder, disableAutomatedSpringAdhesions):
-    OptionsAddDisableAutomatedSpringAdhesions(builder, disableAutomatedSpringAdhesions)
+def AddAutomatedSpringAdhesions(builder, automatedSpringAdhesions):
+    OptionsAddAutomatedSpringAdhesions(builder, automatedSpringAdhesions)
 
 def OptionsAddVirtualWallAtDomainEdge(builder, virtualWallAtDomainEdge):
-    builder.PrependBoolSlot(2, virtualWallAtDomainEdge, None)
+    builder.PrependBoolSlot(1, virtualWallAtDomainEdge, None)
 
 def AddVirtualWallAtDomainEdge(builder, virtualWallAtDomainEdge):
     OptionsAddVirtualWallAtDomainEdge(builder, virtualWallAtDomainEdge)
 
 def OptionsAddGpuMechanicsBinWidth(builder, gpuMechanicsBinWidth):
-    builder.PrependInt64Slot(3, gpuMechanicsBinWidth, None)
+    builder.PrependInt64Slot(2, gpuMechanicsBinWidth, None)
 
 def AddGpuMechanicsBinWidth(builder, gpuMechanicsBinWidth):
     OptionsAddGpuMechanicsBinWidth(builder, gpuMechanicsBinWidth)
 
 def OptionsAddGpuSpringDegree(builder, gpuSpringDegree):
-    builder.PrependInt64Slot(4, gpuSpringDegree, None)
+    builder.PrependInt64Slot(3, gpuSpringDegree, None)
 
 def AddGpuSpringDegree(builder, gpuSpringDegree):
     OptionsAddGpuSpringDegree(builder, gpuSpringDegree)
 
 def OptionsAddGpuMechanicsWork(builder, gpuMechanicsWork):
-    builder.PrependUOffsetTRelativeSlot(5, flatbuffers.number_types.UOffsetTFlags.py_type(gpuMechanicsWork), 0)
+    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(gpuMechanicsWork), 0)
 
 def AddGpuMechanicsWork(builder, gpuMechanicsWork):
     OptionsAddGpuMechanicsWork(builder, gpuMechanicsWork)
 
-def OptionsAddRandomSeed(builder, randomSeed):
-    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(randomSeed), 0)
+def OptionsAddSeed(builder, seed):
+    builder.PrependUint32Slot(5, seed, None)
 
-def AddRandomSeed(builder, randomSeed):
-    OptionsAddRandomSeed(builder, randomSeed)
+def AddSeed(builder, seed):
+    OptionsAddSeed(builder, seed)
 
-def OptionsAddLegacyCellDefaultsCopy(builder, legacyCellDefaultsCopy):
-    builder.PrependBoolSlot(7, legacyCellDefaultsCopy, None)
+def OptionsAddClockSeed(builder, clockSeed):
+    builder.PrependBoolSlot(6, clockSeed, None)
 
-def AddLegacyCellDefaultsCopy(builder, legacyCellDefaultsCopy):
-    OptionsAddLegacyCellDefaultsCopy(builder, legacyCellDefaultsCopy)
+def AddClockSeed(builder, clockSeed):
+    OptionsAddClockSeed(builder, clockSeed)
 
 def OptionsEnd(builder):
     return builder.EndObject()
@@ -150,23 +137,21 @@ class OptionsT(object):
     # OptionsT
     def __init__(
         self,
-        legacyRandomPointsOnSphereInDivide = None,
-        disableAutomatedSpringAdhesions = None,
+        automatedSpringAdhesions = None,
         virtualWallAtDomainEdge = None,
         gpuMechanicsBinWidth = None,
         gpuSpringDegree = None,
         gpuMechanicsWork = None,
-        randomSeed = None,
-        legacyCellDefaultsCopy = None,
+        seed = None,
+        clockSeed = None,
     ):
-        self.legacyRandomPointsOnSphereInDivide = legacyRandomPointsOnSphereInDivide  # type: Optional[bool]
-        self.disableAutomatedSpringAdhesions = disableAutomatedSpringAdhesions  # type: Optional[bool]
+        self.automatedSpringAdhesions = automatedSpringAdhesions  # type: Optional[bool]
         self.virtualWallAtDomainEdge = virtualWallAtDomainEdge  # type: Optional[bool]
         self.gpuMechanicsBinWidth = gpuMechanicsBinWidth  # type: Optional[int]
         self.gpuSpringDegree = gpuSpringDegree  # type: Optional[int]
         self.gpuMechanicsWork = gpuMechanicsWork  # type: Optional[str]
-        self.randomSeed = randomSeed  # type: Optional[str]
-        self.legacyCellDefaultsCopy = legacyCellDefaultsCopy  # type: Optional[bool]
+        self.seed = seed  # type: Optional[int]
+        self.clockSeed = clockSeed  # type: Optional[bool]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -189,31 +174,26 @@ class OptionsT(object):
     def _UnPack(self, options):
         if options is None:
             return
-        self.legacyRandomPointsOnSphereInDivide = options.LegacyRandomPointsOnSphereInDivide()
-        self.disableAutomatedSpringAdhesions = options.DisableAutomatedSpringAdhesions()
+        self.automatedSpringAdhesions = options.AutomatedSpringAdhesions()
         self.virtualWallAtDomainEdge = options.VirtualWallAtDomainEdge()
         self.gpuMechanicsBinWidth = options.GpuMechanicsBinWidth()
         self.gpuSpringDegree = options.GpuSpringDegree()
         self.gpuMechanicsWork = options.GpuMechanicsWork()
-        self.randomSeed = options.RandomSeed()
-        self.legacyCellDefaultsCopy = options.LegacyCellDefaultsCopy()
+        self.seed = options.Seed()
+        self.clockSeed = options.ClockSeed()
 
     # OptionsT
     def Pack(self, builder):
         if self.gpuMechanicsWork is not None:
             gpuMechanicsWork = builder.CreateString(self.gpuMechanicsWork)
-        if self.randomSeed is not None:
-            randomSeed = builder.CreateString(self.randomSeed)
         OptionsStart(builder)
-        OptionsAddLegacyRandomPointsOnSphereInDivide(builder, self.legacyRandomPointsOnSphereInDivide)
-        OptionsAddDisableAutomatedSpringAdhesions(builder, self.disableAutomatedSpringAdhesions)
+        OptionsAddAutomatedSpringAdhesions(builder, self.automatedSpringAdhesions)
         OptionsAddVirtualWallAtDomainEdge(builder, self.virtualWallAtDomainEdge)
         OptionsAddGpuMechanicsBinWidth(builder, self.gpuMechanicsBinWidth)
         OptionsAddGpuSpringDegree(builder, self.gpuSpringDegree)
         if self.gpuMechanicsWork is not None:
             OptionsAddGpuMechanicsWork(builder, gpuMechanicsWork)
-        if self.randomSeed is not None:
-            OptionsAddRandomSeed(builder, randomSeed)
-        OptionsAddLegacyCellDefaultsCopy(builder, self.legacyCellDefaultsCopy)
+        OptionsAddSeed(builder, self.seed)
+        OptionsAddClockSeed(builder, self.clockSeed)
         options = OptionsEnd(builder)
         return options

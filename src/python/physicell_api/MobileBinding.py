@@ -53,7 +53,7 @@ class MobileBinding(object):
         return None
 
     # MobileBinding
-    def AssociationPerMMMin(self):
+    def AssociationPerMmMin(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -96,11 +96,11 @@ def MobileBindingAddComplex(builder, complex):
 def AddComplex(builder, complex):
     MobileBindingAddComplex(builder, complex)
 
-def MobileBindingAddAssociationPerMMMin(builder, associationPerMMMin):
-    builder.PrependFloat64Slot(4, associationPerMMMin, None)
+def MobileBindingAddAssociationPerMmMin(builder, associationPerMmMin):
+    builder.PrependFloat64Slot(4, associationPerMmMin, None)
 
-def AddAssociationPerMMMin(builder, associationPerMMMin):
-    MobileBindingAddAssociationPerMMMin(builder, associationPerMMMin)
+def AddAssociationPerMmMin(builder, associationPerMmMin):
+    MobileBindingAddAssociationPerMmMin(builder, associationPerMmMin)
 
 def MobileBindingAddDissociationPerMin(builder, dissociationPerMin):
     builder.PrependFloat64Slot(5, dissociationPerMin, None)
@@ -128,14 +128,14 @@ class MobileBindingT(object):
         solute = None,
         partner = None,
         complex = None,
-        associationPerMMMin = None,
+        associationPerMmMin = None,
         dissociationPerMin = None,
     ):
         self.name = name  # type: Optional[str]
         self.solute = solute  # type: Optional[str]
         self.partner = partner  # type: Optional[str]
         self.complex = complex  # type: Optional[str]
-        self.associationPerMMMin = associationPerMMMin  # type: Optional[float]
+        self.associationPerMmMin = associationPerMmMin  # type: Optional[float]
         self.dissociationPerMin = dissociationPerMin  # type: Optional[float]
 
     @classmethod
@@ -163,7 +163,7 @@ class MobileBindingT(object):
         self.solute = mobileBinding.Solute()
         self.partner = mobileBinding.Partner()
         self.complex = mobileBinding.Complex()
-        self.associationPerMMMin = mobileBinding.AssociationPerMMMin()
+        self.associationPerMmMin = mobileBinding.AssociationPerMmMin()
         self.dissociationPerMin = mobileBinding.DissociationPerMin()
 
     # MobileBindingT
@@ -185,7 +185,7 @@ class MobileBindingT(object):
             MobileBindingAddPartner(builder, partner)
         if self.complex is not None:
             MobileBindingAddComplex(builder, complex)
-        MobileBindingAddAssociationPerMMMin(builder, self.associationPerMMMin)
+        MobileBindingAddAssociationPerMmMin(builder, self.associationPerMmMin)
         MobileBindingAddDissociationPerMin(builder, self.dissociationPerMin)
         mobileBinding = MobileBindingEnd(builder)
         return mobileBinding

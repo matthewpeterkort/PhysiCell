@@ -9,15 +9,15 @@ namespace physicell_api;
 table FiniteVoronoi {
   radius_um:double = null (mandatory);
   preferred_height_um:double = null (mandatory);
-  area_modulus_pN_per_um3:double = null (mandatory);
-  perimeter_modulus_pN_per_um:double = null (mandatory);
+  area_modulus_pn_per_um3:double = null (mandatory);
+  perimeter_modulus_pn_per_um:double = null (mandatory);
   preferred_shape_index:double = null (mandatory);
-  drag_pN_min_per_um:double = null (mandatory);
+  drag_pn_min_per_um:double = null (mandatory);
   alignment_per_min:double = null (mandatory);
   edge_propulsion_fraction:double = null;
-  normal_drag_pN_min_per_um:double = null;
+  normal_drag_pn_min_per_um:double = null;
   basal_fibers:BasalFibers;
-  area_tension_pN_per_um:double = null;
+  area_tension_pn_per_um:double = null;
   anchorage:SheetAnchorage;
 }
 
@@ -36,30 +36,67 @@ table BasalFibers {
   aligned_fraction:double = null (mandatory);
 }
 
+// Explicit names used in simulation output and external scientific data.
+table NativeNames {
+  cells:[StringEntry] (map_key: "key", map_value: "value");
+  substrates:[StringEntry] (map_key: "key", map_value: "value");
+  custom_data:[StringEntry] (map_key: "key", map_value: "value");
+  species:[StringEntry] (map_key: "key", map_value: "value");
+  proteins:[StringEntry] (map_key: "key", map_value: "value");
+  reactions:[StringEntry] (map_key: "key", map_value: "value");
+  inventory:[StringEntry] (map_key: "key", map_value: "value");
+  chromatin:[StringEntry] (map_key: "key", map_value: "value");
+  lesion_classes:[StringEntry] (map_key: "key", map_value: "value");
+  repair_routes:[StringEntry] (map_key: "key", map_value: "value");
+  carriers:[StringEntry] (map_key: "key", map_value: "value");
+  extracellular_processes:[StringEntry] (map_key: "key", map_value: "value");
+  by_cell:[CellNamesEntry] (map_key: "key", map_value: "value");
+}
+
+table CellNamesEntry {
+  key:string (reference: "cells");
+  value:CellNames;
+}
+
+table CellNames {
+  species:[StringEntry] (map_key: "key", map_value: "value");
+  proteins:[StringEntry] (map_key: "key", map_value: "value");
+  reactions:[StringEntry] (map_key: "key", map_value: "value");
+  inventory:[StringEntry] (map_key: "key", map_value: "value");
+  chromatin:[StringEntry] (map_key: "key", map_value: "value");
+  lesion_classes:[StringEntry] (map_key: "key", map_value: "value");
+  repair_routes:[StringEntry] (map_key: "key", map_value: "value");
+  carriers:[StringEntry] (map_key: "key", map_value: "value");
+}
+
 table Model {
   domain:Domain;
   overall:Overall;
   options:Options;
   save:Save;
-  microenvironment_setup:Microenvironment;
-  initial_conditions:InitialConditions;
-  cell_definitions:[CellDefinition];
-  user_parameters:[UserParameterEntry];
+  substrates:[Substrate] (map_key: "name", preserve_empty);
+  field_options:FieldOptions;
+  initial:InitialPopulation;
+  cell_profiles:[CellProfile] (map_key: "name", preserve_empty);
+  cells:[Cell] (map_key: "name", preserve_empty);
+  parameters:[ParameterEntry] (map_key: "key", map_value: "value");
   buffer_model:BufferModel;
   matrix:FiberMatrix;
   vascular_supply:PerfusedVessels;
   plate_surface:PlateSurface;
   finite_voronoi:FiniteVoronoi;
-  cell_rules:[Ruleset];
-  cell_insertions:[Insertion];
+  rules:[Ruleset] (preserve_empty);
+  insertions:[Insertion] (preserve_empty);
   medium_schedule:[MediumEvent];
   boundary_schedule:[BoundaryEvent];
   plate_washes:[PlateWash];
   well_fluid:WellFluid;
   track_lineage:bool = null;
   track_medium:bool = null;
+  native_names:NativeNames;
   custom_metadata:YamlValue;
   settings:YamlValue;
 }
 
 root_type Model;
+file_identifier "PCM2";

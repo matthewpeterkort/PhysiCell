@@ -71,25 +71,24 @@ def check_rate_columns_during_population_changes(directory, scalar):
     for case in ("division", "removal"):
         filename, output = configure(directory, case)
         config = read_model(filename)
-        config["user_parameters"]["number_of_cells"]["value"] = "0"
+        config["initial"]["random_per_type"] = "0"
         output = output.with_name("rate-" + output.name)
         config["save"]["folder"] = str(output)
         for axis in "xyz":
-            config["domain"][f"{axis}_min"] = "0"
-            config["domain"][f"{axis}_max"] = "180"
-            config["domain"][f"d{axis}"] = "30"
-        positions = config["initial_conditions"]["cell_positions"]
-        positions["folder"] = str(directory)
-        positions["filename"] = "rate-cells.csv"
+            config["domain"][axis][0] = "0"
+            config["domain"][axis][1] = "180"
+        config["domain"]["spacing"] = "30"
+        positions = config["initial"]
+        positions["filename"] = str(directory / ("rate-cells.csv"))
         (directory / "rate-cells.csv").write_text(
             "x,y,z,type,anti_tumoral_factor secretion,apoptosis\n"
             "45,45,45,tumor,3.125,skip\n"
             "90,90,90,t_cell,2.25,0.0007\n"
             "135,135,135,macrophage,5.25,0.0009\n"
         )
-        tumor = named(config["cell_definitions"], "tumor")["phenotype"]
+        tumor = named(config["cells"], "tumor")
         if case == "division":
-            tumor["cycle"]["phase_transition_rates"][0]["value"] = "100"
+            tumor["cycle"]["transitions"][0]["rate"] = "100"
         write_model(config, filename)
         assert run_model(ROOT / "project_gpu", filename) == (4 if case == "division" else 2)
         actual = dict(
@@ -109,15 +108,16 @@ def check_removal_order(directory):
     """Exercise tail chains, simultaneous births and a partial last CUDA block."""
     filename, output = configure(directory, "removal")
     config = read_model(filename)
-    config["user_parameters"]["number_of_cells"]["value"] = "0"
+    config["initial"]["random_per_type"] = "0"
     config["overall"]["max_time"] = "0"
-    config["options"]["disable_automated_spring_adhesions"] = "true"
+    config["options"]["automated_spring_adhesions"] = False
     for axis in "xyz":
-        config["domain"].update({f"{axis}_min": "0", f"{axis}_max": "600", f"d{axis}": "30"})
-    positions = config["initial_conditions"]["cell_positions"]
-    positions.update(folder=str(directory), filename="vacancies.csv")
-    t_cell = named(config["cell_definitions"], "t_cell")["phenotype"]
-    t_cell["cycle"]["phase_transition_rates"][0]["value"] = "100"
+        config["domain"][axis] = ["0", "600"]
+    config["domain"]["spacing"] = "30"
+    positions = config["initial"]
+    positions.update(filename=str(directory / ("vacancies.csv")))
+    t_cell = named(config["cells"], "t_cell")
+    t_cell["cycle"]["transitions"][0]["rate"] = "100"
     for count, removed, divide in (
         (10, {1, 6, 7, 9}, set()),
         (267, {i for i in range(267) if i % 3 != 0}, {0, 3, 240}),
@@ -224,14 +224,14 @@ def test_initial_fields(tmp_path):
 def test_initial_csv_preserves_omitted_substrate_defaults(tmp_path):
     filename, output = configure(tmp_path, "field-csv")
     model = read_model(filename)
-    substrates = model["microenvironment_setup"]["substrates"]
+    substrates = model["substrates"]
     defaults = [10 + index for index in range(len(substrates))]
-    for substrate, value in zip(substrates, defaults):
+    for substrate, value in zip(substrates.values(), defaults):
         substrate["initial_condition"] = str(value)
 
-    field_file = Path(model["microenvironment_setup"]["options"]["initial_condition"]["filename"])
+    field_file = Path(model["field_options"]["initial_condition"]["filename"])
     field_file.write_text(
-        "x,y,z," + substrates[0]["name"] + "\n" + "".join(
+        "x,y,z," + next(iter(substrates)) + "\n" + "".join(
             f"{x + 0.5},{y + 0.5},{z + 0.5},{100 + x + 3 * y + 9 * z}\n"
             for z in range(3)
             for y in range(3)
@@ -253,12 +253,12 @@ def test_initial_csv_preserves_omitted_substrate_defaults(tmp_path):
 def test_fixed_field_snapshot(tmp_path):
     filename, output = configure(tmp_path, "field-csv")
     model = read_model(filename)
-    substrate = model["microenvironment_setup"]["substrates"][0]
-    substrate["Dirichlet_boundary_condition"] = {"enabled": "true", "value": "30"}
-    substrate["Dirichlet_options"] = [
-        {"ID": "xmin", "enabled": "false"},
-        {"ID": "zmax", "enabled": "true", "value": "50"},
-    ]
+    substrate = model["substrates"]["anti_tumoral_factor"]
+    substrate["boundary"] = {"enabled": "true", "value": "30"}
+    substrate["faces"] = {
+        "xmin": {"enabled": "false"},
+        "zmax": {"enabled": "true", "value": "50"},
+    }
     write_model(model, filename)
     assert run_model(ROOT / "project_gpu", filename) == 0
     width, count, values = load_mat(output / "final_microenvironment0.mat")
@@ -292,7 +292,7 @@ def test_generated_cells(tmp_path):
 def set_rules(model, directory, rules):
     path = directory / "rules.csv"
     path.write_text(rules)
-    model["cell_rules"] = [
+    model["rules"] = [
         {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
          "folder": str(directory), "filename": path.name}
     ]
@@ -301,8 +301,8 @@ def set_rules(model, directory, rules):
 def test_other_dead_phagocytosis_rule_preserves_spatial_mechanics(tmp_path, monkeypatch):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"]["max_time"] = "0"
-    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
-    model["user_parameters"]["number_of_cells"]["value"] = "1"
+    model["initial"]["enabled"] = "false"
+    model["initial"]["random_per_type"] = "1"
     set_rules(model, tmp_path, "spheroid,volume,increases,phagocytose other dead cell,1,1,1,0\n")
     filename = tmp_path / "rules.yaml"
     write_model(model, filename)
@@ -319,10 +319,10 @@ def test_volume_rule_drives_substrate_uptake(tmp_path):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"]["max_time"] = "0.25"
     model["save"]["folder"] = str(tmp_path / "output")
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    model["initial"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,0,spheroid\n")
-    model["user_parameters"]["number_of_cells"]["value"] = "0"
-    model["cell_definitions"][0]["phenotype"]["secretion"][0].update(uptake_rate="0", secretion_rate="0")
+    model["initial"]["random_per_type"] = "0"
+    next(iter(next(iter(model["cells"].values()))["secretion"].values())).update(uptake="0", rate="0")
     set_rules(model, tmp_path, "spheroid,volume,increases,nutrient uptake,2,1,1,0\n")
     filename = tmp_path / "rules.yaml"
     write_model(model, filename)
@@ -340,9 +340,9 @@ def test_rule_expands_mechanics_contact_search(tmp_path, width):
     model["options"]["gpu_mechanics_bin_width"] = width
     output = tmp_path / "output"
     model["save"]["folder"] = str(output)
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    model["initial"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text("x,y,z,type\n-15,0,0,spheroid\n35,0,0,spheroid\n")
-    model["user_parameters"]["number_of_cells"]["value"] = "0"
+    model["initial"]["random_per_type"] = "0"
     set_rules(model, tmp_path, "spheroid,volume,increases,relative maximum adhesion distance,8,1,1,0\n")
     filename = tmp_path / "rules.yaml"
     write_model(model, filename)
@@ -356,27 +356,28 @@ def test_rule_expands_mechanics_contact_search(tmp_path, width):
 @pytest.mark.parametrize("generated", [False, True])
 def test_planar_model(tmp_path, generated):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    model["domain"]["use_2D"] = "true"
+    model["domain"].pop("z")
+    model["domain"]["thickness"] = model["domain"]["spacing"]
     model["overall"]["max_time"] = "0.375"
     output = tmp_path / "output"
     model["save"]["folder"] = str(output)
-    nutrient = model["microenvironment_setup"]["substrates"][0]
-    nutrient["physical_parameter_set"]["decay_rate"] = "1"
-    nutrient["Dirichlet_options"] = [{"ID": "zmax", "enabled": "true", "value": "99"}]
-    phenotype = model["cell_definitions"][0]["phenotype"]
-    phenotype["secretion"][0]["uptake_rate"] = "0"
+    nutrient = model["substrates"]["nutrient"]
+    nutrient["decay_rate"] = "1"
+    nutrient["faces"] = {"zmax": {"enabled": "true", "value": "99"}}
+    phenotype = next(iter(model["cells"].values()))
+    next(iter(phenotype["secretion"].values()))["uptake"] = "0"
     set_rules(model, tmp_path, "spheroid,nutrient,increases,cycle entry,10,0.1,1,0\n")
-    phenotype["motility"]["options"]["enabled"] = "true"
+    phenotype["motility"]["enabled"] = "true"
     phenotype["motility"]["persistence_time"] = "0.1"
 
-    model["initial_conditions"]["cell_positions"] = dict(
+    model["initial"] = dict(
         enabled=not generated, filename=str(tmp_path / "cells.csv")
     )
     (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,17,spheroid\n")
-    model["user_parameters"]["number_of_cells"]["value"] = "1" if generated else "0"
+    model["initial"]["random_per_type"] = "1" if generated else "0"
     insertion = tmp_path / "insert.csv"
     insertion.write_text("x,y,z,type\n40,40,-17,spheroid\n")
-    model["cell_insertions"] = [{"time": "0.125", "positions": str(insertion)}]
+    model["insertions"] = [{"time": "0.125", "positions": str(insertion)}]
 
     filename = tmp_path / "planar.yaml"
     write_model(model, filename)
@@ -395,21 +396,22 @@ def test_planar_model(tmp_path, generated):
 @pytest.mark.parametrize("behavior", ["attack", "transformation"])
 def test_rules_read_cell_signals(tmp_path, behavior):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    model["domain"]["use_2D"] = "true"
+    model["domain"].pop("z")
+    model["domain"]["thickness"] = model["domain"]["spacing"]
     model["overall"].update(max_time="0.375", dt_phenotype="0.125", dt_mechanics="0.125")
     output = tmp_path / "output"
     model["save"]["folder"] = str(output)
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
-    target = model["cell_definitions"][0]
+    model["initial"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    target = next(iter(model["cells"].values()))
     for name in ("cell_cell_adhesion_strength", "cell_cell_repulsion_strength"):
-        target["phenotype"]["mechanics"][name] = "0"
+        target["mechanics"][name] = "0"
     actor = deepcopy(target)
-    actor.update(name="actor", ID="1")
-    model["cell_definitions"].append(actor)
+    actor["id"] = "1"
+    model["cells"]["actor"] = actor
     (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,0,spheroid\n5,0,0,actor\n")
 
     if behavior == "attack":
-        actor["phenotype"]["cell_interactions"] = {"attack_damage_rate": "100", "attack_duration": "100"}
+        actor["interactions"] = {"attack_damage_rate": "100", "attack_duration": "100"}
         set_rules(
             model, tmp_path,
             "actor,contact with spheroid,increases,attack spheroid,100,0.1,1,0\n"
@@ -420,10 +422,10 @@ def test_rules_read_cell_signals(tmp_path, behavior):
             "spheroid,dead,increases,nutrient export,2,0.1,1,1\n",
         )
     else:
-        named(target["phenotype"]["death"], "apoptosis")["death_rate"] = "100"
+        named(target["death"], "apoptosis", field="model")["rate"] = "100"
         converted = deepcopy(actor)
-        converted.update(name="converted", ID="2")
-        model["cell_definitions"].append(converted)
+        converted["id"] = "2"
+        model["cells"]["converted"] = converted
         set_rules(model, tmp_path, "actor,contact with dead cell,increases,transform to converted,100,0.1,1,0\n")
 
     filename = tmp_path / "rules.yaml"
@@ -445,12 +447,13 @@ def test_rules_read_cell_signals(tmp_path, behavior):
 @pytest.mark.parametrize("bin_width", ["10", "30"], ids=["spatial", "indexed"])
 def test_immovable_cells_observe_contact_rules(tmp_path, bin_width):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    model["domain"]["use_2D"] = "true"
+    model["domain"].pop("z")
+    model["domain"]["thickness"] = model["domain"]["spacing"]
     model["overall"].update(max_time="0.375", dt_phenotype="0.125", dt_mechanics="0.125")
     model["options"]["gpu_mechanics_bin_width"] = bin_width
     output = tmp_path / "output"
     model["save"]["folder"] = str(output)
-    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
+    model["initial"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text(
         "x,y,z,type,is_movable\n0,0,0,spheroid,0\n5,0,0,spheroid,1\n65,0,0,spheroid,0\n"
     )
@@ -519,28 +522,28 @@ def test_internalized_substrates_follow_cell_events(tmp_path, event, count):
     model = read_model(filename)
     model["overall"].update(max_time="0", dt_diffusion="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
     for axis in "xyz":
-        model["domain"].update({f"{axis}_max": "60", f"d{axis}": "10"})
-    model["user_parameters"]["number_of_cells"]["value"] = "0"
-    positions = model["initial_conditions"]["cell_positions"]
-    positions.update(enabled="true", folder=str(tmp_path), filename="cells.csv")
+        model["domain"][axis][1] = "60"
+    model["domain"]["spacing"] = "10"
+    model["initial"]["random_per_type"] = "0"
+    positions = model["initial"]
+    positions.update(enabled="true", filename=str(tmp_path / ("cells.csv")))
     cells = "x,y,z,type\n27,27,27,tumor\n"
     if event != "division":
         cells += "28,27,27,t_cell\n"
     (tmp_path / "cells.csv").write_text(cells)
 
-    microenvironment = model["microenvironment_setup"]
-    microenvironment["options"]["track_internalized_substrates_in_each_agent"] = "true"
-    substrate = microenvironment["substrates"][0]
-    solute = substrate["name"]
+    model["field_options"]["track_internalized_substrates"] = "true"
+    solute = "anti_tumoral_factor"
+    substrate = model["substrates"][solute]
     substrate["initial_condition"] = "1"
-    substrate["physical_parameter_set"].update(diffusion_coefficient="0", decay_rate="0")
-    for definition in model["cell_definitions"]:
-        named(definition["phenotype"]["secretion"], solute).update(
-            secretion_rate="0", uptake_rate="1", net_export_rate="0"
+    substrate.update(diffusion_coefficient="0", decay_rate="0")
+    for definition in model["cells"].values():
+        definition["secretion"][solute].update(
+            rate="0", uptake="1", export_rate="0"
         )
     if event == "division":
-        tumor = named(model["cell_definitions"], "tumor")["phenotype"]
-        tumor["cycle"]["phase_transition_rates"][0].update(value="100", fixed_duration="true")
+        tumor = named(model["cells"], "tumor")
+        tumor["cycle"]["transitions"][0].update(rate="100", fixed_duration="true")
     write_model(model, filename)
 
     assert run_model(ROOT / "project_gpu", filename) == count
@@ -556,14 +559,15 @@ def test_per_cell_attachment_limits_enable_springs(tmp_path):
     filename, output = configure(tmp_path, "empty")
     model = read_model(filename)
     for axis in "xyz":
-        model["domain"].update({f"{axis}_max": "60", f"d{axis}": "10"})
-    model["options"]["disable_automated_spring_adhesions"] = "false"
-    for definition in model["cell_definitions"]:
-        definition["phenotype"]["mechanics"].update(
+        model["domain"][axis][1] = "60"
+    model["domain"]["spacing"] = "10"
+    model["options"]["automated_spring_adhesions"] = True
+    for definition in model["cells"].values():
+        definition["mechanics"].update(
             maximum_number_of_attachments="0", attachment_rate="1000", detachment_rate="0"
         )
-    model["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(tmp_path), filename="cells.csv"
+    model["initial"].update(
+        enabled="true", filename=str(tmp_path / ("cells.csv"))
     )
     (tmp_path / "cells.csv").write_text(
         "x,y,z,type,maximum number of cell attachments\n"
@@ -581,11 +585,11 @@ def test_cell_exchange_preserves_fixed_faces(tmp_path, diffusion):
     filename, output = configure(tmp_path, "transport-order")
     model = read_model(filename)
     model["overall"]["max_time"] = "0.02"
-    substrates = model["microenvironment_setup"]["substrates"]
-    for substrate in substrates:
-        substrate["physical_parameter_set"]["diffusion_coefficient"] = diffusion
-    substrate = named(substrates, "anti_tumoral_factor")
-    xmin = next(face for face in substrate["Dirichlet_options"] if face["ID"] == "xmin")
+    substrates = model["substrates"]
+    for substrate in substrates.values():
+        substrate["diffusion_coefficient"] = diffusion
+    substrate = substrates["anti_tumoral_factor"]
+    xmin = substrate["faces"]["xmin"]
     xmin.update(enabled="true", value="30")
     write_model(model, filename)
     assert run_model(ROOT / "project_gpu", filename) == 1
@@ -603,8 +607,8 @@ def test_removal_and_rate_columns(tmp_path, scalar):
 def test_asymmetric_division_with_sparse_type_ids(tmp_path, ids):
     filename, output = configure(tmp_path, "asymmetric")
     model = read_model(filename)
-    for definition, cell_type in zip(model["cell_definitions"], ids):
-        definition["ID"] = str(cell_type)
+    for definition, cell_type in zip(model["cells"].values(), ids):
+        definition["id"] = str(cell_type)
     write_model(model, filename)
 
     assert run_model(ROOT / "project_gpu", filename) == 64
@@ -705,7 +709,7 @@ def test_capacity(tmp_path):
     directory = tmp_path
     filename, _ = configure(directory, "division")
     config = read_model(filename)
-    config["save"]["full_data"]["enable"] = "false"
+    config["save"]["full_data"]["enabled"] = "false"
     write_model(config, filename)
     command = [str(ROOT / "project_gpu"), str(filename)]
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)

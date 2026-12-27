@@ -72,6 +72,7 @@
 #include "simulation/cell/model/constants.h"
 
 #include <algorithm>
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 #include <sstream>
@@ -82,7 +83,7 @@ using namespace BioFVM;
 
 namespace PhysiCell {
 
-void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_api::PhenotypeT& phenotype,
+void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_api::CellTraitsT& phenotype,
                                          Microenvironment& microenvironment, const Cell_Definitions& definitions)
 {
 	// volume
@@ -140,32 +141,30 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
 
 		if (node->cell_cell_adhesion_strength) pM->cell_cell_adhesion_strength = *node->cell_cell_adhesion_strength;
 
-		if (node->cell_BM_adhesion_strength) pM->cell_BM_adhesion_strength = *node->cell_BM_adhesion_strength;
+		if (node->cell_bm_adhesion_strength) pM->cell_BM_adhesion_strength = *node->cell_bm_adhesion_strength;
 
 		if (node->cell_cell_repulsion_strength) pM->cell_cell_repulsion_strength = *node->cell_cell_repulsion_strength;
 
-		if (node->cell_BM_repulsion_strength) pM->cell_BM_repulsion_strength = *node->cell_BM_repulsion_strength;
+		if (node->cell_bm_repulsion_strength) pM->cell_BM_repulsion_strength = *node->cell_bm_repulsion_strength;
 
 		if (node->relative_maximum_adhesion_distance) pM->relative_maximum_adhesion_distance = *node->relative_maximum_adhesion_distance;
 
-		for (const auto& affinity : node->cell_adhesion_affinities)
-		{
-			const int index = definitions.declared_index(affinity->name);
-			if (index >= 0)
-				pM->cell_adhesion_affinities[index] = affinity->value.value_or(0);
-			else
-				std::cout << "Unknown adhesion target " << affinity->name << std::endl;
-		}
+        if (node->has_affinities() && node->affinities.empty())
+            std::ranges::fill(pM->cell_adhesion_affinities, 1);
+        for (const auto& affinity : node->affinities)
+        {
+            const int index = definitions.declared_index(affinity->name);
+            if (index < 0)
+                throw std::invalid_argument("Unknown adhesion target " + affinity->name);
+            pM->cell_adhesion_affinities[index] = required(affinity->value, "affinity");
+        }
 
-		if (const auto& options = node->options)
-		{
-			const auto& relative = options->set_relative_equilibrium_distance;
-			if (relative && relative->enabled.value_or(false))
-				pM->set_relative_equilibrium_distance(relative->value.value_or(0));
-			const auto& absolute = options->set_absolute_equilibrium_distance;
-			if (absolute && absolute->enabled.value_or(false))
-				pM->set_absolute_equilibrium_distance(cell.phenotype, absolute->value.value_or(0));
-		}
+        const auto& relative = node->relative_equilibrium;
+        if (relative && relative->enabled.value_or(relative->value.has_value()))
+            pM->set_relative_equilibrium_distance(required(relative->value, "relative_equilibrium.value"));
+        const auto& absolute = node->absolute_equilibrium;
+        if (absolute && absolute->enabled.value_or(absolute->value.has_value()))
+            pM->set_absolute_equilibrium_distance(cell.phenotype, required(absolute->value, "absolute_equilibrium.value"));
 
         if (node->attachment_elastic_constant) pM->attachment_elastic_constant = *node->attachment_elastic_constant;
 		std::cout << "  --------- attachment_elastic_constant = " << pM->attachment_elastic_constant << std::endl;
@@ -189,110 +188,45 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
 
 		if (node->persistence_time) pMot->persistence_time = *node->persistence_time;
 
-		if (const auto& options = node->options)
-		{
-			if (options->enabled) pMot->is_motile = *options->enabled;
-			if (options->use_2D) pMot->restrict_to_2D = *options->use_2D;
+        if (node->enabled) pMot->is_motile = *node->enabled;
+        if (node->planar) pMot->restrict_to_2D = *node->planar;
+        pMot->restrict_to_2D |= microenvironment.options.simulate_2D;
 
-			if( microenvironment.options.simulate_2D && pMot->restrict_to_2D == false )
-			{
-				std::cout << "Note: Overriding to set cell motility for " << cell.name << " to 2D based on "
-						  << "microenvironment domain settings ... " << std::endl;
-				pMot->restrict_to_2D = true;
-			}
-
-			// automated chemotaxis setup
-			if (const auto& node_mot1 = options->chemotaxis)
-			{
-				// enabled? if so, set the standard chemotaxis function
-				if( node_mot1->enabled.value_or(false) )
-				{
-					cell.behavior.motility_bias = Motility_Bias::single;
-				}
-
-				// search for the right chemo index
-
-				std::string substrate_name = node_mot1->substrate;
-				pMot->chemotaxis_index = microenvironment.find_density_index( substrate_name );
-				if( pMot->chemotaxis_index < 0)
-				{
-					std::ostringstream message;
-					message << __FUNCTION__ << ": Error: parsing phenotype:motility:options:chemotaxis:  invalid substrate" << std::endl;
-					message << substrate_name << " was not found in the microenvironment. Please check for typos!" << std::endl;
-					throw std::invalid_argument(message.str());
-				}
-
-				std::string actual_name = microenvironment.density_names[ pMot->chemotaxis_index ];
-
-				// error check
-				if( std::strcmp( substrate_name.c_str() , actual_name.c_str() ) != 0 )
-				{
-					std::ostringstream message;
-					message << "Error: attempted to set chemotaxis to \""
-						<< substrate_name << "\", which was not found in the microenvironment." << std::endl
-					<< "       Please double-check your substrate name in the config file." << std::endl;
-					throw std::invalid_argument(message.str());
-				}
-
-				// set the direction
-
-				pMot->chemotaxis_direction = checked_integer(node_mot1->direction.value_or(0));
-
-				// std::cout << pMot->chemotaxis_direction << " * grad( " << actual_name << " )" << std::endl;
-
-			}
-
-			// automated advanced chemotaxis setup
-			if (const auto& node_mot1 = options->advanced_chemotaxis)
-			{
-				// enabled? if so, set the standard chemotaxis function
-				if( node_mot1->enabled.value_or(false) )
-				{
-					if( cell.behavior.motility_bias == Motility_Bias::single )
-					{
-						std::cout << "Warning: when processing motility for " << cell.name << " cells: " << std::endl
-								 << "\tBoth chemotaxis and advanced_chemotaxis are enabled." << std::endl
-						          << "\tThe settings for advanced_chemotaxis override those of chemotaxis." << std::endl;
-					}
-					cell.behavior.motility_bias = Motility_Bias::weighted;
-					if( node_mot1->normalize_each_gradient.value_or(false) )
-					{ cell.behavior.motility_bias = Motility_Bias::normalized_weighted; }
-				}
-
-				// now process the chemotactic sensitivities
-
-				if (!node_mot1->chemotactic_sensitivities.empty())
-				{
-					for (const auto& node_cs : node_mot1->chemotactic_sensitivities)
-					{
-						std::string substrate_name = node_cs->substrate;
-						int index = microenvironment.find_density_index( substrate_name );
-						std::string actual_name = "";
-						if( index > -1 )
-						{ actual_name = microenvironment.density_names[ index ]; }
-
-						// error check
-						if( std::strcmp( substrate_name.c_str() , actual_name.c_str() ) != 0 )
-						{
-							std::cout << "Warning: when processing advanced chemotaxis for " << cell.name << " cells: " << std::endl
-									  << "\tInvalid substrate " << substrate_name << " specified." << std::endl
-							  << "\tIgnoring this invalid substrate in the chemotaxis function .. " << std::endl;
-						}
-						else
-						{ cell.phenotype.motility.chemotactic_sensitivities[index] = node_cs->value.value_or(0); }
-					}
-
-				}
-				else
-				{
-					std::cout << "Warning: when processing motility for " << cell.name << " cells: " << std::endl
-								<< "\tAdvanced chemotaxis requries chemotactic_sensitivities." << std::endl
-								<< "\tBut you have none. Your migration bias will be the zero vector." << std::endl;
-				}
-
-			}
-
-		}
+        auto& bias = cell.behavior.motility_bias;
+        if (const auto& simple = node->chemotaxis)
+        {
+            const bool enabled = simple->enabled.value_or(true);
+            if (enabled)
+                bias = Motility_Bias::single;
+            else if (bias == Motility_Bias::single)
+                bias = Motility_Bias::none;
+            if (!simple->substrate.empty() || enabled)
+            {
+                const auto index = microenvironment.find_density_index(simple->substrate);
+                if (index < 0)
+                    throw std::invalid_argument("Unknown chemotaxis substrate " + simple->substrate);
+                pMot->chemotaxis_index = index;
+            }
+            if (simple->direction)
+                pMot->chemotaxis_direction = checked_integer(*simple->direction);
+        }
+        if (const auto& advanced = node->advanced_chemotaxis)
+        {
+            if (advanced->enabled.value_or(true))
+                bias = advanced->normalize_each_gradient.value_or(false)
+                    ? Motility_Bias::normalized_weighted : Motility_Bias::weighted;
+            else if (bias == Motility_Bias::weighted || bias == Motility_Bias::normalized_weighted)
+                bias = Motility_Bias::none;
+            if (advanced->has_sensitivities() && advanced->sensitivities.empty())
+                std::ranges::fill(pMot->chemotactic_sensitivities, 0);
+            for (const auto& sensitivity : advanced->sensitivities)
+            {
+                const auto index = microenvironment.find_density_index(sensitivity->substrate);
+                if (index < 0)
+                    throw std::invalid_argument("Unknown advanced chemotaxis substrate " + sensitivity->substrate);
+                pMot->chemotactic_sensitivities[index] = required(sensitivity->value, "sensitivity");
+            }
+        }
 
 		// display summary for diagnostic help
 		if( cell.behavior.motility_bias == Motility_Bias::single && pMot->is_motile == true )

@@ -31,18 +31,16 @@ class Model:
         *,
         settings: Mapping[str, Any] | api.Model | None = None,
         input_root: str | PathLike[str] | None = None,
-        seed: int | Literal["random", "system_clock"] | None = None,
+        seed: int | None = None,
     ):
         self.input_root = Path(input_root).resolve() if input_root is not None else Path.cwd()
         self._object = messages.to_object(settings if settings is not None else {})
         if seed is not None:
-            if (type(seed) is not int or not 0 <= seed < 2**32) and seed not in ("random", "system_clock"):
-                raise ValueError("Expected an unsigned 32-bit seed or a clock seed")
-            parameters = self.settings.get("user_parameters", {})
-            legacy_seed = parameters.get("random_seed", {})
-            if legacy_seed.get("type") == "int":
-                parameters.pop("random_seed")
-            self.settings.setdefault("options", {})["random_seed"] = seed
+            if type(seed) is not int or not 0 <= seed < 2**32:
+                raise ValueError("Expected an unsigned 32-bit seed")
+            options = self.settings.setdefault("options", {})
+            options.pop("clock_seed", None)
+            options["seed"] = seed
 
     @property
     def settings(self):
@@ -64,11 +62,24 @@ class Model:
         path: str | PathLike[str],
         *,
         input_root: str | PathLike[str] | None = None,
-        seed: int | Literal["random", "system_clock"] | None = None,
+        seed: int | None = None,
     ) -> Model:
         """Load a YAML model. Relative inputs default to the file's directory."""
+        path = fsdecode(path)
+        filename, marker, record = path.rpartition("#")
         source = Path(path).absolute()
+        if marker and filename.endswith((".yaml", ".yml")) and not source.is_file():
+            if not record:
+                raise ValueError(f"Missing YAML record in {path}")
+            source = Path(filename).absolute()
+        else:
+            record = ""
         settings = yaml.load(source.read_text(encoding="utf-8"), Loader=messages.SettingsLoader)
+        if record:
+            records = settings.get("records") if isinstance(settings, dict) else None
+            if not isinstance(records, dict) or record not in records:
+                raise ValueError(f"{source}: missing YAML record {record!r}")
+            settings = records[record]
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
         model = cls(settings=settings, input_root=source.parent if input_root is None else input_root, seed=seed)
@@ -102,32 +113,24 @@ class Model:
         """Copy only the path-bearing nodes. Large inline plates stay shared."""
         obj = copy(self.to_object())
 
-        def resolve(section, key="filename", *, use_folder=False):
+        def resolve(section, key="filename"):
             if section is None or not (filename := getattr(section, key)):
                 return section
             section = copy(section)
             root = self.input_root
-            if use_folder and section.folder is not None:
-                root /= fsdecode(section.folder)
-                section.folder = None
             setattr(section, key, str(root / fsdecode(filename)))
             return section
 
-        if obj.initialConditions:
-            obj.initialConditions = copy(obj.initialConditions)
-            initial = obj.initialConditions
-            initial.cellPositions = resolve(initial.cellPositions, use_folder=True)
-        if obj.microenvironmentSetup and obj.microenvironmentSetup.options:
-            obj.microenvironmentSetup = copy(obj.microenvironmentSetup)
-            options = copy(obj.microenvironmentSetup.options)
-            options.initialCondition = resolve(options.initialCondition)
-            obj.microenvironmentSetup.options = options
-        if obj.cellRules:
-            obj.cellRules = [resolve(rule, use_folder=True) for rule in obj.cellRules]
+        obj.initial = resolve(obj.initial)
+        if obj.fieldOptions:
+            obj.fieldOptions = copy(obj.fieldOptions)
+            obj.fieldOptions.initialCondition = resolve(obj.fieldOptions.initialCondition)
+        if obj.rules:
+            obj.rules = [resolve(rule) for rule in obj.rules]
         obj.matrix = resolve(obj.matrix, "geometry")
         obj.vascularSupply = resolve(obj.vascularSupply, "geometry")
-        if obj.cellInsertions:
-            obj.cellInsertions = [resolve(row, "positions") for row in obj.cellInsertions]
+        if obj.insertions:
+            obj.insertions = [resolve(row, "positions") for row in obj.insertions]
         return obj
 
     def to_yaml(self) -> str:

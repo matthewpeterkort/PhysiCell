@@ -61,6 +61,8 @@ struct ProteinSynthesisT : public ::flatbuffers::NativeTable {
   bool has_proteins() const { return proteins_present || !proteins.empty(); }
   bool size_basis_present = false;
   bool has_size_basis() const { return size_basis_present || !size_basis.empty(); }
+  bool expression_capacities_present = false;
+  bool has_expression_capacities() const { return expression_capacities_present || !expression_capacities.empty(); }
 };
 
 struct ProteinSynthesis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1062,6 +1064,7 @@ inline ProteinSynthesisT::ProteinSynthesisT(const ProteinSynthesisT &o)
         spent_energy_pool(o.spent_energy_pool),
         size_basis(o.size_basis),
         solid_growth((o.solid_growth) ? new physicell_api::SolidGrowthT(*o.solid_growth) : nullptr) {
+  expression_capacities_present = o.expression_capacities_present;
   size_basis_present = o.size_basis_present;
   proteins_present = o.proteins_present;
   proteins.reserve(o.proteins.size());
@@ -1084,6 +1087,7 @@ inline ProteinSynthesisT &ProteinSynthesisT::operator=(ProteinSynthesisT o) FLAT
   std::swap(size_basis, o.size_basis);
   std::swap(capacity_regulators, o.capacity_regulators);
   std::swap(solid_growth, o.solid_growth);
+  std::swap(expression_capacities_present, o.expression_capacities_present);
   std::swap(expression_capacities, o.expression_capacities);
   return *this;
 }
@@ -1108,6 +1112,7 @@ inline void ProteinSynthesis::UnPackTo(ProteinSynthesisT *_o, const ::flatbuffer
   { auto _e = size_basis(); if (_e) _o->size_basis = _e->str(); }
   { auto _e = capacity_regulators(); if (_e) { _o->capacity_regulators.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->capacity_regulators[_i]) { _e->Get(_i)->UnPackTo(_o->capacity_regulators[_i].get(), _resolver); } else { _o->capacity_regulators[_i] = std::unique_ptr<physicell_api::ReactionRegulatorT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->capacity_regulators.resize(0); } }
   { auto _e = solid_growth(); if (_e) { if(_o->solid_growth) { _e->UnPackTo(_o->solid_growth.get(), _resolver); } else { _o->solid_growth = std::unique_ptr<physicell_api::SolidGrowthT>(_e->UnPack(_resolver)); } } else if (_o->solid_growth) { _o->solid_growth.reset(); } }
+  _o->expression_capacities_present = expression_capacities() != nullptr;
   { auto _e = expression_capacities(); if (_e) { _o->expression_capacities.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->expression_capacities[_i]) { _e->Get(_i)->UnPackTo(_o->expression_capacities[_i].get(), _resolver); } else { _o->expression_capacities[_i] = std::unique_ptr<physicell_api::ExpressionCapacityT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->expression_capacities.resize(0); } }
 }
 
@@ -1128,7 +1133,7 @@ inline ::flatbuffers::Offset<ProteinSynthesis> ProteinSynthesis::Pack(::flatbuff
   auto _size_basis = !_o->has_size_basis() ? 0 : _fbb.CreateString(_o->size_basis);
   auto _capacity_regulators = _o->capacity_regulators.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ReactionRegulator>> (_o->capacity_regulators.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateReactionRegulator(*__va->__fbb, __va->__o->capacity_regulators[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _solid_growth = _o->solid_growth ? physicell_api::CreateSolidGrowth(_fbb, _o->solid_growth.get(), _rehasher) : 0;
-  auto _expression_capacities = _o->expression_capacities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>> (_o->expression_capacities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateExpressionCapacity(*__va->__fbb, __va->__o->expression_capacities[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _expression_capacities = _o->has_expression_capacities() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ExpressionCapacity>> (_o->expression_capacities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateExpressionCapacity(*__va->__fbb, __va->__o->expression_capacities[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateProteinSynthesis(
       _fbb,
       _reference_volume_um3,

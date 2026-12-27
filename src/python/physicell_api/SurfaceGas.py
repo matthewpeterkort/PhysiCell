@@ -32,7 +32,7 @@ class SurfaceGas(object):
         return None
 
     # SurfaceGas
-    def EquilibriumMM(self):
+    def EquilibriumMm(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -57,11 +57,11 @@ def SurfaceGasAddSubstrate(builder, substrate):
 def AddSubstrate(builder, substrate):
     SurfaceGasAddSubstrate(builder, substrate)
 
-def SurfaceGasAddEquilibriumMM(builder, equilibriumMM):
-    builder.PrependFloat64Slot(1, equilibriumMM, None)
+def SurfaceGasAddEquilibriumMm(builder, equilibriumMm):
+    builder.PrependFloat64Slot(1, equilibriumMm, None)
 
-def AddEquilibriumMM(builder, equilibriumMM):
-    SurfaceGasAddEquilibriumMM(builder, equilibriumMM)
+def AddEquilibriumMm(builder, equilibriumMm):
+    SurfaceGasAddEquilibriumMm(builder, equilibriumMm)
 
 def SurfaceGasAddVelocityUmPerMin(builder, velocityUmPerMin):
     builder.PrependFloat64Slot(2, velocityUmPerMin, None)
@@ -86,11 +86,11 @@ class SurfaceGasT(object):
     def __init__(
         self,
         substrate = None,
-        equilibriumMM = None,
+        equilibriumMm = None,
         velocityUmPerMin = None,
     ):
         self.substrate = substrate  # type: Optional[str]
-        self.equilibriumMM = equilibriumMM  # type: Optional[float]
+        self.equilibriumMm = equilibriumMm  # type: Optional[float]
         self.velocityUmPerMin = velocityUmPerMin  # type: Optional[float]
 
     @classmethod
@@ -115,7 +115,7 @@ class SurfaceGasT(object):
         if surfaceGas is None:
             return
         self.substrate = surfaceGas.Substrate()
-        self.equilibriumMM = surfaceGas.EquilibriumMM()
+        self.equilibriumMm = surfaceGas.EquilibriumMm()
         self.velocityUmPerMin = surfaceGas.VelocityUmPerMin()
 
     # SurfaceGasT
@@ -125,7 +125,7 @@ class SurfaceGasT(object):
         SurfaceGasStart(builder)
         if self.substrate is not None:
             SurfaceGasAddSubstrate(builder, substrate)
-        SurfaceGasAddEquilibriumMM(builder, self.equilibriumMM)
+        SurfaceGasAddEquilibriumMm(builder, self.equilibriumMm)
         SurfaceGasAddVelocityUmPerMin(builder, self.velocityUmPerMin)
         surfaceGas = SurfaceGasEnd(builder)
         return surfaceGas

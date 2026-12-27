@@ -37,7 +37,7 @@ TEST(Lattice, PlanarRowsAndInvalidDimensions)
 TEST(Lattice, SlabProfiles)
 {
     const Model_Config model("examples/glioblastoma/model.yaml");
-    auto grid = *model.object().initial_conditions->cell_positions->lattice;
+    auto grid = *model.object().initial->lattice;
     const auto cells = expand_lattice(grid, false);
     ASSERT_EQ(cells.size(), 80000);
     const double spacing = 1.5 * std::cbrt(3 * 2494 / (4 * std::numbers::pi));
@@ -47,7 +47,7 @@ TEST(Lattice, SlabProfiles)
     for (std::size_t i = 0; i < cells.size(); ++i)
     {
         const auto& cell = cells[i];
-        ASSERT_EQ(cell.cell_type, "cancer cell");
+        ASSERT_EQ(cell.cell_type, "cancer_cell");
         ASSERT_NEAR(cell.position[0], (i % 100 - 49.5) * spacing, 5e-9);
         ASSERT_NEAR(cell.position[1], (i / 100 % 80 - 39.5) * spacing, 5e-9);
         ASSERT_NEAR(cell.position[2], (i / 8000 - 4.5) * spacing, 5e-9);
@@ -80,7 +80,7 @@ TEST(Lattice, SlabProfiles)
 TEST(Lattice, ShuffledDoseUsesNearestSitesWithLexicographicTies)
 {
     const Model_Config model("examples/glioblastoma/model.yaml");
-    auto grid = *model.object().cell_insertions.at(0)->lattice;
+    auto grid = *model.object().insertions.at(0)->lattice;
     const auto cells = expand_lattice(grid, false);
     const auto repeat = expand_lattice(grid, false);
     ASSERT_EQ(cells.size(), 300);

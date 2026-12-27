@@ -1,0 +1,118 @@
+domain:
+  x: [-100, 100]
+  y: [-100, 100]
+  thickness: 50
+  spacing: 200
+overall:
+  max_time: '0.5'
+  dt_diffusion: '0.25'
+  dt_mechanics: '0.25'
+  dt_phenotype: '0.25'
+  time_units: min
+  space_units: micron
+options:
+  clock_seed: false
+  automated_spring_adhesions: false
+  seed: 17
+save:
+  folder: output/metabolism
+  full_data:
+    interval: '0.25'
+    enabled: 'true'
+substrates:
+  glucose:
+    label: Glucose
+    units: mM
+    initial_condition: '1'
+    diffusion_coefficient: '0'
+    decay_rate: '0'
+    faces:
+      xmin: {enabled: false, value: 0}
+  oxygen:
+    units: mM
+    initial_condition: '0.2'
+    diffusion_coefficient: '0'
+    decay_rate: '0'
+field_options:
+  track_internalized_substrates: false
+initial:
+  enabled: 'true'
+  defaults:
+    cell_type: hct116
+  cells:
+  - position_um:
+    - '-6'
+    - '0'
+    - '0'
+    plate_area_um2: '200'
+    plate_traction_pn: '100'
+    plate_gap_um: '0'
+    plate_attached: '1'
+  - position_um:
+    - '6'
+    - '0'
+    - '0'
+  random_per_type: 0
+cells:
+  hct116:
+    id: '0'
+    metabolism:
+      uptake:
+        glucose:
+          max_rate: '4.272'
+          half_saturation: '0.092'
+        oxygen:
+          max_rate: '3.81'
+          half_saturation: '0.00133'
+    volume:
+      total: '1000'
+      nuclear: '200'
+      fluid_change_rate: '0'
+      cytoplasmic_biomass_change_rate: '0'
+      nuclear_biomass_change_rate: '0'
+    cycle:
+      model: live
+      transitions:
+      - fixed_duration: 'false'
+        start: '0'
+        end: '0'
+        rate: '0'
+    death:
+    - model: apoptosis
+      rate: '0'
+    - model: necrosis
+      rate: '0'
+    plate_attachment:
+      initial_gap_um: '0'
+      initially_attached: 'true'
+      settling_um_per_min: '0'
+      attachment_per_min: '0'
+      detachment_per_min: '0'
+      division: inherit
+      death: release
+    spreading:
+      initial_area_um2: '200'
+      target_area_um2: '200'
+      relaxation_min: '1'
+      minimum_height_um: '5'
+      maximum_height_um: '5'
+      division: split
+      detachment: round
+      traction:
+        cell_modulus_kpa: '5'
+        contractile_strain: '0.05'
+        ligand_half_per_um2: '100'
+        relaxation_min: '2'
+        initial_equilibrium: 'true'
+plate_surface:
+  stiffness_kpa: '6'
+  ligand_sites_per_um2: '100'
+parameters:
+  sample_count: {integer: 0, units: cells}
+  control: {flag: false}
+  scalar: {number: 0}
+  note: {text: ""}
+
+native_names:
+  cells:
+    hct116: HCT116

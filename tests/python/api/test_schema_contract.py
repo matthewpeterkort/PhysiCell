@@ -12,7 +12,19 @@ import pytest
 import yaml
 from mechanism_cases import schema_witnesses
 from physicell import Model, messages
-from physicell_api._contract import CHOICES, FIELDS, REQUIRED
+from physicell_api._contract import (
+    CHOICES,
+    FIELDS,
+    IDENTIFIERS,
+    INLINE_FIELDS,
+    MAP_KEYS,
+    MAP_VALUES,
+    REFERENCES,
+    REQUIRED,
+    SELECTOR_TARGETS,
+    TEXT_ROLES,
+    VECTOR_LENGTHS,
+)
 
 from tools.codegen.generate_flatbuffers import PYTHON, ROOT, SCALARS, read_contract
 
@@ -52,18 +64,14 @@ def check_witnesses(tables, baseline, locations, covered):
 
 
 def check_metadata(contract, metadata):
-    tables, _, choices, required, _, _, legacy = contract
-    fields = {
-        name: {key: kind for key, kind in table.items() if (name, key) not in legacy}
-        for name, table in tables.items()
-    }
+    fields, _, choices, required, _, _ = contract
     if metadata != dict(FIELDS=fields, CHOICES=choices, REQUIRED=required):
         fail(f"{PYTHON}/_contract.py:1", "unexpected Python contract entries", "Run make flatbuffers.")
 
 
 @pytest.mark.parametrize("values", [np.array([1, 2], dtype=np.int32), np.array([[1]]), np.array(1)])
 def test_generated_vectors_require_wire_shape_and_dtype(values):
-    positions = api.Positions(meshMultipliers=values)
+    positions = api.Positions(mesh_multipliers=values)
     with pytest.raises(ValueError, match="mesh_multipliers"):
         messages.validate(positions)
     positions.meshMultipliers = np.array([1, 2], dtype=np.int64)
@@ -71,11 +79,21 @@ def test_generated_vectors_require_wire_shape_and_dtype(values):
 
 
 def test_generated_double_vector_rejects_integer_bytes():
-    cell = api.PlateCell(positionUm=np.array([1, 2, 3], dtype=np.int64))
+    cell = api.PlateCell(position_um=np.array([1, 2, 3], dtype=np.int64))
     with pytest.raises(ValueError, match="position_um"):
         messages.validate(cell)
     cell.positionUm = cell.positionUm.astype(np.float64)
     messages.validate(cell)
+
+
+def test_constructors_require_typed_numbers_but_yaml_decodes_scalar_text():
+    with pytest.raises(ValueError, match="expected a Python"):
+        api.Options(seed="7")
+    with pytest.raises(ValueError, match="expected a Python"):
+        api.Cell(custom_data={"marker": "0.5"})
+    with pytest.raises(ValueError, match="expected Python"):
+        api.Domain(x=["0", "2"])
+    assert messages.to_object({"seed": "7"}, "Options").seed == 7
 
 
 def test_python_metadata():
@@ -117,9 +135,15 @@ def authored(root, mode):
                     api.YamlEntry(key="entry", value=api.YamlValue(sequence=[api.YamlValue(scalar="text")]))
                 ]
             )
+        if kind == "Signal":
+            return {"substrate": "oxygen"}, api.Signal(kind="substrate", substrate="oxygen")
+        if kind == "Behavior":
+            return {"cycle_exit": 0}, api.Behavior(kind="cycle_exit", phase=0)
         if kind == "NumberMap":
             raw, entries = value("[NumberEntry]")
-            return raw, api.NumberMap(entries=entries)
+            row = api.NumberMap()
+            row.entries = entries
+            return raw, row
         if kind.startswith("["):
             child = kind[1:-1]
             if list(FIELDS.get(child, {})) == ["key", "value"]:
@@ -140,20 +164,49 @@ def authored(root, mode):
             return scalar, scalar
         raw, obj = {}, getattr(api, kind)()
         for key, (attr, child) in messages.members(kind).items():
+            if kind == "Ruleset" and key in {"filename", "csv_data"} and mode not in {"empty", "nested-empty"}:
+                continue
             preserve = key in PRESENCE.get(kind, ())
+            identifier = (kind, key) in IDENTIFIERS or (kind, key) in REFERENCES
             # Keep outer vectors populated in the nested pass so their
             # children's omitted or explicit empty values reach both readers.
             variation = mode.removeprefix("nested-") if nested == mode.startswith("nested-") else "full"
             if variation == "omitted" and (preserve or child in SCALARS) and (kind, key) not in REQUIRED:
                 continue
-            if variation == "empty" and preserve:
+            width = VECTOR_LENGTHS.get((kind, key))
+            if variation == "empty" and preserve and width is None and child == "string" and (
+                identifier or TEXT_ROLES.get((kind, key)) == "label"
+            ):
+                continue
+            if variation == "empty" and preserve and width is None:
                 item = "" if child == "string" else []
-                text = {} if child in messages._MAPPING_TYPES else item
+                text = {} if child in messages._MAPPING_TYPES or (kind, key) in MAP_KEYS else item
             elif (kind, key) in CHOICES:
                 text = item = CHOICES[kind, key][0]
+            elif (kind, key) in MAP_KEYS:
+                entry = child[1:-1]
+                identity = MAP_KEYS[kind, key]
+                text, row = value(entry, nested or (preserve and variation != "empty"))
+                fields = messages.members(entry)
+                name = CHOICES.get((entry, identity), ("key",))[0]
+                setattr(row, fields[identity][0], name)
+                if projected := MAP_VALUES.get((kind, key)):
+                    attribute, projected_type = fields[projected]
+                    text, member = value(projected_type, nested)
+                    setattr(row, attribute, member)
+                else:
+                    text.pop(identity, None)
+                text, item = {name: text}, [row]
             else:
-                text, item = value(child, nested or preserve)
-            raw[key] = text
+                text, item = value(child, nested or (preserve and variation != "empty"))
+                if width is not None:
+                    text, item = text * width, item * width
+            if (kind, key) in INLINE_FIELDS:
+                raw.update(text)
+                if not text:
+                    continue
+            else:
+                raw[key] = text
             setattr(obj, attr, item)
         return raw, obj
 
@@ -162,7 +215,7 @@ def authored(root, mode):
 
 def packed(obj):
     builder = flatbuffers.Builder(1024)
-    builder.Finish(obj.Pack(builder))
+    builder.Finish(obj.Pack(builder), file_identifier=messages.FILE_IDENTIFIER if isinstance(obj, api.Model) else None)
     return bytes(builder.Output())
 
 
@@ -223,12 +276,34 @@ def test_native_readers(reader, tmp_path, mode):
         ("unknown: 1", None, "unknown"),
         ("track_medium: true\ntrack_medium: false", None, "duplicate"),
         ("overall: {max_time: invalid}", None, "finite"),
+        ("overall: {max_time: 0x1p1}", None, "finite"),
+        ("custom_metadata: &cycle {here: *cycle}", None, "cyclic"),
+        ("domain: {x: [0, 1], y: [0, 1], z: [], spacing: 1}", None, "expected length 2"),
+        ("domain: {x_min: 0}", None, "unknown"),
+        ("cell_definitions: [{name: founder}]", None, "unknown model setting cell_definitions"),
+        ("cells: {founder: {phenotype: {}}}", None, "unknown founder setting phenotype"),
+        ("cells: {founder: {label: ''}}", None, "nonempty label"),
         ("{}", b"bad", "FlatBuffer"),
     ],
 )
 def test_native_rejection(reader, tmp_path, text, data, error):
     result, _, _ = run_reader(reader, tmp_path, text, data or packed(api.Model()))
     assert result.returncode == 1 and error.lower() in result.stderr.lower(), result.stderr
+
+
+@pytest.mark.parametrize("text", [
+    "custom_metadata: &cycle {here: *cycle}",
+    "custom_metadata: {'': value}",
+    "overall: {max_time: 1_000}",
+    "overall: {max_time: ' 1'}",
+    "cell_definitions: [{name: founder}]",
+    "cells: {founder: {phenotype: {}}}",
+])
+def test_python_yaml_protections(tmp_path, text):
+    path = tmp_path / "model.yaml"
+    path.write_text(text)
+    with pytest.raises(ValueError):
+        Model.from_yaml(path)
 
 
 @pytest.mark.parametrize("root", ["Model", "Study"])
@@ -240,7 +315,8 @@ def test_python_parity(root, mode):
     compare(obj, getattr(api, root).InitFromPackedBuf(packed(obj)), root, "Python FlatBuffers")
     if mode == "full":
         messages.validate(converted)
-        covered = set(witnessed(obj, root))
+        covered = set(witnessed(obj, root)) | set(SELECTOR_TARGETS)
+        covered.update({("Ruleset", "filename"), ("Ruleset", "csv_data")})
         for name in reachable(FIELDS, root):
             for key in FIELDS[name]:
                 if (name, key) not in covered:
@@ -262,6 +338,12 @@ def test_constraints(table, key, invalid, reason):
     raw, obj = authored(table, "full")
     attr, _ = messages.members(table)[key]
     setattr(obj, attr, invalid)
+    if table in {"Signal", "Behavior"}:
+        with pytest.raises(ValueError, match=reason):
+            messages.validate(obj)
+        with pytest.raises(ValueError, match="expected a rule selector|invalid .* selector"):
+            messages.to_object({} if invalid is None else invalid, table)
+        return
     if invalid is None:
         del raw[key]
     else:
@@ -292,7 +374,7 @@ def witnessed(obj, table="Model", *, empty=False):
                 yield from witnessed(row, child, empty=empty)
 
 
-def test_schema_coverage():
+def test_schema_coverage(tmp_path):
     inventory = (ROOT / "src/schema/wire-baseline.txt").read_text()
     baseline = {name: slots for name, *slots in map(str.split, inventory.splitlines())}
     tables, locations = CONTRACT[0], LOCATIONS
@@ -300,40 +382,45 @@ def test_schema_coverage():
     for name in tables.keys() - model - reachable(FIELDS, "Study"):
         fail(locations[name], f"{name} has no reader", "Connect the table to Model or Study.")
     empty = {
-        field
-        for mode in ("empty", "nested-empty")
-        for field in witnessed(authored("Model", mode)[1], empty=True)
+        field for table in model
+        for field in witnessed(authored(table, "empty")[1], table, empty=True)
     }
     for table, keys in PRESENCE.items():
         for key in keys:
-            if table in model and (table, key) not in empty:
+            if ((table, key) in REFERENCES and FIELDS[table][key] == "string"
+                    or TEXT_ROLES.get((table, key)) == "label"):
+                continue
+            if table in model and (table, key) not in empty and (table, key) not in VECTOR_LENGTHS:
                 fail(
                     locations[table, key],
                     f"{table}.{key} has no explicit empty case",
                     "Extend authored() in test_schema_contract.py to reach this field.",
                 )
     covered = {field for path in schema_witnesses() for field in witnessed(Model.from_yaml(path).to_object())}
+    from schema_golden import RESIDENT, SHORT, inputs
+
+    for case in SHORT + RESIDENT:
+        directory = tmp_path / case
+        directory.mkdir()
+        model, _ = inputs(case, directory)
+        covered.update(witnessed(model.to_object()))
     check_witnesses(tables, baseline, locations, covered)
 
 
-@pytest.mark.parametrize(("slot", "field", "settings"), [
-    (10, "Mechanics.options", {"set_relative_equilibrium_distance": {"enabled": True, "value": 1.7}}),
-    (3, "FieldOptions.dirichlet_nodes", {"enabled": False, "type": "matlab"}),
+@pytest.mark.parametrize(("table", "key", "token"), [
+    (table, field, tokens.split(",")[0]) for (table, field), tokens in SELECTOR_TARGETS.items()
 ])
-def test_reject_legacy_binary_options(slot, field, settings):
-    class LegacyTable:
-        def Pack(self, builder):
-            value = messages.to_object(settings, "YamlValue").Pack(builder)
-            builder.StartObject(slot + 1)
-            builder.PrependUOffsetTRelativeSlot(slot, value, 0)
-            return builder.EndObject()
+def test_selector_targets(table, key, token):
+    target = 0 if key == "phase" else "target"
+    raw = {token: target}
+    obj = getattr(api, table)(kind=token, **{key: target})
+    compare(obj, messages.to_object(raw, table), table, "Python YAML")
+    compare(obj, getattr(api, table).InitFromPackedBuf(packed(obj)), table, "Python FlatBuffers")
 
-    if slot == 10:
-        cell = api.CellDefinition(phenotype=api.Phenotype(mechanics=LegacyTable()))
-        model = api.Model(cellDefinitions=[cell])
-    else:
-        model = api.Model(microenvironmentSetup=api.Microenvironment(options=LegacyTable()))
+
+@pytest.mark.parametrize("tag", [None, b"PCM1", b"PCM3"])
+def test_reject_unsupported_model_identifiers(tag):
     builder = flatbuffers.Builder(1024)
-    builder.Finish(model.Pack(builder))
-    with pytest.raises(ValueError, match=rf"Legacy FlatBuffer {field}.*Model.from_yaml"):
-        Model.from_object(api.Model.InitFromPackedBuf(builder.Output()))
+    builder.Finish(api.Model().Pack(builder), file_identifier=tag)
+    with pytest.raises(ValueError, match="requires PCM2"):
+        api.Model.InitFromPackedBuf(builder.Output())

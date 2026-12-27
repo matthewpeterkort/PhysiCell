@@ -88,7 +88,7 @@ class Mechanics(object):
         return None
 
     # Mechanics
-    def CellAdhesionAffinities(self, j):
+    def Affinities(self, j):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
         if o != 0:
             x = self._tab.Vector(o)
@@ -101,24 +101,35 @@ class Mechanics(object):
         return None
 
     # Mechanics
-    def CellAdhesionAffinitiesLength(self):
+    def AffinitiesLength(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Mechanics
-    def CellAdhesionAffinitiesIsNone(self):
+    def AffinitiesIsNone(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
         return o == 0
 
     # Mechanics
-    def Options(self):
+    def RelativeEquilibrium(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(24))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.EquilibriumDistance import EquilibriumDistance
+            obj = EquilibriumDistance()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Mechanics
+    def AbsoluteEquilibrium(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(26))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.MechanicsOptions import MechanicsOptions
-            obj = MechanicsOptions()
+            from physicell_api.EquilibriumDistance import EquilibriumDistance
+            obj = EquilibriumDistance()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -183,29 +194,35 @@ def MechanicsAddMaximumNumberOfAttachments(builder, maximumNumberOfAttachments):
 def AddMaximumNumberOfAttachments(builder, maximumNumberOfAttachments):
     MechanicsAddMaximumNumberOfAttachments(builder, maximumNumberOfAttachments)
 
-def MechanicsAddCellAdhesionAffinities(builder, cellAdhesionAffinities):
-    builder.PrependUOffsetTRelativeSlot(9, flatbuffers.number_types.UOffsetTFlags.py_type(cellAdhesionAffinities), 0)
+def MechanicsAddAffinities(builder, affinities):
+    builder.PrependUOffsetTRelativeSlot(9, flatbuffers.number_types.UOffsetTFlags.py_type(affinities), 0)
 
-def AddCellAdhesionAffinities(builder, cellAdhesionAffinities):
-    MechanicsAddCellAdhesionAffinities(builder, cellAdhesionAffinities)
+def AddAffinities(builder, affinities):
+    MechanicsAddAffinities(builder, affinities)
 
-def MechanicsStartCellAdhesionAffinitiesVector(builder, numElems):
+def MechanicsStartAffinitiesVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartCellAdhesionAffinitiesVector(builder, numElems):
-    return MechanicsStartCellAdhesionAffinitiesVector(builder, numElems)
+def StartAffinitiesVector(builder, numElems):
+    return MechanicsStartAffinitiesVector(builder, numElems)
 
-def MechanicsCreateCellAdhesionAffinitiesVector(builder, data):
+def MechanicsCreateAffinitiesVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateCellAdhesionAffinitiesVector(builder, data):
-    return MechanicsCreateCellAdhesionAffinitiesVector(builder, data)
+def CreateAffinitiesVector(builder, data):
+    return MechanicsCreateAffinitiesVector(builder, data)
 
-def MechanicsAddOptions(builder, options):
-    builder.PrependUOffsetTRelativeSlot(11, flatbuffers.number_types.UOffsetTFlags.py_type(options), 0)
+def MechanicsAddRelativeEquilibrium(builder, relativeEquilibrium):
+    builder.PrependUOffsetTRelativeSlot(10, flatbuffers.number_types.UOffsetTFlags.py_type(relativeEquilibrium), 0)
 
-def AddOptions(builder, options):
-    MechanicsAddOptions(builder, options)
+def AddRelativeEquilibrium(builder, relativeEquilibrium):
+    MechanicsAddRelativeEquilibrium(builder, relativeEquilibrium)
+
+def MechanicsAddAbsoluteEquilibrium(builder, absoluteEquilibrium):
+    builder.PrependUOffsetTRelativeSlot(11, flatbuffers.number_types.UOffsetTFlags.py_type(absoluteEquilibrium), 0)
+
+def AddAbsoluteEquilibrium(builder, absoluteEquilibrium):
+    MechanicsAddAbsoluteEquilibrium(builder, absoluteEquilibrium)
 
 def MechanicsEnd(builder):
     return builder.EndObject()
@@ -213,7 +230,7 @@ def MechanicsEnd(builder):
 def End(builder):
     return MechanicsEnd(builder)
 
-import physicell_api.MechanicsOptions
+import physicell_api.EquilibriumDistance
 import physicell_api.NamedValue
 try:
     from typing import List, Optional
@@ -234,8 +251,9 @@ class MechanicsT(object):
         detachmentRate = None,
         relativeMaximumAdhesionDistance = None,
         maximumNumberOfAttachments = None,
-        cellAdhesionAffinities = None,
-        options = None,
+        affinities = None,
+        relativeEquilibrium = None,
+        absoluteEquilibrium = None,
     ):
         self.attachmentElasticConstant = attachmentElasticConstant  # type: Optional[float]
         self.attachmentRate = attachmentRate  # type: Optional[float]
@@ -246,8 +264,9 @@ class MechanicsT(object):
         self.detachmentRate = detachmentRate  # type: Optional[float]
         self.relativeMaximumAdhesionDistance = relativeMaximumAdhesionDistance  # type: Optional[float]
         self.maximumNumberOfAttachments = maximumNumberOfAttachments  # type: Optional[int]
-        self.cellAdhesionAffinities = cellAdhesionAffinities  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
-        self.options = options  # type: Optional[physicell_api.MechanicsOptions.MechanicsOptionsT]
+        self.affinities = affinities  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
+        self.relativeEquilibrium = relativeEquilibrium  # type: Optional[physicell_api.EquilibriumDistance.EquilibriumDistanceT]
+        self.absoluteEquilibrium = absoluteEquilibrium  # type: Optional[physicell_api.EquilibriumDistance.EquilibriumDistanceT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -270,8 +289,6 @@ class MechanicsT(object):
     def _UnPack(self, mechanics):
         if mechanics is None:
             return
-        if mechanics._tab.Offset(24):
-            raise ValueError("Legacy FlatBuffer Mechanics.options. Export YAML with the original Python version and reload with Model.from_yaml().")
         self.attachmentElasticConstant = mechanics.AttachmentElasticConstant()
         self.attachmentRate = mechanics.AttachmentRate()
         self.cellBmAdhesionStrength = mechanics.CellBmAdhesionStrength()
@@ -281,29 +298,33 @@ class MechanicsT(object):
         self.detachmentRate = mechanics.DetachmentRate()
         self.relativeMaximumAdhesionDistance = mechanics.RelativeMaximumAdhesionDistance()
         self.maximumNumberOfAttachments = mechanics.MaximumNumberOfAttachments()
-        if not mechanics.CellAdhesionAffinitiesIsNone():
-            self.cellAdhesionAffinities = []
-            for i in range(mechanics.CellAdhesionAffinitiesLength()):
-                if mechanics.CellAdhesionAffinities(i) is None:
-                    self.cellAdhesionAffinities.append(None)
+        if not mechanics.AffinitiesIsNone():
+            self.affinities = []
+            for i in range(mechanics.AffinitiesLength()):
+                if mechanics.Affinities(i) is None:
+                    self.affinities.append(None)
                 else:
-                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(mechanics.CellAdhesionAffinities(i))
-                    self.cellAdhesionAffinities.append(namedValue_)
-        if mechanics.Options() is not None:
-            self.options = physicell_api.MechanicsOptions.MechanicsOptionsT.InitFromObj(mechanics.Options())
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(mechanics.Affinities(i))
+                    self.affinities.append(namedValue_)
+        if mechanics.RelativeEquilibrium() is not None:
+            self.relativeEquilibrium = physicell_api.EquilibriumDistance.EquilibriumDistanceT.InitFromObj(mechanics.RelativeEquilibrium())
+        if mechanics.AbsoluteEquilibrium() is not None:
+            self.absoluteEquilibrium = physicell_api.EquilibriumDistance.EquilibriumDistanceT.InitFromObj(mechanics.AbsoluteEquilibrium())
 
     # MechanicsT
     def Pack(self, builder):
-        if self.cellAdhesionAffinities is not None:
-            cellAdhesionAffinitieslist = []
-            for i in range(len(self.cellAdhesionAffinities)):
-                cellAdhesionAffinitieslist.append(self.cellAdhesionAffinities[i].Pack(builder))
-            MechanicsStartCellAdhesionAffinitiesVector(builder, len(self.cellAdhesionAffinities))
-            for i in reversed(range(len(self.cellAdhesionAffinities))):
-                builder.PrependUOffsetTRelative(cellAdhesionAffinitieslist[i])
-            cellAdhesionAffinities = builder.EndVector()
-        if self.options is not None:
-            options = self.options.Pack(builder)
+        if self.affinities is not None:
+            affinitieslist = []
+            for i in range(len(self.affinities)):
+                affinitieslist.append(self.affinities[i].Pack(builder))
+            MechanicsStartAffinitiesVector(builder, len(self.affinities))
+            for i in reversed(range(len(self.affinities))):
+                builder.PrependUOffsetTRelative(affinitieslist[i])
+            affinities = builder.EndVector()
+        if self.relativeEquilibrium is not None:
+            relativeEquilibrium = self.relativeEquilibrium.Pack(builder)
+        if self.absoluteEquilibrium is not None:
+            absoluteEquilibrium = self.absoluteEquilibrium.Pack(builder)
         MechanicsStart(builder)
         MechanicsAddAttachmentElasticConstant(builder, self.attachmentElasticConstant)
         MechanicsAddAttachmentRate(builder, self.attachmentRate)
@@ -314,9 +335,11 @@ class MechanicsT(object):
         MechanicsAddDetachmentRate(builder, self.detachmentRate)
         MechanicsAddRelativeMaximumAdhesionDistance(builder, self.relativeMaximumAdhesionDistance)
         MechanicsAddMaximumNumberOfAttachments(builder, self.maximumNumberOfAttachments)
-        if self.cellAdhesionAffinities is not None:
-            MechanicsAddCellAdhesionAffinities(builder, cellAdhesionAffinities)
-        if self.options is not None:
-            MechanicsAddOptions(builder, options)
+        if self.affinities is not None:
+            MechanicsAddAffinities(builder, affinities)
+        if self.relativeEquilibrium is not None:
+            MechanicsAddRelativeEquilibrium(builder, relativeEquilibrium)
+        if self.absoluteEquilibrium is not None:
+            MechanicsAddAbsoluteEquilibrium(builder, absoluteEquilibrium)
         mechanics = MechanicsEnd(builder)
         return mechanics

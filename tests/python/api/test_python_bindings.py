@@ -122,7 +122,7 @@ class TestPythonBindings:
         model_with_saves = directory / "snapshots.yaml"
         source = MODEL.read_text(encoding="utf-8")
         configured = source.replace(
-            "full_data: {interval: 0.25, enable: false}", "full_data: {interval: 0.25, enable: true}"
+            "full_data: {interval: 0.25, enabled: false}", "full_data: {interval: 0.25, enabled: true}"
         )
         assert source != configured
         model_with_saves.write_text(configured, encoding="utf-8")
@@ -188,9 +188,9 @@ class TestPythonBindings:
         directory = tmp_path
         fixture = ROOT / "tests/fixtures/growing"
         config = yaml.safe_load((fixture / "model.yaml").read_text())
-        phenotype = config["cell_definitions"][0]["phenotype"]
-        phenotype["cycle"]["phase_transition_rates"][0]["value"] = 1.0
-        phenotype["motility"]["options"]["enabled"] = True
+        phenotype = next(iter(config["cells"].values()))
+        phenotype["cycle"]["transitions"][0]["rate"] = 1.0
+        phenotype["motility"]["enabled"] = True
         model = directory / "model.yaml"
         model.write_text(yaml.safe_dump(config, sort_keys=False))
 
@@ -268,7 +268,7 @@ class TestPythonBindings:
             encoding="utf-8",
         )
         model = load_model()
-        model.settings["initial_conditions"]["cell_positions"] = dict(enabled=True, type="csv", filename=directory / "overrides.csv")
+        model.settings["initial"] = dict(enabled=True, filename=directory / "overrides.csv")
         result = model.simulate(output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
         rate = snapshot.cell_column("damage_rate")
@@ -298,12 +298,12 @@ class TestPythonBindings:
         config["overall"]["max_time"] = 300
         config["save"]["full_data"]["interval"] = 360
         for axis in "xyz":
-            config["domain"].update({f"{axis}_min": -500, f"{axis}_max": 500})
-        config["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
-        phenotype = config["cell_definitions"][0]["phenotype"]
-        phenotype["cycle"]["phase_transition_rates"][0]["value"] = 0.003
-        phenotype["death"][0]["death_rate"] = 0.003
-        phenotype["motility"]["options"]["enabled"] = True
+            config["domain"][axis] = [-500, 500]
+        config["initial"] = dict(enabled=True, filename=str(directory / "cells.csv"))
+        phenotype = next(iter(config["cells"].values()))
+        phenotype["cycle"]["transitions"][0]["rate"] = 0.003
+        phenotype["death"][0]["rate"] = 0.003
+        phenotype["motility"]["enabled"] = True
         model = directory / "model.yaml"
         model.write_text(yaml.safe_dump(config, sort_keys=False))
         compact, legacy = (
@@ -327,16 +327,16 @@ class TestPythonBindings:
         config = yaml.safe_load((ROOT / "tests/fixtures/growing/model.yaml").read_text())
         config["overall"]["max_time"] = 0.5
         for axis in "xyz":
-            config["domain"].update({f"{axis}_min": -500, f"{axis}_max": 500})
-        config["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
-        cell = config["cell_definitions"][0]
-        cell["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = 0.01
-        cell["phenotype"]["death"][0]["death_rate"] = 0.01
-        cell["phenotype"]["motility"]["options"]["enabled"] = True
+            config["domain"][axis] = [-500, 500]
+        config["initial"] = dict(enabled=True, filename=str(directory / "cells.csv"))
+        cell = next(iter(config["cells"].values()))
+        cell["cycle"]["transitions"][0]["rate"] = 0.01
+        cell["death"][0]["rate"] = 0.01
+        cell["motility"]["enabled"] = True
         other = deepcopy(cell)
-        other.update(name="other", ID=1)
-        other["phenotype"]["motility"]["speed"] = 0.2
-        config["cell_definitions"].append(other)
+        other["id"] = 1
+        other["motility"]["speed"] = 0.2
+        config["cells"]["other"] = other
         model = directory / "model.yaml"
         model.write_text(yaml.safe_dump(config, sort_keys=False))
 
@@ -395,7 +395,7 @@ def test_native_validation(native_extension):
     with pytest.raises(ValueError, match="FlatBuffer"):
         native_extension.validate_flatbuffer(bytearray(b"bad"))
     model.validate_native()
-    model.to_object().cellDefinitions[0].phenotype.metabolism.uptake[0].maxRate = -1
+    model.to_object().cells[0].traits.metabolism.uptake[0].maxRate = -1
     model.validate()
     with pytest.raises(ValueError, match="must be positive"):
         model.validate_native()

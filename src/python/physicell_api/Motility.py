@@ -46,18 +46,43 @@ class Motility(object):
         return None
 
     # Motility
-    def Options(self):
+    def Enabled(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
+        return None
+
+    # Motility
+    def Planar(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
+        if o != 0:
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
+        return None
+
+    # Motility
+    def Chemotaxis(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
+        if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.MotilityOptions import MotilityOptions
-            obj = MotilityOptions()
+            from physicell_api.Chemotaxis import Chemotaxis
+            obj = Chemotaxis()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
+    # Motility
+    def AdvancedChemotaxis(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell_api.AdvancedChemotaxis import AdvancedChemotaxis
+            obj = AdvancedChemotaxis()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
 
 def MotilityStart(builder):
-    builder.StartObject(4)
+    builder.StartObject(7)
 
 def Start(builder):
     MotilityStart(builder)
@@ -80,11 +105,29 @@ def MotilityAddMigrationBias(builder, migrationBias):
 def AddMigrationBias(builder, migrationBias):
     MotilityAddMigrationBias(builder, migrationBias)
 
-def MotilityAddOptions(builder, options):
-    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(options), 0)
+def MotilityAddEnabled(builder, enabled):
+    builder.PrependBoolSlot(3, enabled, None)
 
-def AddOptions(builder, options):
-    MotilityAddOptions(builder, options)
+def AddEnabled(builder, enabled):
+    MotilityAddEnabled(builder, enabled)
+
+def MotilityAddPlanar(builder, planar):
+    builder.PrependBoolSlot(4, planar, None)
+
+def AddPlanar(builder, planar):
+    MotilityAddPlanar(builder, planar)
+
+def MotilityAddChemotaxis(builder, chemotaxis):
+    builder.PrependUOffsetTRelativeSlot(5, flatbuffers.number_types.UOffsetTFlags.py_type(chemotaxis), 0)
+
+def AddChemotaxis(builder, chemotaxis):
+    MotilityAddChemotaxis(builder, chemotaxis)
+
+def MotilityAddAdvancedChemotaxis(builder, advancedChemotaxis):
+    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(advancedChemotaxis), 0)
+
+def AddAdvancedChemotaxis(builder, advancedChemotaxis):
+    MotilityAddAdvancedChemotaxis(builder, advancedChemotaxis)
 
 def MotilityEnd(builder):
     return builder.EndObject()
@@ -92,7 +135,8 @@ def MotilityEnd(builder):
 def End(builder):
     return MotilityEnd(builder)
 
-import physicell_api.MotilityOptions
+import physicell_api.AdvancedChemotaxis
+import physicell_api.Chemotaxis
 try:
     from typing import Optional
 except:
@@ -106,12 +150,18 @@ class MotilityT(object):
         speed = None,
         persistenceTime = None,
         migrationBias = None,
-        options = None,
+        enabled = None,
+        planar = None,
+        chemotaxis = None,
+        advancedChemotaxis = None,
     ):
         self.speed = speed  # type: Optional[float]
         self.persistenceTime = persistenceTime  # type: Optional[float]
         self.migrationBias = migrationBias  # type: Optional[float]
-        self.options = options  # type: Optional[physicell_api.MotilityOptions.MotilityOptionsT]
+        self.enabled = enabled  # type: Optional[bool]
+        self.planar = planar  # type: Optional[bool]
+        self.chemotaxis = chemotaxis  # type: Optional[physicell_api.Chemotaxis.ChemotaxisT]
+        self.advancedChemotaxis = advancedChemotaxis  # type: Optional[physicell_api.AdvancedChemotaxis.AdvancedChemotaxisT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -137,18 +187,28 @@ class MotilityT(object):
         self.speed = motility.Speed()
         self.persistenceTime = motility.PersistenceTime()
         self.migrationBias = motility.MigrationBias()
-        if motility.Options() is not None:
-            self.options = physicell_api.MotilityOptions.MotilityOptionsT.InitFromObj(motility.Options())
+        self.enabled = motility.Enabled()
+        self.planar = motility.Planar()
+        if motility.Chemotaxis() is not None:
+            self.chemotaxis = physicell_api.Chemotaxis.ChemotaxisT.InitFromObj(motility.Chemotaxis())
+        if motility.AdvancedChemotaxis() is not None:
+            self.advancedChemotaxis = physicell_api.AdvancedChemotaxis.AdvancedChemotaxisT.InitFromObj(motility.AdvancedChemotaxis())
 
     # MotilityT
     def Pack(self, builder):
-        if self.options is not None:
-            options = self.options.Pack(builder)
+        if self.chemotaxis is not None:
+            chemotaxis = self.chemotaxis.Pack(builder)
+        if self.advancedChemotaxis is not None:
+            advancedChemotaxis = self.advancedChemotaxis.Pack(builder)
         MotilityStart(builder)
         MotilityAddSpeed(builder, self.speed)
         MotilityAddPersistenceTime(builder, self.persistenceTime)
         MotilityAddMigrationBias(builder, self.migrationBias)
-        if self.options is not None:
-            MotilityAddOptions(builder, options)
+        MotilityAddEnabled(builder, self.enabled)
+        MotilityAddPlanar(builder, self.planar)
+        if self.chemotaxis is not None:
+            MotilityAddChemotaxis(builder, chemotaxis)
+        if self.advancedChemotaxis is not None:
+            MotilityAddAdvancedChemotaxis(builder, advancedChemotaxis)
         motility = MotilityEnd(builder)
         return motility

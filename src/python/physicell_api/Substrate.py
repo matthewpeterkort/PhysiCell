@@ -32,17 +32,17 @@ class Substrate(object):
         return None
 
     # Substrate
-    def Units(self):
+    def Label(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
     # Substrate
-    def Id(self):
+    def Units(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
-            return self._tab.Get(flatbuffers.number_types.Int64Flags, o + self._tab.Pos)
+            return self._tab.String(o + self._tab.Pos)
         return None
 
     # Substrate
@@ -53,19 +53,22 @@ class Substrate(object):
         return None
 
     # Substrate
-    def PhysicalParameterSet(self):
+    def DiffusionCoefficient(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(12))
         if o != 0:
-            x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.Physical import Physical
-            obj = Physical()
-            obj.Init(self._tab.Bytes, x)
-            return obj
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
     # Substrate
-    def DirichletBoundaryCondition(self):
+    def DecayRate(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(14))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # Substrate
+    def Boundary(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
             from physicell_api.FixedBoundary import FixedBoundary
@@ -75,32 +78,32 @@ class Substrate(object):
         return None
 
     # Substrate
-    def DirichletOptions(self, j):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+    def Faces(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.FixedBoundary import FixedBoundary
-            obj = FixedBoundary()
+            from physicell_api.BoundaryFace import BoundaryFace
+            obj = BoundaryFace()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
 
     # Substrate
-    def DirichletOptionsLength(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+    def FacesLength(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             return self._tab.VectorLen(o)
         return 0
 
     # Substrate
-    def DirichletOptionsIsNone(self):
-        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+    def FacesIsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         return o == 0
 
 def SubstrateStart(builder):
-    builder.StartObject(7)
+    builder.StartObject(8)
 
 def Start(builder):
     SubstrateStart(builder)
@@ -111,17 +114,17 @@ def SubstrateAddName(builder, name):
 def AddName(builder, name):
     SubstrateAddName(builder, name)
 
+def SubstrateAddLabel(builder, label):
+    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(label), 0)
+
+def AddLabel(builder, label):
+    SubstrateAddLabel(builder, label)
+
 def SubstrateAddUnits(builder, units):
-    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(units), 0)
+    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(units), 0)
 
 def AddUnits(builder, units):
     SubstrateAddUnits(builder, units)
-
-def SubstrateAddId(builder, id):
-    builder.PrependInt64Slot(2, id, None)
-
-def AddId(builder, id):
-    SubstrateAddId(builder, id)
 
 def SubstrateAddInitialCondition(builder, initialCondition):
     builder.PrependFloat64Slot(3, initialCondition, None)
@@ -129,35 +132,41 @@ def SubstrateAddInitialCondition(builder, initialCondition):
 def AddInitialCondition(builder, initialCondition):
     SubstrateAddInitialCondition(builder, initialCondition)
 
-def SubstrateAddPhysicalParameterSet(builder, physicalParameterSet):
-    builder.PrependUOffsetTRelativeSlot(4, flatbuffers.number_types.UOffsetTFlags.py_type(physicalParameterSet), 0)
+def SubstrateAddDiffusionCoefficient(builder, diffusionCoefficient):
+    builder.PrependFloat64Slot(4, diffusionCoefficient, None)
 
-def AddPhysicalParameterSet(builder, physicalParameterSet):
-    SubstrateAddPhysicalParameterSet(builder, physicalParameterSet)
+def AddDiffusionCoefficient(builder, diffusionCoefficient):
+    SubstrateAddDiffusionCoefficient(builder, diffusionCoefficient)
 
-def SubstrateAddDirichletBoundaryCondition(builder, dirichletBoundaryCondition):
-    builder.PrependUOffsetTRelativeSlot(5, flatbuffers.number_types.UOffsetTFlags.py_type(dirichletBoundaryCondition), 0)
+def SubstrateAddDecayRate(builder, decayRate):
+    builder.PrependFloat64Slot(5, decayRate, None)
 
-def AddDirichletBoundaryCondition(builder, dirichletBoundaryCondition):
-    SubstrateAddDirichletBoundaryCondition(builder, dirichletBoundaryCondition)
+def AddDecayRate(builder, decayRate):
+    SubstrateAddDecayRate(builder, decayRate)
 
-def SubstrateAddDirichletOptions(builder, dirichletOptions):
-    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(dirichletOptions), 0)
+def SubstrateAddBoundary(builder, boundary):
+    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(boundary), 0)
 
-def AddDirichletOptions(builder, dirichletOptions):
-    SubstrateAddDirichletOptions(builder, dirichletOptions)
+def AddBoundary(builder, boundary):
+    SubstrateAddBoundary(builder, boundary)
 
-def SubstrateStartDirichletOptionsVector(builder, numElems):
+def SubstrateAddFaces(builder, faces):
+    builder.PrependUOffsetTRelativeSlot(7, flatbuffers.number_types.UOffsetTFlags.py_type(faces), 0)
+
+def AddFaces(builder, faces):
+    SubstrateAddFaces(builder, faces)
+
+def SubstrateStartFacesVector(builder, numElems):
     return builder.StartVector(4, numElems, 4)
 
-def StartDirichletOptionsVector(builder, numElems):
-    return SubstrateStartDirichletOptionsVector(builder, numElems)
+def StartFacesVector(builder, numElems):
+    return SubstrateStartFacesVector(builder, numElems)
 
-def SubstrateCreateDirichletOptionsVector(builder, data):
+def SubstrateCreateFacesVector(builder, data):
     return builder.CreateVectorOfTables(data)
 
-def CreateDirichletOptionsVector(builder, data):
-    return SubstrateCreateDirichletOptionsVector(builder, data)
+def CreateFacesVector(builder, data):
+    return SubstrateCreateFacesVector(builder, data)
 
 def SubstrateEnd(builder):
     return builder.EndObject()
@@ -165,8 +174,8 @@ def SubstrateEnd(builder):
 def End(builder):
     return SubstrateEnd(builder)
 
+import physicell_api.BoundaryFace
 import physicell_api.FixedBoundary
-import physicell_api.Physical
 try:
     from typing import List, Optional
 except:
@@ -178,20 +187,22 @@ class SubstrateT(object):
     def __init__(
         self,
         name = None,
+        label = None,
         units = None,
-        id = None,
         initialCondition = None,
-        physicalParameterSet = None,
-        dirichletBoundaryCondition = None,
-        dirichletOptions = None,
+        diffusionCoefficient = None,
+        decayRate = None,
+        boundary = None,
+        faces = None,
     ):
         self.name = name  # type: Optional[str]
+        self.label = label  # type: Optional[str]
         self.units = units  # type: Optional[str]
-        self.id = id  # type: Optional[int]
         self.initialCondition = initialCondition  # type: Optional[float]
-        self.physicalParameterSet = physicalParameterSet  # type: Optional[physicell_api.Physical.PhysicalT]
-        self.dirichletBoundaryCondition = dirichletBoundaryCondition  # type: Optional[physicell_api.FixedBoundary.FixedBoundaryT]
-        self.dirichletOptions = dirichletOptions  # type: Optional[List[physicell_api.FixedBoundary.FixedBoundaryT]]
+        self.diffusionCoefficient = diffusionCoefficient  # type: Optional[float]
+        self.decayRate = decayRate  # type: Optional[float]
+        self.boundary = boundary  # type: Optional[physicell_api.FixedBoundary.FixedBoundaryT]
+        self.faces = faces  # type: Optional[List[physicell_api.BoundaryFace.BoundaryFaceT]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -215,52 +226,53 @@ class SubstrateT(object):
         if substrate is None:
             return
         self.name = substrate.Name()
+        self.label = substrate.Label()
         self.units = substrate.Units()
-        self.id = substrate.Id()
         self.initialCondition = substrate.InitialCondition()
-        if substrate.PhysicalParameterSet() is not None:
-            self.physicalParameterSet = physicell_api.Physical.PhysicalT.InitFromObj(substrate.PhysicalParameterSet())
-        if substrate.DirichletBoundaryCondition() is not None:
-            self.dirichletBoundaryCondition = physicell_api.FixedBoundary.FixedBoundaryT.InitFromObj(substrate.DirichletBoundaryCondition())
-        if not substrate.DirichletOptionsIsNone():
-            self.dirichletOptions = []
-            for i in range(substrate.DirichletOptionsLength()):
-                if substrate.DirichletOptions(i) is None:
-                    self.dirichletOptions.append(None)
+        self.diffusionCoefficient = substrate.DiffusionCoefficient()
+        self.decayRate = substrate.DecayRate()
+        if substrate.Boundary() is not None:
+            self.boundary = physicell_api.FixedBoundary.FixedBoundaryT.InitFromObj(substrate.Boundary())
+        if not substrate.FacesIsNone():
+            self.faces = []
+            for i in range(substrate.FacesLength()):
+                if substrate.Faces(i) is None:
+                    self.faces.append(None)
                 else:
-                    fixedBoundary_ = physicell_api.FixedBoundary.FixedBoundaryT.InitFromObj(substrate.DirichletOptions(i))
-                    self.dirichletOptions.append(fixedBoundary_)
+                    boundaryFace_ = physicell_api.BoundaryFace.BoundaryFaceT.InitFromObj(substrate.Faces(i))
+                    self.faces.append(boundaryFace_)
 
     # SubstrateT
     def Pack(self, builder):
         if self.name is not None:
             name = builder.CreateString(self.name)
+        if self.label is not None:
+            label = builder.CreateString(self.label)
         if self.units is not None:
             units = builder.CreateString(self.units)
-        if self.physicalParameterSet is not None:
-            physicalParameterSet = self.physicalParameterSet.Pack(builder)
-        if self.dirichletBoundaryCondition is not None:
-            dirichletBoundaryCondition = self.dirichletBoundaryCondition.Pack(builder)
-        if self.dirichletOptions is not None:
-            dirichletOptionslist = []
-            for i in range(len(self.dirichletOptions)):
-                dirichletOptionslist.append(self.dirichletOptions[i].Pack(builder))
-            SubstrateStartDirichletOptionsVector(builder, len(self.dirichletOptions))
-            for i in reversed(range(len(self.dirichletOptions))):
-                builder.PrependUOffsetTRelative(dirichletOptionslist[i])
-            dirichletOptions = builder.EndVector()
+        if self.boundary is not None:
+            boundary = self.boundary.Pack(builder)
+        if self.faces is not None:
+            faceslist = []
+            for i in range(len(self.faces)):
+                faceslist.append(self.faces[i].Pack(builder))
+            SubstrateStartFacesVector(builder, len(self.faces))
+            for i in reversed(range(len(self.faces))):
+                builder.PrependUOffsetTRelative(faceslist[i])
+            faces = builder.EndVector()
         SubstrateStart(builder)
         if self.name is not None:
             SubstrateAddName(builder, name)
+        if self.label is not None:
+            SubstrateAddLabel(builder, label)
         if self.units is not None:
             SubstrateAddUnits(builder, units)
-        SubstrateAddId(builder, self.id)
         SubstrateAddInitialCondition(builder, self.initialCondition)
-        if self.physicalParameterSet is not None:
-            SubstrateAddPhysicalParameterSet(builder, physicalParameterSet)
-        if self.dirichletBoundaryCondition is not None:
-            SubstrateAddDirichletBoundaryCondition(builder, dirichletBoundaryCondition)
-        if self.dirichletOptions is not None:
-            SubstrateAddDirichletOptions(builder, dirichletOptions)
+        SubstrateAddDiffusionCoefficient(builder, self.diffusionCoefficient)
+        SubstrateAddDecayRate(builder, self.decayRate)
+        if self.boundary is not None:
+            SubstrateAddBoundary(builder, boundary)
+        if self.faces is not None:
+            SubstrateAddFaces(builder, faces)
         substrate = SubstrateEnd(builder)
         return substrate

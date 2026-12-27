@@ -33,6 +33,18 @@ struct BasalFibers;
 struct BasalFibersBuilder;
 struct BasalFibersT;
 
+struct NativeNames;
+struct NativeNamesBuilder;
+struct NativeNamesT;
+
+struct CellNamesEntry;
+struct CellNamesEntryBuilder;
+struct CellNamesEntryT;
+
+struct CellNames;
+struct CellNamesBuilder;
+struct CellNamesT;
+
 struct Model;
 struct ModelBuilder;
 struct ModelT;
@@ -41,15 +53,15 @@ struct FiniteVoronoiT : public ::flatbuffers::NativeTable {
   typedef FiniteVoronoi TableType;
   ::flatbuffers::Optional<double> radius_um = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> preferred_height_um = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> area_modulus_pN_per_um3 = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> perimeter_modulus_pN_per_um = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> area_modulus_pn_per_um3 = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> perimeter_modulus_pn_per_um = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> preferred_shape_index = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> drag_pN_min_per_um = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> drag_pn_min_per_um = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> alignment_per_min = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> edge_propulsion_fraction = ::flatbuffers::nullopt;
-  ::flatbuffers::Optional<double> normal_drag_pN_min_per_um = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> normal_drag_pn_min_per_um = ::flatbuffers::nullopt;
   std::unique_ptr<physicell_api::BasalFibersT> basal_fibers{};
-  ::flatbuffers::Optional<double> area_tension_pN_per_um = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> area_tension_pn_per_um = ::flatbuffers::nullopt;
   std::unique_ptr<physicell_api::SheetAnchorageT> anchorage{};
   FiniteVoronoiT() = default;
   FiniteVoronoiT(const FiniteVoronoiT &o);
@@ -81,16 +93,16 @@ struct FiniteVoronoi FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> preferred_height_um() const {
     return GetOptional<double, double>(VT_PREFERRED_HEIGHT_UM);
   }
-  ::flatbuffers::Optional<double> area_modulus_pN_per_um3() const {
+  ::flatbuffers::Optional<double> area_modulus_pn_per_um3() const {
     return GetOptional<double, double>(VT_AREA_MODULUS_PN_PER_UM3);
   }
-  ::flatbuffers::Optional<double> perimeter_modulus_pN_per_um() const {
+  ::flatbuffers::Optional<double> perimeter_modulus_pn_per_um() const {
     return GetOptional<double, double>(VT_PERIMETER_MODULUS_PN_PER_UM);
   }
   ::flatbuffers::Optional<double> preferred_shape_index() const {
     return GetOptional<double, double>(VT_PREFERRED_SHAPE_INDEX);
   }
-  ::flatbuffers::Optional<double> drag_pN_min_per_um() const {
+  ::flatbuffers::Optional<double> drag_pn_min_per_um() const {
     return GetOptional<double, double>(VT_DRAG_PN_MIN_PER_UM);
   }
   ::flatbuffers::Optional<double> alignment_per_min() const {
@@ -99,13 +111,13 @@ struct FiniteVoronoi FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> edge_propulsion_fraction() const {
     return GetOptional<double, double>(VT_EDGE_PROPULSION_FRACTION);
   }
-  ::flatbuffers::Optional<double> normal_drag_pN_min_per_um() const {
+  ::flatbuffers::Optional<double> normal_drag_pn_min_per_um() const {
     return GetOptional<double, double>(VT_NORMAL_DRAG_PN_MIN_PER_UM);
   }
   const physicell_api::BasalFibers *basal_fibers() const {
     return GetPointer<const physicell_api::BasalFibers *>(VT_BASAL_FIBERS);
   }
-  ::flatbuffers::Optional<double> area_tension_pN_per_um() const {
+  ::flatbuffers::Optional<double> area_tension_pn_per_um() const {
     return GetOptional<double, double>(VT_AREA_TENSION_PN_PER_UM);
   }
   const physicell_api::SheetAnchorage *anchorage() const {
@@ -115,15 +127,15 @@ struct FiniteVoronoi FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   auto get_field() const {
          if constexpr (Index == 0) return radius_um();
     else if constexpr (Index == 1) return preferred_height_um();
-    else if constexpr (Index == 2) return area_modulus_pN_per_um3();
-    else if constexpr (Index == 3) return perimeter_modulus_pN_per_um();
+    else if constexpr (Index == 2) return area_modulus_pn_per_um3();
+    else if constexpr (Index == 3) return perimeter_modulus_pn_per_um();
     else if constexpr (Index == 4) return preferred_shape_index();
-    else if constexpr (Index == 5) return drag_pN_min_per_um();
+    else if constexpr (Index == 5) return drag_pn_min_per_um();
     else if constexpr (Index == 6) return alignment_per_min();
     else if constexpr (Index == 7) return edge_propulsion_fraction();
-    else if constexpr (Index == 8) return normal_drag_pN_min_per_um();
+    else if constexpr (Index == 8) return normal_drag_pn_min_per_um();
     else if constexpr (Index == 9) return basal_fibers();
-    else if constexpr (Index == 10) return area_tension_pN_per_um();
+    else if constexpr (Index == 10) return area_tension_pn_per_um();
     else if constexpr (Index == 11) return anchorage();
     else static_assert(Index != -1, "Invalid Field Index");
   }
@@ -161,17 +173,17 @@ struct FiniteVoronoiBuilder {
   void add_preferred_height_um(double preferred_height_um) {
     fbb_.AddElement<double>(FiniteVoronoi::VT_PREFERRED_HEIGHT_UM, preferred_height_um);
   }
-  void add_area_modulus_pN_per_um3(double area_modulus_pN_per_um3) {
-    fbb_.AddElement<double>(FiniteVoronoi::VT_AREA_MODULUS_PN_PER_UM3, area_modulus_pN_per_um3);
+  void add_area_modulus_pn_per_um3(double area_modulus_pn_per_um3) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_AREA_MODULUS_PN_PER_UM3, area_modulus_pn_per_um3);
   }
-  void add_perimeter_modulus_pN_per_um(double perimeter_modulus_pN_per_um) {
-    fbb_.AddElement<double>(FiniteVoronoi::VT_PERIMETER_MODULUS_PN_PER_UM, perimeter_modulus_pN_per_um);
+  void add_perimeter_modulus_pn_per_um(double perimeter_modulus_pn_per_um) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_PERIMETER_MODULUS_PN_PER_UM, perimeter_modulus_pn_per_um);
   }
   void add_preferred_shape_index(double preferred_shape_index) {
     fbb_.AddElement<double>(FiniteVoronoi::VT_PREFERRED_SHAPE_INDEX, preferred_shape_index);
   }
-  void add_drag_pN_min_per_um(double drag_pN_min_per_um) {
-    fbb_.AddElement<double>(FiniteVoronoi::VT_DRAG_PN_MIN_PER_UM, drag_pN_min_per_um);
+  void add_drag_pn_min_per_um(double drag_pn_min_per_um) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_DRAG_PN_MIN_PER_UM, drag_pn_min_per_um);
   }
   void add_alignment_per_min(double alignment_per_min) {
     fbb_.AddElement<double>(FiniteVoronoi::VT_ALIGNMENT_PER_MIN, alignment_per_min);
@@ -179,14 +191,14 @@ struct FiniteVoronoiBuilder {
   void add_edge_propulsion_fraction(double edge_propulsion_fraction) {
     fbb_.AddElement<double>(FiniteVoronoi::VT_EDGE_PROPULSION_FRACTION, edge_propulsion_fraction);
   }
-  void add_normal_drag_pN_min_per_um(double normal_drag_pN_min_per_um) {
-    fbb_.AddElement<double>(FiniteVoronoi::VT_NORMAL_DRAG_PN_MIN_PER_UM, normal_drag_pN_min_per_um);
+  void add_normal_drag_pn_min_per_um(double normal_drag_pn_min_per_um) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_NORMAL_DRAG_PN_MIN_PER_UM, normal_drag_pn_min_per_um);
   }
   void add_basal_fibers(::flatbuffers::Offset<physicell_api::BasalFibers> basal_fibers) {
     fbb_.AddOffset(FiniteVoronoi::VT_BASAL_FIBERS, basal_fibers);
   }
-  void add_area_tension_pN_per_um(double area_tension_pN_per_um) {
-    fbb_.AddElement<double>(FiniteVoronoi::VT_AREA_TENSION_PN_PER_UM, area_tension_pN_per_um);
+  void add_area_tension_pn_per_um(double area_tension_pn_per_um) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_AREA_TENSION_PN_PER_UM, area_tension_pn_per_um);
   }
   void add_anchorage(::flatbuffers::Offset<physicell_api::SheetAnchorage> anchorage) {
     fbb_.AddOffset(FiniteVoronoi::VT_ANCHORAGE, anchorage);
@@ -206,25 +218,25 @@ inline ::flatbuffers::Offset<FiniteVoronoi> CreateFiniteVoronoi(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<double> radius_um = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> preferred_height_um = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> area_modulus_pN_per_um3 = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> perimeter_modulus_pN_per_um = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> area_modulus_pn_per_um3 = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> perimeter_modulus_pn_per_um = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> preferred_shape_index = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> drag_pN_min_per_um = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> drag_pn_min_per_um = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> alignment_per_min = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> edge_propulsion_fraction = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> normal_drag_pN_min_per_um = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> normal_drag_pn_min_per_um = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<physicell_api::BasalFibers> basal_fibers = 0,
-    ::flatbuffers::Optional<double> area_tension_pN_per_um = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> area_tension_pn_per_um = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<physicell_api::SheetAnchorage> anchorage = 0) {
   FiniteVoronoiBuilder builder_(_fbb);
-  if(area_tension_pN_per_um) { builder_.add_area_tension_pN_per_um(*area_tension_pN_per_um); }
-  if(normal_drag_pN_min_per_um) { builder_.add_normal_drag_pN_min_per_um(*normal_drag_pN_min_per_um); }
+  if(area_tension_pn_per_um) { builder_.add_area_tension_pn_per_um(*area_tension_pn_per_um); }
+  if(normal_drag_pn_min_per_um) { builder_.add_normal_drag_pn_min_per_um(*normal_drag_pn_min_per_um); }
   if(edge_propulsion_fraction) { builder_.add_edge_propulsion_fraction(*edge_propulsion_fraction); }
   if(alignment_per_min) { builder_.add_alignment_per_min(*alignment_per_min); }
-  if(drag_pN_min_per_um) { builder_.add_drag_pN_min_per_um(*drag_pN_min_per_um); }
+  if(drag_pn_min_per_um) { builder_.add_drag_pn_min_per_um(*drag_pn_min_per_um); }
   if(preferred_shape_index) { builder_.add_preferred_shape_index(*preferred_shape_index); }
-  if(perimeter_modulus_pN_per_um) { builder_.add_perimeter_modulus_pN_per_um(*perimeter_modulus_pN_per_um); }
-  if(area_modulus_pN_per_um3) { builder_.add_area_modulus_pN_per_um3(*area_modulus_pN_per_um3); }
+  if(perimeter_modulus_pn_per_um) { builder_.add_perimeter_modulus_pn_per_um(*perimeter_modulus_pn_per_um); }
+  if(area_modulus_pn_per_um3) { builder_.add_area_modulus_pn_per_um3(*area_modulus_pn_per_um3); }
   if(preferred_height_um) { builder_.add_preferred_height_um(*preferred_height_um); }
   if(radius_um) { builder_.add_radius_um(*radius_um); }
   builder_.add_anchorage(anchorage);
@@ -241,15 +253,15 @@ struct FiniteVoronoi::Traits {
   static constexpr std::array<const char *, fields_number> field_names = {
     "radius_um",
     "preferred_height_um",
-    "area_modulus_pN_per_um3",
-    "perimeter_modulus_pN_per_um",
+    "area_modulus_pn_per_um3",
+    "perimeter_modulus_pn_per_um",
     "preferred_shape_index",
-    "drag_pN_min_per_um",
+    "drag_pn_min_per_um",
     "alignment_per_min",
     "edge_propulsion_fraction",
-    "normal_drag_pN_min_per_um",
+    "normal_drag_pn_min_per_um",
     "basal_fibers",
-    "area_tension_pN_per_um",
+    "area_tension_pn_per_um",
     "anchorage"
   };
   template<size_t Index>
@@ -493,35 +505,666 @@ struct BasalFibers::Traits {
 
 ::flatbuffers::Offset<BasalFibers> CreateBasalFibers(::flatbuffers::FlatBufferBuilder &_fbb, const BasalFibersT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct NativeNamesT : public ::flatbuffers::NativeTable {
+  typedef NativeNames TableType;
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> cells{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> substrates{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> custom_data{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> species{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> proteins{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> reactions{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> inventory{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> chromatin{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> lesion_classes{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> repair_routes{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> carriers{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> extracellular_processes{};
+  std::vector<std::unique_ptr<physicell_api::CellNamesEntryT>> by_cell{};
+  NativeNamesT() = default;
+  NativeNamesT(const NativeNamesT &o);
+  NativeNamesT(NativeNamesT&&) FLATBUFFERS_NOEXCEPT = default;
+  NativeNamesT &operator=(NativeNamesT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct NativeNames FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef NativeNamesT NativeTableType;
+  typedef NativeNamesBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CELLS = 4,
+    VT_SUBSTRATES = 6,
+    VT_CUSTOM_DATA = 8,
+    VT_SPECIES = 10,
+    VT_PROTEINS = 12,
+    VT_REACTIONS = 14,
+    VT_INVENTORY = 16,
+    VT_CHROMATIN = 18,
+    VT_LESION_CLASSES = 20,
+    VT_REPAIR_ROUTES = 22,
+    VT_CARRIERS = 24,
+    VT_EXTRACELLULAR_PROCESSES = 26,
+    VT_BY_CELL = 28
+  };
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *cells() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_CELLS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *substrates() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_SUBSTRATES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *custom_data() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_CUSTOM_DATA);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *species() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_SPECIES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *proteins() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_PROTEINS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *reactions() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_REACTIONS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *inventory() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_INVENTORY);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *chromatin() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_CHROMATIN);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *lesion_classes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_LESION_CLASSES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *repair_routes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_REPAIR_ROUTES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *carriers() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_CARRIERS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *extracellular_processes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_EXTRACELLULAR_PROCESSES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellNamesEntry>> *by_cell() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellNamesEntry>> *>(VT_BY_CELL);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return cells();
+    else if constexpr (Index == 1) return substrates();
+    else if constexpr (Index == 2) return custom_data();
+    else if constexpr (Index == 3) return species();
+    else if constexpr (Index == 4) return proteins();
+    else if constexpr (Index == 5) return reactions();
+    else if constexpr (Index == 6) return inventory();
+    else if constexpr (Index == 7) return chromatin();
+    else if constexpr (Index == 8) return lesion_classes();
+    else if constexpr (Index == 9) return repair_routes();
+    else if constexpr (Index == 10) return carriers();
+    else if constexpr (Index == 11) return extracellular_processes();
+    else if constexpr (Index == 12) return by_cell();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_CELLS) &&
+           verifier.VerifyVector(cells()) &&
+           verifier.VerifyVectorOfTables(cells()) &&
+           VerifyOffset(verifier, VT_SUBSTRATES) &&
+           verifier.VerifyVector(substrates()) &&
+           verifier.VerifyVectorOfTables(substrates()) &&
+           VerifyOffset(verifier, VT_CUSTOM_DATA) &&
+           verifier.VerifyVector(custom_data()) &&
+           verifier.VerifyVectorOfTables(custom_data()) &&
+           VerifyOffset(verifier, VT_SPECIES) &&
+           verifier.VerifyVector(species()) &&
+           verifier.VerifyVectorOfTables(species()) &&
+           VerifyOffset(verifier, VT_PROTEINS) &&
+           verifier.VerifyVector(proteins()) &&
+           verifier.VerifyVectorOfTables(proteins()) &&
+           VerifyOffset(verifier, VT_REACTIONS) &&
+           verifier.VerifyVector(reactions()) &&
+           verifier.VerifyVectorOfTables(reactions()) &&
+           VerifyOffset(verifier, VT_INVENTORY) &&
+           verifier.VerifyVector(inventory()) &&
+           verifier.VerifyVectorOfTables(inventory()) &&
+           VerifyOffset(verifier, VT_CHROMATIN) &&
+           verifier.VerifyVector(chromatin()) &&
+           verifier.VerifyVectorOfTables(chromatin()) &&
+           VerifyOffset(verifier, VT_LESION_CLASSES) &&
+           verifier.VerifyVector(lesion_classes()) &&
+           verifier.VerifyVectorOfTables(lesion_classes()) &&
+           VerifyOffset(verifier, VT_REPAIR_ROUTES) &&
+           verifier.VerifyVector(repair_routes()) &&
+           verifier.VerifyVectorOfTables(repair_routes()) &&
+           VerifyOffset(verifier, VT_CARRIERS) &&
+           verifier.VerifyVector(carriers()) &&
+           verifier.VerifyVectorOfTables(carriers()) &&
+           VerifyOffset(verifier, VT_EXTRACELLULAR_PROCESSES) &&
+           verifier.VerifyVector(extracellular_processes()) &&
+           verifier.VerifyVectorOfTables(extracellular_processes()) &&
+           VerifyOffset(verifier, VT_BY_CELL) &&
+           verifier.VerifyVector(by_cell()) &&
+           verifier.VerifyVectorOfTables(by_cell()) &&
+           verifier.EndTable();
+  }
+  NativeNamesT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(NativeNamesT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<NativeNames> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NativeNamesT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct NativeNamesBuilder {
+  typedef NativeNames Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_cells(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> cells) {
+    fbb_.AddOffset(NativeNames::VT_CELLS, cells);
+  }
+  void add_substrates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> substrates) {
+    fbb_.AddOffset(NativeNames::VT_SUBSTRATES, substrates);
+  }
+  void add_custom_data(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> custom_data) {
+    fbb_.AddOffset(NativeNames::VT_CUSTOM_DATA, custom_data);
+  }
+  void add_species(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> species) {
+    fbb_.AddOffset(NativeNames::VT_SPECIES, species);
+  }
+  void add_proteins(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> proteins) {
+    fbb_.AddOffset(NativeNames::VT_PROTEINS, proteins);
+  }
+  void add_reactions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> reactions) {
+    fbb_.AddOffset(NativeNames::VT_REACTIONS, reactions);
+  }
+  void add_inventory(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> inventory) {
+    fbb_.AddOffset(NativeNames::VT_INVENTORY, inventory);
+  }
+  void add_chromatin(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> chromatin) {
+    fbb_.AddOffset(NativeNames::VT_CHROMATIN, chromatin);
+  }
+  void add_lesion_classes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> lesion_classes) {
+    fbb_.AddOffset(NativeNames::VT_LESION_CLASSES, lesion_classes);
+  }
+  void add_repair_routes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> repair_routes) {
+    fbb_.AddOffset(NativeNames::VT_REPAIR_ROUTES, repair_routes);
+  }
+  void add_carriers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> carriers) {
+    fbb_.AddOffset(NativeNames::VT_CARRIERS, carriers);
+  }
+  void add_extracellular_processes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> extracellular_processes) {
+    fbb_.AddOffset(NativeNames::VT_EXTRACELLULAR_PROCESSES, extracellular_processes);
+  }
+  void add_by_cell(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellNamesEntry>>> by_cell) {
+    fbb_.AddOffset(NativeNames::VT_BY_CELL, by_cell);
+  }
+  explicit NativeNamesBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<NativeNames> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<NativeNames>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<NativeNames> CreateNativeNames(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> cells = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> substrates = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> custom_data = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> species = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> proteins = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> reactions = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> inventory = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> chromatin = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> lesion_classes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> repair_routes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> carriers = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> extracellular_processes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellNamesEntry>>> by_cell = 0) {
+  NativeNamesBuilder builder_(_fbb);
+  builder_.add_by_cell(by_cell);
+  builder_.add_extracellular_processes(extracellular_processes);
+  builder_.add_carriers(carriers);
+  builder_.add_repair_routes(repair_routes);
+  builder_.add_lesion_classes(lesion_classes);
+  builder_.add_chromatin(chromatin);
+  builder_.add_inventory(inventory);
+  builder_.add_reactions(reactions);
+  builder_.add_proteins(proteins);
+  builder_.add_species(species);
+  builder_.add_custom_data(custom_data);
+  builder_.add_substrates(substrates);
+  builder_.add_cells(cells);
+  return builder_.Finish();
+}
+
+struct NativeNames::Traits {
+  using type = NativeNames;
+  static auto constexpr Create = CreateNativeNames;
+  static constexpr auto name = "NativeNames";
+  static constexpr auto fully_qualified_name = "physicell_api.NativeNames";
+  static constexpr size_t fields_number = 13;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "cells",
+    "substrates",
+    "custom_data",
+    "species",
+    "proteins",
+    "reactions",
+    "inventory",
+    "chromatin",
+    "lesion_classes",
+    "repair_routes",
+    "carriers",
+    "extracellular_processes",
+    "by_cell"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<NativeNames> CreateNativeNamesDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *cells = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *substrates = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *custom_data = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *species = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *proteins = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *reactions = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *inventory = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *chromatin = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *lesion_classes = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *repair_routes = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *carriers = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *extracellular_processes = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::CellNamesEntry>> *by_cell = nullptr) {
+  auto cells__ = cells ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*cells) : 0;
+  auto substrates__ = substrates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*substrates) : 0;
+  auto custom_data__ = custom_data ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*custom_data) : 0;
+  auto species__ = species ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*species) : 0;
+  auto proteins__ = proteins ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*proteins) : 0;
+  auto reactions__ = reactions ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*reactions) : 0;
+  auto inventory__ = inventory ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*inventory) : 0;
+  auto chromatin__ = chromatin ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*chromatin) : 0;
+  auto lesion_classes__ = lesion_classes ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*lesion_classes) : 0;
+  auto repair_routes__ = repair_routes ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*repair_routes) : 0;
+  auto carriers__ = carriers ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*carriers) : 0;
+  auto extracellular_processes__ = extracellular_processes ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*extracellular_processes) : 0;
+  auto by_cell__ = by_cell ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CellNamesEntry>>(*by_cell) : 0;
+  return physicell_api::CreateNativeNames(
+      _fbb,
+      cells__,
+      substrates__,
+      custom_data__,
+      species__,
+      proteins__,
+      reactions__,
+      inventory__,
+      chromatin__,
+      lesion_classes__,
+      repair_routes__,
+      carriers__,
+      extracellular_processes__,
+      by_cell__);
+}
+
+::flatbuffers::Offset<NativeNames> CreateNativeNames(::flatbuffers::FlatBufferBuilder &_fbb, const NativeNamesT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct CellNamesEntryT : public ::flatbuffers::NativeTable {
+  typedef CellNamesEntry TableType;
+  std::string key{};
+  std::unique_ptr<physicell_api::CellNamesT> value{};
+  CellNamesEntryT() = default;
+  CellNamesEntryT(const CellNamesEntryT &o);
+  CellNamesEntryT(CellNamesEntryT&&) FLATBUFFERS_NOEXCEPT = default;
+  CellNamesEntryT &operator=(CellNamesEntryT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct CellNamesEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CellNamesEntryT NativeTableType;
+  typedef CellNamesEntryBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_KEY = 4,
+    VT_VALUE = 6
+  };
+  const ::flatbuffers::String *key() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_KEY);
+  }
+  const physicell_api::CellNames *value() const {
+    return GetPointer<const physicell_api::CellNames *>(VT_VALUE);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return key();
+    else if constexpr (Index == 1) return value();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_KEY) &&
+           verifier.VerifyString(key()) &&
+           VerifyOffset(verifier, VT_VALUE) &&
+           verifier.VerifyTable(value()) &&
+           verifier.EndTable();
+  }
+  CellNamesEntryT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(CellNamesEntryT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<CellNamesEntry> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesEntryT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct CellNamesEntryBuilder {
+  typedef CellNamesEntry Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_key(::flatbuffers::Offset<::flatbuffers::String> key) {
+    fbb_.AddOffset(CellNamesEntry::VT_KEY, key);
+  }
+  void add_value(::flatbuffers::Offset<physicell_api::CellNames> value) {
+    fbb_.AddOffset(CellNamesEntry::VT_VALUE, value);
+  }
+  explicit CellNamesEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<CellNamesEntry> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<CellNamesEntry>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<CellNamesEntry> CreateCellNamesEntry(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> key = 0,
+    ::flatbuffers::Offset<physicell_api::CellNames> value = 0) {
+  CellNamesEntryBuilder builder_(_fbb);
+  builder_.add_value(value);
+  builder_.add_key(key);
+  return builder_.Finish();
+}
+
+struct CellNamesEntry::Traits {
+  using type = CellNamesEntry;
+  static auto constexpr Create = CreateCellNamesEntry;
+  static constexpr auto name = "CellNamesEntry";
+  static constexpr auto fully_qualified_name = "physicell_api.CellNamesEntry";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "key",
+    "value"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<CellNamesEntry> CreateCellNamesEntryDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *key = nullptr,
+    ::flatbuffers::Offset<physicell_api::CellNames> value = 0) {
+  auto key__ = key ? _fbb.CreateString(key) : 0;
+  return physicell_api::CreateCellNamesEntry(
+      _fbb,
+      key__,
+      value);
+}
+
+::flatbuffers::Offset<CellNamesEntry> CreateCellNamesEntry(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesEntryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct CellNamesT : public ::flatbuffers::NativeTable {
+  typedef CellNames TableType;
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> species{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> proteins{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> reactions{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> inventory{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> chromatin{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> lesion_classes{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> repair_routes{};
+  std::vector<std::unique_ptr<physicell_api::StringEntryT>> carriers{};
+  CellNamesT() = default;
+  CellNamesT(const CellNamesT &o);
+  CellNamesT(CellNamesT&&) FLATBUFFERS_NOEXCEPT = default;
+  CellNamesT &operator=(CellNamesT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct CellNames FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CellNamesT NativeTableType;
+  typedef CellNamesBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_SPECIES = 4,
+    VT_PROTEINS = 6,
+    VT_REACTIONS = 8,
+    VT_INVENTORY = 10,
+    VT_CHROMATIN = 12,
+    VT_LESION_CLASSES = 14,
+    VT_REPAIR_ROUTES = 16,
+    VT_CARRIERS = 18
+  };
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *species() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_SPECIES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *proteins() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_PROTEINS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *reactions() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_REACTIONS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *inventory() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_INVENTORY);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *chromatin() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_CHROMATIN);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *lesion_classes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_LESION_CLASSES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *repair_routes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_REPAIR_ROUTES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *carriers() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>> *>(VT_CARRIERS);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return species();
+    else if constexpr (Index == 1) return proteins();
+    else if constexpr (Index == 2) return reactions();
+    else if constexpr (Index == 3) return inventory();
+    else if constexpr (Index == 4) return chromatin();
+    else if constexpr (Index == 5) return lesion_classes();
+    else if constexpr (Index == 6) return repair_routes();
+    else if constexpr (Index == 7) return carriers();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_SPECIES) &&
+           verifier.VerifyVector(species()) &&
+           verifier.VerifyVectorOfTables(species()) &&
+           VerifyOffset(verifier, VT_PROTEINS) &&
+           verifier.VerifyVector(proteins()) &&
+           verifier.VerifyVectorOfTables(proteins()) &&
+           VerifyOffset(verifier, VT_REACTIONS) &&
+           verifier.VerifyVector(reactions()) &&
+           verifier.VerifyVectorOfTables(reactions()) &&
+           VerifyOffset(verifier, VT_INVENTORY) &&
+           verifier.VerifyVector(inventory()) &&
+           verifier.VerifyVectorOfTables(inventory()) &&
+           VerifyOffset(verifier, VT_CHROMATIN) &&
+           verifier.VerifyVector(chromatin()) &&
+           verifier.VerifyVectorOfTables(chromatin()) &&
+           VerifyOffset(verifier, VT_LESION_CLASSES) &&
+           verifier.VerifyVector(lesion_classes()) &&
+           verifier.VerifyVectorOfTables(lesion_classes()) &&
+           VerifyOffset(verifier, VT_REPAIR_ROUTES) &&
+           verifier.VerifyVector(repair_routes()) &&
+           verifier.VerifyVectorOfTables(repair_routes()) &&
+           VerifyOffset(verifier, VT_CARRIERS) &&
+           verifier.VerifyVector(carriers()) &&
+           verifier.VerifyVectorOfTables(carriers()) &&
+           verifier.EndTable();
+  }
+  CellNamesT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(CellNamesT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<CellNames> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct CellNamesBuilder {
+  typedef CellNames Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_species(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> species) {
+    fbb_.AddOffset(CellNames::VT_SPECIES, species);
+  }
+  void add_proteins(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> proteins) {
+    fbb_.AddOffset(CellNames::VT_PROTEINS, proteins);
+  }
+  void add_reactions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> reactions) {
+    fbb_.AddOffset(CellNames::VT_REACTIONS, reactions);
+  }
+  void add_inventory(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> inventory) {
+    fbb_.AddOffset(CellNames::VT_INVENTORY, inventory);
+  }
+  void add_chromatin(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> chromatin) {
+    fbb_.AddOffset(CellNames::VT_CHROMATIN, chromatin);
+  }
+  void add_lesion_classes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> lesion_classes) {
+    fbb_.AddOffset(CellNames::VT_LESION_CLASSES, lesion_classes);
+  }
+  void add_repair_routes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> repair_routes) {
+    fbb_.AddOffset(CellNames::VT_REPAIR_ROUTES, repair_routes);
+  }
+  void add_carriers(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> carriers) {
+    fbb_.AddOffset(CellNames::VT_CARRIERS, carriers);
+  }
+  explicit CellNamesBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<CellNames> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<CellNames>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<CellNames> CreateCellNames(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> species = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> proteins = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> reactions = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> inventory = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> chromatin = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> lesion_classes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> repair_routes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StringEntry>>> carriers = 0) {
+  CellNamesBuilder builder_(_fbb);
+  builder_.add_carriers(carriers);
+  builder_.add_repair_routes(repair_routes);
+  builder_.add_lesion_classes(lesion_classes);
+  builder_.add_chromatin(chromatin);
+  builder_.add_inventory(inventory);
+  builder_.add_reactions(reactions);
+  builder_.add_proteins(proteins);
+  builder_.add_species(species);
+  return builder_.Finish();
+}
+
+struct CellNames::Traits {
+  using type = CellNames;
+  static auto constexpr Create = CreateCellNames;
+  static constexpr auto name = "CellNames";
+  static constexpr auto fully_qualified_name = "physicell_api.CellNames";
+  static constexpr size_t fields_number = 8;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "species",
+    "proteins",
+    "reactions",
+    "inventory",
+    "chromatin",
+    "lesion_classes",
+    "repair_routes",
+    "carriers"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<CellNames> CreateCellNamesDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *species = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *proteins = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *reactions = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *inventory = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *chromatin = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *lesion_classes = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *repair_routes = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::StringEntry>> *carriers = nullptr) {
+  auto species__ = species ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*species) : 0;
+  auto proteins__ = proteins ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*proteins) : 0;
+  auto reactions__ = reactions ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*reactions) : 0;
+  auto inventory__ = inventory ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*inventory) : 0;
+  auto chromatin__ = chromatin ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*chromatin) : 0;
+  auto lesion_classes__ = lesion_classes ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*lesion_classes) : 0;
+  auto repair_routes__ = repair_routes ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*repair_routes) : 0;
+  auto carriers__ = carriers ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>>(*carriers) : 0;
+  return physicell_api::CreateCellNames(
+      _fbb,
+      species__,
+      proteins__,
+      reactions__,
+      inventory__,
+      chromatin__,
+      lesion_classes__,
+      repair_routes__,
+      carriers__);
+}
+
+::flatbuffers::Offset<CellNames> CreateCellNames(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct ModelT : public ::flatbuffers::NativeTable {
   typedef Model TableType;
   std::unique_ptr<physicell_api::DomainT> domain{};
   std::unique_ptr<physicell_api::OverallT> overall{};
   std::unique_ptr<physicell_api::OptionsT> options{};
   std::unique_ptr<physicell_api::SaveT> save{};
-  std::unique_ptr<physicell_api::MicroenvironmentT> microenvironment_setup{};
-  std::unique_ptr<physicell_api::InitialConditionsT> initial_conditions{};
-  std::vector<std::unique_ptr<physicell_api::CellDefinitionT>> cell_definitions{};
-  std::vector<std::unique_ptr<physicell_api::UserParameterEntryT>> user_parameters{};
+  std::vector<std::unique_ptr<physicell_api::SubstrateT>> substrates{};
+  std::unique_ptr<physicell_api::FieldOptionsT> field_options{};
+  std::unique_ptr<physicell_api::InitialPopulationT> initial{};
+  std::vector<std::unique_ptr<physicell_api::CellProfileT>> cell_profiles{};
+  std::vector<std::unique_ptr<physicell_api::CellT>> cells{};
+  std::vector<std::unique_ptr<physicell_api::ParameterEntryT>> parameters{};
   std::unique_ptr<physicell_api::BufferModelT> buffer_model{};
   std::unique_ptr<physicell_api::FiberMatrixT> matrix{};
   std::unique_ptr<physicell_api::PerfusedVesselsT> vascular_supply{};
   std::unique_ptr<physicell_api::PlateSurfaceT> plate_surface{};
   std::unique_ptr<physicell_api::FiniteVoronoiT> finite_voronoi{};
-  std::vector<std::unique_ptr<physicell_api::RulesetT>> cell_rules{};
-  std::vector<std::unique_ptr<physicell_api::InsertionT>> cell_insertions{};
+  std::vector<std::unique_ptr<physicell_api::RulesetT>> rules{};
+  std::vector<std::unique_ptr<physicell_api::InsertionT>> insertions{};
   std::vector<std::unique_ptr<physicell_api::MediumEventT>> medium_schedule{};
   std::vector<std::unique_ptr<physicell_api::BoundaryEventT>> boundary_schedule{};
   std::vector<std::unique_ptr<physicell_api::PlateWashT>> plate_washes{};
   std::unique_ptr<physicell_api::WellFluidT> well_fluid{};
   ::flatbuffers::Optional<bool> track_lineage = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<bool> track_medium = ::flatbuffers::nullopt;
+  std::unique_ptr<physicell_api::NativeNamesT> native_names{};
   std::unique_ptr<physicell_api::YamlValueT> custom_metadata{};
   std::unique_ptr<physicell_api::YamlValueT> settings{};
   ModelT() = default;
   ModelT(const ModelT &o);
   ModelT(ModelT&&) FLATBUFFERS_NOEXCEPT = default;
   ModelT &operator=(ModelT o) FLATBUFFERS_NOEXCEPT;
+  bool substrates_present = false;
+  bool has_substrates() const { return substrates_present || !substrates.empty(); }
+  bool cell_profiles_present = false;
+  bool has_cell_profiles() const { return cell_profiles_present || !cell_profiles.empty(); }
+  bool cells_present = false;
+  bool has_cells() const { return cells_present || !cells.empty(); }
+  bool rules_present = false;
+  bool has_rules() const { return rules_present || !rules.empty(); }
+  bool insertions_present = false;
+  bool has_insertions() const { return insertions_present || !insertions.empty(); }
 };
 
 struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -533,25 +1176,28 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_OVERALL = 6,
     VT_OPTIONS = 8,
     VT_SAVE = 10,
-    VT_MICROENVIRONMENT_SETUP = 12,
-    VT_INITIAL_CONDITIONS = 14,
-    VT_CELL_DEFINITIONS = 16,
-    VT_USER_PARAMETERS = 18,
-    VT_BUFFER_MODEL = 20,
-    VT_MATRIX = 22,
-    VT_VASCULAR_SUPPLY = 24,
-    VT_PLATE_SURFACE = 26,
-    VT_FINITE_VORONOI = 28,
-    VT_CELL_RULES = 30,
-    VT_CELL_INSERTIONS = 32,
-    VT_MEDIUM_SCHEDULE = 34,
-    VT_BOUNDARY_SCHEDULE = 36,
-    VT_PLATE_WASHES = 38,
-    VT_WELL_FLUID = 40,
-    VT_TRACK_LINEAGE = 42,
-    VT_TRACK_MEDIUM = 44,
-    VT_CUSTOM_METADATA = 46,
-    VT_SETTINGS = 48
+    VT_SUBSTRATES = 12,
+    VT_FIELD_OPTIONS = 14,
+    VT_INITIAL = 16,
+    VT_CELL_PROFILES = 18,
+    VT_CELLS = 20,
+    VT_PARAMETERS = 22,
+    VT_BUFFER_MODEL = 24,
+    VT_MATRIX = 26,
+    VT_VASCULAR_SUPPLY = 28,
+    VT_PLATE_SURFACE = 30,
+    VT_FINITE_VORONOI = 32,
+    VT_RULES = 34,
+    VT_INSERTIONS = 36,
+    VT_MEDIUM_SCHEDULE = 38,
+    VT_BOUNDARY_SCHEDULE = 40,
+    VT_PLATE_WASHES = 42,
+    VT_WELL_FLUID = 44,
+    VT_TRACK_LINEAGE = 46,
+    VT_TRACK_MEDIUM = 48,
+    VT_NATIVE_NAMES = 50,
+    VT_CUSTOM_METADATA = 52,
+    VT_SETTINGS = 54
   };
   const physicell_api::Domain *domain() const {
     return GetPointer<const physicell_api::Domain *>(VT_DOMAIN);
@@ -565,17 +1211,23 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::Save *save() const {
     return GetPointer<const physicell_api::Save *>(VT_SAVE);
   }
-  const physicell_api::Microenvironment *microenvironment_setup() const {
-    return GetPointer<const physicell_api::Microenvironment *>(VT_MICROENVIRONMENT_SETUP);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>> *substrates() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>> *>(VT_SUBSTRATES);
   }
-  const physicell_api::InitialConditions *initial_conditions() const {
-    return GetPointer<const physicell_api::InitialConditions *>(VT_INITIAL_CONDITIONS);
+  const physicell_api::FieldOptions *field_options() const {
+    return GetPointer<const physicell_api::FieldOptions *>(VT_FIELD_OPTIONS);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellDefinition>> *cell_definitions() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellDefinition>> *>(VT_CELL_DEFINITIONS);
+  const physicell_api::InitialPopulation *initial() const {
+    return GetPointer<const physicell_api::InitialPopulation *>(VT_INITIAL);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::UserParameterEntry>> *user_parameters() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::UserParameterEntry>> *>(VT_USER_PARAMETERS);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellProfile>> *cell_profiles() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellProfile>> *>(VT_CELL_PROFILES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Cell>> *cells() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Cell>> *>(VT_CELLS);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ParameterEntry>> *parameters() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ParameterEntry>> *>(VT_PARAMETERS);
   }
   const physicell_api::BufferModel *buffer_model() const {
     return GetPointer<const physicell_api::BufferModel *>(VT_BUFFER_MODEL);
@@ -592,11 +1244,11 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::FiniteVoronoi *finite_voronoi() const {
     return GetPointer<const physicell_api::FiniteVoronoi *>(VT_FINITE_VORONOI);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>> *cell_rules() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>> *>(VT_CELL_RULES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>> *rules() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>> *>(VT_RULES);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>> *cell_insertions() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>> *>(VT_CELL_INSERTIONS);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>> *insertions() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>> *>(VT_INSERTIONS);
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::MediumEvent>> *medium_schedule() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::MediumEvent>> *>(VT_MEDIUM_SCHEDULE);
@@ -616,6 +1268,9 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<bool> track_medium() const {
     return GetOptional<uint8_t, bool>(VT_TRACK_MEDIUM);
   }
+  const physicell_api::NativeNames *native_names() const {
+    return GetPointer<const physicell_api::NativeNames *>(VT_NATIVE_NAMES);
+  }
   const physicell_api::YamlValue *custom_metadata() const {
     return GetPointer<const physicell_api::YamlValue *>(VT_CUSTOM_METADATA);
   }
@@ -628,25 +1283,28 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 1) return overall();
     else if constexpr (Index == 2) return options();
     else if constexpr (Index == 3) return save();
-    else if constexpr (Index == 4) return microenvironment_setup();
-    else if constexpr (Index == 5) return initial_conditions();
-    else if constexpr (Index == 6) return cell_definitions();
-    else if constexpr (Index == 7) return user_parameters();
-    else if constexpr (Index == 8) return buffer_model();
-    else if constexpr (Index == 9) return matrix();
-    else if constexpr (Index == 10) return vascular_supply();
-    else if constexpr (Index == 11) return plate_surface();
-    else if constexpr (Index == 12) return finite_voronoi();
-    else if constexpr (Index == 13) return cell_rules();
-    else if constexpr (Index == 14) return cell_insertions();
-    else if constexpr (Index == 15) return medium_schedule();
-    else if constexpr (Index == 16) return boundary_schedule();
-    else if constexpr (Index == 17) return plate_washes();
-    else if constexpr (Index == 18) return well_fluid();
-    else if constexpr (Index == 19) return track_lineage();
-    else if constexpr (Index == 20) return track_medium();
-    else if constexpr (Index == 21) return custom_metadata();
-    else if constexpr (Index == 22) return settings();
+    else if constexpr (Index == 4) return substrates();
+    else if constexpr (Index == 5) return field_options();
+    else if constexpr (Index == 6) return initial();
+    else if constexpr (Index == 7) return cell_profiles();
+    else if constexpr (Index == 8) return cells();
+    else if constexpr (Index == 9) return parameters();
+    else if constexpr (Index == 10) return buffer_model();
+    else if constexpr (Index == 11) return matrix();
+    else if constexpr (Index == 12) return vascular_supply();
+    else if constexpr (Index == 13) return plate_surface();
+    else if constexpr (Index == 14) return finite_voronoi();
+    else if constexpr (Index == 15) return rules();
+    else if constexpr (Index == 16) return insertions();
+    else if constexpr (Index == 17) return medium_schedule();
+    else if constexpr (Index == 18) return boundary_schedule();
+    else if constexpr (Index == 19) return plate_washes();
+    else if constexpr (Index == 20) return well_fluid();
+    else if constexpr (Index == 21) return track_lineage();
+    else if constexpr (Index == 22) return track_medium();
+    else if constexpr (Index == 23) return native_names();
+    else if constexpr (Index == 24) return custom_metadata();
+    else if constexpr (Index == 25) return settings();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -660,16 +1318,22 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(options()) &&
            VerifyOffset(verifier, VT_SAVE) &&
            verifier.VerifyTable(save()) &&
-           VerifyOffset(verifier, VT_MICROENVIRONMENT_SETUP) &&
-           verifier.VerifyTable(microenvironment_setup()) &&
-           VerifyOffset(verifier, VT_INITIAL_CONDITIONS) &&
-           verifier.VerifyTable(initial_conditions()) &&
-           VerifyOffset(verifier, VT_CELL_DEFINITIONS) &&
-           verifier.VerifyVector(cell_definitions()) &&
-           verifier.VerifyVectorOfTables(cell_definitions()) &&
-           VerifyOffset(verifier, VT_USER_PARAMETERS) &&
-           verifier.VerifyVector(user_parameters()) &&
-           verifier.VerifyVectorOfTables(user_parameters()) &&
+           VerifyOffset(verifier, VT_SUBSTRATES) &&
+           verifier.VerifyVector(substrates()) &&
+           verifier.VerifyVectorOfTables(substrates()) &&
+           VerifyOffset(verifier, VT_FIELD_OPTIONS) &&
+           verifier.VerifyTable(field_options()) &&
+           VerifyOffset(verifier, VT_INITIAL) &&
+           verifier.VerifyTable(initial()) &&
+           VerifyOffset(verifier, VT_CELL_PROFILES) &&
+           verifier.VerifyVector(cell_profiles()) &&
+           verifier.VerifyVectorOfTables(cell_profiles()) &&
+           VerifyOffset(verifier, VT_CELLS) &&
+           verifier.VerifyVector(cells()) &&
+           verifier.VerifyVectorOfTables(cells()) &&
+           VerifyOffset(verifier, VT_PARAMETERS) &&
+           verifier.VerifyVector(parameters()) &&
+           verifier.VerifyVectorOfTables(parameters()) &&
            VerifyOffset(verifier, VT_BUFFER_MODEL) &&
            verifier.VerifyTable(buffer_model()) &&
            VerifyOffset(verifier, VT_MATRIX) &&
@@ -680,12 +1344,12 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(plate_surface()) &&
            VerifyOffset(verifier, VT_FINITE_VORONOI) &&
            verifier.VerifyTable(finite_voronoi()) &&
-           VerifyOffset(verifier, VT_CELL_RULES) &&
-           verifier.VerifyVector(cell_rules()) &&
-           verifier.VerifyVectorOfTables(cell_rules()) &&
-           VerifyOffset(verifier, VT_CELL_INSERTIONS) &&
-           verifier.VerifyVector(cell_insertions()) &&
-           verifier.VerifyVectorOfTables(cell_insertions()) &&
+           VerifyOffset(verifier, VT_RULES) &&
+           verifier.VerifyVector(rules()) &&
+           verifier.VerifyVectorOfTables(rules()) &&
+           VerifyOffset(verifier, VT_INSERTIONS) &&
+           verifier.VerifyVector(insertions()) &&
+           verifier.VerifyVectorOfTables(insertions()) &&
            VerifyOffset(verifier, VT_MEDIUM_SCHEDULE) &&
            verifier.VerifyVector(medium_schedule()) &&
            verifier.VerifyVectorOfTables(medium_schedule()) &&
@@ -699,6 +1363,8 @@ struct Model FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(well_fluid()) &&
            VerifyField<uint8_t>(verifier, VT_TRACK_LINEAGE, 1) &&
            VerifyField<uint8_t>(verifier, VT_TRACK_MEDIUM, 1) &&
+           VerifyOffset(verifier, VT_NATIVE_NAMES) &&
+           verifier.VerifyTable(native_names()) &&
            VerifyOffset(verifier, VT_CUSTOM_METADATA) &&
            verifier.VerifyTable(custom_metadata()) &&
            VerifyOffset(verifier, VT_SETTINGS) &&
@@ -726,17 +1392,23 @@ struct ModelBuilder {
   void add_save(::flatbuffers::Offset<physicell_api::Save> save) {
     fbb_.AddOffset(Model::VT_SAVE, save);
   }
-  void add_microenvironment_setup(::flatbuffers::Offset<physicell_api::Microenvironment> microenvironment_setup) {
-    fbb_.AddOffset(Model::VT_MICROENVIRONMENT_SETUP, microenvironment_setup);
+  void add_substrates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>>> substrates) {
+    fbb_.AddOffset(Model::VT_SUBSTRATES, substrates);
   }
-  void add_initial_conditions(::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions) {
-    fbb_.AddOffset(Model::VT_INITIAL_CONDITIONS, initial_conditions);
+  void add_field_options(::flatbuffers::Offset<physicell_api::FieldOptions> field_options) {
+    fbb_.AddOffset(Model::VT_FIELD_OPTIONS, field_options);
   }
-  void add_cell_definitions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellDefinition>>> cell_definitions) {
-    fbb_.AddOffset(Model::VT_CELL_DEFINITIONS, cell_definitions);
+  void add_initial(::flatbuffers::Offset<physicell_api::InitialPopulation> initial) {
+    fbb_.AddOffset(Model::VT_INITIAL, initial);
   }
-  void add_user_parameters(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::UserParameterEntry>>> user_parameters) {
-    fbb_.AddOffset(Model::VT_USER_PARAMETERS, user_parameters);
+  void add_cell_profiles(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellProfile>>> cell_profiles) {
+    fbb_.AddOffset(Model::VT_CELL_PROFILES, cell_profiles);
+  }
+  void add_cells(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Cell>>> cells) {
+    fbb_.AddOffset(Model::VT_CELLS, cells);
+  }
+  void add_parameters(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ParameterEntry>>> parameters) {
+    fbb_.AddOffset(Model::VT_PARAMETERS, parameters);
   }
   void add_buffer_model(::flatbuffers::Offset<physicell_api::BufferModel> buffer_model) {
     fbb_.AddOffset(Model::VT_BUFFER_MODEL, buffer_model);
@@ -753,11 +1425,11 @@ struct ModelBuilder {
   void add_finite_voronoi(::flatbuffers::Offset<physicell_api::FiniteVoronoi> finite_voronoi) {
     fbb_.AddOffset(Model::VT_FINITE_VORONOI, finite_voronoi);
   }
-  void add_cell_rules(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>>> cell_rules) {
-    fbb_.AddOffset(Model::VT_CELL_RULES, cell_rules);
+  void add_rules(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>>> rules) {
+    fbb_.AddOffset(Model::VT_RULES, rules);
   }
-  void add_cell_insertions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>>> cell_insertions) {
-    fbb_.AddOffset(Model::VT_CELL_INSERTIONS, cell_insertions);
+  void add_insertions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>>> insertions) {
+    fbb_.AddOffset(Model::VT_INSERTIONS, insertions);
   }
   void add_medium_schedule(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::MediumEvent>>> medium_schedule) {
     fbb_.AddOffset(Model::VT_MEDIUM_SCHEDULE, medium_schedule);
@@ -776,6 +1448,9 @@ struct ModelBuilder {
   }
   void add_track_medium(bool track_medium) {
     fbb_.AddElement<uint8_t>(Model::VT_TRACK_MEDIUM, static_cast<uint8_t>(track_medium));
+  }
+  void add_native_names(::flatbuffers::Offset<physicell_api::NativeNames> native_names) {
+    fbb_.AddOffset(Model::VT_NATIVE_NAMES, native_names);
   }
   void add_custom_metadata(::flatbuffers::Offset<physicell_api::YamlValue> custom_metadata) {
     fbb_.AddOffset(Model::VT_CUSTOM_METADATA, custom_metadata);
@@ -800,43 +1475,49 @@ inline ::flatbuffers::Offset<Model> CreateModel(
     ::flatbuffers::Offset<physicell_api::Overall> overall = 0,
     ::flatbuffers::Offset<physicell_api::Options> options = 0,
     ::flatbuffers::Offset<physicell_api::Save> save = 0,
-    ::flatbuffers::Offset<physicell_api::Microenvironment> microenvironment_setup = 0,
-    ::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellDefinition>>> cell_definitions = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::UserParameterEntry>>> user_parameters = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Substrate>>> substrates = 0,
+    ::flatbuffers::Offset<physicell_api::FieldOptions> field_options = 0,
+    ::flatbuffers::Offset<physicell_api::InitialPopulation> initial = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::CellProfile>>> cell_profiles = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Cell>>> cells = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::ParameterEntry>>> parameters = 0,
     ::flatbuffers::Offset<physicell_api::BufferModel> buffer_model = 0,
     ::flatbuffers::Offset<physicell_api::FiberMatrix> matrix = 0,
     ::flatbuffers::Offset<physicell_api::PerfusedVessels> vascular_supply = 0,
     ::flatbuffers::Offset<physicell_api::PlateSurface> plate_surface = 0,
     ::flatbuffers::Offset<physicell_api::FiniteVoronoi> finite_voronoi = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>>> cell_rules = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>>> cell_insertions = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Ruleset>>> rules = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::Insertion>>> insertions = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::MediumEvent>>> medium_schedule = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::BoundaryEvent>>> boundary_schedule = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::PlateWash>>> plate_washes = 0,
     ::flatbuffers::Offset<physicell_api::WellFluid> well_fluid = 0,
     ::flatbuffers::Optional<bool> track_lineage = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> track_medium = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::NativeNames> native_names = 0,
     ::flatbuffers::Offset<physicell_api::YamlValue> custom_metadata = 0,
     ::flatbuffers::Offset<physicell_api::YamlValue> settings = 0) {
   ModelBuilder builder_(_fbb);
   builder_.add_settings(settings);
   builder_.add_custom_metadata(custom_metadata);
+  builder_.add_native_names(native_names);
   builder_.add_well_fluid(well_fluid);
   builder_.add_plate_washes(plate_washes);
   builder_.add_boundary_schedule(boundary_schedule);
   builder_.add_medium_schedule(medium_schedule);
-  builder_.add_cell_insertions(cell_insertions);
-  builder_.add_cell_rules(cell_rules);
+  builder_.add_insertions(insertions);
+  builder_.add_rules(rules);
   builder_.add_finite_voronoi(finite_voronoi);
   builder_.add_plate_surface(plate_surface);
   builder_.add_vascular_supply(vascular_supply);
   builder_.add_matrix(matrix);
   builder_.add_buffer_model(buffer_model);
-  builder_.add_user_parameters(user_parameters);
-  builder_.add_cell_definitions(cell_definitions);
-  builder_.add_initial_conditions(initial_conditions);
-  builder_.add_microenvironment_setup(microenvironment_setup);
+  builder_.add_parameters(parameters);
+  builder_.add_cells(cells);
+  builder_.add_cell_profiles(cell_profiles);
+  builder_.add_initial(initial);
+  builder_.add_field_options(field_options);
+  builder_.add_substrates(substrates);
   builder_.add_save(save);
   builder_.add_options(options);
   builder_.add_overall(overall);
@@ -851,29 +1532,32 @@ struct Model::Traits {
   static auto constexpr Create = CreateModel;
   static constexpr auto name = "Model";
   static constexpr auto fully_qualified_name = "physicell_api.Model";
-  static constexpr size_t fields_number = 23;
+  static constexpr size_t fields_number = 26;
   static constexpr std::array<const char *, fields_number> field_names = {
     "domain",
     "overall",
     "options",
     "save",
-    "microenvironment_setup",
-    "initial_conditions",
-    "cell_definitions",
-    "user_parameters",
+    "substrates",
+    "field_options",
+    "initial",
+    "cell_profiles",
+    "cells",
+    "parameters",
     "buffer_model",
     "matrix",
     "vascular_supply",
     "plate_surface",
     "finite_voronoi",
-    "cell_rules",
-    "cell_insertions",
+    "rules",
+    "insertions",
     "medium_schedule",
     "boundary_schedule",
     "plate_washes",
     "well_fluid",
     "track_lineage",
     "track_medium",
+    "native_names",
     "custom_metadata",
     "settings"
   };
@@ -887,29 +1571,34 @@ inline ::flatbuffers::Offset<Model> CreateModelDirect(
     ::flatbuffers::Offset<physicell_api::Overall> overall = 0,
     ::flatbuffers::Offset<physicell_api::Options> options = 0,
     ::flatbuffers::Offset<physicell_api::Save> save = 0,
-    ::flatbuffers::Offset<physicell_api::Microenvironment> microenvironment_setup = 0,
-    ::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions = 0,
-    const std::vector<::flatbuffers::Offset<physicell_api::CellDefinition>> *cell_definitions = nullptr,
-    const std::vector<::flatbuffers::Offset<physicell_api::UserParameterEntry>> *user_parameters = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::Substrate>> *substrates = nullptr,
+    ::flatbuffers::Offset<physicell_api::FieldOptions> field_options = 0,
+    ::flatbuffers::Offset<physicell_api::InitialPopulation> initial = 0,
+    const std::vector<::flatbuffers::Offset<physicell_api::CellProfile>> *cell_profiles = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::Cell>> *cells = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::ParameterEntry>> *parameters = nullptr,
     ::flatbuffers::Offset<physicell_api::BufferModel> buffer_model = 0,
     ::flatbuffers::Offset<physicell_api::FiberMatrix> matrix = 0,
     ::flatbuffers::Offset<physicell_api::PerfusedVessels> vascular_supply = 0,
     ::flatbuffers::Offset<physicell_api::PlateSurface> plate_surface = 0,
     ::flatbuffers::Offset<physicell_api::FiniteVoronoi> finite_voronoi = 0,
-    const std::vector<::flatbuffers::Offset<physicell_api::Ruleset>> *cell_rules = nullptr,
-    const std::vector<::flatbuffers::Offset<physicell_api::Insertion>> *cell_insertions = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::Ruleset>> *rules = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::Insertion>> *insertions = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::MediumEvent>> *medium_schedule = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::BoundaryEvent>> *boundary_schedule = nullptr,
     const std::vector<::flatbuffers::Offset<physicell_api::PlateWash>> *plate_washes = nullptr,
     ::flatbuffers::Offset<physicell_api::WellFluid> well_fluid = 0,
     ::flatbuffers::Optional<bool> track_lineage = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> track_medium = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::NativeNames> native_names = 0,
     ::flatbuffers::Offset<physicell_api::YamlValue> custom_metadata = 0,
     ::flatbuffers::Offset<physicell_api::YamlValue> settings = 0) {
-  auto cell_definitions__ = cell_definitions ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CellDefinition>>(*cell_definitions) : 0;
-  auto user_parameters__ = user_parameters ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::UserParameterEntry>>(*user_parameters) : 0;
-  auto cell_rules__ = cell_rules ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Ruleset>>(*cell_rules) : 0;
-  auto cell_insertions__ = cell_insertions ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Insertion>>(*cell_insertions) : 0;
+  auto substrates__ = substrates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Substrate>>(*substrates) : 0;
+  auto cell_profiles__ = cell_profiles ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CellProfile>>(*cell_profiles) : 0;
+  auto cells__ = cells ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Cell>>(*cells) : 0;
+  auto parameters__ = parameters ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ParameterEntry>>(*parameters) : 0;
+  auto rules__ = rules ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Ruleset>>(*rules) : 0;
+  auto insertions__ = insertions ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Insertion>>(*insertions) : 0;
   auto medium_schedule__ = medium_schedule ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MediumEvent>>(*medium_schedule) : 0;
   auto boundary_schedule__ = boundary_schedule ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BoundaryEvent>>(*boundary_schedule) : 0;
   auto plate_washes__ = plate_washes ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PlateWash>>(*plate_washes) : 0;
@@ -919,23 +1608,26 @@ inline ::flatbuffers::Offset<Model> CreateModelDirect(
       overall,
       options,
       save,
-      microenvironment_setup,
-      initial_conditions,
-      cell_definitions__,
-      user_parameters__,
+      substrates__,
+      field_options,
+      initial,
+      cell_profiles__,
+      cells__,
+      parameters__,
       buffer_model,
       matrix,
       vascular_supply,
       plate_surface,
       finite_voronoi,
-      cell_rules__,
-      cell_insertions__,
+      rules__,
+      insertions__,
       medium_schedule__,
       boundary_schedule__,
       plate_washes__,
       well_fluid,
       track_lineage,
       track_medium,
+      native_names,
       custom_metadata,
       settings);
 }
@@ -945,30 +1637,30 @@ inline ::flatbuffers::Offset<Model> CreateModelDirect(
 inline FiniteVoronoiT::FiniteVoronoiT(const FiniteVoronoiT &o)
       : radius_um(o.radius_um),
         preferred_height_um(o.preferred_height_um),
-        area_modulus_pN_per_um3(o.area_modulus_pN_per_um3),
-        perimeter_modulus_pN_per_um(o.perimeter_modulus_pN_per_um),
+        area_modulus_pn_per_um3(o.area_modulus_pn_per_um3),
+        perimeter_modulus_pn_per_um(o.perimeter_modulus_pn_per_um),
         preferred_shape_index(o.preferred_shape_index),
-        drag_pN_min_per_um(o.drag_pN_min_per_um),
+        drag_pn_min_per_um(o.drag_pn_min_per_um),
         alignment_per_min(o.alignment_per_min),
         edge_propulsion_fraction(o.edge_propulsion_fraction),
-        normal_drag_pN_min_per_um(o.normal_drag_pN_min_per_um),
+        normal_drag_pn_min_per_um(o.normal_drag_pn_min_per_um),
         basal_fibers((o.basal_fibers) ? new physicell_api::BasalFibersT(*o.basal_fibers) : nullptr),
-        area_tension_pN_per_um(o.area_tension_pN_per_um),
+        area_tension_pn_per_um(o.area_tension_pn_per_um),
         anchorage((o.anchorage) ? new physicell_api::SheetAnchorageT(*o.anchorage) : nullptr) {
 }
 
 inline FiniteVoronoiT &FiniteVoronoiT::operator=(FiniteVoronoiT o) FLATBUFFERS_NOEXCEPT {
   std::swap(radius_um, o.radius_um);
   std::swap(preferred_height_um, o.preferred_height_um);
-  std::swap(area_modulus_pN_per_um3, o.area_modulus_pN_per_um3);
-  std::swap(perimeter_modulus_pN_per_um, o.perimeter_modulus_pN_per_um);
+  std::swap(area_modulus_pn_per_um3, o.area_modulus_pn_per_um3);
+  std::swap(perimeter_modulus_pn_per_um, o.perimeter_modulus_pn_per_um);
   std::swap(preferred_shape_index, o.preferred_shape_index);
-  std::swap(drag_pN_min_per_um, o.drag_pN_min_per_um);
+  std::swap(drag_pn_min_per_um, o.drag_pn_min_per_um);
   std::swap(alignment_per_min, o.alignment_per_min);
   std::swap(edge_propulsion_fraction, o.edge_propulsion_fraction);
-  std::swap(normal_drag_pN_min_per_um, o.normal_drag_pN_min_per_um);
+  std::swap(normal_drag_pn_min_per_um, o.normal_drag_pn_min_per_um);
   std::swap(basal_fibers, o.basal_fibers);
-  std::swap(area_tension_pN_per_um, o.area_tension_pN_per_um);
+  std::swap(area_tension_pn_per_um, o.area_tension_pn_per_um);
   std::swap(anchorage, o.anchorage);
   return *this;
 }
@@ -984,15 +1676,15 @@ inline void FiniteVoronoi::UnPackTo(FiniteVoronoiT *_o, const ::flatbuffers::res
   (void)_resolver;
   { auto _e = radius_um(); _o->radius_um = _e; }
   { auto _e = preferred_height_um(); _o->preferred_height_um = _e; }
-  { auto _e = area_modulus_pN_per_um3(); _o->area_modulus_pN_per_um3 = _e; }
-  { auto _e = perimeter_modulus_pN_per_um(); _o->perimeter_modulus_pN_per_um = _e; }
+  { auto _e = area_modulus_pn_per_um3(); _o->area_modulus_pn_per_um3 = _e; }
+  { auto _e = perimeter_modulus_pn_per_um(); _o->perimeter_modulus_pn_per_um = _e; }
   { auto _e = preferred_shape_index(); _o->preferred_shape_index = _e; }
-  { auto _e = drag_pN_min_per_um(); _o->drag_pN_min_per_um = _e; }
+  { auto _e = drag_pn_min_per_um(); _o->drag_pn_min_per_um = _e; }
   { auto _e = alignment_per_min(); _o->alignment_per_min = _e; }
   { auto _e = edge_propulsion_fraction(); _o->edge_propulsion_fraction = _e; }
-  { auto _e = normal_drag_pN_min_per_um(); _o->normal_drag_pN_min_per_um = _e; }
+  { auto _e = normal_drag_pn_min_per_um(); _o->normal_drag_pn_min_per_um = _e; }
   { auto _e = basal_fibers(); if (_e) { if(_o->basal_fibers) { _e->UnPackTo(_o->basal_fibers.get(), _resolver); } else { _o->basal_fibers = std::unique_ptr<physicell_api::BasalFibersT>(_e->UnPack(_resolver)); } } else if (_o->basal_fibers) { _o->basal_fibers.reset(); } }
-  { auto _e = area_tension_pN_per_um(); _o->area_tension_pN_per_um = _e; }
+  { auto _e = area_tension_pn_per_um(); _o->area_tension_pn_per_um = _e; }
   { auto _e = anchorage(); if (_e) { if(_o->anchorage) { _e->UnPackTo(_o->anchorage.get(), _resolver); } else { _o->anchorage = std::unique_ptr<physicell_api::SheetAnchorageT>(_e->UnPack(_resolver)); } } else if (_o->anchorage) { _o->anchorage.reset(); } }
 }
 
@@ -1006,29 +1698,29 @@ inline ::flatbuffers::Offset<FiniteVoronoi> FiniteVoronoi::Pack(::flatbuffers::F
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FiniteVoronoiT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _radius_um = _o->radius_um;
   auto _preferred_height_um = _o->preferred_height_um;
-  auto _area_modulus_pN_per_um3 = _o->area_modulus_pN_per_um3;
-  auto _perimeter_modulus_pN_per_um = _o->perimeter_modulus_pN_per_um;
+  auto _area_modulus_pn_per_um3 = _o->area_modulus_pn_per_um3;
+  auto _perimeter_modulus_pn_per_um = _o->perimeter_modulus_pn_per_um;
   auto _preferred_shape_index = _o->preferred_shape_index;
-  auto _drag_pN_min_per_um = _o->drag_pN_min_per_um;
+  auto _drag_pn_min_per_um = _o->drag_pn_min_per_um;
   auto _alignment_per_min = _o->alignment_per_min;
   auto _edge_propulsion_fraction = _o->edge_propulsion_fraction;
-  auto _normal_drag_pN_min_per_um = _o->normal_drag_pN_min_per_um;
+  auto _normal_drag_pn_min_per_um = _o->normal_drag_pn_min_per_um;
   auto _basal_fibers = _o->basal_fibers ? physicell_api::CreateBasalFibers(_fbb, _o->basal_fibers.get(), _rehasher) : 0;
-  auto _area_tension_pN_per_um = _o->area_tension_pN_per_um;
+  auto _area_tension_pn_per_um = _o->area_tension_pn_per_um;
   auto _anchorage = _o->anchorage ? physicell_api::CreateSheetAnchorage(_fbb, _o->anchorage.get(), _rehasher) : 0;
   return physicell_api::CreateFiniteVoronoi(
       _fbb,
       _radius_um,
       _preferred_height_um,
-      _area_modulus_pN_per_um3,
-      _perimeter_modulus_pN_per_um,
+      _area_modulus_pn_per_um3,
+      _perimeter_modulus_pn_per_um,
       _preferred_shape_index,
-      _drag_pN_min_per_um,
+      _drag_pn_min_per_um,
       _alignment_per_min,
       _edge_propulsion_fraction,
-      _normal_drag_pN_min_per_um,
+      _normal_drag_pn_min_per_um,
       _basal_fibers,
-      _area_tension_pN_per_um,
+      _area_tension_pn_per_um,
       _anchorage);
 }
 
@@ -1105,13 +1797,239 @@ inline ::flatbuffers::Offset<BasalFibers> BasalFibers::Pack(::flatbuffers::FlatB
       _aligned_fraction);
 }
 
+inline NativeNamesT::NativeNamesT(const NativeNamesT &o) {
+  cells.reserve(o.cells.size());
+  for (const auto &cells_ : o.cells) { cells.emplace_back((cells_) ? new physicell_api::StringEntryT(*cells_) : nullptr); }
+  substrates.reserve(o.substrates.size());
+  for (const auto &substrates_ : o.substrates) { substrates.emplace_back((substrates_) ? new physicell_api::StringEntryT(*substrates_) : nullptr); }
+  custom_data.reserve(o.custom_data.size());
+  for (const auto &custom_data_ : o.custom_data) { custom_data.emplace_back((custom_data_) ? new physicell_api::StringEntryT(*custom_data_) : nullptr); }
+  species.reserve(o.species.size());
+  for (const auto &species_ : o.species) { species.emplace_back((species_) ? new physicell_api::StringEntryT(*species_) : nullptr); }
+  proteins.reserve(o.proteins.size());
+  for (const auto &proteins_ : o.proteins) { proteins.emplace_back((proteins_) ? new physicell_api::StringEntryT(*proteins_) : nullptr); }
+  reactions.reserve(o.reactions.size());
+  for (const auto &reactions_ : o.reactions) { reactions.emplace_back((reactions_) ? new physicell_api::StringEntryT(*reactions_) : nullptr); }
+  inventory.reserve(o.inventory.size());
+  for (const auto &inventory_ : o.inventory) { inventory.emplace_back((inventory_) ? new physicell_api::StringEntryT(*inventory_) : nullptr); }
+  chromatin.reserve(o.chromatin.size());
+  for (const auto &chromatin_ : o.chromatin) { chromatin.emplace_back((chromatin_) ? new physicell_api::StringEntryT(*chromatin_) : nullptr); }
+  lesion_classes.reserve(o.lesion_classes.size());
+  for (const auto &lesion_classes_ : o.lesion_classes) { lesion_classes.emplace_back((lesion_classes_) ? new physicell_api::StringEntryT(*lesion_classes_) : nullptr); }
+  repair_routes.reserve(o.repair_routes.size());
+  for (const auto &repair_routes_ : o.repair_routes) { repair_routes.emplace_back((repair_routes_) ? new physicell_api::StringEntryT(*repair_routes_) : nullptr); }
+  carriers.reserve(o.carriers.size());
+  for (const auto &carriers_ : o.carriers) { carriers.emplace_back((carriers_) ? new physicell_api::StringEntryT(*carriers_) : nullptr); }
+  extracellular_processes.reserve(o.extracellular_processes.size());
+  for (const auto &extracellular_processes_ : o.extracellular_processes) { extracellular_processes.emplace_back((extracellular_processes_) ? new physicell_api::StringEntryT(*extracellular_processes_) : nullptr); }
+  by_cell.reserve(o.by_cell.size());
+  for (const auto &by_cell_ : o.by_cell) { by_cell.emplace_back((by_cell_) ? new physicell_api::CellNamesEntryT(*by_cell_) : nullptr); }
+}
+
+inline NativeNamesT &NativeNamesT::operator=(NativeNamesT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(cells, o.cells);
+  std::swap(substrates, o.substrates);
+  std::swap(custom_data, o.custom_data);
+  std::swap(species, o.species);
+  std::swap(proteins, o.proteins);
+  std::swap(reactions, o.reactions);
+  std::swap(inventory, o.inventory);
+  std::swap(chromatin, o.chromatin);
+  std::swap(lesion_classes, o.lesion_classes);
+  std::swap(repair_routes, o.repair_routes);
+  std::swap(carriers, o.carriers);
+  std::swap(extracellular_processes, o.extracellular_processes);
+  std::swap(by_cell, o.by_cell);
+  return *this;
+}
+
+inline NativeNamesT *NativeNames::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<NativeNamesT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void NativeNames::UnPackTo(NativeNamesT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = cells(); if (_e) { _o->cells.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cells[_i]) { _e->Get(_i)->UnPackTo(_o->cells[_i].get(), _resolver); } else { _o->cells[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cells.resize(0); } }
+  { auto _e = substrates(); if (_e) { _o->substrates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->substrates[_i]) { _e->Get(_i)->UnPackTo(_o->substrates[_i].get(), _resolver); } else { _o->substrates[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->substrates.resize(0); } }
+  { auto _e = custom_data(); if (_e) { _o->custom_data.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->custom_data[_i]) { _e->Get(_i)->UnPackTo(_o->custom_data[_i].get(), _resolver); } else { _o->custom_data[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->custom_data.resize(0); } }
+  { auto _e = species(); if (_e) { _o->species.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->species[_i]) { _e->Get(_i)->UnPackTo(_o->species[_i].get(), _resolver); } else { _o->species[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->species.resize(0); } }
+  { auto _e = proteins(); if (_e) { _o->proteins.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->proteins[_i]) { _e->Get(_i)->UnPackTo(_o->proteins[_i].get(), _resolver); } else { _o->proteins[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->proteins.resize(0); } }
+  { auto _e = reactions(); if (_e) { _o->reactions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->reactions[_i]) { _e->Get(_i)->UnPackTo(_o->reactions[_i].get(), _resolver); } else { _o->reactions[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->reactions.resize(0); } }
+  { auto _e = inventory(); if (_e) { _o->inventory.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->inventory[_i]) { _e->Get(_i)->UnPackTo(_o->inventory[_i].get(), _resolver); } else { _o->inventory[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->inventory.resize(0); } }
+  { auto _e = chromatin(); if (_e) { _o->chromatin.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->chromatin[_i]) { _e->Get(_i)->UnPackTo(_o->chromatin[_i].get(), _resolver); } else { _o->chromatin[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->chromatin.resize(0); } }
+  { auto _e = lesion_classes(); if (_e) { _o->lesion_classes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->lesion_classes[_i]) { _e->Get(_i)->UnPackTo(_o->lesion_classes[_i].get(), _resolver); } else { _o->lesion_classes[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->lesion_classes.resize(0); } }
+  { auto _e = repair_routes(); if (_e) { _o->repair_routes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->repair_routes[_i]) { _e->Get(_i)->UnPackTo(_o->repair_routes[_i].get(), _resolver); } else { _o->repair_routes[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->repair_routes.resize(0); } }
+  { auto _e = carriers(); if (_e) { _o->carriers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->carriers[_i]) { _e->Get(_i)->UnPackTo(_o->carriers[_i].get(), _resolver); } else { _o->carriers[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->carriers.resize(0); } }
+  { auto _e = extracellular_processes(); if (_e) { _o->extracellular_processes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->extracellular_processes[_i]) { _e->Get(_i)->UnPackTo(_o->extracellular_processes[_i].get(), _resolver); } else { _o->extracellular_processes[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->extracellular_processes.resize(0); } }
+  { auto _e = by_cell(); if (_e) { _o->by_cell.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->by_cell[_i]) { _e->Get(_i)->UnPackTo(_o->by_cell[_i].get(), _resolver); } else { _o->by_cell[_i] = std::unique_ptr<physicell_api::CellNamesEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->by_cell.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<NativeNames> CreateNativeNames(::flatbuffers::FlatBufferBuilder &_fbb, const NativeNamesT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return NativeNames::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<NativeNames> NativeNames::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NativeNamesT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const NativeNamesT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _cells = _o->cells.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->cells.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->cells[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _substrates = _o->substrates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->substrates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->substrates[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _custom_data = _o->custom_data.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->custom_data.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->custom_data[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _species = _o->species.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->species.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->species[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _proteins = _o->proteins.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->proteins.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->proteins[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _reactions = _o->reactions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->reactions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->reactions[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _inventory = _o->inventory.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->inventory.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->inventory[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _chromatin = _o->chromatin.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->chromatin.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->chromatin[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _lesion_classes = _o->lesion_classes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->lesion_classes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->lesion_classes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _repair_routes = _o->repair_routes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->repair_routes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->repair_routes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _carriers = _o->carriers.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->carriers.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->carriers[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _extracellular_processes = _o->extracellular_processes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->extracellular_processes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->extracellular_processes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _by_cell = _o->by_cell.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CellNamesEntry>> (_o->by_cell.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCellNamesEntry(*__va->__fbb, __va->__o->by_cell[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return physicell_api::CreateNativeNames(
+      _fbb,
+      _cells,
+      _substrates,
+      _custom_data,
+      _species,
+      _proteins,
+      _reactions,
+      _inventory,
+      _chromatin,
+      _lesion_classes,
+      _repair_routes,
+      _carriers,
+      _extracellular_processes,
+      _by_cell);
+}
+
+inline CellNamesEntryT::CellNamesEntryT(const CellNamesEntryT &o)
+      : key(o.key),
+        value((o.value) ? new physicell_api::CellNamesT(*o.value) : nullptr) {
+}
+
+inline CellNamesEntryT &CellNamesEntryT::operator=(CellNamesEntryT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(key, o.key);
+  std::swap(value, o.value);
+  return *this;
+}
+
+inline CellNamesEntryT *CellNamesEntry::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<CellNamesEntryT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void CellNamesEntry::UnPackTo(CellNamesEntryT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = key(); if (_e) _o->key = _e->str(); }
+  { auto _e = value(); if (_e) { if(_o->value) { _e->UnPackTo(_o->value.get(), _resolver); } else { _o->value = std::unique_ptr<physicell_api::CellNamesT>(_e->UnPack(_resolver)); } } else if (_o->value) { _o->value.reset(); } }
+}
+
+inline ::flatbuffers::Offset<CellNamesEntry> CreateCellNamesEntry(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesEntryT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CellNamesEntry::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<CellNamesEntry> CellNamesEntry::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesEntryT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CellNamesEntryT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _key = _o->key.empty() ? 0 : _fbb.CreateString(_o->key);
+  auto _value = _o->value ? physicell_api::CreateCellNames(_fbb, _o->value.get(), _rehasher) : 0;
+  return physicell_api::CreateCellNamesEntry(
+      _fbb,
+      _key,
+      _value);
+}
+
+inline CellNamesT::CellNamesT(const CellNamesT &o) {
+  species.reserve(o.species.size());
+  for (const auto &species_ : o.species) { species.emplace_back((species_) ? new physicell_api::StringEntryT(*species_) : nullptr); }
+  proteins.reserve(o.proteins.size());
+  for (const auto &proteins_ : o.proteins) { proteins.emplace_back((proteins_) ? new physicell_api::StringEntryT(*proteins_) : nullptr); }
+  reactions.reserve(o.reactions.size());
+  for (const auto &reactions_ : o.reactions) { reactions.emplace_back((reactions_) ? new physicell_api::StringEntryT(*reactions_) : nullptr); }
+  inventory.reserve(o.inventory.size());
+  for (const auto &inventory_ : o.inventory) { inventory.emplace_back((inventory_) ? new physicell_api::StringEntryT(*inventory_) : nullptr); }
+  chromatin.reserve(o.chromatin.size());
+  for (const auto &chromatin_ : o.chromatin) { chromatin.emplace_back((chromatin_) ? new physicell_api::StringEntryT(*chromatin_) : nullptr); }
+  lesion_classes.reserve(o.lesion_classes.size());
+  for (const auto &lesion_classes_ : o.lesion_classes) { lesion_classes.emplace_back((lesion_classes_) ? new physicell_api::StringEntryT(*lesion_classes_) : nullptr); }
+  repair_routes.reserve(o.repair_routes.size());
+  for (const auto &repair_routes_ : o.repair_routes) { repair_routes.emplace_back((repair_routes_) ? new physicell_api::StringEntryT(*repair_routes_) : nullptr); }
+  carriers.reserve(o.carriers.size());
+  for (const auto &carriers_ : o.carriers) { carriers.emplace_back((carriers_) ? new physicell_api::StringEntryT(*carriers_) : nullptr); }
+}
+
+inline CellNamesT &CellNamesT::operator=(CellNamesT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(species, o.species);
+  std::swap(proteins, o.proteins);
+  std::swap(reactions, o.reactions);
+  std::swap(inventory, o.inventory);
+  std::swap(chromatin, o.chromatin);
+  std::swap(lesion_classes, o.lesion_classes);
+  std::swap(repair_routes, o.repair_routes);
+  std::swap(carriers, o.carriers);
+  return *this;
+}
+
+inline CellNamesT *CellNames::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<CellNamesT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void CellNames::UnPackTo(CellNamesT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = species(); if (_e) { _o->species.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->species[_i]) { _e->Get(_i)->UnPackTo(_o->species[_i].get(), _resolver); } else { _o->species[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->species.resize(0); } }
+  { auto _e = proteins(); if (_e) { _o->proteins.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->proteins[_i]) { _e->Get(_i)->UnPackTo(_o->proteins[_i].get(), _resolver); } else { _o->proteins[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->proteins.resize(0); } }
+  { auto _e = reactions(); if (_e) { _o->reactions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->reactions[_i]) { _e->Get(_i)->UnPackTo(_o->reactions[_i].get(), _resolver); } else { _o->reactions[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->reactions.resize(0); } }
+  { auto _e = inventory(); if (_e) { _o->inventory.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->inventory[_i]) { _e->Get(_i)->UnPackTo(_o->inventory[_i].get(), _resolver); } else { _o->inventory[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->inventory.resize(0); } }
+  { auto _e = chromatin(); if (_e) { _o->chromatin.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->chromatin[_i]) { _e->Get(_i)->UnPackTo(_o->chromatin[_i].get(), _resolver); } else { _o->chromatin[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->chromatin.resize(0); } }
+  { auto _e = lesion_classes(); if (_e) { _o->lesion_classes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->lesion_classes[_i]) { _e->Get(_i)->UnPackTo(_o->lesion_classes[_i].get(), _resolver); } else { _o->lesion_classes[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->lesion_classes.resize(0); } }
+  { auto _e = repair_routes(); if (_e) { _o->repair_routes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->repair_routes[_i]) { _e->Get(_i)->UnPackTo(_o->repair_routes[_i].get(), _resolver); } else { _o->repair_routes[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->repair_routes.resize(0); } }
+  { auto _e = carriers(); if (_e) { _o->carriers.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->carriers[_i]) { _e->Get(_i)->UnPackTo(_o->carriers[_i].get(), _resolver); } else { _o->carriers[_i] = std::unique_ptr<physicell_api::StringEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->carriers.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<CellNames> CreateCellNames(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CellNames::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<CellNames> CellNames::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CellNamesT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CellNamesT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _species = _o->species.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->species.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->species[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _proteins = _o->proteins.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->proteins.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->proteins[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _reactions = _o->reactions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->reactions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->reactions[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _inventory = _o->inventory.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->inventory.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->inventory[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _chromatin = _o->chromatin.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->chromatin.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->chromatin[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _lesion_classes = _o->lesion_classes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->lesion_classes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->lesion_classes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _repair_routes = _o->repair_routes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->repair_routes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->repair_routes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _carriers = _o->carriers.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StringEntry>> (_o->carriers.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStringEntry(*__va->__fbb, __va->__o->carriers[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return physicell_api::CreateCellNames(
+      _fbb,
+      _species,
+      _proteins,
+      _reactions,
+      _inventory,
+      _chromatin,
+      _lesion_classes,
+      _repair_routes,
+      _carriers);
+}
+
 inline ModelT::ModelT(const ModelT &o)
       : domain((o.domain) ? new physicell_api::DomainT(*o.domain) : nullptr),
         overall((o.overall) ? new physicell_api::OverallT(*o.overall) : nullptr),
         options((o.options) ? new physicell_api::OptionsT(*o.options) : nullptr),
         save((o.save) ? new physicell_api::SaveT(*o.save) : nullptr),
-        microenvironment_setup((o.microenvironment_setup) ? new physicell_api::MicroenvironmentT(*o.microenvironment_setup) : nullptr),
-        initial_conditions((o.initial_conditions) ? new physicell_api::InitialConditionsT(*o.initial_conditions) : nullptr),
+        field_options((o.field_options) ? new physicell_api::FieldOptionsT(*o.field_options) : nullptr),
+        initial((o.initial) ? new physicell_api::InitialPopulationT(*o.initial) : nullptr),
         buffer_model((o.buffer_model) ? new physicell_api::BufferModelT(*o.buffer_model) : nullptr),
         matrix((o.matrix) ? new physicell_api::FiberMatrixT(*o.matrix) : nullptr),
         vascular_supply((o.vascular_supply) ? new physicell_api::PerfusedVesselsT(*o.vascular_supply) : nullptr),
@@ -1120,16 +2038,26 @@ inline ModelT::ModelT(const ModelT &o)
         well_fluid((o.well_fluid) ? new physicell_api::WellFluidT(*o.well_fluid) : nullptr),
         track_lineage(o.track_lineage),
         track_medium(o.track_medium),
+        native_names((o.native_names) ? new physicell_api::NativeNamesT(*o.native_names) : nullptr),
         custom_metadata((o.custom_metadata) ? new physicell_api::YamlValueT(*o.custom_metadata) : nullptr),
         settings((o.settings) ? new physicell_api::YamlValueT(*o.settings) : nullptr) {
-  cell_definitions.reserve(o.cell_definitions.size());
-  for (const auto &cell_definitions_ : o.cell_definitions) { cell_definitions.emplace_back((cell_definitions_) ? new physicell_api::CellDefinitionT(*cell_definitions_) : nullptr); }
-  user_parameters.reserve(o.user_parameters.size());
-  for (const auto &user_parameters_ : o.user_parameters) { user_parameters.emplace_back((user_parameters_) ? new physicell_api::UserParameterEntryT(*user_parameters_) : nullptr); }
-  cell_rules.reserve(o.cell_rules.size());
-  for (const auto &cell_rules_ : o.cell_rules) { cell_rules.emplace_back((cell_rules_) ? new physicell_api::RulesetT(*cell_rules_) : nullptr); }
-  cell_insertions.reserve(o.cell_insertions.size());
-  for (const auto &cell_insertions_ : o.cell_insertions) { cell_insertions.emplace_back((cell_insertions_) ? new physicell_api::InsertionT(*cell_insertions_) : nullptr); }
+  insertions_present = o.insertions_present;
+  rules_present = o.rules_present;
+  cells_present = o.cells_present;
+  cell_profiles_present = o.cell_profiles_present;
+  substrates_present = o.substrates_present;
+  substrates.reserve(o.substrates.size());
+  for (const auto &substrates_ : o.substrates) { substrates.emplace_back((substrates_) ? new physicell_api::SubstrateT(*substrates_) : nullptr); }
+  cell_profiles.reserve(o.cell_profiles.size());
+  for (const auto &cell_profiles_ : o.cell_profiles) { cell_profiles.emplace_back((cell_profiles_) ? new physicell_api::CellProfileT(*cell_profiles_) : nullptr); }
+  cells.reserve(o.cells.size());
+  for (const auto &cells_ : o.cells) { cells.emplace_back((cells_) ? new physicell_api::CellT(*cells_) : nullptr); }
+  parameters.reserve(o.parameters.size());
+  for (const auto &parameters_ : o.parameters) { parameters.emplace_back((parameters_) ? new physicell_api::ParameterEntryT(*parameters_) : nullptr); }
+  rules.reserve(o.rules.size());
+  for (const auto &rules_ : o.rules) { rules.emplace_back((rules_) ? new physicell_api::RulesetT(*rules_) : nullptr); }
+  insertions.reserve(o.insertions.size());
+  for (const auto &insertions_ : o.insertions) { insertions.emplace_back((insertions_) ? new physicell_api::InsertionT(*insertions_) : nullptr); }
   medium_schedule.reserve(o.medium_schedule.size());
   for (const auto &medium_schedule_ : o.medium_schedule) { medium_schedule.emplace_back((medium_schedule_) ? new physicell_api::MediumEventT(*medium_schedule_) : nullptr); }
   boundary_schedule.reserve(o.boundary_schedule.size());
@@ -1143,23 +2071,31 @@ inline ModelT &ModelT::operator=(ModelT o) FLATBUFFERS_NOEXCEPT {
   std::swap(overall, o.overall);
   std::swap(options, o.options);
   std::swap(save, o.save);
-  std::swap(microenvironment_setup, o.microenvironment_setup);
-  std::swap(initial_conditions, o.initial_conditions);
-  std::swap(cell_definitions, o.cell_definitions);
-  std::swap(user_parameters, o.user_parameters);
+  std::swap(substrates_present, o.substrates_present);
+  std::swap(substrates, o.substrates);
+  std::swap(field_options, o.field_options);
+  std::swap(initial, o.initial);
+  std::swap(cell_profiles_present, o.cell_profiles_present);
+  std::swap(cell_profiles, o.cell_profiles);
+  std::swap(cells_present, o.cells_present);
+  std::swap(cells, o.cells);
+  std::swap(parameters, o.parameters);
   std::swap(buffer_model, o.buffer_model);
   std::swap(matrix, o.matrix);
   std::swap(vascular_supply, o.vascular_supply);
   std::swap(plate_surface, o.plate_surface);
   std::swap(finite_voronoi, o.finite_voronoi);
-  std::swap(cell_rules, o.cell_rules);
-  std::swap(cell_insertions, o.cell_insertions);
+  std::swap(rules_present, o.rules_present);
+  std::swap(rules, o.rules);
+  std::swap(insertions_present, o.insertions_present);
+  std::swap(insertions, o.insertions);
   std::swap(medium_schedule, o.medium_schedule);
   std::swap(boundary_schedule, o.boundary_schedule);
   std::swap(plate_washes, o.plate_washes);
   std::swap(well_fluid, o.well_fluid);
   std::swap(track_lineage, o.track_lineage);
   std::swap(track_medium, o.track_medium);
+  std::swap(native_names, o.native_names);
   std::swap(custom_metadata, o.custom_metadata);
   std::swap(settings, o.settings);
   return *this;
@@ -1178,23 +2114,31 @@ inline void Model::UnPackTo(ModelT *_o, const ::flatbuffers::resolver_function_t
   { auto _e = overall(); if (_e) { if(_o->overall) { _e->UnPackTo(_o->overall.get(), _resolver); } else { _o->overall = std::unique_ptr<physicell_api::OverallT>(_e->UnPack(_resolver)); } } else if (_o->overall) { _o->overall.reset(); } }
   { auto _e = options(); if (_e) { if(_o->options) { _e->UnPackTo(_o->options.get(), _resolver); } else { _o->options = std::unique_ptr<physicell_api::OptionsT>(_e->UnPack(_resolver)); } } else if (_o->options) { _o->options.reset(); } }
   { auto _e = save(); if (_e) { if(_o->save) { _e->UnPackTo(_o->save.get(), _resolver); } else { _o->save = std::unique_ptr<physicell_api::SaveT>(_e->UnPack(_resolver)); } } else if (_o->save) { _o->save.reset(); } }
-  { auto _e = microenvironment_setup(); if (_e) { if(_o->microenvironment_setup) { _e->UnPackTo(_o->microenvironment_setup.get(), _resolver); } else { _o->microenvironment_setup = std::unique_ptr<physicell_api::MicroenvironmentT>(_e->UnPack(_resolver)); } } else if (_o->microenvironment_setup) { _o->microenvironment_setup.reset(); } }
-  { auto _e = initial_conditions(); if (_e) { if(_o->initial_conditions) { _e->UnPackTo(_o->initial_conditions.get(), _resolver); } else { _o->initial_conditions = std::unique_ptr<physicell_api::InitialConditionsT>(_e->UnPack(_resolver)); } } else if (_o->initial_conditions) { _o->initial_conditions.reset(); } }
-  { auto _e = cell_definitions(); if (_e) { _o->cell_definitions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cell_definitions[_i]) { _e->Get(_i)->UnPackTo(_o->cell_definitions[_i].get(), _resolver); } else { _o->cell_definitions[_i] = std::unique_ptr<physicell_api::CellDefinitionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cell_definitions.resize(0); } }
-  { auto _e = user_parameters(); if (_e) { _o->user_parameters.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->user_parameters[_i]) { _e->Get(_i)->UnPackTo(_o->user_parameters[_i].get(), _resolver); } else { _o->user_parameters[_i] = std::unique_ptr<physicell_api::UserParameterEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->user_parameters.resize(0); } }
+  _o->substrates_present = substrates() != nullptr;
+  { auto _e = substrates(); if (_e) { _o->substrates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->substrates[_i]) { _e->Get(_i)->UnPackTo(_o->substrates[_i].get(), _resolver); } else { _o->substrates[_i] = std::unique_ptr<physicell_api::SubstrateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->substrates.resize(0); } }
+  { auto _e = field_options(); if (_e) { if(_o->field_options) { _e->UnPackTo(_o->field_options.get(), _resolver); } else { _o->field_options = std::unique_ptr<physicell_api::FieldOptionsT>(_e->UnPack(_resolver)); } } else if (_o->field_options) { _o->field_options.reset(); } }
+  { auto _e = initial(); if (_e) { if(_o->initial) { _e->UnPackTo(_o->initial.get(), _resolver); } else { _o->initial = std::unique_ptr<physicell_api::InitialPopulationT>(_e->UnPack(_resolver)); } } else if (_o->initial) { _o->initial.reset(); } }
+  _o->cell_profiles_present = cell_profiles() != nullptr;
+  { auto _e = cell_profiles(); if (_e) { _o->cell_profiles.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cell_profiles[_i]) { _e->Get(_i)->UnPackTo(_o->cell_profiles[_i].get(), _resolver); } else { _o->cell_profiles[_i] = std::unique_ptr<physicell_api::CellProfileT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cell_profiles.resize(0); } }
+  _o->cells_present = cells() != nullptr;
+  { auto _e = cells(); if (_e) { _o->cells.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cells[_i]) { _e->Get(_i)->UnPackTo(_o->cells[_i].get(), _resolver); } else { _o->cells[_i] = std::unique_ptr<physicell_api::CellT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cells.resize(0); } }
+  { auto _e = parameters(); if (_e) { _o->parameters.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->parameters[_i]) { _e->Get(_i)->UnPackTo(_o->parameters[_i].get(), _resolver); } else { _o->parameters[_i] = std::unique_ptr<physicell_api::ParameterEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->parameters.resize(0); } }
   { auto _e = buffer_model(); if (_e) { if(_o->buffer_model) { _e->UnPackTo(_o->buffer_model.get(), _resolver); } else { _o->buffer_model = std::unique_ptr<physicell_api::BufferModelT>(_e->UnPack(_resolver)); } } else if (_o->buffer_model) { _o->buffer_model.reset(); } }
   { auto _e = matrix(); if (_e) { if(_o->matrix) { _e->UnPackTo(_o->matrix.get(), _resolver); } else { _o->matrix = std::unique_ptr<physicell_api::FiberMatrixT>(_e->UnPack(_resolver)); } } else if (_o->matrix) { _o->matrix.reset(); } }
   { auto _e = vascular_supply(); if (_e) { if(_o->vascular_supply) { _e->UnPackTo(_o->vascular_supply.get(), _resolver); } else { _o->vascular_supply = std::unique_ptr<physicell_api::PerfusedVesselsT>(_e->UnPack(_resolver)); } } else if (_o->vascular_supply) { _o->vascular_supply.reset(); } }
   { auto _e = plate_surface(); if (_e) { if(_o->plate_surface) { _e->UnPackTo(_o->plate_surface.get(), _resolver); } else { _o->plate_surface = std::unique_ptr<physicell_api::PlateSurfaceT>(_e->UnPack(_resolver)); } } else if (_o->plate_surface) { _o->plate_surface.reset(); } }
   { auto _e = finite_voronoi(); if (_e) { if(_o->finite_voronoi) { _e->UnPackTo(_o->finite_voronoi.get(), _resolver); } else { _o->finite_voronoi = std::unique_ptr<physicell_api::FiniteVoronoiT>(_e->UnPack(_resolver)); } } else if (_o->finite_voronoi) { _o->finite_voronoi.reset(); } }
-  { auto _e = cell_rules(); if (_e) { _o->cell_rules.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cell_rules[_i]) { _e->Get(_i)->UnPackTo(_o->cell_rules[_i].get(), _resolver); } else { _o->cell_rules[_i] = std::unique_ptr<physicell_api::RulesetT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cell_rules.resize(0); } }
-  { auto _e = cell_insertions(); if (_e) { _o->cell_insertions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cell_insertions[_i]) { _e->Get(_i)->UnPackTo(_o->cell_insertions[_i].get(), _resolver); } else { _o->cell_insertions[_i] = std::unique_ptr<physicell_api::InsertionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cell_insertions.resize(0); } }
+  _o->rules_present = rules() != nullptr;
+  { auto _e = rules(); if (_e) { _o->rules.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->rules[_i]) { _e->Get(_i)->UnPackTo(_o->rules[_i].get(), _resolver); } else { _o->rules[_i] = std::unique_ptr<physicell_api::RulesetT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->rules.resize(0); } }
+  _o->insertions_present = insertions() != nullptr;
+  { auto _e = insertions(); if (_e) { _o->insertions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->insertions[_i]) { _e->Get(_i)->UnPackTo(_o->insertions[_i].get(), _resolver); } else { _o->insertions[_i] = std::unique_ptr<physicell_api::InsertionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->insertions.resize(0); } }
   { auto _e = medium_schedule(); if (_e) { _o->medium_schedule.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->medium_schedule[_i]) { _e->Get(_i)->UnPackTo(_o->medium_schedule[_i].get(), _resolver); } else { _o->medium_schedule[_i] = std::unique_ptr<physicell_api::MediumEventT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->medium_schedule.resize(0); } }
   { auto _e = boundary_schedule(); if (_e) { _o->boundary_schedule.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->boundary_schedule[_i]) { _e->Get(_i)->UnPackTo(_o->boundary_schedule[_i].get(), _resolver); } else { _o->boundary_schedule[_i] = std::unique_ptr<physicell_api::BoundaryEventT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->boundary_schedule.resize(0); } }
   { auto _e = plate_washes(); if (_e) { _o->plate_washes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->plate_washes[_i]) { _e->Get(_i)->UnPackTo(_o->plate_washes[_i].get(), _resolver); } else { _o->plate_washes[_i] = std::unique_ptr<physicell_api::PlateWashT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->plate_washes.resize(0); } }
   { auto _e = well_fluid(); if (_e) { if(_o->well_fluid) { _e->UnPackTo(_o->well_fluid.get(), _resolver); } else { _o->well_fluid = std::unique_ptr<physicell_api::WellFluidT>(_e->UnPack(_resolver)); } } else if (_o->well_fluid) { _o->well_fluid.reset(); } }
   { auto _e = track_lineage(); _o->track_lineage = _e; }
   { auto _e = track_medium(); _o->track_medium = _e; }
+  { auto _e = native_names(); if (_e) { if(_o->native_names) { _e->UnPackTo(_o->native_names.get(), _resolver); } else { _o->native_names = std::unique_ptr<physicell_api::NativeNamesT>(_e->UnPack(_resolver)); } } else if (_o->native_names) { _o->native_names.reset(); } }
   { auto _e = custom_metadata(); if (_e) { if(_o->custom_metadata) { _e->UnPackTo(_o->custom_metadata.get(), _resolver); } else { _o->custom_metadata = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->custom_metadata) { _o->custom_metadata.reset(); } }
   { auto _e = settings(); if (_e) { if(_o->settings) { _e->UnPackTo(_o->settings.get(), _resolver); } else { _o->settings = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->settings) { _o->settings.reset(); } }
 }
@@ -1211,23 +2155,26 @@ inline ::flatbuffers::Offset<Model> Model::Pack(::flatbuffers::FlatBufferBuilder
   auto _overall = _o->overall ? physicell_api::CreateOverall(_fbb, _o->overall.get(), _rehasher) : 0;
   auto _options = _o->options ? physicell_api::CreateOptions(_fbb, _o->options.get(), _rehasher) : 0;
   auto _save = _o->save ? physicell_api::CreateSave(_fbb, _o->save.get(), _rehasher) : 0;
-  auto _microenvironment_setup = _o->microenvironment_setup ? physicell_api::CreateMicroenvironment(_fbb, _o->microenvironment_setup.get(), _rehasher) : 0;
-  auto _initial_conditions = _o->initial_conditions ? physicell_api::CreateInitialConditions(_fbb, _o->initial_conditions.get(), _rehasher) : 0;
-  auto _cell_definitions = _o->cell_definitions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CellDefinition>> (_o->cell_definitions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCellDefinition(*__va->__fbb, __va->__o->cell_definitions[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _user_parameters = _o->user_parameters.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::UserParameterEntry>> (_o->user_parameters.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateUserParameterEntry(*__va->__fbb, __va->__o->user_parameters[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _substrates = _o->has_substrates() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Substrate>> (_o->substrates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateSubstrate(*__va->__fbb, __va->__o->substrates[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _field_options = _o->field_options ? physicell_api::CreateFieldOptions(_fbb, _o->field_options.get(), _rehasher) : 0;
+  auto _initial = _o->initial ? physicell_api::CreateInitialPopulation(_fbb, _o->initial.get(), _rehasher) : 0;
+  auto _cell_profiles = _o->has_cell_profiles() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::CellProfile>> (_o->cell_profiles.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCellProfile(*__va->__fbb, __va->__o->cell_profiles[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _cells = _o->has_cells() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Cell>> (_o->cells.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateCell(*__va->__fbb, __va->__o->cells[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _parameters = _o->parameters.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::ParameterEntry>> (_o->parameters.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateParameterEntry(*__va->__fbb, __va->__o->parameters[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _buffer_model = _o->buffer_model ? physicell_api::CreateBufferModel(_fbb, _o->buffer_model.get(), _rehasher) : 0;
   auto _matrix = _o->matrix ? physicell_api::CreateFiberMatrix(_fbb, _o->matrix.get(), _rehasher) : 0;
   auto _vascular_supply = _o->vascular_supply ? physicell_api::CreatePerfusedVessels(_fbb, _o->vascular_supply.get(), _rehasher) : 0;
   auto _plate_surface = _o->plate_surface ? physicell_api::CreatePlateSurface(_fbb, _o->plate_surface.get(), _rehasher) : 0;
   auto _finite_voronoi = _o->finite_voronoi ? physicell_api::CreateFiniteVoronoi(_fbb, _o->finite_voronoi.get(), _rehasher) : 0;
-  auto _cell_rules = _o->cell_rules.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Ruleset>> (_o->cell_rules.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateRuleset(*__va->__fbb, __va->__o->cell_rules[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _cell_insertions = _o->cell_insertions.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Insertion>> (_o->cell_insertions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateInsertion(*__va->__fbb, __va->__o->cell_insertions[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _rules = _o->has_rules() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Ruleset>> (_o->rules.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateRuleset(*__va->__fbb, __va->__o->rules[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _insertions = _o->has_insertions() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::Insertion>> (_o->insertions.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateInsertion(*__va->__fbb, __va->__o->insertions[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _medium_schedule = _o->medium_schedule.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::MediumEvent>> (_o->medium_schedule.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateMediumEvent(*__va->__fbb, __va->__o->medium_schedule[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _boundary_schedule = _o->boundary_schedule.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::BoundaryEvent>> (_o->boundary_schedule.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateBoundaryEvent(*__va->__fbb, __va->__o->boundary_schedule[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _plate_washes = _o->plate_washes.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PlateWash>> (_o->plate_washes.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreatePlateWash(*__va->__fbb, __va->__o->plate_washes[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _well_fluid = _o->well_fluid ? physicell_api::CreateWellFluid(_fbb, _o->well_fluid.get(), _rehasher) : 0;
   auto _track_lineage = _o->track_lineage;
   auto _track_medium = _o->track_medium;
+  auto _native_names = _o->native_names ? physicell_api::CreateNativeNames(_fbb, _o->native_names.get(), _rehasher) : 0;
   auto _custom_metadata = _o->custom_metadata ? physicell_api::CreateYamlValue(_fbb, _o->custom_metadata.get(), _rehasher) : 0;
   auto _settings = _o->settings ? physicell_api::CreateYamlValue(_fbb, _o->settings.get(), _rehasher) : 0;
   return physicell_api::CreateModel(
@@ -1236,23 +2183,26 @@ inline ::flatbuffers::Offset<Model> Model::Pack(::flatbuffers::FlatBufferBuilder
       _overall,
       _options,
       _save,
-      _microenvironment_setup,
-      _initial_conditions,
-      _cell_definitions,
-      _user_parameters,
+      _substrates,
+      _field_options,
+      _initial,
+      _cell_profiles,
+      _cells,
+      _parameters,
       _buffer_model,
       _matrix,
       _vascular_supply,
       _plate_surface,
       _finite_voronoi,
-      _cell_rules,
-      _cell_insertions,
+      _rules,
+      _insertions,
       _medium_schedule,
       _boundary_schedule,
       _plate_washes,
       _well_fluid,
       _track_lineage,
       _track_medium,
+      _native_names,
       _custom_metadata,
       _settings);
 }
@@ -1265,28 +2215,42 @@ inline const physicell_api::Model *GetSizePrefixedModel(const void *buf) {
   return ::flatbuffers::GetSizePrefixedRoot<physicell_api::Model>(buf);
 }
 
+inline const char *ModelIdentifier() {
+  return "PCM2";
+}
+
+inline bool ModelBufferHasIdentifier(const void *buf) {
+  return ::flatbuffers::BufferHasIdentifier(
+      buf, ModelIdentifier());
+}
+
+inline bool SizePrefixedModelBufferHasIdentifier(const void *buf) {
+  return ::flatbuffers::BufferHasIdentifier(
+      buf, ModelIdentifier(), true);
+}
+
 template <bool B = false>
 inline bool VerifyModelBuffer(
     ::flatbuffers::VerifierTemplate<B> &verifier) {
-  return verifier.template VerifyBuffer<physicell_api::Model>(nullptr);
+  return verifier.template VerifyBuffer<physicell_api::Model>(ModelIdentifier());
 }
 
 template <bool B = false>
 inline bool VerifySizePrefixedModelBuffer(
     ::flatbuffers::VerifierTemplate<B> &verifier) {
-  return verifier.template VerifySizePrefixedBuffer<physicell_api::Model>(nullptr);
+  return verifier.template VerifySizePrefixedBuffer<physicell_api::Model>(ModelIdentifier());
 }
 
 inline void FinishModelBuffer(
     ::flatbuffers::FlatBufferBuilder &fbb,
     ::flatbuffers::Offset<physicell_api::Model> root) {
-  fbb.Finish(root);
+  fbb.Finish(root, ModelIdentifier());
 }
 
 inline void FinishSizePrefixedModelBuffer(
     ::flatbuffers::FlatBufferBuilder &fbb,
     ::flatbuffers::Offset<physicell_api::Model> root) {
-  fbb.FinishSizePrefixed(root);
+  fbb.FinishSizePrefixed(root, ModelIdentifier());
 }
 
 inline std::unique_ptr<physicell_api::ModelT> UnPackModel(

@@ -9,6 +9,7 @@ import physicell_api as api
 import pytest
 import yaml
 from physicell import Model
+from resident_cases import read_model
 
 from tools.packaging.check_gpu_wheel import wheel_model
 
@@ -105,9 +106,9 @@ def test_checkpoint_path_resolves_output_directory_alias(tmp_path):
 
 
 def model_with_cell_count(tmp_path, count):
-    config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
-    config["user_parameters"]["number_of_cells"]["value"] = str(count)
-    config["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    config = read_model(SOURCE)
+    config["initial"]["random_per_type"] = str(count)
+    config["initial"]["enabled"] = "false"
     model = tmp_path / f"cells-{count}.yaml"
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     return model
@@ -122,25 +123,29 @@ def test_default_model_is_the_bundled_example():
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))
 def test_models(model, tmp_path):
     output = tmp_path / "unused"
-    result = validate("--validate", model, "--run-dir", output, "--snapshots", "on")
+    result = validate("--validate", model, "--run-dir", output, "--snapshots", "on", cwd=tmp_path)
     assert result.returncode == 0, result.stderr
     assert f"Validated {model}" in result.stdout
     assert not output.exists()
 
 
 @pytest.mark.parametrize(("change", "error"), [
-    ({"substrate": "unknown"}, "Unknown metabolic substrate"),
-    ({"substrate": "oxygen"}, "Duplicate metabolic uptake"),
+    ({"substrate": "unknown"}, "Unknown substrates reference"),
+    ({"substrate": "oxygen"}, "map owns substrate"),
     ({"max_rate": -0.5}, "must be positive"),
     ({"half_saturation": 0}, "must be positive"),
     ({"half_saturation": "nan"}, "finite number"),
     ({"hypoxic_uptake_factor": 0}, "must be positive"),
     ({"hypoxic_uptake_factor": -1}, "must be positive"),
-    ({"rate": 3}, "Unknown uptake setting"),
+    ({"rate": 3}, "Unknown glucose setting rate"),
 ])
 def test_invalid_metabolism(tmp_path, change, error):
     settings = yaml.safe_load(METABOLISM.read_text())
-    settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"][0].update(change)
+    uptake = next(iter(settings["cells"].values()))["metabolism"]["uptake"]
+    if change.get("substrate") == "unknown":
+        uptake["unknown"] = uptake.pop("glucose")
+    else:
+        uptake["glucose"].update(change)
     path = tmp_path / "model.yaml"
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
@@ -148,7 +153,7 @@ def test_invalid_metabolism(tmp_path, change, error):
 
 
 @pytest.mark.parametrize(("change", "error"), [
-    ({"substrate": "missing"}, "Unknown metabolic substrate"),
+    ({"substrate": "missing"}, "Unknown substrates reference"),
     ({"substrate": "lactate"}, "requires uptake"),
     ({"kin": 0}, "must be positive"),
     ({"kout": -1}, "must be positive"),
@@ -157,14 +162,16 @@ def test_invalid_metabolism(tmp_path, change, error):
     ({"lysis_release_fraction": 1.1}, "between zero and one"),
     ({"ingestion_transfer_fraction": -0.1}, "finite and nonnegative"),
     ({"ingestion_transfer_fraction": 1.1}, "between zero and one"),
-    ({"transport": 1}, "Unknown membrane setting"),
+    ({"transport": 1}, "Unknown glucose setting transport"),
 ])
 def test_invalid_membrane(tmp_path, change, error):
     settings = yaml.safe_load(METABOLISM.read_text())
-    fields = settings["microenvironment_setup"]["substrates"]
-    fields.append(dict(fields[0], name="lactate", initial_condition=0))
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    metabolism["membrane"] = [{"substrate": "glucose", "kin": 1, "kout": 1, **change}]
+    fields = settings["substrates"]
+    fields["lactate"] = dict(fields["glucose"], initial_condition=0)
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
+    change = dict(change)
+    target = change.pop("substrate", "glucose")
+    metabolism["membrane"] = {target: {"kin": 1, "kout": 1, **change}}
     path = tmp_path / "model.yaml"
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
@@ -173,7 +180,7 @@ def test_invalid_membrane(tmp_path, change, error):
 
 @pytest.mark.parametrize(("entry", "error"), [
     ({"time": 0.1, "substrate": "glucose", "action": "replace", "fraction": 0.5}, "Invalid medium schedule"),
-    ({"time": 0, "substrate": "missing", "action": "replace", "fraction": 0.5}, "Invalid medium schedule"),
+    ({"time": 0, "substrate": "missing", "action": "replace", "fraction": 0.5}, "Unknown substrates reference"),
     ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": 1.1}, "Invalid medium schedule"),
     ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": -0.1}, "Invalid medium schedule"),
     ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": 0.5, "concentration": -1},
@@ -205,7 +212,7 @@ def test_duplicate_medium_event_rejected(tmp_path):
 
 @pytest.mark.parametrize(("change", "error"), [
     ({"unknown": 1}, "Unknown ATP setting"),
-    ({"oxygen": "missing"}, "Unknown metabolic substrate"),
+    ({"oxygen": "missing"}, "Unknown substrates reference"),
     ({"oxygen": "glutamate"}, "requires uptake"),
     ({"lactate": "glutamate"}, "requires release"),
     ({"p_to_o2": 0}, "p_to_o2 must be positive"),
@@ -215,10 +222,10 @@ def test_duplicate_medium_event_rejected(tmp_path):
 ])
 def test_invalid_atp_accounting(tmp_path, change, error):
     settings = yaml.safe_load(METABOLISM.read_text())
-    fields = settings["microenvironment_setup"]["substrates"]
+    fields = settings["substrates"]
     for name in ("lactate", "glutamate"):
-        fields.append(dict(fields[0], name=name, initial_condition=0))
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+        fields[name] = dict(fields["glucose"], initial_condition=0)
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
     metabolism["glycolysis"] = {"glucose": "glucose", "lactate": "lactate",
                                 "lactate_per_glucose": 1.5}
     metabolism["atp"] = {
@@ -236,7 +243,7 @@ def test_atp_rule_requires_accounting(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
     rules = tmp_path / "rules.csv"
     rules.write_text("HCT116,total ATP production,increases,cycle entry,1,1,1,0\n")
-    settings["cell_rules"] = [{"enabled": True, "folder": str(tmp_path), "filename": "rules.csv"}]
+    settings["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
     path = tmp_path / "model.yaml"
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
@@ -245,19 +252,22 @@ def test_atp_rule_requires_accounting(tmp_path):
 
 def test_duplicate_membrane_substrate_rejected(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    entry = {"substrate": "glucose", "kin": 1, "kout": 1}
-    metabolism["membrane"] = [entry, dict(entry)]
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
+    metabolism["membrane"] = {"glucose": {"kin": 1, "kout": 1}}
     path = tmp_path / "model.yaml"
-    path.write_text(yaml.safe_dump(settings))
+    content = yaml.safe_dump(settings).replace(
+        "      membrane:\n        glucose:\n          kin: 1\n          kout: 1",
+        "      membrane: {glucose: {}, glucose: {}}",
+    )
+    path.write_text(content)
     result = validate("--validate", path)
-    assert result.returncode == 1 and "only once per substrate" in result.stderr
+    assert result.returncode == 1 and "duplicate" in result.stderr.lower()
 
 
 def test_hypoxic_uptake_requires_adaptation(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
-    uptake = settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"]
-    next(item for item in uptake if item["substrate"] == "oxygen")["hypoxic_uptake_factor"] = 0.5
+    uptake = next(iter(settings["cells"].values()))["metabolism"]["uptake"]
+    uptake["oxygen"]["hypoxic_uptake_factor"] = 0.5
     path = tmp_path / "model.yaml"
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
@@ -266,19 +276,19 @@ def test_hypoxic_uptake_requires_adaptation(tmp_path):
 
 @pytest.mark.parametrize(("change", "error"), [
     ({"glucose": "lactate"}, "different substrates"),
-    ({"glucose": "unavailable"}, "Unknown metabolic substrate"),
-    ({"lactate": "missing"}, "Unknown metabolic substrate"),
+    ({"glucose": "unavailable"}, "Unknown substrates reference"),
+    ({"lactate": "missing"}, "Unknown substrates reference"),
     ({"lactate_per_glucose": 2.1}, "between zero and two"),
     ({"hypoxic_lactate_per_glucose": -1}, "between zero and two"),
     ({"hypoxic_lactate_per_glucose": 1.25}, "requires a hypoxia response"),
-    ({"hypoxic_uptake_factor": 2}, "moved to uptake"),
+    ({"hypoxic_uptake_factor": 2}, "Unknown glycolysis setting hypoxic_uptake_factor"),
     ({"rate": 1}, "Unknown glycolysis setting"),
 ])
 def test_invalid_glycolysis(tmp_path, change, error):
     settings = yaml.safe_load(METABOLISM.read_text())
-    fields = settings["microenvironment_setup"]["substrates"]
-    fields.append(dict(fields[0], name="lactate", initial_condition=0))
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    fields = settings["substrates"]
+    fields["lactate"] = dict(fields["glucose"], initial_condition=0)
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
     metabolism["glycolysis"] = {
         "glucose": "glucose", "lactate": "lactate",
         "lactate_per_glucose": 1.5, **change,
@@ -292,9 +302,9 @@ def test_invalid_glycolysis(tmp_path, change, error):
 @pytest.mark.parametrize("missing", ["glucose", "lactate"])
 def test_glycolysis_requires_explicit_field_names(tmp_path, missing):
     settings = yaml.safe_load(METABOLISM.read_text())
-    fields = settings["microenvironment_setup"]["substrates"]
-    fields.append(dict(fields[0], name="lactate", initial_condition=0))
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    fields = settings["substrates"]
+    fields["lactate"] = dict(fields["glucose"], initial_condition=0)
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
     pathway = {"glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1.5}
     pathway.pop(missing)
     metabolism["glycolysis"] = pathway
@@ -306,9 +316,9 @@ def test_glycolysis_requires_explicit_field_names(tmp_path, missing):
 
 def test_glycolysis_yield_bound_is_structural(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
-    fields = settings["microenvironment_setup"]["substrates"]
-    fields.append(dict(fields[0], name="lactate", initial_condition=0))
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    fields = settings["substrates"]
+    fields["lactate"] = dict(fields["glucose"], initial_condition=0)
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
     metabolism["glycolysis"] = {
         "glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 2.0}
     path = tmp_path / "model.yaml"
@@ -323,7 +333,7 @@ def test_glycolysis_yield_bound_is_structural(tmp_path):
 
 @pytest.mark.parametrize(("change", "error"), [
     ({"unknown": 1}, "Unknown conversion setting"),
-    ({"product": "missing"}, "Unknown metabolic substrate"),
+    ({"product": "missing"}, "Unknown substrates reference"),
     ({"product": "glutamine"}, "must be different"),
     ({"substrate": "serine"}, "requires uptake"),
     ({"yield_per_uptake": -1}, "finite and nonnegative"),
@@ -331,11 +341,11 @@ def test_glycolysis_yield_bound_is_structural(tmp_path):
 ])
 def test_invalid_conversion(tmp_path, change, error):
     settings = yaml.safe_load(METABOLISM.read_text())
-    fields = settings["microenvironment_setup"]["substrates"]
+    fields = settings["substrates"]
     for name in ("glutamine", "glutamate", "serine"):
-        fields.append(dict(fields[0], name=name, initial_condition=0))
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    metabolism["uptake"].append({"substrate": "glutamine", "max_rate": 1, "half_saturation": 1})
+        fields[name] = dict(fields["glucose"], initial_condition=0)
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
+    metabolism["uptake"]["glutamine"] = {"max_rate": 1, "half_saturation": 1}
     metabolism["conversions"] = [{
         "substrate": "glutamine", "product": "glutamate", "yield_per_uptake": 0.5, **change,
     }]
@@ -347,9 +357,9 @@ def test_invalid_conversion(tmp_path, change, error):
 
 def test_duplicate_conversion_product_with_glycolysis(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
-    fields = settings["microenvironment_setup"]["substrates"]
-    fields.append(dict(fields[0], name="lactate", initial_condition=0))
-    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    fields = settings["substrates"]
+    fields["lactate"] = dict(fields["glucose"], initial_condition=0)
+    metabolism = next(iter(settings["cells"].values()))["metabolism"]
     metabolism["glycolysis"] = {"glucose": "glucose", "lactate": "lactate",
                                 "lactate_per_glucose": 1}
     metabolism["conversions"] = [{
@@ -364,13 +374,12 @@ def test_duplicate_conversion_product_with_glycolysis(tmp_path):
 @pytest.mark.parametrize("spatial", [False, True])
 def test_negative_initial_nutrient(tmp_path, spatial):
     settings = yaml.safe_load(METABOLISM.read_text())
-    field = settings["microenvironment_setup"]
     if spatial:
         path = tmp_path / "field.csv"
         path.write_text("x,y,z,oxygen\n0,0,0,-1\n")
-        field["options"] = {"initial_condition": {"enabled": True, "type": "csv", "filename": str(path)}}
+        settings["field_options"] = {"initial_condition": {"enabled": True, "type": "csv", "filename": str(path)}}
     else:
-        field["substrates"][1]["initial_condition"] = -1
+        settings["substrates"]["oxygen"]["initial_condition"] = -1
     model = tmp_path / "negative.yaml"
     model.write_text(yaml.safe_dump(settings))
     result = validate("--validate", model)
@@ -380,34 +389,32 @@ def test_negative_initial_nutrient(tmp_path, spatial):
 @pytest.mark.parametrize("source", ["units", "time", "linear", "rule", "signal", "csv", "distribution", "custom"])
 def test_conflicting_metabolism(tmp_path, source):
     model = yaml.safe_load(METABOLISM.read_text())
-    cell = model["cell_definitions"][0]
+    cell = next(iter(model["cells"].values()))
     error = "linear uptake"
     if source == "units":
-        model["microenvironment_setup"]["substrates"][1]["units"] = "mmHg"
+        model["substrates"]["oxygen"]["units"] = "mmHg"
         error = "requires units"
     elif source == "time":
         model["overall"]["time_units"] = "hour"
         error = "time_units min"
     elif source == "linear":
-        cell["phenotype"]["secretion"] = [{"name": "glucose", "uptake_rate": 0.1}]
+        cell["secretion"] = {'glucose': {'uptake': 0.1}}
         error = "cannot combine"
     elif source == "rule":
         (tmp_path / "rules.csv").write_text("HCT116,oxygen,increases,glucose uptake,1,0.5,1,0\n")
-        model["cell_rules"] = [{"enabled": True, "folder": str(tmp_path), "filename": "rules.csv"}]
+        model["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
     elif source == "signal":
-        cell["phenotype"]["metabolism"]["uptake"].pop()
+        del cell["metabolism"]["uptake"]["oxygen"]
         (tmp_path / "rules.csv").write_text("HCT116,metabolic uptake of oxygen,increases,cycle entry,1,0.5,1,0\n")
-        model["cell_rules"] = [{"enabled": True, "folder": str(tmp_path), "filename": "rules.csv"}]
+        model["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
         error = "no metabolic uptake of oxygen configured for hct116"
     elif source == "csv":
         (tmp_path / "cells.csv").write_text("x,y,z,type,glucose uptake\n0,0,0,HCT116,1\n")
-        model["initial_conditions"] = {"cell_positions": {
-            "enabled": True, "type": "csv", "folder": str(tmp_path), "filename": "cells.csv"
-        }}
-    elif source == "distribution":
-        cell["initial_parameter_distributions"] = {
-            "distributions": [{"behavior": "glucose uptake", "type": "Uniform", "min": 0, "max": 1}]
+        model["initial"] = {
+            "enabled": True, "filename": str(tmp_path / "cells.csv")
         }
+    elif source == "distribution":
+        cell["distributions"] = [{"behavior": {'uptake': 'glucose'}, "type": "uniform", "min": 0, "max": 1}]
     elif source == "custom":
         cell["custom_data"] = {"metabolic_uptake_glucose": {"value": 1}}
         error = "conflicts with custom data"
@@ -422,12 +429,12 @@ def test_python_authored_model(tmp_path, typed_phenotype):
     model = wheel_model()
     model.duration = 10
     if typed_phenotype:
-        model.to_object().cellDefinitions[0].phenotype = api.Phenotype(
-            cycle=api.Cycle(code=5, phaseTransitionRates=[
-                api.PhaseTransition(startIndex=0, endIndex=0, value=0, fixedDuration=False),
+        model.to_object().cells[0].traits = api.CellTraits(
+            cycle=api.Cycle(model="live", transitions=[
+                api.PhaseTransition(start=0, end=0, rate=0, fixed_duration=False),
             ]),
-            death=[api.Death(code=100, deathRate=0), api.Death(code=101, deathRate=0)],
-            motility=api.Motility(speed=0, options=api.MotilityOptions(enabled=False)),
+            death=[api.Death(model="apoptosis", rate=0), api.Death(model="necrosis", rate=0)],
+            motility=api.Motility(speed=0, enabled=False),
         )
     source = tmp_path / "model.yaml"
     source.write_text(model.to_yaml(), encoding="utf-8")
@@ -440,55 +447,39 @@ def test_python_authored_model(tmp_path, typed_phenotype):
     ("sections", "stdout", "error"),
     [
         pytest.param({}, "", "", id="engine-defaults"),
-        pytest.param({"domain": {"use_2D": True, "dz": 10}}, "", "", id="planar-unequal-dz"),
-        pytest.param({"domain": {"dz": 10}}, "", "3D diffusion requires equal", id="3d-unequal-dz"),
-        pytest.param(
-            {"domain": {"use_2D": True, "dy": 10}}, "", "Planar diffusion requires equal", id="planar-unequal-dy"
-        ),
-        pytest.param({"domain": {"dx": 0}}, "", "Domain spacing must be positive", id="zero-spacing"),
+        pytest.param({"domain": {"thickness": 10}}, "", "only valid for planar", id="spatial-with-thickness"),
+        pytest.param({"domain": {"spacing": 0}}, "", "Domain spacing and thickness must be positive", id="zero-spacing"),
         pytest.param({"overall": {"max_time": -1}}, "", "Invalid simulation time", id="negative-duration"),
         *[
             pytest.param({"overall": {step: 0}}, "", "Invalid simulation time", id=f"zero-{step}")
             for step in ("dt_diffusion", "dt_mechanics", "dt_phenotype")
         ],
         pytest.param({"overall": {"dt_mechanics": 0.2, "dt_phenotype": 2}}, "", "", id="explicit-time-steps"),
-        pytest.param({"save": {"full_data": {"enable": True}}}, "", "", id="default-snapshot-interval"),
+        pytest.param({"save": {"full_data": {"enabled": True}}}, "", "", id="default-snapshot-interval"),
         pytest.param(
-            {"save": {"full_data": {"enable": False, "interval": 0}}}, "", "", id="disabled-snapshot-interval"
+            {"save": {"full_data": {"enabled": False, "interval": 0}}}, "", "", id="disabled-snapshot-interval"
         ),
         pytest.param(
-            {"save": {"full_data": {"enable": True, "interval": 0}}},
+            {"save": {"full_data": {"enabled": True, "interval": 0}}},
             "", "Invalid simulation time", id="enabled-snapshot-interval",
         ),
-        pytest.param({"options": {"random_seed": 0}}, "", "", id="integer-seed"),
-        pytest.param({"options": {"random_seed": -1}}, "", "options.random_seed", id="negative-seed"),
-        *[
-            pytest.param({"options": options}, "Using system clock for random seed", "", id=case)
-            for case, options in (
-                ("omitted-seed-with-options", {}),
-                ("random-seed", {"random_seed": "random"}),
-                ("system-clock-seed", {"random_seed": "system_clock"}),
-            )
-        ],
+        pytest.param({"options": {"seed": 0}}, "", "", id="integer-seed"),
+        pytest.param({"options": {"seed": 0, "clock_seed": True}}, "", "mutually exclusive", id="seed-conflict"),
+        pytest.param({"options": {"clock_seed": True}}, "Using system clock for random seed", "", id="clock-seed"),
         pytest.param(
-            {"options": {"virtual_wall_at_domain_edge": True, "disable_automated_spring_adhesions": True}},
+            {"options": {"virtual_wall_at_domain_edge": True, "automated_spring_adhesions": False}},
             "Disabling automated spring adhesions", "", id="wall-and-disabled-springs",
-        ),
-        pytest.param(
-            {"options": {"legacy_random_points_on_sphere_in_divide": True}},
-            "", "Legacy random division orientation is unsupported", id="unsupported-legacy-division",
         ),
     ],
 )
 def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     settings = model.settings
-    settings["domain"].pop("use_2D")
     settings["overall"] = {"max_time": 0}
     settings.pop("save")
     settings.pop("options")
-    settings["initial_conditions"]["cell_positions"]["enabled"] = False
-    settings["user_parameters"]["number_of_cells"]["value"] = 1
+    settings["initial"]["enabled"] = False
+    settings["initial"]["random_per_type"] = 1
     for section, values in sections.items():
         settings.setdefault(section, {}).update(values)
     path = tmp_path / "settings.yaml"
@@ -506,49 +497,34 @@ def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
             assert stdout in result.stdout
 
 
-@pytest.mark.parametrize(
-    ("code", "name"),
-    [
-        (0, "Ki67 (advanced)"),
-        (1, "Ki67 (basic)"),
-        (2, "Flow cytometry model (basic)"),
-        (3, None),
-        (4, None),
-        (5, "Live"),
-        (6, "Flow cytometry model (separated)"),
-        (7, "Cycling-Quiescent model"),
-    ],
-)
-def test_cell_cycle_configurations(tmp_path, code, name):
+@pytest.mark.parametrize("selector", [
+    "ki67_advanced", "ki67_basic", "flow_cytometry_basic", "live_apoptotic",
+    "total_cells", "live", "flow_cytometry_separated", "cycling_quiescent",
+])
+def test_cell_cycle_configurations(tmp_path, selector):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
-    model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
-    model.settings["user_parameters"]["number_of_cells"]["value"] = 1
-    phenotype = model.settings["cell_definitions"][0]["phenotype"]
-    selectors = [{"code": code}]
-    if name is not None:
-        selectors.append({"name": name})
-        selectors.append({"name": name.lower()})
+    model.settings["initial"]["enabled"] = False
+    model.settings["initial"]["random_per_type"] = 1
+    phenotype = next(iter(model.settings["cells"].values()))
+    phenotype["cycle"] = {"model": selector}
     path = tmp_path / "cycle.yaml"
-    for selector in selectors:
-        phenotype["cycle"] = selector
-        path.write_text(model.to_yaml(), encoding="utf-8")
-        result = validate("--validate", path, cwd=tmp_path)
-        assert result.returncode == 0, (selector, result.stderr)
-        assert f"Validated {path}" in result.stdout
-        if name is None:
-            assert "Substituting standard_models().live" in result.stdout
-        assert phenotype["cycle"] == selector
+    path.write_text(model.to_yaml(), encoding="utf-8")
+    result = validate("--validate", path, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {path}" in result.stdout
+    if selector in {"live_apoptotic", "total_cells"}:
+        assert "Substituting standard_models().live" in result.stdout
 
 
 @pytest.mark.parametrize(("start", "end", "death"), [(0, 2, False), (1, 0, True)])
 def test_rejects_missing_phase_links(tmp_path, start, end, death):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
-    phenotype = model.to_object().cellDefinitions[0].phenotype
-    transition = api.PhaseTransition(startIndex=start, endIndex=end, value=0.5)
+    phenotype = model.to_object().cells[0].traits
+    transition = api.PhaseTransition(start=start, end=end, rate=0.5)
     if death:
-        phenotype.death = [api.Death(code=100, deathRate=0, phaseTransitionRates=[transition])]
+        phenotype.death = [api.Death(model="apoptosis", rate=0, transitions=[transition])]
     else:
-        phenotype.cycle = api.Cycle(code=0, phaseTransitionRates=[transition])
+        phenotype.cycle = api.Cycle(model="ki67_advanced", transitions=[transition])
     path = tmp_path / "model.yaml"
     path.write_text(model.to_yaml(), encoding="utf-8")
 
@@ -559,8 +535,8 @@ def test_rejects_missing_phase_links(tmp_path, start, end, death):
 
 def test_rule_aliases_share_one_target(tmp_path):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
-    model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
-    model.settings["cell_rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    model.settings["initial"]["enabled"] = False
+    model.settings["rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
     source = tmp_path / "model.yaml"
     source.write_text(model.to_yaml(), encoding="utf-8")
     rules = tmp_path / "rules.csv"
@@ -581,15 +557,15 @@ def test_removed_extension_is_rejected(tmp_path):
     config["extensions"] = {"custom": {}}
     model.write_text(yaml.safe_dump(config))
     result = validate("--validate", model)
-    assert result.returncode != 0 and "extensions have been removed" in result.stderr
+    assert result.returncode != 0 and "Unknown model setting extensions" in result.stderr
 
 
 def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
-    config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
+    config = read_model(SOURCE)
     cells = tmp_path / "cells.csv"
     cells.write_text("x,y,z,type,volume\n30,30,0,tumor,120.0\n")
-    config["initial_conditions"]["cell_positions"].update(
-        folder=str(tmp_path), filename=cells.name
+    config["initial"].update(
+        filename=str(cells)
     )
     model = tmp_path / "model.yaml"
     model.write_text(yaml.safe_dump(config, sort_keys=False))
@@ -606,22 +582,25 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
     )
 
 
-@pytest.mark.parametrize("behavior", ["attack tumor", "attack damage rate", "attack duration", "immunogenicity to t_cell"])
+@pytest.mark.parametrize(("behavior", "selector"), [
+    ("attack tumor", {"attack": "tumor"}),
+    ("attack damage rate", "attack_damage"),
+    ("attack duration", "attack_duration"),
+    ("immunogenicity to t_cell", {"immunogenicity": "t_cell"}),
+])
 @pytest.mark.parametrize("source", ["csv", "distribution"])
-def test_negative_initial_interaction_rate_is_rejected(tmp_path, behavior, source):
+def test_negative_initial_interaction_rate_is_rejected(tmp_path, behavior, selector, source):
     model = model_with_cell_count(tmp_path, 1)
     config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
     if source == "csv":
         (tmp_path / "cells.csv").write_text(f"x,y,z,type,{behavior}\n30,30,0,tumor,-1\n")
-        config["initial_conditions"]["cell_positions"].update(
-            enabled="true", folder=str(tmp_path), filename="cells.csv"
+        config["initial"].update(
+            enabled="true", filename=str(tmp_path / ("cells.csv"))
         )
     else:
-        config["cell_definitions"][0]["initial_parameter_distributions"] = {
-            "distributions": [
-                {"behavior": behavior, "type": "Uniform", "min": -1, "max": -1, "check_base": False}
+        next(iter(config["cells"].values()))["distributions"] = [
+                {"behavior": selector, "type": "uniform", "min": -1, "max": -1, "check_base": False}
             ]
-        }
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     result = validate("--validate", model)
     assert result.returncode == 1
@@ -635,19 +614,17 @@ def test_unsupported_initial_override_is_rejected(tmp_path, source):
     if source == "csv":
         seed = tmp_path / "cells.csv"
         seed.write_text("x,y,z,type,cycle entry\n30,30,0,tumor,0.5\n")
-        config["initial_conditions"]["cell_positions"].update(
-            enabled="true", folder=str(tmp_path), filename=seed.name
+        config["initial"].update(
+            enabled="true", filename=str(tmp_path / (seed.name))
         )
     else:
-        config["cell_definitions"][0]["initial_parameter_distributions"] = {
-            "distributions": [{
-                "behavior": "cycle entry",
-                "type": "Uniform",
+        next(iter(config["cells"].values()))["distributions"] = [{
+                "behavior": "cycle_entry",
+                "type": "uniform",
                 "min": "0.25",
                 "max": "0.50",
                 "check_base": "false",
             }]
-        }
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     result = validate("--validate", model)
     assert result.returncode == 1 and "Unsupported per-cell override for resident CUDA: cycle entry" in result.stderr
@@ -656,15 +633,13 @@ def test_unsupported_initial_override_is_rejected(tmp_path, source):
 def test_unsupported_distribution_is_rejected_with_no_initial_cells(tmp_path):
     model = model_with_cell_count(tmp_path, 0)
     config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
-    config["cell_definitions"][0]["initial_parameter_distributions"] = {
-        "distributions": [{
-            "behavior": "cycle entry",
-            "type": "Uniform",
+    next(iter(config["cells"].values()))["distributions"] = [{
+            "behavior": "cycle_entry",
+            "type": "uniform",
             "min": "0.25",
             "max": "0.50",
             "check_base": "false",
         }]
-    }
     model.write_text(yaml.safe_dump(config, sort_keys=False))
 
     result = validate("--validate", model)
@@ -687,8 +662,8 @@ def test_invalid_initial_csv_is_not_silently_accepted(tmp_path, type_id, message
         cells.mkdir()  # On Linux opening a directory succeeds, then the first read fails.
     else:
         cells.write_text(f"30,30,0,{type_id}\n")
-    config["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(tmp_path), filename="cells.csv"
+    config["initial"].update(
+        enabled="true", filename=str(tmp_path / ("cells.csv"))
     )
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     result = validate("--validate", model)
@@ -700,8 +675,8 @@ def test_unknown_initial_cell_column_remains_ignored(tmp_path):
     config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
     cells = tmp_path / "cells.csv"
     cells.write_text("x,y,z,type,extension-only\n30,30,0,tumor,1\n")
-    config["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(tmp_path), filename=cells.name
+    config["initial"].update(
+        enabled="true", filename=str(cells)
     )
     model.write_text(yaml.safe_dump(config, sort_keys=False))
 
@@ -713,15 +688,15 @@ def test_unknown_initial_cell_column_remains_ignored(tmp_path):
 def test_asymmetric_division_rule_rejects_negative_probability(tmp_path):
     path = tmp_path / "growing.yaml"
     model = yaml.load((ROOT / "tests/fixtures/growing/model.yaml").read_text(), Loader=yaml.BaseLoader)
-    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
-    model["cell_definitions"][0]["phenotype"]["cycle"]["standard_asymmetric_division"] = {
-        "enabled": "true", "probabilities": [{"name": "spheroid", "value": "1"}],
+    model["initial"]["enabled"] = "false"
+    next(iter(model["cells"].values()))["cycle"]["asymmetric_division"] = {
+        "enabled": "true", "probabilities": {"spheroid": "1"},
     }
     rules = tmp_path / "rules.csv"
     rules.write_text("spheroid,volume,decreases,asymmetric division to spheroid,-0.25,1,1,0\n")
-    model["cell_rules"] = [
+    model["rules"] = [
         {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
-         "folder": str(tmp_path), "filename": rules.name},
+         "filename": str(rules)},
     ]
     path.write_text(yaml.safe_dump(model, sort_keys=False))
 
@@ -733,26 +708,21 @@ def test_asymmetric_division_rule_rejects_negative_probability(tmp_path):
 def test_behavior_base_values_follow_cell_definition_order(tmp_path):
     model = model_with_cell_count(tmp_path, 2)
     config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
-    definitions = config["cell_definitions"]
-    for definition, type_id in zip(definitions, ("0", "2", "1")):
-        definition["ID"] = type_id
+    definitions = config["cells"]
+    for definition, type_id in zip(definitions.values(), ("0", "2", "1")):
+        definition["id"] = type_id
 
-    tumor = next(definition for definition in definitions if definition["name"] == "tumor")
-    affinities = tumor["phenotype"]["mechanics"]["cell_adhesion_affinities"]
-    for affinity in affinities:
-        affinity["value"] = {"tumor": "0.1", "t_cell": "0.2", "macrophage": "0.8"}[affinity["name"]]
-    tumor["initial_parameter_distributions"] = {
-        "enabled": "true",
-        "distributions": [
+    tumor = definitions["tumor"]
+    tumor["mechanics"]["affinities"] = {"tumor": "0.1", "t_cell": "0.2", "macrophage": "0.8"}
+    tumor["distributions"] = [
             {
-                "type": "Uniform",
-                "behavior": "adhesive affinity to t_cell",
+                "type": "uniform",
+                "behavior": {'adhesion_affinity': 't_cell'},
                 "min": "0.15",
                 "max": "0.25",
                 "check_base": "true",
             }
-        ],
-    }
+        ]
     model.write_text(yaml.safe_dump(config, sort_keys=False))
 
     result = validate("--validate", model)
@@ -825,12 +795,37 @@ def test_cell_count_multiplication_overflow_is_rejected(tmp_path):
     assert result.returncode != 0 and "overflows size_t" in result.stderr, result
 
 
+@pytest.mark.parametrize("parent", ["", "missing", "spheroid", "future"])
+def test_explicit_parent_must_be_an_earlier_cell(tmp_path, parent):
+    model = yaml.safe_load((ROOT / "tests/fixtures/growing/model.yaml").read_text())
+    cells = model["cells"]
+    cells["spheroid"]["parent"] = parent
+    cells["future"] = {"id": 1}
+    path = tmp_path / "parent.yaml"
+    path.write_text(yaml.safe_dump(model, sort_keys=False))
+    result = validate("--validate", path)
+    assert result.returncode != 0
+    error = "parent must name an earlier cell definition" if parent else "expected lowercase snake_case"
+    assert error in result.stderr
+
+
+@pytest.mark.parametrize("parameter", [{}, {"integer": 0, "flag": False}])
+def test_experiment_parameter_requires_one_typed_value(tmp_path, parameter):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model.settings["parameters"] = {"sample": parameter}
+    path = tmp_path / "parameter.yaml"
+    path.write_text(model.to_yaml())
+    result = validate("--validate", path)
+    assert result.returncode != 0
+    assert "parameters.sample requires one of integer, number, flag, or text" in result.stderr
+
+
 @pytest.mark.parametrize(
     ("before", "after", "error"),
     [
-        ("x_max: 63.0", "x_max: 1e30", "Grid extent"),
-        ("x_max: 63.0", "x_max: 1e7", "Grid size"),
-        ("dy: 1.0", "dy: 2.0", "3D diffusion requires equal dx, dy, and dz"),
+        ("x: [0.0, 63.0]", "x: [0.0, 1e30]", "Grid extent"),
+        ("x: [0.0, 63.0]", "x: [0.0, 1e7]", "Grid size"),
+        ("spacing: 1.0", "spacing: 0", "Domain spacing and thickness must be positive"),
     ],
 )
 def test_invalid_field(tmp_path, before, after, error):
@@ -843,18 +838,17 @@ def test_invalid_field(tmp_path, before, after, error):
 @pytest.mark.parametrize(
     ("kind", "lower", "upper", "error"),
     [
-        ("Normal", "1", "1", "Empty or invalid sampling interval"),
-        ("LogNormal", "1", "1", "Empty or invalid sampling interval"),
-        ("Log10Normal", "1", "1", "Empty or invalid sampling interval"),
-        ("Normal", "100", "101", "Could not draw a value inside the sampling interval"),
+        ("normal", "1", "1", "Empty or invalid sampling interval"),
+        ("log_normal", "1", "1", "Empty or invalid sampling interval"),
+        ("log10_normal", "1", "1", "Empty or invalid sampling interval"),
+        ("normal", "100", "101", "Could not draw a value inside the sampling interval"),
     ],
 )
 def test_impossible_initial_distribution_finishes(tmp_path, kind, lower, upper, error):
     path = model_with_cell_count(tmp_path, 1)
     model = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-    model["cell_definitions"][0]["initial_parameter_distributions"] = {
-        "distributions": [{
-            "behavior": "migration speed",
+    next(iter(model["cells"].values()))["distributions"] = [{
+            "behavior": "migration_speed",
             "type": kind,
             "check_base": "false",
             "mu": "0",
@@ -862,7 +856,6 @@ def test_impossible_initial_distribution_finishes(tmp_path, kind, lower, upper, 
             "lower_bound": lower,
             "upper_bound": upper,
         }]
-    }
     path.write_text(yaml.safe_dump(model, sort_keys=False))
     result = validate("--validate", path)
     assert result.returncode == 1 and error in result.stderr, result
@@ -870,21 +863,22 @@ def test_impossible_initial_distribution_finishes(tmp_path, kind, lower, upper, 
 
 def test_fixed_field_faces(tmp_path):
     model = tmp_path / "fixed.yaml"
-    contents = SOURCE.read_text().replace(
-        "{ID: xmin, enabled: false}", "{ID: xmin, enabled: true, value: 38}", 1
-    )
-    model.write_text(contents)
+    config = read_model(SOURCE)
+    face = config["substrates"]["anti_tumoral_factor"]["faces"]["xmin"]
+    face.update(enabled=True, value=38)
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
     result = validate("--validate", model)
     assert result.returncode == 0, result.stderr
     result = validate("--validate", model, "--gpus", "2")
     assert result.returncode == 0, result.stderr
-    model.write_text(contents.replace("value: 38}", "value: -1}", 1))
+    face["value"] = -1
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
     result = validate("--validate", model)
     assert result.returncode != 0 and "concentration is outside the supported range" in result.stderr, result
 
 
 def test_overlapping_boundary_changes_rejected(tmp_path):
-    model = Model.from_yaml(TUMOR_BIOLOGY, input_root=ROOT)
+    model = Model.from_yaml(TUMOR_BIOLOGY)
     model.settings["boundary_schedule"] *= 2
     path = tmp_path / "invalid.yaml"
     path.write_text(model.to_yaml())
@@ -894,10 +888,10 @@ def test_overlapping_boundary_changes_rejected(tmp_path):
 
 
 def test_vessel_exchange_rejects_a_fixed_face_for_the_same_substrate(tmp_path):
-    model = yaml.safe_load(Model.from_yaml(TUMOR_BIOLOGY, input_root=ROOT).to_yaml())
-    substrates = model["microenvironment_setup"]["substrates"]
-    glucose = next(substrate for substrate in substrates if substrate["name"] == "glucose")
-    glucose["Dirichlet_options"] = [{"ID": "ymin", "enabled": True, "value": 0}]
+    model = yaml.safe_load(Model.from_yaml(TUMOR_BIOLOGY).to_yaml())
+    substrates = model["substrates"]
+    glucose = substrates["glucose"]
+    glucose["faces"] = {"ymin": {"enabled": True, "value": 0}}
     path = tmp_path / "invalid.yaml"
     path.write_text(yaml.safe_dump(model, sort_keys=False))
     result = validate("--validate", path)

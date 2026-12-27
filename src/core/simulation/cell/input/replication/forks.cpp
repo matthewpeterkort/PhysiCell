@@ -16,7 +16,7 @@ void read_response(const physicell_api::ReplicationForksT& node, Replication_For
     if (const auto& route = node.polymerase)
     {
         result.polymerase = Fork_Polymerase_Config{
-            name(route->enzyme, "enzyme"), required_rate(route->nucleotide_km_mM, "nucleotide_km_mM"), required_rate(route->analog_km_mM, "analog_km_mM"),
+            name(route->enzyme, "enzyme"), required_rate(route->nucleotide_km_mm, "nucleotide_km_mm"), required_rate(route->analog_km_mm, "analog_km_mm"),
             required_rate(route->nucleotide_kcat_per_min, "nucleotide_kcat_per_min"), required_rate(route->analog_kcat_per_min, "analog_kcat_per_min")};
         const auto& p = *result.polymerase;
         if (!p.nucleotide_km_mM || !p.analog_km_mM || !p.nucleotide_kcat_per_min)
@@ -27,16 +27,16 @@ void read_response(const physicell_api::ReplicationForksT& node, Replication_For
         auto& c = result.tolerance.emplace();
         c.polymerase = name(route->polymerase, "polymerase");
         c.bound_polymerase = name(route->bound_polymerase, "bound_polymerase");
-        c.recruitment_per_mM_min = required_rate(route->recruitment_per_mM_min, "recruitment_per_mM_min");
+        c.recruitment_per_mM_min = required_rate(route->recruitment_per_mm_min, "recruitment_per_mm_min");
         c.release_per_min = required_rate(route->release_per_min, "release_per_min");
         c.tract_bp = required_rate(route->tract_bp, "tract_bp");
         c.speed_bp_per_min = required_rate(route->speed_bp_per_min, "speed_bp_per_min");
         c.regulators = read_regulators(route->regulators);
         c.extension_regulators = read_regulators(route->extension_regulators);
-        if (route->handoff_per_mM_min)
+        if (route->handoff_per_mm_min)
         {
             if (!result.polymerase) throw std::invalid_argument("Handoff requires a replicative polymerase");
-            c.handoff_per_mM_min = number(route->handoff_per_mM_min, "handoff_per_mM_min");
+            c.handoff_per_mM_min = number(route->handoff_per_mm_min, "handoff_per_mm_min");
         }
         if (!c.tract_bp) throw std::invalid_argument("Bypass requires a positive tract");
     }
@@ -45,7 +45,7 @@ void read_response(const physicell_api::ReplicationForksT& node, Replication_For
         auto& c = result.repriming.emplace();
         c.primase = name(route->primase, "primase");
         c.fill_enzyme = name(route->fill_enzyme, "fill_enzyme");
-        c.recruitment_per_mM_min = required_rate(route->recruitment_per_mM_min, "recruitment_per_mM_min");
+        c.recruitment_per_mM_min = required_rate(route->recruitment_per_mm_min, "recruitment_per_mm_min");
         c.gap_bp = required_rate(route->gap_bp, "gap_bp");
         c.fill_bp_per_min = required_rate(route->fill_bp_per_min, "fill_bp_per_min");
         c.regulators = read_regulators(route->regulators);
@@ -64,7 +64,7 @@ void read_response(const physicell_api::ReplicationForksT& node, Replication_For
     if (const auto& route = node.cleavage)
     {
         if (!node.remodeling) throw std::invalid_argument("Cleavage requires remodeled forks");
-        result.cleavage = Fork_Cleavage_Config{name(route->nuclease, "nuclease"), required_rate(route->rate_per_mM_min, "rate_per_mM_min"),
+        result.cleavage = Fork_Cleavage_Config{name(route->nuclease, "nuclease"), required_rate(route->rate_per_mm_min, "rate_per_mm_min"),
             required_rate(route->turnover_per_min, "turnover_per_min"), read_regulators(route->regulators)};
     }
     if (const auto& route = node.remodeling)
@@ -77,9 +77,9 @@ void read_response(const physicell_api::ReplicationForksT& node, Replication_For
         c.nuclease = name(route->nuclease, "nuclease");
         c.energy_pool = name(route->energy_pool, "energy_pool");
         c.spent_energy_pool = name(route->spent_energy_pool, "spent_energy_pool");
-        c.reversal_per_mM_min = required_rate(route->reversal_per_mM_min, "reversal_per_mM_min");
-        c.restore_per_mM_min = required_rate(route->restore_per_mM_min, "restore_per_mM_min");
-        c.binding_per_mM_min = required_rate(route->binding_per_mM_min, "binding_per_mM_min");
+        c.reversal_per_mM_min = required_rate(route->reversal_per_mm_min, "reversal_per_mm_min");
+        c.restore_per_mM_min = required_rate(route->restore_per_mm_min, "restore_per_mm_min");
+        c.binding_per_mM_min = required_rate(route->binding_per_mm_min, "binding_per_mm_min");
         c.release_per_min = required_rate(route->release_per_min, "release_per_min");
         c.collapse_per_min = required_rate(route->collapse_per_min, "collapse_per_min");
         c.degradation_bp_per_min = required_rate(route->degradation_bp_per_min, "degradation_bp_per_min");
@@ -111,9 +111,9 @@ Replication_Forks_Config read_forks(const physicell_api::ReplicationForksT& node
         std::string(node.licensing_kinase), std::string(node.early_kinase),
         std::string(node.late_kinase),
         number(node.template_bp, "template_bp"), number(node.nucleotides_per_bp, "nucleotides_per_bp"), number(node.speed_bp_per_min, "speed_bp_per_min"),
-        number(node.phosphorylation_per_mM_min, "phosphorylation_per_mM_min"), number(node.dephosphorylation_per_min, "dephosphorylation_per_min"),
-        number(node.initial_phosphorylated, "initial_phosphorylated"), number(node.early_firing_per_mM_min, "early_firing_per_mM_min"),
-        number(node.late_firing_per_mM_min, "late_firing_per_mM_min"), required_rate(node.stall_per_min, "stall_per_min"), number(node.stall_per_analog, "stall_per_analog"),
+        number(node.phosphorylation_per_mm_min, "phosphorylation_per_mm_min"), number(node.dephosphorylation_per_min, "dephosphorylation_per_min"),
+        number(node.initial_phosphorylated, "initial_phosphorylated"), number(node.early_firing_per_mm_min, "early_firing_per_mm_min"),
+        number(node.late_firing_per_mm_min, "late_firing_per_mm_min"), required_rate(node.stall_per_min, "stall_per_min"), number(node.stall_per_analog, "stall_per_analog"),
         required_rate(node.restart_per_min, "restart_per_min"), number(node.collapse_per_min, "collapse_per_min"), number(node.bp_per_collapse, "bp_per_collapse"),
         number(node.gap_fill_bp_per_min, "gap_fill_bp_per_min"), number(node.daughter_fraction, "daughter_fraction", 0.5),
         std::nullopt, read_regulators(node.firing_regulators), integer(node.max_concurrent_forks, "max_concurrent_forks", 0, 1U << 24),
@@ -124,7 +124,7 @@ Replication_Forks_Config read_forks(const physicell_api::ReplicationForksT& node
     {
         result.dormant_origins = Dormant_Origin_Config{
             name(dormant->kinase, "kinase"), number(dormant->sites_per_stalled_fork, "sites_per_stalled_fork"),
-            number(dormant->firing_per_mM_min, "firing_per_mM_min"), read_regulators(dormant->regulators)};
+            number(dormant->firing_per_mm_min, "firing_per_mm_min"), read_regulators(dormant->regulators)};
         if (!result.dormant_origins->sites_per_stalled_fork || !result.dormant_origins->firing_per_mM_min)
             throw std::invalid_argument("Dormant origins require positive sites per stalled fork and firing rate");
     }
@@ -176,7 +176,7 @@ Replication_Forks_Config read_forks(const physicell_api::ReplicationForksT& node
     if ((!result.early_rate && !result.late_rate) || (result.early_kinase.empty() == bool(result.early_rate)) ||
         result.early_kinase.empty() != result.licensing_kinase.empty() ||
         (result.late_kinase.empty() == bool(result.late_rate)) ||
-        (result.early_rate && (!node.phosphorylation_per_mM_min || !node.dephosphorylation_per_min ||
+        (result.early_rate && (!node.phosphorylation_per_mm_min || !node.dephosphorylation_per_min ||
                                !node.initial_phosphorylated)) ||
         (!result.early_rate && (result.phosphorylate || result.dephosphorylate || result.initial_phosphorylated)))
         throw std::invalid_argument("Specify the kinase pools and kinetics of each origin firing route");

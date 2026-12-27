@@ -9,16 +9,14 @@ from resident_cases import ROOT, launch, read_model, write_model
 def test_selected_fluxes_preserve_totals(tmp_path):
     data = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     data["overall"].update(max_time=2.5, dt_phenotype=1)
-    data["initial_conditions"]["cell_positions"]["cells"] = [{"position_um": [0, 0, 0]}]
-    phenotype = data["cell_definitions"][0]["phenotype"]
+    data["initial"]["cells"] = [{"position_um": [0, 0, 0]}]
+    phenotype = next(iter(data["cells"].values()))
     phenotype["volume"].update(total=1000, nuclear=100, fluid_change_rate=0,
                                nuclear_biomass_change_rate=0, cytoplasmic_biomass_change_rate=0)
     phenotype["intracellular_chemistry"] = dict(
         record_fluxes=True,
-        species=[dict(name="N", compartment="nucleus", initial_fmol=0.001), dict(name="marker")],
-        reactions=[dict(name="readout", rate=1, external=True, products={"marker": 1},
-                        regulators=[dict(source="species", name="N", effect="activate",
-                                         half=0.01, units="mM", hill=1)])],
+        species={'n': {'compartment': 'nucleus', 'initial_fmol': 0.001}, 'marker': {}},
+        reactions={'readout': {'rate': 1, 'external': True, 'products': {'marker': 1}, 'regulators': [dict(source='species', name='n', effect='activate', half=0.01, units='mM', hill=1)]}},
     )
     rate = "chemical_rate_spheroid.readout"
     extent = "chemical_extent_spheroid.readout"

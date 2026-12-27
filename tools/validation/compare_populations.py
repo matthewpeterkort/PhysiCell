@@ -322,13 +322,13 @@ def prepare_model(seed: int) -> str:
     """Scale the one-type fixture without changing any rate or timestep."""
     source = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "growing" / "model.yaml"
     model = Model.from_yaml(source, seed=seed)
-    if len(model.settings["cell_definitions"]) != 1:
+    if len(model.settings["cells"]) != 1:
         raise ValueError("The precision fixture must define exactly one cell type")
     for axis in "xyz":
-        model.settings["domain"][f"{axis}_min"] = -1800
-        model.settings["domain"][f"{axis}_max"] = 1800
-    model.settings["user_parameters"]["number_of_cells"]["value"] = 10_000_000
-    model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
+        model.settings["domain"][axis][0] = -1800
+        model.settings["domain"][axis][1] = 1800
+    model.settings["initial"]["random_per_type"] = 10_000_000
+    model.settings["initial"]["enabled"] = False
     return model.to_yaml()
 
 

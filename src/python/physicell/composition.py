@@ -24,24 +24,23 @@ def _root(model: Model | api.Model) -> api.Model:
     return model.to_object() if isinstance(model, Model) else model
 
 
-def require_cell(model: Model | api.Model, name: str) -> api.CellDefinition:
-    return _require(_root(model).cellDefinitions, name)
+def require_cell(model: Model | api.Model, name: str) -> api.Cell:
+    return _require(_root(model).cells, name)
 
 
 def require_substrate(model: Model | api.Model, name: str) -> api.Substrate:
-    setup = _root(model).microenvironmentSetup
-    return _require(setup.substrates if setup else None, name)
+    return _require(_root(model).substrates, name)
 
 
 def _local(cell, field):
-    block = getattr(cell.phenotype, field, None)
+    block = getattr(cell.traits, field, None)
     if block is None:
         raise ValueError(f"Copy the inherited {field} or assign a replacement before editing")
     return block
 
 
 def require_species(
-    cell: api.CellDefinition, name: str, *, compartment=None, inventory=None
+    cell: api.Cell, name: str, *, compartment=None, inventory=None
 ) -> api.IntracellularSpecies:
     """Optionally require the effective compartment and exact inventory mapping."""
     species = _require(_local(cell, "intracellularChemistry").species, name)
@@ -56,7 +55,7 @@ def require_species(
     return species
 
 
-def require_reaction(cell: api.CellDefinition, name: str) -> api.IntracellularReaction:
+def require_reaction(cell: api.Cell, name: str) -> api.IntracellularReaction:
     return _require(_local(cell, "intracellularChemistry").reactions, name)
 
 

@@ -35,7 +35,7 @@ Mitotic_Progression_Config read_mitosis(const physicell_api::MitosisT& item)
     if (const auto& slip = item.slippage)
     {
         result.cyclin = name(slip->cyclin, "cyclin");
-        result.slip_below_mM = required_rate(slip->below_mM, "below_mM");
+        result.slip_below_mM = required_rate(slip->below_mm, "below_mm");
         if (result.slip_below_mM == 0)
             throw std::invalid_argument("Slippage needs a positive cyclin threshold");
     }

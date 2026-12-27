@@ -40,11 +40,10 @@ Record CUDA and SYCL separately on their respective hardware.
 
 ## Interpret differences
 
-- `coverage.csv` enumerates v1 wire fields. The two witness columns name
-  cases in `tests/python/schema_golden.py` or existing tests for the two
-  retired metadata slots and the Study-only tables. The test verifies that
-  the named cases actually supply the fields. The conversion columns describe
-  migration intent. A supplied field alone does not establish a causal effect.
+- `wire-v1.txt` records the pre-cutover wire layout. `coverage.csv` describes
+  the correspondence between its fields and the active fixtures. Tests check
+  the surviving fields against their witnesses and check that retired fields
+  are absent from the active schema.
 - `prepared-*.json` stores counts, insertion steps and SHA-256 digests of
   semantic sections in declaration order. To inspect an affected section,
   run `build/fp32/schema-golden/capture yaml examples/metabolism/model.yaml /tmp/records`.
@@ -58,7 +57,5 @@ Record CUDA and SYCL separately on their respective hardware.
   continuation and rejection after changing the seed.
 - `radial.xml` exercises the existing radial position converter.
 
-The maintenance function `schema_golden.record(directory, precision)` needs
-both `PHYSICELL_CAPTURE` and `PHYSICELL_GOLDEN_CLI`. Use a clean reference
-build and a separate output directory when investigating a discrepancy.
-No test refreshes the committed references.
+The PCM2 tests replay these frozen references. Use a separate output
+directory when investigating a discrepancy.

@@ -94,7 +94,7 @@ class PlateCell(object):
         return None
 
     # PlateCell
-    def PlateTractionPN(self):
+    def PlateTractionPn(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
@@ -220,8 +220,8 @@ class PlateCell(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.NumberEntry import NumberEntry
-            obj = NumberEntry()
+            from physicell_api.BehaviorOverride import BehaviorOverride
+            obj = BehaviorOverride()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -302,11 +302,11 @@ def PlateCellAddPlateAreaUm2(builder, plateAreaUm2):
 def AddPlateAreaUm2(builder, plateAreaUm2):
     PlateCellAddPlateAreaUm2(builder, plateAreaUm2)
 
-def PlateCellAddPlateTractionPN(builder, plateTractionPN):
-    builder.PrependFloat64Slot(7, plateTractionPN, None)
+def PlateCellAddPlateTractionPn(builder, plateTractionPn):
+    builder.PrependFloat64Slot(7, plateTractionPn, None)
 
-def AddPlateTractionPN(builder, plateTractionPN):
-    PlateCellAddPlateTractionPN(builder, plateTractionPN)
+def AddPlateTractionPn(builder, plateTractionPn):
+    PlateCellAddPlateTractionPn(builder, plateTractionPn)
 
 def PlateCellAddPlateGapUm(builder, plateGapUm):
     builder.PrependFloat64Slot(8, plateGapUm, None)
@@ -422,6 +422,7 @@ def PlateCellEnd(builder):
 def End(builder):
     return PlateCellEnd(builder)
 
+import physicell_api.BehaviorOverride
 import physicell_api.NumberEntry
 try:
     from typing import List, Optional
@@ -440,7 +441,7 @@ class PlateCellT(object):
         volumeUm3 = None,
         motilityAngleRad = None,
         plateAreaUm2 = None,
-        plateTractionPN = None,
+        plateTractionPn = None,
         plateGapUm = None,
         plateAttached = None,
         replicationFraction = None,
@@ -461,7 +462,7 @@ class PlateCellT(object):
         self.volumeUm3 = volumeUm3  # type: Optional[float]
         self.motilityAngleRad = motilityAngleRad  # type: Optional[float]
         self.plateAreaUm2 = plateAreaUm2  # type: Optional[float]
-        self.plateTractionPN = plateTractionPN  # type: Optional[float]
+        self.plateTractionPn = plateTractionPn  # type: Optional[float]
         self.plateGapUm = plateGapUm  # type: Optional[float]
         self.plateAttached = plateAttached  # type: Optional[float]
         self.replicationFraction = replicationFraction  # type: Optional[float]
@@ -473,7 +474,7 @@ class PlateCellT(object):
         self.dnaAnalogFmol = dnaAnalogFmol  # type: Optional[float]
         self.poolsFmol = poolsFmol  # type: Optional[List[physicell_api.NumberEntry.NumberEntryT]]
         self.lesionsByClass = lesionsByClass  # type: Optional[List[physicell_api.NumberEntry.NumberEntryT]]
-        self.behaviors = behaviors  # type: Optional[List[physicell_api.NumberEntry.NumberEntryT]]
+        self.behaviors = behaviors  # type: Optional[List[physicell_api.BehaviorOverride.BehaviorOverrideT]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -509,7 +510,7 @@ class PlateCellT(object):
         self.volumeUm3 = plateCell.VolumeUm3()
         self.motilityAngleRad = plateCell.MotilityAngleRad()
         self.plateAreaUm2 = plateCell.PlateAreaUm2()
-        self.plateTractionPN = plateCell.PlateTractionPN()
+        self.plateTractionPn = plateCell.PlateTractionPn()
         self.plateGapUm = plateCell.PlateGapUm()
         self.plateAttached = plateCell.PlateAttached()
         self.replicationFraction = plateCell.ReplicationFraction()
@@ -541,8 +542,8 @@ class PlateCellT(object):
                 if plateCell.Behaviors(i) is None:
                     self.behaviors.append(None)
                 else:
-                    numberEntry_ = physicell_api.NumberEntry.NumberEntryT.InitFromObj(plateCell.Behaviors(i))
-                    self.behaviors.append(numberEntry_)
+                    behaviorOverride_ = physicell_api.BehaviorOverride.BehaviorOverrideT.InitFromObj(plateCell.Behaviors(i))
+                    self.behaviors.append(behaviorOverride_)
 
     # PlateCellT
     def Pack(self, builder):
@@ -590,7 +591,7 @@ class PlateCellT(object):
         PlateCellAddVolumeUm3(builder, self.volumeUm3)
         PlateCellAddMotilityAngleRad(builder, self.motilityAngleRad)
         PlateCellAddPlateAreaUm2(builder, self.plateAreaUm2)
-        PlateCellAddPlateTractionPN(builder, self.plateTractionPN)
+        PlateCellAddPlateTractionPn(builder, self.plateTractionPn)
         PlateCellAddPlateGapUm(builder, self.plateGapUm)
         PlateCellAddPlateAttached(builder, self.plateAttached)
         PlateCellAddReplicationFraction(builder, self.replicationFraction)

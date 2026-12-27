@@ -67,7 +67,8 @@
 */
 
 #include "io/input/model_fields.h"
-#include "physicell_api/run_generated.h"
+#include "io/input/config_resolution.h"
+#include "physicell_api/yaml_generated.h"
 #include "simulation/cell/input/rules/load.h"
 
 #include "simulation/cell/model/cell_definitions.h"
@@ -80,6 +81,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <unordered_map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -100,33 +102,11 @@ std::vector<std::string> split_fields(const std::string& line, char delimiter)
     return fields;
 }
 
-void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, const std::string& line)
+void register_rule(const Signal_Behavior& signals, Cell_Definitions& definitions,
+                   const std::string& cell_type, const std::string& signal, const std::string& response,
+                   const std::string& behavior, double max_response, double half_max, double hill_power,
+                   bool use_for_dead)
 {
-    auto input = split_fields(line, ',');
-    if (input.size() != 8)
-        input = split_fields(line, '\t');
-    if (input.size() != 8 ||
-        std::any_of(input.begin(), input.end(), [](const auto& value) { return value.empty(); }))
-        throw std::invalid_argument("Expected eight nonempty columns in a CBHG v3 rule");
-
-    const auto parse_number = [](const std::string& value) {
-        const char* start = value.c_str();
-        char* end = nullptr;
-        const double number = std::strtod(start, &end);
-        if (end == start || !std::isfinite(number) ||
-            value.find_first_not_of(" \t\r", end - start) != std::string::npos)
-            throw std::invalid_argument("Invalid CBHG rule number " + value);
-        return number;
-    };
-    const auto& cell_type = input[0];
-    const auto& signal = input[1];
-    const auto& response = input[2];
-    const auto& behavior = input[3];
-    const double max_response = parse_number(input[4]);
-    const double half_max = parse_number(input[5]);
-    const double hill_power = parse_number(input[6]);
-    const bool use_for_dead = parse_number(input[7]) != 0.0;
-
     auto* definition = definitions.find_loaded(cell_type);
     if (!definition)
         throw std::invalid_argument("Unknown cell type " + cell_type);
@@ -173,6 +153,37 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     rule.add_signal(signal, *source, response, max_response, half_max, hill_power, use_for_dead);
 }
 
+void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, const std::string& line)
+{
+    auto input = split_fields(line, ',');
+    if (input.size() != 8)
+        input = split_fields(line, '\t');
+    if (input.size() != 8 ||
+        std::any_of(input.begin(), input.end(), [](const auto& value) { return value.empty(); }))
+        throw std::invalid_argument("Expected eight nonempty columns in a CBHG v3 rule");
+
+    const auto parse_number = [](const std::string& value) {
+        const char* start = value.c_str();
+        char* end = nullptr;
+        const double number = std::strtod(start, &end);
+        if (end == start || !std::isfinite(number) ||
+            value.find_first_not_of(" \t\r", end - start) != std::string::npos)
+            throw std::invalid_argument("Invalid CBHG rule number " + value);
+        return number;
+    };
+    const auto& cell_type = input[0];
+    const auto& signal = input[1];
+    const auto& response = input[2];
+    const auto& behavior = input[3];
+    const double max_response = parse_number(input[4]);
+    const double half_max = parse_number(input[5]);
+    const double hill_power = parse_number(input[6]);
+    const bool use_for_dead = parse_number(input[7]) != 0.0;
+
+    register_rule(signals, definitions, cell_type, signal, response, behavior,
+                  max_response, half_max, hill_power, use_for_dead);
+}
+
 void parse_csv_rules_v3(std::istream& file, const std::string& source,
                         const Signal_Behavior& signals, Cell_Definitions& definitions)
 {
@@ -199,6 +210,52 @@ void parse_csv_rules_v3(std::istream& file, const std::string& source,
     std::cout << "Done!" << std::endl << std::endl;
 }
 
+std::string native_selector(const physicell_api::SignalT& row)
+{
+    static const std::unordered_map<std::string, std::string> names{
+        {"substrate", "@"}, {"internalized", "internalized @"}, {"gradient", "gradient of @"},
+        {"contact", "contact with @"}, {"custom", "custom:@"},
+        {"metabolic_uptake", "metabolic uptake of @"}, {"metabolic_consumption", "metabolic consumption of @"},
+        {"metabolic_release", "metabolic release of @"},
+        {"intracellular_concentration", "intracellular concentration of @"},
+        {"pressure", "pressure"}, {"volume", "volume"}, {"damage", "damage"}, {"dead", "dead"},
+        {"contact_live", "contact with live cell"}, {"contact_dead", "contact with dead cell"},
+        {"contact_apoptotic", "contact with apoptotic cell"}, {"contact_necrotic", "contact with necrotic cell"},
+        {"contact_other_dead", "contact with other dead cell"},
+        {"contact_basement_membrane", "contact with basement membrane"},
+        {"time", "time"}, {"attacking", "attacking"}, {"damage_delivered", "damage delivered"},
+        {"total_attack_time", "total attack time"}, {"apoptotic", "apoptotic"}, {"necrotic", "necrotic"},
+        {"hypoxia_memory", "hypoxia memory"}, {"atp_oxidative", "oxidative ATP production"},
+        {"atp_glycolytic", "glycolytic ATP production"}, {"atp_total", "total ATP production"},
+        {"extracellular_ph", "extracellular pH"}, {"biomass_production", "biomass production"},
+    };
+    auto found = names.find(row.kind);
+    if (found == names.end())
+        throw std::invalid_argument("Unknown rule signal selector " + row.kind);
+    auto label = found->second;
+    const auto category = physicell_api::selector_target(row);
+    const std::string* field = category == "substrate" ? &row.substrate :
+                               category == "cell" ? &row.cell : category == "custom" ? &row.custom : nullptr;
+    const auto supplied = !row.substrate.empty() + !row.cell.empty() + !row.custom.empty();
+    if ((field && (supplied != 1 || field->empty())) || (!field && supplied != 0))
+        throw std::invalid_argument("Invalid rule signal target for " + row.kind);
+    const auto target = field ? *field : std::string{};
+    if (const auto marker = label.find('@'); marker != label.npos)
+        label.replace(marker, 1, target);
+    return label;
+}
+
+void register_typed_rule(const physicell_api::RuleT& row, const Signal_Behavior& signals, Cell_Definitions& definitions)
+{
+    if (row.response != "increases" && row.response != "decreases")
+        throw std::invalid_argument("Rule response must be increases or decreases");
+    register_rule(signals, definitions, required(row.cell, "rules.rows.cell"),
+                  native_selector(required(row.signal, "rules.rows.signal")), row.response,
+                  PhysiCell::native_selector(required(row.behavior, "rules.rows.behavior")), required(row.limit, "rules.rows.limit"),
+                  required(row.half_max, "rules.rows.half_max"), required(row.hill, "rules.rows.hill"),
+                  row.apply_to_dead.value_or(false));
+}
+
 }
 
 void setup_cell_rules(
@@ -207,27 +264,34 @@ void setup_cell_rules(
 {
 	for (const auto& rule : rules)
 	{
-		if (!rule->enabled.value_or(false))
+		if (!rule->enabled.value_or(true))
 			continue;
 		const auto format = rule->has_format() ? std::string_view(rule->format) : "csv";
 		const auto protocol = rule->has_protocol() ? std::string_view(rule->protocol) : "CBHG";
 		const auto version = rule->version.value_or(3.0);
 		if ((format != "csv" && format != "CSV") || protocol != "CBHG" || version < 3.0 - 1e-10)
 			throw std::invalid_argument("Cell rules require CBHG v3 CSV");
-		const std::filesystem::path filename = rule->filename;
+        const auto sources = rule->has_filename() + rule->has_csv_data() + rule->has_rows();
+        if (sources != 1)
+            throw std::invalid_argument("An enabled ruleset requires exactly one source: rows, filename or csv_data");
+        if (rule->has_rows())
+        {
+            for (const auto& row : rule->rows)
+                register_typed_rule(*row, signals, definitions);
+            continue;
+        }
+        const std::filesystem::path path = rule->filename;
 		if (const auto& csv = rule->csv_data; rule->has_csv_data())
 		{
 			const std::string data = csv;
-			if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || rule->has_folder())
-				throw std::invalid_argument("Provide nonempty cell_rules.csv_data without a filename or folder");
+			if (data.find_first_not_of(" \r\n\t") == std::string::npos)
+				throw std::invalid_argument("Provide nonempty rules.csv_data");
 			std::istringstream stream(data);
-			parse_csv_rules_v3(stream, "cell_rules.csv_data", signals, definitions);
+			parse_csv_rules_v3(stream, "rules.csv_data", signals, definitions);
 			continue;
 		}
-		if (filename.empty())
-			throw std::invalid_argument("An enabled cell ruleset requires a filename or csv_data");
-		const std::filesystem::path folder = rule->folder;
-		const auto path = folder / filename;
+        if (path.empty())
+            throw std::invalid_argument("A rules filename cannot be empty");
 		before_read(path);
 		std::ifstream file(path);
 		if (!file)

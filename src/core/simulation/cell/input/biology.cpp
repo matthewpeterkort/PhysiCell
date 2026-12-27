@@ -98,14 +98,16 @@ BioFVM::spreading_parameters read_spreading(const physicell_api::CellSpreadingT&
             const auto x = required(input, key);
             return x == 0 ? BioFVM::real(0) : positive(x, key);
         };
-        p.cell_modulus_kPa = positive(required(traction->cell_modulus_kPa, "cell_modulus_kPa"), "cell_modulus_kPa");
+        p.cell_modulus_kPa = positive(required(traction->cell_modulus_kpa, "cell_modulus_kpa"), "cell_modulus_kpa");
         p.ligand_half_per_um2 = positive(required(traction->ligand_half_per_um2, "ligand_half_per_um2"), "ligand_half_per_um2");
         p.contractile_strain = nonnegative(traction->contractile_strain, "contractile_strain");
-        const auto initial = required(traction->initial_pN, "initial_pN");
-        if (std::string_view(initial) == "equilibrium")
+        const bool equilibrium = traction->initial_equilibrium.value_or(false);
+        if (equilibrium == traction->initial_pn.has_value())
+            throw std::invalid_argument("Traction requires exactly one of initial_pn or initial_equilibrium: true");
+        if (equilibrium)
             p.initial_traction = BioFVM::initial_traction_mode::equilibrium;
         else
-            p.initial_force = nonnegative(parse_number(initial), "initial_pN");
+            p.initial_force = nonnegative(traction->initial_pn, "initial_pn");
         p.traction_min = positive(required(traction->relaxation_min, "relaxation_min"), "traction relaxation_min");
     }
     return p;
@@ -117,7 +119,7 @@ BioFVM::response_curve curve(const auto& node)
 }
 }
 
-void configure_cell_biology(Cell_Definition& cell, const physicell_api::PhenotypeT& phenotype, const BioFVM::Microenvironment& field)
+void configure_cell_biology(Cell_Definition& cell, const physicell_api::CellTraitsT& phenotype, const BioFVM::Microenvironment& field)
 {
     auto& p = cell.phenotype;
     if (const auto& plate = phenotype.plate_attachment)

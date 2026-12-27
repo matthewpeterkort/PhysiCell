@@ -101,7 +101,7 @@ Insertion_Schedule Insertion_Schedule::load(const Model_List<physicell_api::Inse
         else
         {
             const auto cells = event->lattice ? expand_lattice(*event->lattice, field.options.simulate_2D) :
-                read_named_cells(event->cells, event->defaults.get(), "cell_insertions[" + std::to_string(result.batches.size()) + "]");
+                read_named_cells(event->cells, event->defaults.get(), "insertions[" + std::to_string(result.batches.size()) + "]");
             batch.reserve(cells.size());
             for (const auto& cell : cells)
             {

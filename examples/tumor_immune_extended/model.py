@@ -4,77 +4,70 @@ import physicell_api as api
 from physicell import Model
 
 
-def microenvironment():
+def substrates():
     """Set diffusion, decay and boundary values for the four fields."""
-    return api.Microenvironment(
-        substrates=[
-            api.Substrate(
-                name="debris",
-                units="dimensionless",
-                id=0,
-                initialCondition=0.0,
-                physicalParameterSet=api.Physical(diffusionCoefficient=1.0, decayRate=0.0),
-                dirichletBoundaryCondition=api.FixedBoundary(enabled=False, value=0.0),
-                dirichletOptions=[
-                    api.FixedBoundary(id="xmin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="xmax", enabled=False, value=0.0),
-                    api.FixedBoundary(id="ymin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="ymax", enabled=False, value=0.0),
-                    api.FixedBoundary(id="zmin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="zmax", enabled=False, value=0.0),
-                ],
-            ),
-            api.Substrate(
-                name="oxygen",
-                units="dimensionless",
-                id=1,
-                initialCondition=38.0,
-                physicalParameterSet=api.Physical(diffusionCoefficient=100000.0, decayRate=0.1),
-                dirichletBoundaryCondition=api.FixedBoundary(enabled=True, value=38.0),
-                dirichletOptions=[
-                    api.FixedBoundary(id="xmin", enabled=True, value=38.0),
-                    api.FixedBoundary(id="xmax", enabled=True, value=38.0),
-                    api.FixedBoundary(id="ymin", enabled=True, value=38.0),
-                    api.FixedBoundary(id="ymax", enabled=True, value=38.0),
-                    api.FixedBoundary(id="zmin", enabled=True, value=20.0),
-                    api.FixedBoundary(id="zmax", enabled=True, value=20.0),
-                ],
-            ),
-            api.Substrate(
-                name="IFN-gamma",
-                units="dimensionless",
-                id=2,
-                initialCondition=0.0,
-                physicalParameterSet=api.Physical(diffusionCoefficient=1000.0, decayRate=0.1),
-                dirichletBoundaryCondition=api.FixedBoundary(enabled=False, value=0.0),
-                dirichletOptions=[
-                    api.FixedBoundary(id="xmin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="xmax", enabled=False, value=0.0),
-                    api.FixedBoundary(id="ymin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="ymax", enabled=False, value=0.0),
-                    api.FixedBoundary(id="zmin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="zmax", enabled=False, value=0.0),
-                ],
-            ),
-            api.Substrate(
-                name="IL-10",
-                units="dimensionless",
-                id=3,
-                initialCondition=0.0,
-                physicalParameterSet=api.Physical(diffusionCoefficient=1000.0, decayRate=0.1),
-                dirichletBoundaryCondition=api.FixedBoundary(enabled=False, value=0.0),
-                dirichletOptions=[
-                    api.FixedBoundary(id="xmin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="xmax", enabled=False, value=0.0),
-                    api.FixedBoundary(id="ymin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="ymax", enabled=False, value=0.0),
-                    api.FixedBoundary(id="zmin", enabled=False, value=0.0),
-                    api.FixedBoundary(id="zmax", enabled=False, value=0.0),
-                ],
-            ),
-        ],
-        options=api.FieldOptions(calculateGradients=True, trackInternalizedSubstratesInEachAgent=False),
-    )
+    return {
+        "debris": api.Substrate(
+            units="dimensionless",
+            initial_condition=0.0,
+            diffusion_coefficient=1.0,
+            decay_rate=0.0,
+            boundary=api.FixedBoundary(enabled=False, value=0.0),
+            faces={
+                "xmin": api.BoundaryFace(enabled=False, value=0.0),
+                "xmax": api.BoundaryFace(enabled=False, value=0.0),
+                "ymin": api.BoundaryFace(enabled=False, value=0.0),
+                "ymax": api.BoundaryFace(enabled=False, value=0.0),
+                "zmin": api.BoundaryFace(enabled=False, value=0.0),
+                "zmax": api.BoundaryFace(enabled=False, value=0.0),
+            },
+        ),
+        "oxygen": api.Substrate(
+            units="dimensionless",
+            initial_condition=38.0,
+            diffusion_coefficient=100000.0,
+            decay_rate=0.1,
+            boundary=api.FixedBoundary(enabled=True, value=38.0),
+            faces={
+                "xmin": api.BoundaryFace(enabled=True, value=38.0),
+                "xmax": api.BoundaryFace(enabled=True, value=38.0),
+                "ymin": api.BoundaryFace(enabled=True, value=38.0),
+                "ymax": api.BoundaryFace(enabled=True, value=38.0),
+                "zmin": api.BoundaryFace(enabled=True, value=20.0),
+                "zmax": api.BoundaryFace(enabled=True, value=20.0),
+            },
+        ),
+        "ifn_gamma": api.Substrate(
+            units="dimensionless",
+            initial_condition=0.0,
+            diffusion_coefficient=1000.0,
+            decay_rate=0.1,
+            boundary=api.FixedBoundary(enabled=False, value=0.0),
+            faces={
+                "xmin": api.BoundaryFace(enabled=False, value=0.0),
+                "xmax": api.BoundaryFace(enabled=False, value=0.0),
+                "ymin": api.BoundaryFace(enabled=False, value=0.0),
+                "ymax": api.BoundaryFace(enabled=False, value=0.0),
+                "zmin": api.BoundaryFace(enabled=False, value=0.0),
+                "zmax": api.BoundaryFace(enabled=False, value=0.0),
+            },
+        ),
+        "il_10": api.Substrate(
+            units="dimensionless",
+            initial_condition=0.0,
+            diffusion_coefficient=1000.0,
+            decay_rate=0.1,
+            boundary=api.FixedBoundary(enabled=False, value=0.0),
+            faces={
+                "xmin": api.BoundaryFace(enabled=False, value=0.0),
+                "xmax": api.BoundaryFace(enabled=False, value=0.0),
+                "ymin": api.BoundaryFace(enabled=False, value=0.0),
+                "ymax": api.BoundaryFace(enabled=False, value=0.0),
+                "zmin": api.BoundaryFace(enabled=False, value=0.0),
+                "zmax": api.BoundaryFace(enabled=False, value=0.0),
+            },
+        ),
+    }
 
 
 def rules():
@@ -83,7 +76,7 @@ def rules():
         version=3.0,
         protocol="CBHG",
         format="csv",
-        csvData="""\
+        csv_data="""\
 tumor,pressure,decreases,cycle entry,0,0.25,3,0
 tumor,oxygen,increases,cycle entry,0.0072,21.5,4,0
 tumor,oxygen,decreases,necrosis,0,3.75,8,0
@@ -113,1322 +106,830 @@ exhausted T cell,dead,increases,debris secretion,0.017,0.1,10,1
 
 
 def tumor():
-    return api.CellDefinition(
-        name="tumor",
+    return api.Cell(
         id=0,
-        phenotype=api.Phenotype(
-            volume=api.CellVolume(
-                total=2494.0,
-                nuclear=540.0,
-                fluidFraction=0.75,
-                fluidChangeRate=0.05,
-                cytoplasmicBiomassChangeRate=0.0045,
-                nuclearBiomassChangeRate=0.0055,
-                calcifiedFraction=0.0,
-                calcificationRate=0.0,
-                relativeRuptureVolume=2.0,
-            ),
-            cycle=api.Cycle(
-                code=5,
-                name="live",
-                phaseTransitionRates=[
-                    api.PhaseTransition(value=0.00072, startIndex=0, endIndex=0, fixedDuration=False)
-                ],
-                standardAsymmetricDivision=api.DivisionProbabilities(
-                    enabled=False,
-                    probabilities=[
-                        api.NamedValue(value=1.0, name="tumor"),
-                        api.NamedValue(value=0.0, name="M0 macrophage"),
-                        api.NamedValue(value=0.0, name="M1 macrophage"),
-                        api.NamedValue(value=0.0, name="M2 macrophage"),
-                        api.NamedValue(value=0.0, name="naive T cell"),
-                        api.NamedValue(value=0.0, name="CD8 T cell"),
-                        api.NamedValue(value=0.0, name="exhausted T cell"),
-                    ],
-                ),
-            ),
-            death=[
-                api.Death(
-                    deathRate=5.31667e-05,
-                    code=100,
-                    name="apoptosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[api.PhaseDuration(value=516.0, index=0, fixedDuration=True)],
-                ),
-                api.Death(
-                    deathRate=0.0028,
-                    code=101,
-                    name="necrosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[
-                        api.PhaseDuration(value=0.0, index=0, fixedDuration=True),
-                        api.PhaseDuration(value=86400.0, index=1, fixedDuration=True),
-                    ],
-                ),
-            ],
-            secretion=[
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="debris"
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=10.0, netExportRate=0.0, name="oxygen"
-                ),
-                api.Secretion(
-                    secretionRate=0.0,
-                    secretionTarget=1.0,
-                    uptakeRate=0.0,
-                    netExportRate=0.0,
-                    name="IFN-gamma",
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="IL-10"
-                ),
-            ],
-            motility=api.Motility(
-                speed=0.0,
-                persistenceTime=5.0,
-                migrationBias=0.0,
-                options=api.MotilityOptions(
-                    enabled=True,
-                    use2D=True,
-                    chemotaxis=api.Chemotaxis(direction=1, substrate="oxygen", enabled=False),
-                    advancedChemotaxis=api.AdvancedChemotaxis(
-                        enabled=False,
-                        normalizeEachGradient=False,
-                        chemotacticSensitivities=[
-                            api.Sensitivity(value=0.0, substrate="debris"),
-                            api.Sensitivity(value=0.0, substrate="oxygen"),
-                            api.Sensitivity(value=0.0, substrate="IFN-gamma"),
-                            api.Sensitivity(value=0.0, substrate="IL-10"),
-                        ],
-                    ),
-                ),
-            ),
-            mechanics=api.Mechanics(
-                attachmentElasticConstant=0.01,
-                attachmentRate=0.0,
-                cellBmAdhesionStrength=4.0,
-                cellBmRepulsionStrength=10.0,
-                cellCellAdhesionStrength=0.4,
-                cellCellRepulsionStrength=10.0,
-                detachmentRate=0.0,
-                relativeMaximumAdhesionDistance=1.25,
-                maximumNumberOfAttachments=12,
-                cellAdhesionAffinities=[
-                    api.NamedValue(value=1.0, name="tumor"),
-                    api.NamedValue(value=1.0, name="M0 macrophage"),
-                    api.NamedValue(value=1.0, name="M1 macrophage"),
-                    api.NamedValue(value=1.0, name="M2 macrophage"),
-                    api.NamedValue(value=1.0, name="naive T cell"),
-                    api.NamedValue(value=1.0, name="CD8 T cell"),
-                    api.NamedValue(value=1.0, name="exhausted T cell"),
-                ],
-                options=api.MechanicsOptions(
-                    setRelativeEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=1.8),
-                    setAbsoluteEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=15.12),
-                ),
-            ),
-            cellInteractions=api.CellInteractions(
-                apoptoticPhagocytosisRate=0.0,
-                necroticPhagocytosisRate=0.0,
-                otherDeadPhagocytosisRate=0.0,
-                attackDamageRate=1.0,
-                attackDuration=30.0,
-                livePhagocytosisRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                attackRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                fusionRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-            ),
-            cellTransformations=api.CellTransformations(
-                transformationRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ]
-            ),
-            cellIntegrity=api.CellIntegrity(damageRate=0.0, damageRepairRate=0.0),
+        volume=api.CellVolume(
+            total=2494.0,
+            nuclear=540.0,
+            fluid_fraction=0.75,
+            fluid_change_rate=0.05,
+            cytoplasmic_biomass_change_rate=0.0045,
+            nuclear_biomass_change_rate=0.0055,
+            calcified_fraction=0.0,
+            calcification_rate=0.0,
+            relative_rupture_volume=2.0,
         ),
-        customData=[
-            api.CustomDatumEntry(
-                key="sample", value=api.CustomDatum(units="dimensionless", conserved=False, value="1.0")
-            )
+        cycle=api.Cycle(
+            model="live",
+            transitions=[
+                api.PhaseTransition(rate=0.00072, start=0, end=0, fixed_duration=False)
+            ],
+            asymmetric_division=api.DivisionProbabilities(
+                enabled=False,
+                probabilities={
+                    'tumor': 1.0,
+                    'm0_macrophage': 0,
+                    'm1_macrophage': 0,
+                    'm2_macrophage': 0,
+                    'naive_t_cell': 0,
+                    'cd8_t_cell': 0,
+                    'exhausted_t_cell': 0,
+                },
+            ),
+        ),
+        death=[
+            api.Death(
+                rate=5.31667e-05,
+                model="apoptosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[api.PhaseDuration(duration=516.0, phase=0, fixed_duration=True)],
+            ),
+            api.Death(
+                rate=0.0028,
+                model="necrosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[
+                    api.PhaseDuration(duration=0.0, phase=0, fixed_duration=True),
+                    api.PhaseDuration(duration=86400.0, phase=1, fixed_duration=True),
+                ],
+            ),
         ],
-        initialParameterDistributions=api.ParameterDistributions(enabled=False),
+        secretion={'debris': {'rate': 0.0, 'target': 1, 'uptake': 0.0, 'export_rate': 0.0}, 'oxygen': {'rate': 0, 'target': 1, 'uptake': 10, 'export_rate': 0}, 'ifn_gamma': {'rate': 0.0, 'target': 1, 'uptake': 0.0, 'export_rate': 0.0}, 'il_10': {'rate': 0.0, 'target': 1, 'uptake': 0.0, 'export_rate': 0.0}},
+        motility=api.Motility(
+            speed=0.0,
+            persistence_time=5.0,
+            migration_bias=0.0,
+            enabled=True,
+            planar=True,
+            chemotaxis=api.Chemotaxis(direction=1, substrate="oxygen", enabled=False),
+            advanced_chemotaxis=api.AdvancedChemotaxis(
+                enabled=False,
+                normalize_each_gradient=False,
+                sensitivities={
+                    'debris': 0.0,
+                    'oxygen': 0.0,
+                    'ifn_gamma': 0.0,
+                    'il_10': 0.0,
+                },
+            ),
+        ),
+        mechanics=api.Mechanics(
+            attachment_elastic_constant=0.01,
+            attachment_rate=0.0,
+            cell_bm_adhesion_strength=4.0,
+            cell_bm_repulsion_strength=10.0,
+            cell_cell_adhesion_strength=0.4,
+            cell_cell_repulsion_strength=10.0,
+            detachment_rate=0.0,
+            relative_maximum_adhesion_distance=1.25,
+            maximum_number_of_attachments=12,
+            affinities={
+                'tumor': 1,
+                'm0_macrophage': 1.0,
+                'm1_macrophage': 1.0,
+                'm2_macrophage': 1.0,
+                'naive_t_cell': 1.0,
+                'cd8_t_cell': 1.0,
+                'exhausted_t_cell': 1.0,
+            },
+            relative_equilibrium=api.EquilibriumDistance(enabled=False, value=1.8),
+            absolute_equilibrium=api.EquilibriumDistance(enabled=False, value=15.12),
+        ),
+        interactions=api.CellInteractions(
+            dead_phagocytosis_rate=0,
+            apoptotic_phagocytosis_rate=0.0,
+            necrotic_phagocytosis_rate=0.0,
+            other_dead_phagocytosis_rate=0.0,
+            attack_damage_rate=1.0,
+            attack_duration=30.0,
+            live_phagocytosis={'tumor': 0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            attack={'tumor': 0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            fusion={'tumor': 0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        ),
+        transformations={'tumor': 0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        integrity=api.CellIntegrity(damage_rate=0.0, damage_repair_rate=0.0),
+        custom_data={'sample': {'conserved': False, 'units': 'dimensionless', 'value': 1.0}},
     )
 
 
 def m0_macrophage():
-    return api.CellDefinition(
-        name="M0 macrophage",
+    return api.Cell(
+        parent="tumor",
         id=1,
-        phenotype=api.Phenotype(
-            volume=api.CellVolume(
-                total=2494.0,
-                nuclear=540.0,
-                fluidFraction=0.75,
-                fluidChangeRate=0.05,
-                cytoplasmicBiomassChangeRate=0.0045,
-                nuclearBiomassChangeRate=0.0055,
-                calcifiedFraction=0.0,
-                calcificationRate=0.0,
-                relativeRuptureVolume=2.0,
-            ),
-            cycle=api.Cycle(
-                code=5,
-                name="live",
-                phaseTransitionRates=[
-                    api.PhaseTransition(value=0.0, startIndex=0, endIndex=0, fixedDuration=False)
-                ],
-                standardAsymmetricDivision=api.DivisionProbabilities(
-                    enabled=False,
-                    probabilities=[
-                        api.NamedValue(value=0.0, name="tumor"),
-                        api.NamedValue(value=1.0, name="M0 macrophage"),
-                        api.NamedValue(value=0.0, name="M1 macrophage"),
-                        api.NamedValue(value=0.0, name="M2 macrophage"),
-                        api.NamedValue(value=0.0, name="naive T cell"),
-                        api.NamedValue(value=0.0, name="CD8 T cell"),
-                        api.NamedValue(value=0.0, name="exhausted T cell"),
-                    ],
-                ),
-            ),
-            death=[
-                api.Death(
-                    deathRate=7.2e-05,
-                    code=100,
-                    name="apoptosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[api.PhaseDuration(value=516.0, index=0, fixedDuration=True)],
-                ),
-                api.Death(
-                    deathRate=0.0,
-                    code=101,
-                    name="necrosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[
-                        api.PhaseDuration(value=0.0, index=0, fixedDuration=True),
-                        api.PhaseDuration(value=86400.0, index=1, fixedDuration=True),
-                    ],
-                ),
-            ],
-            secretion=[
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=1.0, netExportRate=0.0, name="debris"
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=10.0, netExportRate=0.0, name="oxygen"
-                ),
-                api.Secretion(
-                    secretionRate=0.0,
-                    secretionTarget=1.0,
-                    uptakeRate=0.0,
-                    netExportRate=0.0,
-                    name="IFN-gamma",
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="IL-10"
-                ),
-            ],
-            motility=api.Motility(
-                speed=1.0,
-                persistenceTime=5.0,
-                migrationBias=0.25,
-                options=api.MotilityOptions(
-                    enabled=True,
-                    use2D=True,
-                    chemotaxis=api.Chemotaxis(direction=1, substrate="debris", enabled=True),
-                    advancedChemotaxis=api.AdvancedChemotaxis(
-                        enabled=False,
-                        normalizeEachGradient=False,
-                        chemotacticSensitivities=[
-                            api.Sensitivity(value=0.0, substrate="debris"),
-                            api.Sensitivity(value=0.0, substrate="oxygen"),
-                            api.Sensitivity(value=0.0, substrate="IFN-gamma"),
-                            api.Sensitivity(value=0.0, substrate="IL-10"),
-                        ],
-                    ),
-                ),
-            ),
-            mechanics=api.Mechanics(
-                attachmentElasticConstant=0.01,
-                attachmentRate=0.0,
-                cellBmAdhesionStrength=4.0,
-                cellBmRepulsionStrength=10.0,
-                cellCellAdhesionStrength=0.0,
-                cellCellRepulsionStrength=10.0,
-                detachmentRate=0.0,
-                relativeMaximumAdhesionDistance=1.25,
-                maximumNumberOfAttachments=12,
-                cellAdhesionAffinities=[
-                    api.NamedValue(value=1.0, name="tumor"),
-                    api.NamedValue(value=1.0, name="M0 macrophage"),
-                    api.NamedValue(value=1.0, name="M1 macrophage"),
-                    api.NamedValue(value=1.0, name="M2 macrophage"),
-                    api.NamedValue(value=1.0, name="naive T cell"),
-                    api.NamedValue(value=1.0, name="CD8 T cell"),
-                    api.NamedValue(value=1.0, name="exhausted T cell"),
-                ],
-                options=api.MechanicsOptions(
-                    setRelativeEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=1.8),
-                    setAbsoluteEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=15.12),
-                ),
-            ),
-            cellInteractions=api.CellInteractions(
-                apoptoticPhagocytosisRate=0.1,
-                necroticPhagocytosisRate=0.017,
-                otherDeadPhagocytosisRate=0.01,
-                attackDamageRate=1.0,
-                attackDuration=30.0,
-                livePhagocytosisRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                attackRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                fusionRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-            ),
-            cellTransformations=api.CellTransformations(
-                transformationRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ]
-            ),
-            cellIntegrity=api.CellIntegrity(damageRate=0.0, damageRepairRate=0.0),
+        volume=api.CellVolume(
+            total=2494.0,
+            nuclear=540.0,
+            fluid_fraction=0.75,
+            fluid_change_rate=0.05,
+            cytoplasmic_biomass_change_rate=0.0045,
+            nuclear_biomass_change_rate=0.0055,
+            calcified_fraction=0.0,
+            calcification_rate=0.0,
+            relative_rupture_volume=2.0,
         ),
-        customData=[
-            api.CustomDatumEntry(
-                key="sample", value=api.CustomDatum(units="dimensionless", conserved=False, value="1.0")
-            )
+        cycle=api.Cycle(
+            model="live",
+            transitions=[
+                api.PhaseTransition(rate=0.0, start=0, end=0, fixed_duration=False)
+            ],
+            asymmetric_division=api.DivisionProbabilities(
+                enabled=False,
+                probabilities={
+                },
+            ),
+        ),
+        death=[
+            api.Death(
+                rate=7.2e-05,
+                model="apoptosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[api.PhaseDuration(duration=516.0, phase=0, fixed_duration=True)],
+            ),
+            api.Death(
+                rate=0.0,
+                model="necrosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[
+                    api.PhaseDuration(duration=0.0, phase=0, fixed_duration=True),
+                    api.PhaseDuration(duration=86400.0, phase=1, fixed_duration=True),
+                ],
+            ),
         ],
-        initialParameterDistributions=api.ParameterDistributions(enabled=False),
+        secretion={'debris': {'rate': 0.0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}, 'oxygen': {'rate': 0, 'target': 1, 'uptake': 10.0, 'export_rate': 0}, 'ifn_gamma': {'rate': 0, 'target': 1, 'uptake': 0.0, 'export_rate': 0.0}, 'il_10': {'rate': 0, 'target': 1, 'uptake': 0.0, 'export_rate': 0.0}},
+        motility=api.Motility(
+            speed=1.0,
+            persistence_time=5.0,
+            migration_bias=0.25,
+            enabled=True,
+            planar=True,
+            chemotaxis=api.Chemotaxis(direction=1, substrate="debris", enabled=True),
+            advanced_chemotaxis=api.AdvancedChemotaxis(
+                enabled=False,
+                normalize_each_gradient=False,
+                sensitivities={
+                    'debris': 0.0,
+                    'oxygen': 0.0,
+                    'ifn_gamma': 0.0,
+                    'il_10': 0.0,
+                },
+            ),
+        ),
+        mechanics=api.Mechanics(
+            attachment_elastic_constant=0.01,
+            attachment_rate=0.0,
+            cell_bm_adhesion_strength=4.0,
+            cell_bm_repulsion_strength=10.0,
+            cell_cell_adhesion_strength=0.0,
+            cell_cell_repulsion_strength=10.0,
+            detachment_rate=0.0,
+            relative_maximum_adhesion_distance=1.25,
+            maximum_number_of_attachments=12,
+            affinities={
+                'tumor': 1.0,
+                'm0_macrophage': 1.0,
+                'm1_macrophage': 1.0,
+                'm2_macrophage': 1.0,
+                'naive_t_cell': 1.0,
+                'cd8_t_cell': 1.0,
+                'exhausted_t_cell': 1.0,
+            },
+            relative_equilibrium=api.EquilibriumDistance(enabled=False, value=1.8),
+            absolute_equilibrium=api.EquilibriumDistance(enabled=False, value=15.12),
+        ),
+        interactions=api.CellInteractions(
+            dead_phagocytosis_rate=0,
+            apoptotic_phagocytosis_rate=0.1,
+            necrotic_phagocytosis_rate=0.017,
+            other_dead_phagocytosis_rate=0.01,
+            attack_damage_rate=1.0,
+            attack_duration=30.0,
+            live_phagocytosis={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            attack={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            fusion={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        ),
+        transformations={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        integrity=api.CellIntegrity(damage_rate=0.0, damage_repair_rate=0.0),
+        custom_data={'sample': {'conserved': False, 'units': 'dimensionless', 'value': 1.0}},
     )
 
 
 def m1_macrophage():
-    return api.CellDefinition(
-        name="M1 macrophage",
+    return api.Cell(
+        parent="tumor",
         id=2,
-        phenotype=api.Phenotype(
-            volume=api.CellVolume(
-                total=2494.0,
-                nuclear=540.0,
-                fluidFraction=0.75,
-                fluidChangeRate=0.05,
-                cytoplasmicBiomassChangeRate=0.0045,
-                nuclearBiomassChangeRate=0.0055,
-                calcifiedFraction=0.0,
-                calcificationRate=0.0,
-                relativeRuptureVolume=2.0,
-            ),
-            cycle=api.Cycle(
-                code=5,
-                name="live",
-                phaseTransitionRates=[
-                    api.PhaseTransition(value=0.0, startIndex=0, endIndex=0, fixedDuration=False)
-                ],
-                standardAsymmetricDivision=api.DivisionProbabilities(
-                    enabled=False,
-                    probabilities=[
-                        api.NamedValue(value=0.0, name="tumor"),
-                        api.NamedValue(value=0.0, name="M0 macrophage"),
-                        api.NamedValue(value=1.0, name="M1 macrophage"),
-                        api.NamedValue(value=0.0, name="M2 macrophage"),
-                        api.NamedValue(value=0.0, name="naive T cell"),
-                        api.NamedValue(value=0.0, name="CD8 T cell"),
-                        api.NamedValue(value=0.0, name="exhausted T cell"),
-                    ],
-                ),
-            ),
-            death=[
-                api.Death(
-                    deathRate=7.2e-05,
-                    code=100,
-                    name="apoptosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[api.PhaseDuration(value=516.0, index=0, fixedDuration=True)],
-                ),
-                api.Death(
-                    deathRate=0.0,
-                    code=101,
-                    name="necrosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[
-                        api.PhaseDuration(value=0.0, index=0, fixedDuration=True),
-                        api.PhaseDuration(value=86400.0, index=1, fixedDuration=True),
-                    ],
-                ),
-            ],
-            secretion=[
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=1.0, netExportRate=0.0, name="debris"
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=10.0, netExportRate=0.0, name="oxygen"
-                ),
-                api.Secretion(
-                    secretionRate=10.0,
-                    secretionTarget=1.0,
-                    uptakeRate=1.0,
-                    netExportRate=0.0,
-                    name="IFN-gamma",
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="IL-10"
-                ),
-            ],
-            motility=api.Motility(
-                speed=1.0,
-                persistenceTime=5.0,
-                migrationBias=0.25,
-                options=api.MotilityOptions(
-                    enabled=True,
-                    use2D=True,
-                    chemotaxis=api.Chemotaxis(direction=1, substrate="debris", enabled=True),
-                    advancedChemotaxis=api.AdvancedChemotaxis(
-                        enabled=False,
-                        normalizeEachGradient=False,
-                        chemotacticSensitivities=[
-                            api.Sensitivity(value=0.0, substrate="debris"),
-                            api.Sensitivity(value=0.0, substrate="oxygen"),
-                            api.Sensitivity(value=0.0, substrate="IFN-gamma"),
-                            api.Sensitivity(value=0.0, substrate="IL-10"),
-                        ],
-                    ),
-                ),
-            ),
-            mechanics=api.Mechanics(
-                attachmentElasticConstant=0.01,
-                attachmentRate=0.0,
-                cellBmAdhesionStrength=4.0,
-                cellBmRepulsionStrength=10.0,
-                cellCellAdhesionStrength=0.0,
-                cellCellRepulsionStrength=10.0,
-                detachmentRate=0.0,
-                relativeMaximumAdhesionDistance=1.25,
-                maximumNumberOfAttachments=12,
-                cellAdhesionAffinities=[
-                    api.NamedValue(value=1.0, name="tumor"),
-                    api.NamedValue(value=1.0, name="M0 macrophage"),
-                    api.NamedValue(value=1.0, name="M1 macrophage"),
-                    api.NamedValue(value=1.0, name="M2 macrophage"),
-                    api.NamedValue(value=1.0, name="naive T cell"),
-                    api.NamedValue(value=1.0, name="CD8 T cell"),
-                    api.NamedValue(value=1.0, name="exhausted T cell"),
-                ],
-                options=api.MechanicsOptions(
-                    setRelativeEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=1.8),
-                    setAbsoluteEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=15.12),
-                ),
-            ),
-            cellInteractions=api.CellInteractions(
-                apoptoticPhagocytosisRate=0.1,
-                necroticPhagocytosisRate=0.017,
-                otherDeadPhagocytosisRate=0.01,
-                attackDamageRate=1.0,
-                attackDuration=30.0,
-                livePhagocytosisRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                attackRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                fusionRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-            ),
-            cellTransformations=api.CellTransformations(
-                transformationRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.01, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ]
-            ),
-            cellIntegrity=api.CellIntegrity(damageRate=0.0, damageRepairRate=0.0),
+        volume=api.CellVolume(
+            total=2494.0,
+            nuclear=540.0,
+            fluid_fraction=0.75,
+            fluid_change_rate=0.05,
+            cytoplasmic_biomass_change_rate=0.0045,
+            nuclear_biomass_change_rate=0.0055,
+            calcified_fraction=0.0,
+            calcification_rate=0.0,
+            relative_rupture_volume=2.0,
         ),
-        customData=[
-            api.CustomDatumEntry(
-                key="sample", value=api.CustomDatum(units="dimensionless", conserved=False, value="1.0")
-            )
+        cycle=api.Cycle(
+            model="live",
+            transitions=[
+                api.PhaseTransition(rate=0.0, start=0, end=0, fixed_duration=False)
+            ],
+            asymmetric_division=api.DivisionProbabilities(
+                enabled=False,
+                probabilities={
+                },
+            ),
+        ),
+        death=[
+            api.Death(
+                rate=7.2e-05,
+                model="apoptosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[api.PhaseDuration(duration=516.0, phase=0, fixed_duration=True)],
+            ),
+            api.Death(
+                rate=0.0,
+                model="necrosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[
+                    api.PhaseDuration(duration=0.0, phase=0, fixed_duration=True),
+                    api.PhaseDuration(duration=86400.0, phase=1, fixed_duration=True),
+                ],
+            ),
         ],
-        initialParameterDistributions=api.ParameterDistributions(enabled=False),
+        secretion={'debris': {'rate': 0.0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}, 'oxygen': {'rate': 0, 'target': 1, 'uptake': 10.0, 'export_rate': 0}, 'ifn_gamma': {'rate': 10, 'target': 1, 'uptake': 1.0, 'export_rate': 0.0}, 'il_10': {'rate': 0, 'target': 1, 'uptake': 0.0, 'export_rate': 0.0}},
+        motility=api.Motility(
+            speed=1.0,
+            persistence_time=5.0,
+            migration_bias=0.25,
+            enabled=True,
+            planar=True,
+            chemotaxis=api.Chemotaxis(direction=1, substrate="debris", enabled=True),
+            advanced_chemotaxis=api.AdvancedChemotaxis(
+                enabled=False,
+                normalize_each_gradient=False,
+                sensitivities={
+                    'debris': 0.0,
+                    'oxygen': 0.0,
+                    'ifn_gamma': 0.0,
+                    'il_10': 0.0,
+                },
+            ),
+        ),
+        mechanics=api.Mechanics(
+            attachment_elastic_constant=0.01,
+            attachment_rate=0.0,
+            cell_bm_adhesion_strength=4.0,
+            cell_bm_repulsion_strength=10.0,
+            cell_cell_adhesion_strength=0.0,
+            cell_cell_repulsion_strength=10.0,
+            detachment_rate=0.0,
+            relative_maximum_adhesion_distance=1.25,
+            maximum_number_of_attachments=12,
+            affinities={
+                'tumor': 1.0,
+                'm0_macrophage': 1.0,
+                'm1_macrophage': 1.0,
+                'm2_macrophage': 1.0,
+                'naive_t_cell': 1.0,
+                'cd8_t_cell': 1.0,
+                'exhausted_t_cell': 1.0,
+            },
+            relative_equilibrium=api.EquilibriumDistance(enabled=False, value=1.8),
+            absolute_equilibrium=api.EquilibriumDistance(enabled=False, value=15.12),
+        ),
+        interactions=api.CellInteractions(
+            dead_phagocytosis_rate=0,
+            apoptotic_phagocytosis_rate=0.1,
+            necrotic_phagocytosis_rate=0.017,
+            other_dead_phagocytosis_rate=0.01,
+            attack_damage_rate=1.0,
+            attack_duration=30.0,
+            live_phagocytosis={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            attack={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            fusion={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        ),
+        transformations={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.01, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        integrity=api.CellIntegrity(damage_rate=0.0, damage_repair_rate=0.0),
+        custom_data={'sample': {'conserved': False, 'units': 'dimensionless', 'value': 1.0}},
     )
 
 
 def m2_macrophage():
-    return api.CellDefinition(
-        name="M2 macrophage",
+    return api.Cell(
+        parent="tumor",
         id=3,
-        phenotype=api.Phenotype(
-            volume=api.CellVolume(
-                total=2494.0,
-                nuclear=540.0,
-                fluidFraction=0.75,
-                fluidChangeRate=0.05,
-                cytoplasmicBiomassChangeRate=0.0045,
-                nuclearBiomassChangeRate=0.0055,
-                calcifiedFraction=0.0,
-                calcificationRate=0.0,
-                relativeRuptureVolume=2.0,
-            ),
-            cycle=api.Cycle(
-                code=5,
-                name="live",
-                phaseTransitionRates=[
-                    api.PhaseTransition(value=0.0, startIndex=0, endIndex=0, fixedDuration=False)
-                ],
-                standardAsymmetricDivision=api.DivisionProbabilities(
-                    enabled=False,
-                    probabilities=[
-                        api.NamedValue(value=0.0, name="tumor"),
-                        api.NamedValue(value=0.0, name="M0 macrophage"),
-                        api.NamedValue(value=0.0, name="M1 macrophage"),
-                        api.NamedValue(value=1.0, name="M2 macrophage"),
-                        api.NamedValue(value=0.0, name="naive T cell"),
-                        api.NamedValue(value=0.0, name="CD8 T cell"),
-                        api.NamedValue(value=0.0, name="exhausted T cell"),
-                    ],
-                ),
-            ),
-            death=[
-                api.Death(
-                    deathRate=7.2e-05,
-                    code=100,
-                    name="apoptosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[api.PhaseDuration(value=516.0, index=0, fixedDuration=True)],
-                ),
-                api.Death(
-                    deathRate=0.0,
-                    code=101,
-                    name="necrosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[
-                        api.PhaseDuration(value=0.0, index=0, fixedDuration=True),
-                        api.PhaseDuration(value=86400.0, index=1, fixedDuration=True),
-                    ],
-                ),
-            ],
-            secretion=[
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=1.0, netExportRate=0.0, name="debris"
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=10.0, netExportRate=0.0, name="oxygen"
-                ),
-                api.Secretion(
-                    secretionRate=0.0,
-                    secretionTarget=1.0,
-                    uptakeRate=1.0,
-                    netExportRate=0.0,
-                    name="IFN-gamma",
-                ),
-                api.Secretion(
-                    secretionRate=10.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="IL-10"
-                ),
-            ],
-            motility=api.Motility(
-                speed=1.0,
-                persistenceTime=5.0,
-                migrationBias=0.25,
-                options=api.MotilityOptions(
-                    enabled=True,
-                    use2D=True,
-                    chemotaxis=api.Chemotaxis(direction=1, substrate="debris", enabled=True),
-                    advancedChemotaxis=api.AdvancedChemotaxis(
-                        enabled=False,
-                        normalizeEachGradient=False,
-                        chemotacticSensitivities=[
-                            api.Sensitivity(value=0.0, substrate="debris"),
-                            api.Sensitivity(value=0.0, substrate="oxygen"),
-                            api.Sensitivity(value=0.0, substrate="IFN-gamma"),
-                            api.Sensitivity(value=0.0, substrate="IL-10"),
-                        ],
-                    ),
-                ),
-            ),
-            mechanics=api.Mechanics(
-                attachmentElasticConstant=0.01,
-                attachmentRate=0.0,
-                cellBmAdhesionStrength=4.0,
-                cellBmRepulsionStrength=10.0,
-                cellCellAdhesionStrength=0.0,
-                cellCellRepulsionStrength=10.0,
-                detachmentRate=0.0,
-                relativeMaximumAdhesionDistance=1.25,
-                maximumNumberOfAttachments=12,
-                cellAdhesionAffinities=[
-                    api.NamedValue(value=1.0, name="tumor"),
-                    api.NamedValue(value=1.0, name="M0 macrophage"),
-                    api.NamedValue(value=1.0, name="M1 macrophage"),
-                    api.NamedValue(value=1.0, name="M2 macrophage"),
-                    api.NamedValue(value=1.0, name="naive T cell"),
-                    api.NamedValue(value=1.0, name="CD8 T cell"),
-                    api.NamedValue(value=1.0, name="exhausted T cell"),
-                ],
-                options=api.MechanicsOptions(
-                    setRelativeEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=1.8),
-                    setAbsoluteEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=15.12),
-                ),
-            ),
-            cellInteractions=api.CellInteractions(
-                apoptoticPhagocytosisRate=0.1,
-                necroticPhagocytosisRate=0.017,
-                otherDeadPhagocytosisRate=0.01,
-                attackDamageRate=1.0,
-                attackDuration=30.0,
-                livePhagocytosisRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                attackRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                fusionRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-            ),
-            cellTransformations=api.CellTransformations(
-                transformationRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ]
-            ),
-            cellIntegrity=api.CellIntegrity(damageRate=0.0, damageRepairRate=0.0),
+        volume=api.CellVolume(
+            total=2494.0,
+            nuclear=540.0,
+            fluid_fraction=0.75,
+            fluid_change_rate=0.05,
+            cytoplasmic_biomass_change_rate=0.0045,
+            nuclear_biomass_change_rate=0.0055,
+            calcified_fraction=0.0,
+            calcification_rate=0.0,
+            relative_rupture_volume=2.0,
         ),
-        customData=[
-            api.CustomDatumEntry(
-                key="sample", value=api.CustomDatum(units="dimensionless", conserved=False, value="1.0")
-            )
+        cycle=api.Cycle(
+            model="live",
+            transitions=[
+                api.PhaseTransition(rate=0.0, start=0, end=0, fixed_duration=False)
+            ],
+            asymmetric_division=api.DivisionProbabilities(
+                enabled=False,
+                probabilities={
+                },
+            ),
+        ),
+        death=[
+            api.Death(
+                rate=7.2e-05,
+                model="apoptosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[api.PhaseDuration(duration=516.0, phase=0, fixed_duration=True)],
+            ),
+            api.Death(
+                rate=0.0,
+                model="necrosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[
+                    api.PhaseDuration(duration=0.0, phase=0, fixed_duration=True),
+                    api.PhaseDuration(duration=86400.0, phase=1, fixed_duration=True),
+                ],
+            ),
         ],
-        initialParameterDistributions=api.ParameterDistributions(enabled=False),
+        secretion={'debris': {'rate': 0.0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}, 'oxygen': {'rate': 0, 'target': 1, 'uptake': 10.0, 'export_rate': 0}, 'ifn_gamma': {'rate': 0, 'target': 1, 'uptake': 1.0, 'export_rate': 0.0}, 'il_10': {'rate': 10, 'target': 1, 'uptake': 0.0, 'export_rate': 0.0}},
+        motility=api.Motility(
+            speed=1.0,
+            persistence_time=5.0,
+            migration_bias=0.25,
+            enabled=True,
+            planar=True,
+            chemotaxis=api.Chemotaxis(direction=1, substrate="debris", enabled=True),
+            advanced_chemotaxis=api.AdvancedChemotaxis(
+                enabled=False,
+                normalize_each_gradient=False,
+                sensitivities={
+                    'debris': 0.0,
+                    'oxygen': 0.0,
+                    'ifn_gamma': 0.0,
+                    'il_10': 0.0,
+                },
+            ),
+        ),
+        mechanics=api.Mechanics(
+            attachment_elastic_constant=0.01,
+            attachment_rate=0.0,
+            cell_bm_adhesion_strength=4.0,
+            cell_bm_repulsion_strength=10.0,
+            cell_cell_adhesion_strength=0.0,
+            cell_cell_repulsion_strength=10.0,
+            detachment_rate=0.0,
+            relative_maximum_adhesion_distance=1.25,
+            maximum_number_of_attachments=12,
+            affinities={
+                'tumor': 1.0,
+                'm0_macrophage': 1.0,
+                'm1_macrophage': 1.0,
+                'm2_macrophage': 1.0,
+                'naive_t_cell': 1.0,
+                'cd8_t_cell': 1.0,
+                'exhausted_t_cell': 1.0,
+            },
+            relative_equilibrium=api.EquilibriumDistance(enabled=False, value=1.8),
+            absolute_equilibrium=api.EquilibriumDistance(enabled=False, value=15.12),
+        ),
+        interactions=api.CellInteractions(
+            dead_phagocytosis_rate=0,
+            apoptotic_phagocytosis_rate=0.1,
+            necrotic_phagocytosis_rate=0.017,
+            other_dead_phagocytosis_rate=0.01,
+            attack_damage_rate=1.0,
+            attack_duration=30.0,
+            live_phagocytosis={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            attack={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            fusion={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        ),
+        transformations={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        integrity=api.CellIntegrity(damage_rate=0.0, damage_repair_rate=0.0),
+        custom_data={'sample': {'conserved': False, 'units': 'dimensionless', 'value': 1.0}},
     )
 
 
 def naive_t_cell():
-    return api.CellDefinition(
-        name="naive T cell",
+    return api.Cell(
+        parent="tumor",
         id=4,
-        phenotype=api.Phenotype(
-            volume=api.CellVolume(
-                total=2494.0,
-                nuclear=540.0,
-                fluidFraction=0.75,
-                fluidChangeRate=0.05,
-                cytoplasmicBiomassChangeRate=0.0045,
-                nuclearBiomassChangeRate=0.0055,
-                calcifiedFraction=0.0,
-                calcificationRate=0.0,
-                relativeRuptureVolume=2.0,
-            ),
-            cycle=api.Cycle(
-                code=5,
-                name="live",
-                phaseTransitionRates=[
-                    api.PhaseTransition(value=7.2e-05, startIndex=0, endIndex=0, fixedDuration=False)
-                ],
-                standardAsymmetricDivision=api.DivisionProbabilities(
-                    enabled=False,
-                    probabilities=[
-                        api.NamedValue(value=0.0, name="tumor"),
-                        api.NamedValue(value=0.0, name="M0 macrophage"),
-                        api.NamedValue(value=0.0, name="M1 macrophage"),
-                        api.NamedValue(value=0.0, name="M2 macrophage"),
-                        api.NamedValue(value=1.0, name="naive T cell"),
-                        api.NamedValue(value=0.0, name="CD8 T cell"),
-                        api.NamedValue(value=0.0, name="exhausted T cell"),
-                    ],
-                ),
-            ),
-            death=[
-                api.Death(
-                    deathRate=7.2e-05,
-                    code=100,
-                    name="apoptosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[api.PhaseDuration(value=516.0, index=0, fixedDuration=True)],
-                ),
-                api.Death(
-                    deathRate=0.0,
-                    code=101,
-                    name="necrosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[
-                        api.PhaseDuration(value=0.0, index=0, fixedDuration=True),
-                        api.PhaseDuration(value=86400.0, index=1, fixedDuration=True),
-                    ],
-                ),
-            ],
-            secretion=[
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="debris"
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=10.0, netExportRate=0.0, name="oxygen"
-                ),
-                api.Secretion(
-                    secretionRate=0.0,
-                    secretionTarget=1.0,
-                    uptakeRate=1.0,
-                    netExportRate=0.0,
-                    name="IFN-gamma",
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=1.0, netExportRate=0.0, name="IL-10"
-                ),
-            ],
-            motility=api.Motility(
-                speed=1.0,
-                persistenceTime=5.0,
-                migrationBias=0.5,
-                options=api.MotilityOptions(
-                    enabled=True,
-                    use2D=True,
-                    chemotaxis=api.Chemotaxis(direction=1, substrate="IFN-gamma", enabled=True),
-                    advancedChemotaxis=api.AdvancedChemotaxis(
-                        enabled=False,
-                        normalizeEachGradient=False,
-                        chemotacticSensitivities=[
-                            api.Sensitivity(value=0.0, substrate="debris"),
-                            api.Sensitivity(value=0.0, substrate="oxygen"),
-                            api.Sensitivity(value=0.0, substrate="IFN-gamma"),
-                            api.Sensitivity(value=0.0, substrate="IL-10"),
-                        ],
-                    ),
-                ),
-            ),
-            mechanics=api.Mechanics(
-                attachmentElasticConstant=0.01,
-                attachmentRate=0.0,
-                cellBmAdhesionStrength=4.0,
-                cellBmRepulsionStrength=10.0,
-                cellCellAdhesionStrength=0.0,
-                cellCellRepulsionStrength=10.0,
-                detachmentRate=0.0,
-                relativeMaximumAdhesionDistance=1.25,
-                maximumNumberOfAttachments=12,
-                cellAdhesionAffinities=[
-                    api.NamedValue(value=1.0, name="tumor"),
-                    api.NamedValue(value=1.0, name="M0 macrophage"),
-                    api.NamedValue(value=1.0, name="M1 macrophage"),
-                    api.NamedValue(value=1.0, name="M2 macrophage"),
-                    api.NamedValue(value=1.0, name="naive T cell"),
-                    api.NamedValue(value=1.0, name="CD8 T cell"),
-                    api.NamedValue(value=1.0, name="exhausted T cell"),
-                ],
-                options=api.MechanicsOptions(
-                    setRelativeEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=1.8),
-                    setAbsoluteEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=15.12),
-                ),
-            ),
-            cellInteractions=api.CellInteractions(
-                apoptoticPhagocytosisRate=0.0,
-                necroticPhagocytosisRate=0.0,
-                otherDeadPhagocytosisRate=0.0,
-                attackDamageRate=1.0,
-                attackDuration=30.0,
-                livePhagocytosisRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                attackRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                fusionRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-            ),
-            cellTransformations=api.CellTransformations(
-                transformationRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.001, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ]
-            ),
-            cellIntegrity=api.CellIntegrity(damageRate=0.0, damageRepairRate=0.0),
+        volume=api.CellVolume(
+            total=2494.0,
+            nuclear=540.0,
+            fluid_fraction=0.75,
+            fluid_change_rate=0.05,
+            cytoplasmic_biomass_change_rate=0.0045,
+            nuclear_biomass_change_rate=0.0055,
+            calcified_fraction=0.0,
+            calcification_rate=0.0,
+            relative_rupture_volume=2.0,
         ),
-        customData=[
-            api.CustomDatumEntry(
-                key="sample", value=api.CustomDatum(units="dimensionless", conserved=False, value="1.0")
-            )
+        cycle=api.Cycle(
+            model="live",
+            transitions=[
+                api.PhaseTransition(rate=7.2e-05, start=0, end=0, fixed_duration=False)
+            ],
+            asymmetric_division=api.DivisionProbabilities(
+                enabled=False,
+                probabilities={
+                },
+            ),
+        ),
+        death=[
+            api.Death(
+                rate=7.2e-05,
+                model="apoptosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[api.PhaseDuration(duration=516.0, phase=0, fixed_duration=True)],
+            ),
+            api.Death(
+                rate=0.0,
+                model="necrosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[
+                    api.PhaseDuration(duration=0.0, phase=0, fixed_duration=True),
+                    api.PhaseDuration(duration=86400.0, phase=1, fixed_duration=True),
+                ],
+            ),
         ],
-        initialParameterDistributions=api.ParameterDistributions(enabled=False),
+        secretion={'debris': {'rate': 0.0, 'target': 1, 'uptake': 0, 'export_rate': 0.0}, 'oxygen': {'rate': 0, 'target': 1, 'uptake': 10.0, 'export_rate': 0}, 'ifn_gamma': {'rate': 0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}, 'il_10': {'rate': 0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}},
+        motility=api.Motility(
+            speed=1.0,
+            persistence_time=5.0,
+            migration_bias=0.5,
+            enabled=True,
+            planar=True,
+            chemotaxis=api.Chemotaxis(direction=1, substrate="ifn_gamma", enabled=True),
+            advanced_chemotaxis=api.AdvancedChemotaxis(
+                enabled=False,
+                normalize_each_gradient=False,
+                sensitivities={
+                    'debris': 0.0,
+                    'oxygen': 0.0,
+                    'ifn_gamma': 0.0,
+                    'il_10': 0.0,
+                },
+            ),
+        ),
+        mechanics=api.Mechanics(
+            attachment_elastic_constant=0.01,
+            attachment_rate=0.0,
+            cell_bm_adhesion_strength=4.0,
+            cell_bm_repulsion_strength=10.0,
+            cell_cell_adhesion_strength=0.0,
+            cell_cell_repulsion_strength=10.0,
+            detachment_rate=0.0,
+            relative_maximum_adhesion_distance=1.25,
+            maximum_number_of_attachments=12,
+            affinities={
+                'tumor': 1.0,
+                'm0_macrophage': 1.0,
+                'm1_macrophage': 1.0,
+                'm2_macrophage': 1.0,
+                'naive_t_cell': 1.0,
+                'cd8_t_cell': 1.0,
+                'exhausted_t_cell': 1.0,
+            },
+            relative_equilibrium=api.EquilibriumDistance(enabled=False, value=1.8),
+            absolute_equilibrium=api.EquilibriumDistance(enabled=False, value=15.12),
+        ),
+        interactions=api.CellInteractions(
+            dead_phagocytosis_rate=0,
+            apoptotic_phagocytosis_rate=0.0,
+            necrotic_phagocytosis_rate=0.0,
+            other_dead_phagocytosis_rate=0.0,
+            attack_damage_rate=1.0,
+            attack_duration=30.0,
+            live_phagocytosis={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            attack={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            fusion={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        ),
+        transformations={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.001, 'exhausted_t_cell': 0.0},
+        integrity=api.CellIntegrity(damage_rate=0.0, damage_repair_rate=0.0),
+        custom_data={'sample': {'conserved': False, 'units': 'dimensionless', 'value': 1.0}},
     )
 
 
 def cd8_t_cell():
-    return api.CellDefinition(
-        name="CD8 T cell",
+    return api.Cell(
+        parent="tumor",
         id=5,
-        phenotype=api.Phenotype(
-            volume=api.CellVolume(
-                total=2494.0,
-                nuclear=540.0,
-                fluidFraction=0.75,
-                fluidChangeRate=0.05,
-                cytoplasmicBiomassChangeRate=0.0045,
-                nuclearBiomassChangeRate=0.0055,
-                calcifiedFraction=0.0,
-                calcificationRate=0.0,
-                relativeRuptureVolume=2.0,
-            ),
-            cycle=api.Cycle(
-                code=5,
-                name="live",
-                phaseTransitionRates=[
-                    api.PhaseTransition(value=7.2e-05, startIndex=0, endIndex=0, fixedDuration=False)
-                ],
-                standardAsymmetricDivision=api.DivisionProbabilities(
-                    enabled=False,
-                    probabilities=[
-                        api.NamedValue(value=0.0, name="tumor"),
-                        api.NamedValue(value=0.0, name="M0 macrophage"),
-                        api.NamedValue(value=0.0, name="M1 macrophage"),
-                        api.NamedValue(value=0.0, name="M2 macrophage"),
-                        api.NamedValue(value=0.0, name="naive T cell"),
-                        api.NamedValue(value=1.0, name="CD8 T cell"),
-                        api.NamedValue(value=0.0, name="exhausted T cell"),
-                    ],
-                ),
-            ),
-            death=[
-                api.Death(
-                    deathRate=7.2e-05,
-                    code=100,
-                    name="apoptosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[api.PhaseDuration(value=516.0, index=0, fixedDuration=True)],
-                ),
-                api.Death(
-                    deathRate=0.0,
-                    code=101,
-                    name="necrosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[
-                        api.PhaseDuration(value=0.0, index=0, fixedDuration=True),
-                        api.PhaseDuration(value=86400.0, index=1, fixedDuration=True),
-                    ],
-                ),
-            ],
-            secretion=[
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="debris"
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=10.0, netExportRate=0.0, name="oxygen"
-                ),
-                api.Secretion(
-                    secretionRate=0.0,
-                    secretionTarget=1.0,
-                    uptakeRate=1.0,
-                    netExportRate=0.0,
-                    name="IFN-gamma",
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=1.0, netExportRate=0.0, name="IL-10"
-                ),
-            ],
-            motility=api.Motility(
-                speed=1.0,
-                persistenceTime=5.0,
-                migrationBias=0.5,
-                options=api.MotilityOptions(
-                    enabled=True,
-                    use2D=True,
-                    chemotaxis=api.Chemotaxis(direction=1, substrate="IFN-gamma", enabled=True),
-                    advancedChemotaxis=api.AdvancedChemotaxis(
-                        enabled=False,
-                        normalizeEachGradient=False,
-                        chemotacticSensitivities=[
-                            api.Sensitivity(value=0.0, substrate="debris"),
-                            api.Sensitivity(value=0.0, substrate="oxygen"),
-                            api.Sensitivity(value=0.0, substrate="IFN-gamma"),
-                            api.Sensitivity(value=0.0, substrate="IL-10"),
-                        ],
-                    ),
-                ),
-            ),
-            mechanics=api.Mechanics(
-                attachmentElasticConstant=0.01,
-                attachmentRate=0.0,
-                cellBmAdhesionStrength=4.0,
-                cellBmRepulsionStrength=10.0,
-                cellCellAdhesionStrength=0.0,
-                cellCellRepulsionStrength=10.0,
-                detachmentRate=0.0,
-                relativeMaximumAdhesionDistance=1.25,
-                maximumNumberOfAttachments=12,
-                cellAdhesionAffinities=[
-                    api.NamedValue(value=1.0, name="tumor"),
-                    api.NamedValue(value=1.0, name="M0 macrophage"),
-                    api.NamedValue(value=1.0, name="M1 macrophage"),
-                    api.NamedValue(value=1.0, name="M2 macrophage"),
-                    api.NamedValue(value=1.0, name="naive T cell"),
-                    api.NamedValue(value=1.0, name="CD8 T cell"),
-                    api.NamedValue(value=1.0, name="exhausted T cell"),
-                ],
-                options=api.MechanicsOptions(
-                    setRelativeEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=1.8),
-                    setAbsoluteEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=15.12),
-                ),
-            ),
-            cellInteractions=api.CellInteractions(
-                apoptoticPhagocytosisRate=0.0,
-                necroticPhagocytosisRate=0.0,
-                otherDeadPhagocytosisRate=0.0,
-                attackDamageRate=1.0,
-                attackDuration=15.0,
-                livePhagocytosisRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                attackRates=[
-                    api.NamedValue(value=0.1, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                fusionRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-            ),
-            cellTransformations=api.CellTransformations(
-                transformationRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ]
-            ),
-            cellIntegrity=api.CellIntegrity(damageRate=0.0, damageRepairRate=0.0),
+        volume=api.CellVolume(
+            total=2494.0,
+            nuclear=540.0,
+            fluid_fraction=0.75,
+            fluid_change_rate=0.05,
+            cytoplasmic_biomass_change_rate=0.0045,
+            nuclear_biomass_change_rate=0.0055,
+            calcified_fraction=0.0,
+            calcification_rate=0.0,
+            relative_rupture_volume=2.0,
         ),
-        customData=[
-            api.CustomDatumEntry(
-                key="sample", value=api.CustomDatum(units="dimensionless", conserved=False, value="1.0")
-            )
+        cycle=api.Cycle(
+            model="live",
+            transitions=[
+                api.PhaseTransition(rate=7.2e-05, start=0, end=0, fixed_duration=False)
+            ],
+            asymmetric_division=api.DivisionProbabilities(
+                enabled=False,
+                probabilities={
+                },
+            ),
+        ),
+        death=[
+            api.Death(
+                rate=7.2e-05,
+                model="apoptosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[api.PhaseDuration(duration=516.0, phase=0, fixed_duration=True)],
+            ),
+            api.Death(
+                rate=0.0,
+                model="necrosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[
+                    api.PhaseDuration(duration=0.0, phase=0, fixed_duration=True),
+                    api.PhaseDuration(duration=86400.0, phase=1, fixed_duration=True),
+                ],
+            ),
         ],
-        initialParameterDistributions=api.ParameterDistributions(enabled=False),
+        secretion={'debris': {'rate': 0.0, 'target': 1, 'uptake': 0, 'export_rate': 0.0}, 'oxygen': {'rate': 0, 'target': 1, 'uptake': 10.0, 'export_rate': 0}, 'ifn_gamma': {'rate': 0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}, 'il_10': {'rate': 0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}},
+        motility=api.Motility(
+            speed=1.0,
+            persistence_time=5.0,
+            migration_bias=0.5,
+            enabled=True,
+            planar=True,
+            chemotaxis=api.Chemotaxis(direction=1, substrate="ifn_gamma", enabled=True),
+            advanced_chemotaxis=api.AdvancedChemotaxis(
+                enabled=False,
+                normalize_each_gradient=False,
+                sensitivities={
+                    'debris': 0.0,
+                    'oxygen': 0.0,
+                    'ifn_gamma': 0.0,
+                    'il_10': 0.0,
+                },
+            ),
+        ),
+        mechanics=api.Mechanics(
+            attachment_elastic_constant=0.01,
+            attachment_rate=0.0,
+            cell_bm_adhesion_strength=4.0,
+            cell_bm_repulsion_strength=10.0,
+            cell_cell_adhesion_strength=0.0,
+            cell_cell_repulsion_strength=10.0,
+            detachment_rate=0.0,
+            relative_maximum_adhesion_distance=1.25,
+            maximum_number_of_attachments=12,
+            affinities={
+                'tumor': 1.0,
+                'm0_macrophage': 1.0,
+                'm1_macrophage': 1.0,
+                'm2_macrophage': 1.0,
+                'naive_t_cell': 1.0,
+                'cd8_t_cell': 1.0,
+                'exhausted_t_cell': 1.0,
+            },
+            relative_equilibrium=api.EquilibriumDistance(enabled=False, value=1.8),
+            absolute_equilibrium=api.EquilibriumDistance(enabled=False, value=15.12),
+        ),
+        interactions=api.CellInteractions(
+            dead_phagocytosis_rate=0,
+            apoptotic_phagocytosis_rate=0.0,
+            necrotic_phagocytosis_rate=0.0,
+            other_dead_phagocytosis_rate=0.0,
+            attack_damage_rate=1.0,
+            attack_duration=15.0,
+            live_phagocytosis={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            attack={'tumor': 0.1, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            fusion={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        ),
+        transformations={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        integrity=api.CellIntegrity(damage_rate=0.0, damage_repair_rate=0.0),
+        custom_data={'sample': {'conserved': False, 'units': 'dimensionless', 'value': 1.0}},
     )
 
 
 def exhausted_t_cell():
-    return api.CellDefinition(
-        name="exhausted T cell",
+    return api.Cell(
+        parent="tumor",
         id=6,
-        phenotype=api.Phenotype(
-            volume=api.CellVolume(
-                total=2494.0,
-                nuclear=540.0,
-                fluidFraction=0.75,
-                fluidChangeRate=0.05,
-                cytoplasmicBiomassChangeRate=0.0045,
-                nuclearBiomassChangeRate=0.0055,
-                calcifiedFraction=0.0,
-                calcificationRate=0.0,
-                relativeRuptureVolume=2.0,
-            ),
-            cycle=api.Cycle(
-                code=5,
-                name="live",
-                phaseTransitionRates=[
-                    api.PhaseTransition(value=0.0, startIndex=0, endIndex=0, fixedDuration=False)
-                ],
-                standardAsymmetricDivision=api.DivisionProbabilities(
-                    enabled=False,
-                    probabilities=[
-                        api.NamedValue(value=0.0, name="tumor"),
-                        api.NamedValue(value=0.0, name="M0 macrophage"),
-                        api.NamedValue(value=0.0, name="M1 macrophage"),
-                        api.NamedValue(value=0.0, name="M2 macrophage"),
-                        api.NamedValue(value=0.0, name="naive T cell"),
-                        api.NamedValue(value=0.0, name="CD8 T cell"),
-                        api.NamedValue(value=1.0, name="exhausted T cell"),
-                    ],
-                ),
-            ),
-            death=[
-                api.Death(
-                    deathRate=7.2e-05,
-                    code=100,
-                    name="apoptosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[api.PhaseDuration(value=516.0, index=0, fixedDuration=True)],
-                ),
-                api.Death(
-                    deathRate=0.0,
-                    code=101,
-                    name="necrosis",
-                    parameters=api.DeathParameters(
-                        unlysedFluidChangeRate=0.05,
-                        lysedFluidChangeRate=0.0,
-                        cytoplasmicBiomassChangeRate=0.0166667,
-                        nuclearBiomassChangeRate=0.00583333,
-                        calcificationRate=0.0,
-                        relativeRuptureVolume=2.0,
-                    ),
-                    phaseDurations=[
-                        api.PhaseDuration(value=0.0, index=0, fixedDuration=True),
-                        api.PhaseDuration(value=86400.0, index=1, fixedDuration=True),
-                    ],
-                ),
-            ],
-            secretion=[
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=0.0, netExportRate=0.0, name="debris"
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=1.0, netExportRate=0.0, name="oxygen"
-                ),
-                api.Secretion(
-                    secretionRate=0.0,
-                    secretionTarget=1.0,
-                    uptakeRate=1.0,
-                    netExportRate=0.0,
-                    name="IFN-gamma",
-                ),
-                api.Secretion(
-                    secretionRate=0.0, secretionTarget=1.0, uptakeRate=1.0, netExportRate=0.0, name="IL-10"
-                ),
-            ],
-            motility=api.Motility(
-                speed=0.01,
-                persistenceTime=5.0,
-                migrationBias=0.1,
-                options=api.MotilityOptions(
-                    enabled=True,
-                    use2D=True,
-                    chemotaxis=api.Chemotaxis(direction=1, substrate="IFN-gamma", enabled=True),
-                    advancedChemotaxis=api.AdvancedChemotaxis(
-                        enabled=False,
-                        normalizeEachGradient=False,
-                        chemotacticSensitivities=[
-                            api.Sensitivity(value=0.0, substrate="debris"),
-                            api.Sensitivity(value=0.0, substrate="oxygen"),
-                            api.Sensitivity(value=0.0, substrate="IFN-gamma"),
-                            api.Sensitivity(value=0.0, substrate="IL-10"),
-                        ],
-                    ),
-                ),
-            ),
-            mechanics=api.Mechanics(
-                attachmentElasticConstant=0.01,
-                attachmentRate=0.0,
-                cellCellAdhesionStrength=0.0,
-                cellCellRepulsionStrength=10.0,
-                detachmentRate=0.0,
-                relativeMaximumAdhesionDistance=1.25,
-                maximumNumberOfAttachments=12,
-                cellAdhesionAffinities=[
-                    api.NamedValue(value=1.0, name="tumor"),
-                    api.NamedValue(value=1.0, name="M0 macrophage"),
-                    api.NamedValue(value=1.0, name="M1 macrophage"),
-                    api.NamedValue(value=1.0, name="M2 macrophage"),
-                    api.NamedValue(value=1.0, name="naive T cell"),
-                    api.NamedValue(value=1.0, name="CD8 T cell"),
-                    api.NamedValue(value=1.0, name="exhausted T cell"),
-                ],
-                options=api.MechanicsOptions(
-                    setRelativeEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=1.8),
-                    setAbsoluteEquilibriumDistance=api.EquilibriumDistance(enabled=False, value=15.12),
-                ),
-            ),
-            cellInteractions=api.CellInteractions(
-                apoptoticPhagocytosisRate=0.0,
-                necroticPhagocytosisRate=0.0,
-                otherDeadPhagocytosisRate=0.0,
-                attackDamageRate=1.0,
-                attackDuration=30.0,
-                livePhagocytosisRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                attackRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-                fusionRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ],
-            ),
-            cellTransformations=api.CellTransformations(
-                transformationRates=[
-                    api.NamedValue(value=0.0, name="tumor"),
-                    api.NamedValue(value=0.0, name="M0 macrophage"),
-                    api.NamedValue(value=0.0, name="M1 macrophage"),
-                    api.NamedValue(value=0.0, name="M2 macrophage"),
-                    api.NamedValue(value=0.0, name="naive T cell"),
-                    api.NamedValue(value=0.0, name="CD8 T cell"),
-                    api.NamedValue(value=0.0, name="exhausted T cell"),
-                ]
-            ),
-            cellIntegrity=api.CellIntegrity(damageRate=0.0, damageRepairRate=0.0),
+        volume=api.CellVolume(
+            total=2494.0,
+            nuclear=540.0,
+            fluid_fraction=0.75,
+            fluid_change_rate=0.05,
+            cytoplasmic_biomass_change_rate=0.0045,
+            nuclear_biomass_change_rate=0.0055,
+            calcified_fraction=0.0,
+            calcification_rate=0.0,
+            relative_rupture_volume=2.0,
         ),
-        customData=[
-            api.CustomDatumEntry(
-                key="sample", value=api.CustomDatum(units="dimensionless", conserved=False, value="1.0")
-            )
+        cycle=api.Cycle(
+            model="live",
+            transitions=[
+                api.PhaseTransition(rate=0.0, start=0, end=0, fixed_duration=False)
+            ],
+            asymmetric_division=api.DivisionProbabilities(
+                enabled=False,
+                probabilities={
+                },
+            ),
+        ),
+        death=[
+            api.Death(
+                rate=7.2e-05,
+                model="apoptosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[api.PhaseDuration(duration=516.0, phase=0, fixed_duration=True)],
+            ),
+            api.Death(
+                rate=0.0,
+                model="necrosis",
+                parameters=api.DeathParameters(
+                    unlysed_fluid_change_rate=0.05,
+                    lysed_fluid_change_rate=0.0,
+                    cytoplasmic_biomass_change_rate=0.0166667,
+                    nuclear_biomass_change_rate=0.00583333,
+                    calcification_rate=0.0,
+                    relative_rupture_volume=2.0,
+                ),
+                durations=[
+                    api.PhaseDuration(duration=0.0, phase=0, fixed_duration=True),
+                    api.PhaseDuration(duration=86400.0, phase=1, fixed_duration=True),
+                ],
+            ),
         ],
-        initialParameterDistributions=api.ParameterDistributions(enabled=False),
+        secretion={'debris': {'rate': 0.0, 'target': 1, 'uptake': 0, 'export_rate': 0.0}, 'oxygen': {'rate': 0, 'target': 1, 'uptake': 1.0, 'export_rate': 0}, 'ifn_gamma': {'rate': 0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}, 'il_10': {'rate': 0, 'target': 1, 'uptake': 1, 'export_rate': 0.0}},
+        motility=api.Motility(
+            speed=0.01,
+            persistence_time=5.0,
+            migration_bias=0.1,
+            enabled=True,
+            planar=True,
+            chemotaxis=api.Chemotaxis(direction=1, substrate="ifn_gamma", enabled=True),
+            advanced_chemotaxis=api.AdvancedChemotaxis(
+                enabled=False,
+                normalize_each_gradient=False,
+                sensitivities={
+                    'debris': 0.0,
+                    'oxygen': 0.0,
+                    'ifn_gamma': 0.0,
+                    'il_10': 0.0,
+                },
+            ),
+        ),
+        mechanics=api.Mechanics(
+            attachment_elastic_constant=0.01,
+            attachment_rate=0.0,
+            cell_cell_adhesion_strength=0.0,
+            cell_cell_repulsion_strength=10.0,
+            detachment_rate=0.0,
+            relative_maximum_adhesion_distance=1.25,
+            maximum_number_of_attachments=12,
+            affinities={
+                'tumor': 1.0,
+                'm0_macrophage': 1.0,
+                'm1_macrophage': 1.0,
+                'm2_macrophage': 1.0,
+                'naive_t_cell': 1.0,
+                'cd8_t_cell': 1.0,
+                'exhausted_t_cell': 1.0,
+            },
+            relative_equilibrium=api.EquilibriumDistance(enabled=False, value=1.8),
+            absolute_equilibrium=api.EquilibriumDistance(enabled=False, value=15.12),
+        ),
+        interactions=api.CellInteractions(
+            dead_phagocytosis_rate=0,
+            apoptotic_phagocytosis_rate=0.0,
+            necrotic_phagocytosis_rate=0.0,
+            other_dead_phagocytosis_rate=0.0,
+            attack_damage_rate=1.0,
+            attack_duration=30.0,
+            live_phagocytosis={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            attack={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+            fusion={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        ),
+        transformations={'tumor': 0.0, 'm0_macrophage': 0.0, 'm1_macrophage': 0.0, 'm2_macrophage': 0.0, 'naive_t_cell': 0.0, 'cd8_t_cell': 0.0, 'exhausted_t_cell': 0.0},
+        integrity=api.CellIntegrity(damage_rate=0.0, damage_repair_rate=0.0),
+        custom_data={'sample': {'conserved': False, 'units': 'dimensionless', 'value': 1.0}},
     )
 
 
 def initial_tissue():
     """Fill sites from the center outward in group order."""
-    return api.InitialConditions(
-        cellPositions=api.CellPositions(
-            enabled=True,
-            lattice=api.CellLattice(
-                counts=[61, 61, 1],
-                originUm=[-540.0, -540.0, 0.0],
-                spacingUm=[18.0, 18.0, 18.0],
-                groups=[
-                    api.LatticeGroup(cellType="tumor", count=2000),
-                    api.LatticeGroup(cellType="M0 macrophage", count=400),
-                    api.LatticeGroup(cellType="naive T cell", count=400),
-                ],
-                nearestCenter=True,
-            ),
-        )
+    return api.InitialPopulation(
+        random_per_type=0,
+        enabled=True,
+        lattice=api.CellLattice(
+            counts=[61, 61, 1],
+            origin_um=[-540.0, -540.0, 0.0],
+            spacing_um=[18.0, 18.0, 18.0],
+            groups=[
+                api.LatticeGroup(cell_type="tumor", count=2000),
+                api.LatticeGroup(cell_type="m0_macrophage", count=400),
+                api.LatticeGroup(cell_type="naive_t_cell", count=400),
+            ],
+            nearest_center=True,
+        ),
     )
 
 
@@ -1439,18 +940,18 @@ def insertions():
             time=1440.0,
             lattice=api.CellLattice(
                 counts=[4, 25, 1],
-                originUm=[-630.0, -216.0, 0.0],
-                spacingUm=[18.0, 18.0, 18.0],
-                cellType="CD8 T cell",
+                origin_um=[-630.0, -216.0, 0.0],
+                spacing_um=[18.0, 18.0, 18.0],
+                cell_type="cd8_t_cell",
             ),
         ),
         api.Insertion(
             time=2880.0,
             lattice=api.CellLattice(
                 counts=[4, 25, 1],
-                originUm=[576.0, -216.0, 0.0],
-                spacingUm=[18.0, 18.0, 18.0],
-                cellType="CD8 T cell",
+                origin_um=[576.0, -216.0, 0.0],
+                spacing_um=[18.0, 18.0, 18.0],
+                cell_type="cd8_t_cell",
             ),
         ),
     ]
@@ -1458,48 +959,34 @@ def insertions():
 
 def build_model() -> Model:
     config = api.Model(
-        domain=api.Domain(
-            xMin=-750.0,
-            xMax=750.0,
-            yMin=-750.0,
-            yMax=750.0,
-            zMin=-10.0,
-            zMax=10.0,
-            dx=20.0,
-            dy=20.0,
-            dz=20.0,
-            use2D=True,
-        ),
+        domain=api.Domain(x=[-750, 750], y=[-750, 750], spacing=20, thickness=20),
         overall=api.Overall(
-            maxTime=7200.0,
-            dtDiffusion=0.01,
-            dtMechanics=0.1,
-            dtPhenotype=6.0,
-            timeUnits="min",
-            spaceUnits="micron",
+            max_time=7200.0,
+            dt_diffusion=0.01,
+            dt_mechanics=0.1,
+            dt_phenotype=6.0,
+            time_units="min",
+            space_units="micron",
         ),
-        save=api.Save(folder="output/tumor-immune", fullData=api.FullData(enable=True, interval=30.0)),
+        save=api.Save(folder="output/tumor-immune", full_data=api.FullData(enabled=True, interval=30.0)),
         options=api.Options(
-            legacyRandomPointsOnSphereInDivide=False, virtualWallAtDomainEdge=True, randomSeed="0"
+            virtual_wall_at_domain_edge=True, seed=0
         ),
-        microenvironmentSetup=microenvironment(),
-        cellDefinitions=[
-            tumor(),
-            m0_macrophage(),
-            m1_macrophage(),
-            m2_macrophage(),
-            naive_t_cell(),
-            cd8_t_cell(),
-            exhausted_t_cell(),
-        ],
-        cellRules=[rules()],
-        initialConditions=initial_tissue(),
-        cellInsertions=insertions(),
-        userParameters=[
-            api.UserParameterEntry(
-                key="number_of_cells", value=api.UserParameter(type="int", units="none", value="0")
-            )
-        ],
+        native_names={'cells': {'m0_macrophage': 'M0 macrophage', 'm1_macrophage': 'M1 macrophage', 'm2_macrophage': 'M2 macrophage', 'naive_t_cell': 'naive T cell', 'cd8_t_cell': 'CD8 T cell', 'exhausted_t_cell': 'exhausted T cell'}, 'substrates': {'ifn_gamma': 'IFN-gamma', 'il_10': 'IL-10'}},
+        substrates=substrates(),
+        field_options=api.FieldOptions(track_internalized_substrates=False),
+        cells={
+            'tumor': tumor(),
+            'm0_macrophage': m0_macrophage(),
+            'm1_macrophage': m1_macrophage(),
+            'm2_macrophage': m2_macrophage(),
+            'naive_t_cell': naive_t_cell(),
+            'cd8_t_cell': cd8_t_cell(),
+            'exhausted_t_cell': exhausted_t_cell(),
+        },
+        rules=[rules()],
+        initial=initial_tissue(),
+        insertions=insertions(),
     )
     return Model.from_object(config)
 

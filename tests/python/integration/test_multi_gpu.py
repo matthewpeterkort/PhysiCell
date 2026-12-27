@@ -96,14 +96,14 @@ def boundary_case(directory, case):
     # Put the two competing actors on opposite sides of the dense row split.
     # The target straddles the middle of the diffusion and mechanics grids.
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "120"
-        config["domain"][axis + "_min"] = "0"
-        config["domain"]["d" + axis] = "2"
+        config["domain"][axis][1] = "120"
+        config["domain"][axis][0] = "0"
+    config["domain"]["spacing"] = "2"
     if case == "springs":
-        for definition in config["cell_definitions"]:
-            definition["phenotype"]["mechanics"]["detachment_rate"] = "0"
-    positions = config["initial_conditions"]["cell_positions"]
-    positions.update(folder=str(directory), filename=case + ".csv")
+        for definition in config["cells"].values():
+            definition["mechanics"]["detachment_rate"] = "0"
+    positions = config["initial"]
+    positions.update(filename=str(directory / (case + ".csv")))
     rows = ["x,y,z,type"]
     for i in range(512):
         x, y, z = i % 8, i // 8 % 8, i // 64
@@ -128,18 +128,18 @@ def check_diffusion(directory, devices, *, fixed_faces=False):
     # plane three crosses the 10 MiB stripe boundary halfway along Z.
     nx = 64 * ((devices + 1) // 2)
     for axis, width in zip("xyz", (2 * nx, 128, 256)):
-        config["domain"][axis + "_max"] = str(width)
-        config["domain"]["d" + axis] = "2"
+        config["domain"][axis][1] = str(width)
+    config["domain"]["spacing"] = "2"
     config["overall"]["max_time"] = "0.01"
-    solute = config["microenvironment_setup"]["substrates"][2]
-    solute["physical_parameter_set"].update(diffusion_coefficient="100", decay_rate="0")
+    solute = config["substrates"]["drug_1"]
+    solute.update(diffusion_coefficient="100", decay_rate="0")
     if fixed_faces:
-        solute["Dirichlet_options"] = [
-            {"ID": "zmin", "enabled": "true", "value": "0.25"},
-            {"ID": "zmax", "enabled": "true", "value": "0.5"},
-        ]
-    tumor = named(config["cell_definitions"], "tumor")["phenotype"]
-    named(tumor["secretion"], solute["name"]).update(secretion_rate="100", secretion_target="2")
+        solute["faces"] = {
+            "zmin": {"enabled": "true", "value": "0.25"},
+            "zmax": {"enabled": "true", "value": "0.5"},
+        }
+    tumor = named(config["cells"], "tumor")
+    tumor["secretion"]["drug_1"].update(rate="100", target="2")
     (directory / "transport-order.csv").write_text("x,y,z,type\n65,65,127,tumor\n")
     write_model(config, model)
     output = compare(model, devices, distributed=True)
@@ -171,19 +171,19 @@ def test_peer_scheduled_insertion(tmp_path, pytestconfig):
     capacity = 131_072 * devices
     rows = 131_080
     cfg = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    cell_type = cfg["cell_definitions"][0]["name"]
+    cell_type = next(iter(cfg["cells"]))
     dose = tmp_path / "dose.csv"
     with dose.open("w") as stream:
         stream.write("x,y,z,type\n")
         for i in range(rows):
             stream.write(f"{5 + 10 * (i % 52)},{5 + 10 * (i // 52 % 52)},{5 + 10 * (i // 2704)},{cell_type}\n")
     for axis in "xyz":
-        cfg["domain"][f"{axis}_min"] = "0"
-        cfg["domain"][f"{axis}_max"] = "600"
-    cfg["initial_conditions"]["cell_positions"]["enabled"] = "false"
-    cfg["user_parameters"]["number_of_cells"]["value"] = "0"
+        cfg["domain"][axis][0] = "0"
+        cfg["domain"][axis][1] = "600"
+    cfg["initial"]["enabled"] = "false"
+    cfg["initial"]["random_per_type"] = "0"
     cfg["overall"].update(max_time="0.04", dt_diffusion="0.01")
-    cfg["cell_insertions"] = [{"time": "0.02", "positions": str(dose)}]
+    cfg["insertions"] = [{"time": "0.02", "positions": str(dose)}]
     model = tmp_path / "distributed-dose.yaml"
     write_model(cfg, model)
     states = []
@@ -200,10 +200,10 @@ def test_peer_scheduled_insertion(tmp_path, pytestconfig):
     model = boundary_case(tmp_path, "springs")
     cfg = read_model(model)
     cfg["overall"].update(max_time="0.21", dt_mechanics="0.1")
-    cfg["save"]["full_data"].update(interval="0.05", enable="true")
+    cfg["save"]["full_data"].update(interval="0.05", enabled="true")
     linked = tmp_path / "linked-dose.csv"
     linked.write_text("x,y,z,type\n90,90,61,t_cell\n96,90,61,tumor\n")
-    cfg["cell_insertions"] = [{"time": "0.16", "positions": str(linked)}]
+    cfg["insertions"] = [{"time": "0.16", "positions": str(linked)}]
     write_model(cfg, model)
     expected = compare(model, devices, capacity=768)
     state = tmp_path / "dose.pc"
@@ -223,7 +223,7 @@ def test_peer_restart(tmp_path, pytestconfig, case):
     model = boundary_case(tmp_path, case)
     cfg = read_model(model)
     cfg["overall"].update(max_time="0.25", dt_mechanics="0.1")
-    cfg["save"]["full_data"].update(enable="true", interval="0.05")
+    cfg["save"]["full_data"].update(enabled="true", interval="0.05")
     write_model(cfg, model)
     state = tmp_path / "state.pc"
     source, restored = tmp_path / "original", tmp_path / "restored"
@@ -275,10 +275,10 @@ def test_peer_equivalence(tmp_path, pytestconfig):
     model = directory / "spatial.yaml"
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     for axis, length in zip("xyz", (990, 420, 450)):
-        config["domain"][axis + "_max"] = str(length)
+        config["domain"][axis][1] = str(length)
     # Each GPU needs at least one 2 MiB page even with the 40-byte FP32 core.
-    config["user_parameters"]["number_of_cells"]["value"] = str(24_001 * devices)
-    config["save"]["full_data"].update(enable="true", interval="0.10")
+    config["initial"]["random_per_type"] = str(24_001 * devices)
+    config["save"]["full_data"].update(enabled="true", interval="0.10")
     config["overall"]["max_time"] = "0.21"
     write_model(config, model)
     compare(model, devices, "compact", distributed=True)
@@ -292,10 +292,10 @@ def test_peer_equivalence(tmp_path, pytestconfig):
         host_slots=100_000 * devices + 1,
     )
     assert invalid.returncode and "Host volume slots" in invalid.stderr, invalid
-    config["save"]["full_data"]["enable"] = "false"
-    config["user_parameters"]["number_of_cells"]["value"] = str(100_001 * devices)
+    config["save"]["full_data"]["enabled"] = "false"
+    config["initial"]["random_per_type"] = str(100_001 * devices)
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "1200"
+        config["domain"][axis][1] = "1200"
     write_model(config, model)
     # An unaligned split and a partial final batch on every GPU.
     count = 300_003 * devices
@@ -312,9 +312,9 @@ def test_peer_equivalence(tmp_path, pytestconfig):
 
     # Above the peer sort threshold, compare the partitioned path with
     # one stable radix sort. The uneven population ends in a partial warp.
-    config["user_parameters"]["number_of_cells"]["value"] = str(350_001 * devices)
+    config["initial"]["random_per_type"] = str(350_001 * devices)
     for axis in "xyz":
-        config["domain"][axis + "_max"] = "2460"
+        config["domain"][axis][1] = "2460"
     config["overall"]["max_time"] = "0.055"
     write_model(config, model)
     states = []
@@ -327,8 +327,8 @@ def test_peer_equivalence(tmp_path, pytestconfig):
     assert states[0] == states[1], states
     # Reserve twice the initial population. Exercise both the occupied
     # and spare GPU stripes, including daughters across that boundary.
-    config["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0].update(
-        value="1000", fixed_duration="true"
+    next(iter(config["cells"].values()))["cycle"]["transitions"][0].update(
+        rate="1000", fixed_duration="true"
     )
     write_model(config, model)
     states = []

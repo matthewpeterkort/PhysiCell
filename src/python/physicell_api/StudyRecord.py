@@ -72,12 +72,12 @@ class StudyRecord(object):
         return o == 0
 
     # StudyRecord
-    def InitialConditions(self):
+    def Initial(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.InitialConditions import InitialConditions
-            obj = InitialConditions()
+            from physicell_api.InitialPopulation import InitialPopulation
+            obj = InitialPopulation()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -118,11 +118,11 @@ def StudyRecordCreateArmsVector(builder, data):
 def CreateArmsVector(builder, data):
     return StudyRecordCreateArmsVector(builder, data)
 
-def StudyRecordAddInitialConditions(builder, initialConditions):
-    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(initialConditions), 0)
+def StudyRecordAddInitial(builder, initial):
+    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(initial), 0)
 
-def AddInitialConditions(builder, initialConditions):
-    StudyRecordAddInitialConditions(builder, initialConditions)
+def AddInitial(builder, initial):
+    StudyRecordAddInitial(builder, initial)
 
 def StudyRecordEnd(builder):
     return builder.EndObject()
@@ -130,7 +130,7 @@ def StudyRecordEnd(builder):
 def End(builder):
     return StudyRecordEnd(builder)
 
-import physicell_api.InitialConditions
+import physicell_api.InitialPopulation
 import physicell_api.Protocol
 import physicell_api.StudyArm
 import physicell_api.StudyArmEntry
@@ -147,12 +147,12 @@ class StudyRecordT(object):
         protocol = None,
         common = None,
         arms = None,
-        initialConditions = None,
+        initial = None,
     ):
         self.protocol = protocol  # type: Optional[physicell_api.Protocol.ProtocolT]
         self.common = common  # type: Optional[physicell_api.StudyArm.StudyArmT]
         self.arms = arms  # type: Optional[List[physicell_api.StudyArmEntry.StudyArmEntryT]]
-        self.initialConditions = initialConditions  # type: Optional[physicell_api.InitialConditions.InitialConditionsT]
+        self.initial = initial  # type: Optional[physicell_api.InitialPopulation.InitialPopulationT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -187,8 +187,8 @@ class StudyRecordT(object):
                 else:
                     studyArmEntry_ = physicell_api.StudyArmEntry.StudyArmEntryT.InitFromObj(studyRecord.Arms(i))
                     self.arms.append(studyArmEntry_)
-        if studyRecord.InitialConditions() is not None:
-            self.initialConditions = physicell_api.InitialConditions.InitialConditionsT.InitFromObj(studyRecord.InitialConditions())
+        if studyRecord.Initial() is not None:
+            self.initial = physicell_api.InitialPopulation.InitialPopulationT.InitFromObj(studyRecord.Initial())
 
     # StudyRecordT
     def Pack(self, builder):
@@ -204,8 +204,8 @@ class StudyRecordT(object):
             for i in reversed(range(len(self.arms))):
                 builder.PrependUOffsetTRelative(armslist[i])
             arms = builder.EndVector()
-        if self.initialConditions is not None:
-            initialConditions = self.initialConditions.Pack(builder)
+        if self.initial is not None:
+            initial = self.initial.Pack(builder)
         StudyRecordStart(builder)
         if self.protocol is not None:
             StudyRecordAddProtocol(builder, protocol)
@@ -213,7 +213,7 @@ class StudyRecordT(object):
             StudyRecordAddCommon(builder, common)
         if self.arms is not None:
             StudyRecordAddArms(builder, arms)
-        if self.initialConditions is not None:
-            StudyRecordAddInitialConditions(builder, initialConditions)
+        if self.initial is not None:
+            StudyRecordAddInitial(builder, initial)
         studyRecord = StudyRecordEnd(builder)
         return studyRecord

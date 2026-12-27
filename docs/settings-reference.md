@@ -19,60 +19,53 @@ Most tags keep their names. XML attributes become mapping keys. An element with 
 
 | Upstream XML | YAML |
 | --- | --- |
-| `microenvironment_setup/variable` | `microenvironment_setup.substrates[]` |
-| `Dirichlet_options/boundary_value` | `Dirichlet_options[]` |
+| `microenvironment_setup/variable` | `substrates` |
+| `Dirichlet_options/boundary_value` | `substrates.<name>.faces` |
 | `cell_definitions/cell_definition` | `cell_definitions[]` |
-| `cycle/phase_transition_rates/rate` and legacy `transition_rates/rate` | `cycle.phase_transition_rates[]` |
-| `phase_durations/duration` | `phase_durations[]` |
-| `standard_asymmetric_division/asymmetric_division_probability` | `standard_asymmetric_division.probabilities[]` |
+| `cycle/phase_transition_rates/rate` and `cycle/transition_rates/rate` | `cycle.transitions[]` |
+| `phase_durations/duration` | `durations[]` |
+| `standard_asymmetric_division/asymmetric_division_probability` | `asymmetric_division.probabilities` |
 | `death/model` | `death[]` |
 | `secretion/substrate` | `secretion[]` |
-| `cell_adhesion_affinities/cell_adhesion_affinity` and `chemotactic_sensitivities/chemotactic_sensitivity` | `cell_adhesion_affinities[]` and `chemotactic_sensitivities[]` |
+| `cell_adhesion_affinities/cell_adhesion_affinity` and `chemotactic_sensitivities/chemotactic_sensitivity` | `mechanics.affinities` and `motility.advanced_chemotaxis.sensitivities` |
 | `live_phagocytosis_rates/phagocytosis_rate`, `attack_rates/attack_rate`, `fusion_rates/fusion_rate`, `transformation_rates/transformation_rate` | A list at each plural key |
 | `initial_parameter_distributions/distribution` | `initial_parameter_distributions.distributions[]` |
-| `cell_rules/rulesets/ruleset` | `cell_rules[]` |
+| `cell_rules/rulesets/ruleset` | `rules[]` |
 
 ## Domain, clock and output
 
-The upstream XML element `<domain><use_2D>true</use_2D></domain>` selects planar geometry. In YAML, put `use_2D` alongside the bounds and spacings.
+YAML domains with `z` bounds are three-dimensional. Supply `thickness` for a planar domain.
 
 ```yaml
 domain:
-  x_min: -500
-  x_max: 500
-  y_min: -500
-  y_max: 500
-  z_min: -10
-  z_max: 10
-  dx: 20
-  dy: 20
-  dz: 20
-  use_2D: true
+  x: [-500, 500]
+  y: [-500, 500]
+  spacing: 20
+  thickness: 20
 ```
 
 | YAML path | Support and effect |
 | --- | --- |
-| `domain.{x_min,x_max,y_min,y_max,z_min,z_max,dx,dy,dz}` | Required. Supply increasing bounds on the active axes and positive voxel spacings. Use equal spacings for 3D and equal `dx` and `dy` for 2D. |
-| `domain.use_2D` | Supported. Defaults to false. In 2D, the engine replaces the supplied Z bounds with one layer of thickness `dz` centered at zero, and projects positions, movement and division into the XY plane. Radii and volume parameters retain their usual units. |
+| `domain.{x,y,z,spacing}` | Supply increasing bounds on each active axis and a positive voxel spacing. |
+| `domain.thickness` | Required for planar models. The engine uses a single layer centered at zero and projects positions, movement and division into the XY plane. |
 | `overall.max_time` | Required. Nonnegative simulated duration. The loop can start a step at the requested limit. Read the resulting time in `run.json`. |
 | `overall.{time_units,space_units}` | Supported as labels. |
 | `overall.{dt_diffusion,dt_mechanics,dt_phenotype}` | Supported. Positive step lengths. Defaults are 0.01, 0.1 and 6, respectively. |
 | `save.folder` | Supported. Defaults to `output`. Override with `--run-dir`. |
-| `save.full_data.{enable,interval}` | Supported. Saves are off unless enabled or overridden with `--snapshots on`. The default interval is 60 simulated time units. Enabled saves include initial, scheduled and final frames. |
-| `options.random_seed` | Supported. Use an unsigned integer, `random` or `system_clock`. With no `options` block the seed is 0. An `options` mapping without a seed uses the clock. A typed integer `user_parameters.random_seed` takes precedence in existing files. Passing `seed=` explicitly to Python's `Model` replaces this legacy override. A common seed does not guarantee the same CPU and CUDA trajectories. |
-| `options.{virtual_wall_at_domain_edge,disable_automated_spring_adhesions}` | Supported. The wall applies forces near the domain edge. Disabling automated springs turns off the built-in attachment/detachment mechanism. |
-| `options.legacy_cell_defaults_copy` | Supported. Enables legacy copying of implicit default-cell settings during type inheritance. |
+| `save.full_data.{enabled,interval}` | Supported. Saves are off unless enabled or overridden with `--snapshots on`. The default interval is 60 simulated time units. Enabled saves include initial, scheduled and final frames. |
+| `options.{seed,clock_seed}` | Use an unsigned 32-bit `seed` for a reproducible run or set `clock_seed: true` to seed from the clock. The default seed is zero. |
+| `options.{virtual_wall_at_domain_edge,automated_spring_adhesions}` | The wall applies forces near the domain edge. Set `automated_spring_adhesions: false` to turn off the built-in attachment and detachment mechanism. |
 
 ## Microenvironment
 
 | YAML path | Support and effect |
 | --- | --- |
-| `microenvironment_setup.substrates[].{name,units,initial_condition}` | Supported. Provide one to eight substrates. `name` identifies the field in cell definitions and rules. List order determines field storage. The optional XML `ID` does not control storage order. `initial_condition` sets the starting concentration throughout the field. |
-| `substrates[].physical_parameter_set.{diffusion_coefficient,decay_rate}` | Supported. Diffusion has units of length squared per time and decay has units of inverse time. |
-| `substrates[].Dirichlet_boundary_condition.{enabled,value}` | Supported. Sets a fixed concentration on exterior faces for that substrate. The engine reapplies it after cell exchange. Disabled faces use no flux. |
-| `substrates[].Dirichlet_options[].{ID,enabled,value}` | Supported. Overrides each named face using `xmin`, `xmax`, `ymin`, `ymax`, `zmin` or `zmax`. In 2D, only XY faces affect the field. An omitted value uses the substrate boundary default. |
-| `microenvironment_setup.options.initial_condition.{enabled,type,filename}` | Supported. Load a spatially varying field from `csv` (also `CSV`) or MATLAB v4 (`type: matlab`). Supply voxel coordinates and concentrations. Substrates omitted from CSV use their configured initial concentrations. |
-| `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Supported. Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
+| `substrates.<name>.{units,initial_condition}` | The mapping key identifies the field in cell definitions and rules. Declaration order determines field storage. The initial condition sets the starting concentration throughout the field. |
+| `substrates.<name>.{diffusion_coefficient,decay_rate}` | Diffusion uses length squared per time. Decay uses inverse time. |
+| `substrates.<name>.boundary.{enabled,value}` | Sets a fixed concentration on exterior faces for that substrate. The engine reapplies it after cell exchange. Disabled faces use no flux. |
+| `substrates.<name>.faces` | Overrides `xmin`, `xmax`, `ymin`, `ymax`, `zmin` and `zmax`. In 2D, only XY faces affect the field. An omitted value uses the substrate boundary default. |
+| `field_options.initial_condition.{enabled,type,filename}` | Load a spatially varying field from `csv` or MATLAB v4 (`type: matlab`). Supply voxel coordinates and concentrations. Substrates omitted from CSV use their configured initial concentrations. |
+| `field_options.track_internalized_substrates` | Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
 | `buffer_model.{acid_field,initial_ph,water_p_kw,components[],share_voxel_response}` | Optional explicit equilibrium extracellular pH readout; `share_voxel_response` is an opt-in GPU reuse switch (default false); see [Extracellular buffer readout](#extracellular-buffer-readout). |
 
 ### Assay medium schedule
@@ -95,27 +88,27 @@ Set `buffer_model.share_voxel_response: true` to evaluate the equilibrium once p
 
 ## Cell definitions
 
-Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_definitions[]`. The first entry provides the default definition. Define parents before their children and use `parent_type` to name an explicit parent. Other types inherit from the default definition. In the table, phenotype paths are relative to one cell definition.
+Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_definitions[]`. Use `parent` to inherit from an earlier cell definition. A cell without a parent starts from the engine prototype. In the table, phenotype paths are relative to one cell definition.
 
 | YAML path | Support and effect |
 | --- | --- |
-| `phenotype.cycle.{code,name}` | Supports advanced Ki67 (`0`), basic Ki67 (`1`), basic flow cytometry (`2`), Live (`5`), separated flow cytometry (`6`), and cycling–quiescent (`7`). Legacy codes `3` and `4` use Live. Cell definitions inherit the advanced Ki67 default unless an ancestor or the definition supplies a cycle. |
-| `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for all standard cycles. `value` is a transition rate per unit time. |
-| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for all standard cycles. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
-| `phenotype.cycle.standard_asymmetric_division.enabled` and `probabilities[].{name,value}` | Supported. The entries set daughter type probabilities by target name. |
-| `phenotype.death[].{code,name,death_rate}` | Limited to the standard apoptosis (code `100`) and necrosis (code `101`) models. Both models must be present in the resolved phenotype, with zero rates allowed. |
-| `phenotype.death[].{phase_transition_rates,phase_durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. YAML also accepts the legacy `transition_rates` spelling here. |
+| `phenotype.cycle.model` | Set `ki67_advanced`, `ki67_basic`, `flow_cytometry_basic`, `live`, `flow_cytometry_separated` or `cycling_quiescent`. The `live_apoptotic` and `total_cells` selectors use the live model with a diagnostic. |
+| `phenotype.cycle.transitions[].{start,end,fixed_duration,rate}` | Supported for all standard cycles. Rates use inverse simulation time units. |
+| `phenotype.cycle.durations[].{phase,fixed_duration,duration}` | Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
+| `phenotype.cycle.asymmetric_division.{enabled,probabilities}` | Maps target cell types to daughter type probabilities. |
+| `phenotype.death[].{model,rate}` | The supported models are `apoptosis` and `necrosis`. Zero rates are allowed. |
+| `phenotype.death[].{transitions,durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. |
 | `phenotype.death[].parameters.{unlysed_fluid_change_rate,lysed_fluid_change_rate,cytoplasmic_biomass_change_rate,nuclear_biomass_change_rate,calcification_rate,relative_rupture_volume}` | Supported. Controls volume and calcification during death and the rupture threshold. |
 | `phenotype.volume.{total,fluid_fraction,nuclear,calcified_fraction,relative_rupture_volume}` | Supported. Sets initial volumes, fractions and the relative rupture threshold. The engine derives cell geometry from volume. |
 | `phenotype.volume.{fluid_change_rate,cytoplasmic_biomass_change_rate,nuclear_biomass_change_rate,calcification_rate}` | Supported. Controls live-cell volume dynamics and calcification. |
 | `phenotype.mechanics.{cell_cell_adhesion_strength,cell_cell_repulsion_strength,relative_maximum_adhesion_distance}` | Supported. Sets cell pair force coefficients and the interaction range relative to radius. |
-| `phenotype.mechanics.cell_adhesion_affinities[].{name,value}` | Supported. Sets adhesion affinity toward the named cell type. |
-| `phenotype.mechanics.options.{set_relative_equilibrium_distance,set_absolute_equilibrium_distance}` | Supported. Each takes `enabled` and `value`. These settings recompute cell adhesion. Absolute distance is applied after relative distance when both are enabled. |
+| `phenotype.mechanics.affinities` | Maps cell types to adhesion affinities. |
+| `phenotype.mechanics.{relative_equilibrium,absolute_equilibrium}` | Each takes `enabled` and `value`. These settings recompute cell adhesion. Absolute distance is applied after relative distance when both are enabled. |
 | `phenotype.mechanics.{attachment_elastic_constant,attachment_rate,detachment_rate,maximum_number_of_attachments}` | Supported. Controls automatic springs. Per-type limits and reserved GPU adjacency space both matter. |
 | `phenotype.motility.{speed,persistence_time,migration_bias}` | Supported. Sets active speed, persistence time and the weight of the biased component of migration. |
-| `phenotype.motility.options.{enabled,use_2D}` | Supported. Can restrict active motility to XY in a 3D domain. A 2D domain constrains the entire run to XY. |
-| `phenotype.motility.options.chemotaxis.{enabled,substrate,direction}` | Supported. Names one substrate and selects migration toward or away from its gradient. |
-| `phenotype.motility.options.advanced_chemotaxis.{enabled,normalize_each_gradient}` and `chemotactic_sensitivities[].{substrate,value}` | Supported. Combine gradients with signed substrate weights and optionally normalize each gradient before combining. |
+| `phenotype.motility.{enabled,planar}` | Can restrict active motility to XY in a 3D domain. A 2D domain constrains the entire run to XY. |
+| `phenotype.motility.chemotaxis.{enabled,substrate,direction}` | Names one substrate and selects migration toward or away from its gradient. |
+| `phenotype.motility.advanced_chemotaxis.{enabled,normalize_each_gradient,sensitivities}` | The sensitivities map gives signed substrate weights. Enable normalization to use the unit vector of each gradient. |
 | `phenotype.secretion[].{name,secretion_rate,secretion_target,uptake_rate,net_export_rate}` | Supported. Sets secretion toward a saturation concentration, uptake and a net export term for a named substrate. |
 | `phenotype.metabolism.uptake[].{substrate,max_rate,half_saturation,hypoxic_uptake_factor}` | Optional [saturable uptake](#saturable-uptake) for living cells. The optional hypoxia multiplier defaults to one. Available in Python and YAML. |
 | `phenotype.metabolism.share_voxel_response` | Optional GPU sharing switch (default false). Groups legacy per-voxel membrane-solve cells only when type, hypoxia memory, volume and available membrane pool are bit-identical; distinct histories fall back to separate singleton evaluations, with a bounded 16-row lookup. No persistent state, column or checkpoint change. Mutually exclusive with `support_footprint`. |
@@ -133,7 +126,7 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 | `phenotype.cell_interactions.{attack_damage_rate,attack_duration}` | Supported. Controls damage dealt over an attack and expected attack duration. |
 | `phenotype.cell_integrity.{damage_rate,damage_repair_rate}` | Supported. Controls the cell's own damage accumulation and repair. |
 | `phenotype.cell_transformations.transformation_rates[].{name,value}` | Supported. Sets the rate of transformation to each named cell type. |
-| `custom_data.<name>.{value,units,conserved}` | Limited to a common layout across cell types. A value can be a scalar or a comma-separated vector. For example, the upstream `custom_data.sample` is a model-defined field. Conserved quantities split on division. |
+| `custom_data.<name>.{value,units,conserved}` | Limited to a common layout across cell types. Supply a numeric scalar or a sequence of numbers. Conserved quantities split on division. |
 
 ### Saturable uptake
 

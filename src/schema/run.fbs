@@ -3,16 +3,11 @@ include "common.fbs";
 namespace physicell_api;
 
 table Domain {
-  x_min:double = null;
-  x_max:double = null;
-  y_min:double = null;
-  y_max:double = null;
-  z_min:double = null;
-  z_max:double = null;
-  dx:double = null;
-  dy:double = null;
-  dz:double = null;
-  use_2D:bool = null;
+  x:[double] (mandatory, length: 2, units: "space");
+  y:[double] (mandatory, length: 2, units: "space");
+  z:[double] (length: 2, units: "space", preserve_empty);
+  spacing:double = null (mandatory, units: "space");
+  thickness:double = null (units: "space");
 }
 
 table Overall {
@@ -20,73 +15,64 @@ table Overall {
   dt_diffusion:double = null;
   dt_mechanics:double = null;
   dt_phenotype:double = null;
-  time_units:string;
-  space_units:string;
+  time_units:string (preserve_empty, text_role: "units");
+  space_units:string (preserve_empty, text_role: "units");
 }
 
 table Options {
-  legacy_random_points_on_sphere_in_divide:bool = null;
-  disable_automated_spring_adhesions:bool = null;
+  automated_spring_adhesions:bool = null;
   virtual_wall_at_domain_edge:bool = null;
   gpu_mechanics_bin_width:long = null;
   gpu_spring_degree:long = null;
-  gpu_mechanics_work:string (preserve_empty);
-  random_seed:string;
-  legacy_cell_defaults_copy:bool = null;
+  gpu_mechanics_work:string (preserve_empty, text_role: "native_name");
+  seed:uint = null;
+  clock_seed:bool = null;
 }
 
 table Save {
-  folder:string (preserve_empty);
+  folder:string (preserve_empty, text_role: "path");
   full_data:FullData;
-  SVG:YamlValue;
-  legacy_data:YamlValue;
+  svg:YamlValue;
 }
 
 table FullData {
-  enable:bool = null;
+  enabled:bool = null;
   interval:double = null;
-  flux_columns:[string] (preserve_empty);
-  lineage_columns:[string];
-}
-
-table Microenvironment {
-  substrates:[Substrate];
-  options:FieldOptions;
+  flux_columns:[string] (preserve_empty, text_role: "observation_selector");
+  lineage_columns:[string] (text_role: "observation_selector");
 }
 
 table Substrate {
-  name:string;
-  units:string;
-  ID:long = null;
+  name:string (identifier: "substrates");
+  label:string (preserve_empty, text_role: "label");
+  units:string (text_role: "units");
   initial_condition:double = null;
-  physical_parameter_set:Physical;
-  Dirichlet_boundary_condition:FixedBoundary;
-  Dirichlet_options:[FixedBoundary];
-}
-
-table Physical {
-  diffusion_coefficient:double = null;
-  decay_rate:double = null;
+  diffusion_coefficient:double = null (units: "space^2/time");
+  decay_rate:double = null (units: "1/time");
+  boundary:FixedBoundary;
+  faces:[BoundaryFace] (map_key: "face", preserve_empty);
 }
 
 table FixedBoundary {
-  ID:string;
+  enabled:bool = null;
+  value:double = null;
+}
+
+table BoundaryFace {
+  face:string (allowed: "xmin,xmax,ymin,ymax,zmin,zmax");
   enabled:bool = null;
   value:double = null;
 }
 
 table FieldOptions {
-  calculate_gradients:bool = null;
-  track_internalized_substrates_in_each_agent:bool = null;
+  track_internalized_substrates:bool = null;
   initial_condition:ExternalInput;
-  legacy_dirichlet_nodes:YamlValue (deprecated);
   dirichlet_nodes:ExternalInput;
 }
 
 table ExternalInput {
-  type:string;
-  folder:string;
-  filename:string;
+  type:string (allowed: "matlab,csv");
+  filename:string (text_role: "path");
   enabled:bool = null;
 }
 
@@ -94,34 +80,62 @@ table MediumEvent {
   time:double = null;
   fraction:double = null;
   concentration:double = null;
-  substrate:string;
-  action:string (preserve_empty);
+  substrate:string (reference: "substrates");
+  action:string (preserve_empty, text_role: "metadata");
 }
 
 table BoundaryEvent {
   time:double = null;
   concentration:double = null;
-  substrate:string;
-  face:string (preserve_empty);
+  substrate:string (reference: "substrates");
+  face:string (preserve_empty, text_role: "native_name");
 }
 
 table Ruleset {
-  version:double = null;
-  protocol:string (preserve_empty);
-  format:string (preserve_empty);
-  folder:string (preserve_empty);
-  filename:string;
-  csv_data:string (preserve_empty);
   enabled:bool = null;
+  rows:[Rule] (choice_group: "source", preserve_empty, sequence_role: "ordered_program");
+  filename:string (choice_group: "source", preserve_empty, text_role: "path");
+  csv_data:string (choice_group: "source", preserve_empty, text_role: "csv");
+  protocol:string (preserve_empty, text_role: "protocol");
+  version:double = null;
+  format:string (preserve_empty, text_role: "format");
 }
 
-table UserParameter {
-  type:string;
-  units:string;
-  value:string;
+table Rule {
+  cell:string (reference: "cells", mandatory);
+  signal:Signal (mandatory);
+  response:string (mandatory, allowed: "increases,decreases");
+  behavior:Behavior (mandatory);
+  limit:double = null (mandatory);
+  half_max:double = null (mandatory);
+  hill:double = null (mandatory);
+  apply_to_dead:bool = null;
 }
 
-table UserParameterEntry {
-  key:string;
-  value:UserParameter;
+table Signal {
+  kind:string (mandatory, allowed: "substrate,internalized,gradient,contact,custom,metabolic_uptake,metabolic_consumption,metabolic_release,intracellular_concentration,pressure,volume,damage,dead,contact_live,contact_dead,contact_apoptotic,contact_necrotic,contact_other_dead,contact_basement_membrane,time,attacking,damage_delivered,total_attack_time,apoptotic,necrotic,hypoxia_memory,atp_oxidative,atp_glycolytic,atp_total,extracellular_ph,biomass_production");
+  substrate:string (reference: "substrates", selector_targets: "substrate,internalized,gradient,metabolic_uptake,metabolic_consumption,metabolic_release,intracellular_concentration");
+  cell:string (reference: "cells", selector_targets: "contact");
+  custom:string (reference: "custom_data", selector_targets: "custom");
+}
+
+table Behavior {
+  kind:string (mandatory, allowed: "secretion,secretion_target,uptake,export_rate,chemotaxis,attack,transformation,adhesion_affinity,live_phagocytosis,fusion,asymmetric_division,immunogenicity,custom,cycle_exit,cycle_entry,apoptosis,necrosis,migration_speed,migration_bias,persistence_time,movable,damage_rate,damage_repair_rate,adhesion,spring_elasticity,adhesion_distance,repulsion,basement_adhesion,basement_repulsion,apoptotic_phagocytosis,necrotic_phagocytosis,other_dead_phagocytosis,attachment_rate,detachment_rate,max_attachments,attack_damage,attack_duration,volume");
+  substrate:string (reference: "substrates", selector_targets: "secretion,secretion_target,uptake,export_rate,chemotaxis");
+  cell:string (reference: "cells", selector_targets: "attack,transformation,adhesion_affinity,live_phagocytosis,fusion,asymmetric_division,immunogenicity");
+  custom:string (reference: "custom_data", selector_targets: "custom");
+  phase:long = null (selector_targets: "cycle_exit");
+}
+
+table Parameter {
+  integer:long = null (choice_group: "value");
+  number:double = null (choice_group: "value");
+  flag:bool = null (choice_group: "value");
+  text:string (choice_group: "value", preserve_empty, text_role: "user_text");
+  units:string (text_role: "units");
+}
+
+table ParameterEntry {
+  key:string (identifier: "parameters");
+  value:Parameter;
 }

@@ -6,11 +6,11 @@ namespace physicell_api;
 table Replication {
   phase:long = null;
   exit_phase:long = null;
-  nucleotide:string;
+  nucleotide:string (reference: "species");
   target_fmol:double = null;
   rate_fmol_per_min:double = null;
   forks:ReplicationForks;
-  analog:string;
+  analog:string (reference: "species");
   analog_weight:double = null;
   stress_per_fmol:double = null;
   shortage_stress_per_fmol:double = null;
@@ -31,25 +31,25 @@ table ReplicationForks {
   stall_per_min:double = null;
   restart_per_min:double = null;
   initial_fired_origins:long = null;
-  licensing_kinase:string;
-  early_kinase:string;
-  late_kinase:string;
-  phosphorylation_per_mM_min:double = null;
+  licensing_kinase:string (reference: "species");
+  early_kinase:string (reference: "species");
+  late_kinase:string (reference: "species");
+  phosphorylation_per_mm_min:double = null;
   dephosphorylation_per_min:double = null;
   initial_phosphorylated:double = null;
-  early_firing_per_mM_min:double = null;
-  late_firing_per_mM_min:double = null;
+  early_firing_per_mm_min:double = null;
+  late_firing_per_mm_min:double = null;
   stall_per_analog:double = null;
   collapse_per_min:double = null;
   bp_per_collapse:double = null;
   gap_fill_bp_per_min:double = null;
   daughter_fraction:double = null;
   origin_licensing:OriginLicensing;
-  firing_regulators:[ReactionRegulator];
+  firing_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
   max_concurrent_forks:long = null;
-  additional_nucleotides_per_bp:[NumberEntry];
-  restart_regulators:[ReactionRegulator];
-  collapse_regulators:[ReactionRegulator];
+  additional_nucleotides_per_bp:[NumberEntry] (map_key: "key", map_value: "value", reference: "species");
+  restart_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  collapse_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
   recovery:ForkRecovery;
   dormant_origins:DormantOrigins;
   label_at_min:double = null;
@@ -62,8 +62,8 @@ table ReplicationForks {
 }
 
 table OriginLicensing {
-  free_helicase:string;
-  loaded_helicase:string;
+  free_helicase:string (reference: "species");
+  loaded_helicase:string (reference: "species");
   helicases_per_origin:long = null;
   minimum_loaded_origins:long = null;
   limit_loading:bool = null;
@@ -74,58 +74,58 @@ table ForkRecovery {
   shortage_collapse_per_min:double = null;
   analog_repair_per_min:double = null;
   analog_collapse_per_min:double = null;
-  excised_analog:string;
-  repair_regulators:[ReactionRegulator];
+  excised_analog:string (reference: "species");
+  repair_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table DormantOrigins {
-  kinase:string;
+  kinase:string (reference: "species");
   sites_per_stalled_fork:double = null;
-  firing_per_mM_min:double = null;
-  regulators:[ReactionRegulator];
+  firing_per_mm_min:double = null;
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table ForkPolymerase {
-  enzyme:string;
-  nucleotide_km_mM:double = null;
-  analog_km_mM:double = null;
+  enzyme:string (reference: "species");
+  nucleotide_km_mm:double = null;
+  analog_km_mm:double = null;
   nucleotide_kcat_per_min:double = null;
   analog_kcat_per_min:double = null;
 }
 
 table ForkTolerance {
-  polymerase:string;
-  bound_polymerase:string;
-  recruitment_per_mM_min:double = null;
+  polymerase:string (reference: "species");
+  bound_polymerase:string (reference: "species");
+  recruitment_per_mm_min:double = null;
   release_per_min:double = null;
   tract_bp:double = null;
   speed_bp_per_min:double = null;
-  regulators:[ReactionRegulator];
-  extension_regulators:[ReactionRegulator];
-  handoff_per_mM_min:double = null;
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  extension_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  handoff_per_mm_min:double = null;
 }
 
 table ForkRepriming {
-  primase:string;
-  fill_enzyme:string;
-  recruitment_per_mM_min:double = null;
+  primase:string (reference: "species");
+  fill_enzyme:string (reference: "species");
+  recruitment_per_mm_min:double = null;
   gap_bp:double = null;
   fill_bp_per_min:double = null;
-  exit_policy:string;
-  regulators:[ReactionRegulator];
+  exit_policy:string (text_role: "native_name");
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table ForkRemodeling {
-  remodeler:string;
-  restorer:string;
-  protector:string;
-  bound_protector:string;
-  nuclease:string;
-  energy_pool:string;
-  spent_energy_pool:string;
-  reversal_per_mM_min:double = null;
-  restore_per_mM_min:double = null;
-  binding_per_mM_min:double = null;
+  remodeler:string (reference: "species");
+  restorer:string (reference: "species");
+  protector:string (reference: "species");
+  bound_protector:string (reference: "species");
+  nuclease:string (reference: "species");
+  energy_pool:string (reference: "species");
+  spent_energy_pool:string (reference: "species");
+  reversal_per_mm_min:double = null;
+  restore_per_mm_min:double = null;
+  binding_per_mm_min:double = null;
   release_per_min:double = null;
   collapse_per_min:double = null;
   degradation_bp_per_min:double = null;
@@ -133,16 +133,16 @@ table ForkRemodeling {
   atp_per_reversal:double = null;
   atp_per_restoration:double = null;
   nuclease_turnover_per_min:double = null;
-  obstruction:string;
-  products:[StringEntry] (preserve_empty);
-  regulators:[ReactionRegulator];
+  obstruction:string (reference: "species");
+  products:[StringEntry] (preserve_empty, map_key: "key", map_value: "value", reference: "species");
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table ForkCleavage {
-  nuclease:string;
-  rate_per_mM_min:double = null;
+  nuclease:string (reference: "species");
+  rate_per_mm_min:double = null;
   turnover_per_min:double = null;
-  regulators:[ReactionRegulator];
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table ForkTermination {
@@ -151,7 +151,7 @@ table ForkTermination {
 }
 
 table DNADamage {
-  lesion_class:string;
+  lesion_class:string (identifier: "lesion_classes");
   lesions_per_collapse:double = null;
   initial_lesions:double = null;
   lesions_per_min:double = null;
@@ -160,12 +160,12 @@ table DNADamage {
   analog_lesions_per_fmol:double = null;
   shortage_lesions_per_fmol:double = null;
   daughter_fraction:double = null;
-  induction_regulators:[ReactionRegulator];
-  repair_regulators:[ReactionRegulator];
+  induction_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  repair_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }
 
 table LesionClass {
-  lesion_class:string;
+  lesion_class:string (identifier: "lesion_classes");
   lesions_per_collapse:double = null;
   initial_lesions:double = null;
   lesions_per_min:double = null;
@@ -174,20 +174,20 @@ table LesionClass {
   analog_lesions_per_fmol:double = null;
   shortage_lesions_per_fmol:double = null;
   daughter_fraction:double = null;
-  induction_regulators:[ReactionRegulator];
-  repair_regulators:[ReactionRegulator];
+  induction_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
+  repair_regulators:[ReactionRegulator] (sequence_role: "ordered_program");
   lesions_per_cleavage:double = null;
-  repair_routes:[LesionRepair];
+  repair_routes:[LesionRepair] (map_key: "name", preserve_empty);
 }
 
 table LesionRepair {
-  name:string;
-  enzyme:string;
+  name:string (identifier: "repair_routes");
+  enzyme:string (reference: "species");
   rate_per_min:double = null;
   turnover_per_min:double = null;
   phase:long = null;
-  energy_pool:string (preserve_empty);
-  spent_energy_pool:string (preserve_empty);
+  energy_pool:string (preserve_empty, text_role: "native_name", reference: "species");
+  spent_energy_pool:string (preserve_empty, text_role: "native_name", reference: "species");
   energy_per_lesion:double = null;
-  regulators:[ReactionRegulator];
+  regulators:[ReactionRegulator] (sequence_role: "ordered_program");
 }

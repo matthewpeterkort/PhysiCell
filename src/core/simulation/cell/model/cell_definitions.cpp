@@ -93,6 +93,10 @@ Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 	cycle_model = cd.cycle_model;
 	relative_rupture_volume = cd.relative_rupture_volume;
 	phenotype = cd.phenotype;
+	if (phenotype.cycle.pCycle_Model == &cd.cycle_model)
+		phenotype.cycle.pCycle_Model = &cycle_model;
+	if (phenotype.cycle.data.pCycle_Model == &cd.cycle_model)
+		phenotype.cycle.data.pCycle_Model = &cycle_model;
 
 	return *this;
 }

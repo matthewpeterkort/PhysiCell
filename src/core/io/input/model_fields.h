@@ -14,9 +14,15 @@
 
 namespace PhysiCell {
 
-// Generated visitors select only annotated fields. V1 names are unrestricted.
+// Generated visitors select fields according to their schema attributes.
 struct Authoring_Check
 {
+    void nonempty(const std::string& path, std::string_view value) const
+    {
+        if (value.empty())
+            throw std::invalid_argument(path + ": expected a nonempty label");
+    }
+
     void identifier(const std::string& path, std::string_view value) const
     {
         bool separator = true;
