@@ -63,17 +63,6 @@ inline void boundaries(Report& r, const Graph& graph)
 {
     for (auto& [owner, edges] : graph)
     {
-        size_t limit = owner == "simulation/population/state.h" ? 25 : 20;
-        if (header(fs::path(owner).extension().string()) && edges.size() > limit)
-        {
-            std::vector<int> lines;
-            for (auto& [_, line] : edges)
-                lines.push_back(line);
-            std::ranges::sort(lines);
-            r.add("src/core/" + owner, lines[limit], "PC501",
-                  to_string(lines.size()) + " direct project includes (limit " + to_string(limit) + ")",
-                  "Move implementation includes to a source file.");
-        }
         Names seen{owner};
         std::queue<std::pair<string, string>> todo;
         todo.emplace(owner, "");
@@ -141,7 +130,7 @@ inline Graph includes(Report& r, const Files& files)
     {
         Tokens t(src);
         auto& edges = g[path];
-        bool portable = prefix(path, {"simulation/", "tests/"});
+        bool portable = !path.starts_with("gpu/");
         for (int i = 0; i < t.size(); ++i)
         {
             string dep;

@@ -13,8 +13,8 @@ Start at `build_model()` in Python or the top-level keys in YAML. The Python bui
 | Shared immune traits | [Immune profile](../examples/tumor_immune_extended/model.py#L10) | [Immune profile](../examples/tumor_immune_extended/model.yaml#L36) |
 | Tumor, macrophages and T cells | [Cell definitions](../examples/tumor_immune_extended/model.py#L38) | [Cell definitions](../examples/tumor_immune_extended/model.yaml#L46) |
 | Signal and behavior rules | [Typed rows](../examples/tumor_immune_extended/model.py#L130) | [Typed rows](../examples/tumor_immune_extended/model.yaml#L169) |
-| Starting tissue | [Initial population](../examples/tumor_immune_extended/model.py#L350) | [Initial population](../examples/tumor_immune_extended/model.yaml#L363) |
-| Timed arrivals | [Insertions](../examples/tumor_immune_extended/model.py#L363) | [Insertions](../examples/tumor_immune_extended/model.yaml#L377) |
+| Starting tissue | [Initial population](../examples/tumor_immune_extended/model.py#L346) | [Initial population](../examples/tumor_immune_extended/model.yaml#L363) |
+| Timed arrivals | [Insertions](../examples/tumor_immune_extended/model.py#L359) | [Insertions](../examples/tumor_immune_extended/model.yaml#L377) |
 
 The `immune` profile supplies shared mechanics and death settings. M1 and M2 macrophages inherit their shared traits from M0. CD8 T cells inherit cycle, motility, and uptake from naive T cells and clear the inherited transformation rates. The sparse `cd8_t_cell.interactions.attack` mapping gives the baseline attack rate against tumor. A typed rule uses `substrate: il_10` under `signal` and `attack: tumor` under `behavior` to reduce that rate.
 
