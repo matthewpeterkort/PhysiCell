@@ -63,34 +63,30 @@ def test_generate_requires_pcm2(tmp_path, monkeypatch, declaration):
 
 
 def test_tagged_constructor_and_dict():
-    import physicell_api as api
-    from physicell import Model
+    import physicell as pc
 
-    cell = api.Cell(parent="cd8_t_cell", motility=api.Motility(speed=2))
-    assert cell.parent == api.Cell(parent="cd8_t_cell").parent
+    cell = pc.Cell(parent="cd8_t_cell", motility=pc.Motility(speed=2))
+    assert cell.parent == pc.Cell(parent="cd8_t_cell").parent
     assert cell.traits.motility.speed == 2
-    assert Model(settings=api.Model(cells={"cell": cell})).to_object().cells[0].traits.motility.speed == 2
+    assert pc.Model(cells={"cell": cell}).to_object().cells[0].traits.motility.speed == 2
     with pytest.raises(TypeError):
-        api.Cell(parent_type="b")
+        pc.Cell(parent_type="b")
 
 
 def test_constructors_require_typed_records(tmp_path):
-    import physicell_api as api
-    from physicell import Model
+    import physicell as pc
 
-    with pytest.raises(ValueError, match=r"secretion.oxygen: expected an api.Secretion"):
-        api.Cell(secretion={"oxygen": {"uptake": 10}})
-    with pytest.raises(TypeError, match="expects an api.Model"):
-        Model(settings={"cells": {"tumor": api.Cell()}})
-    with pytest.raises(ValueError, match=r"cells.tumor: expected an api.Cell"):
-        api.Model(cells={"tumor": {"secretion": {}}})
-    with pytest.raises(ValueError, match=r"death\[0\]: expected an api.Death"):
-        api.Cell(death=[{"model": "apoptosis", "rate": 0}])
+    with pytest.raises(ValueError, match=r"secretion.oxygen: expected a pc.Secretion"):
+        pc.Cell(secretion={"oxygen": {"uptake": 10}})
+    with pytest.raises(ValueError, match=r"cells.tumor: expected a pc.Cell"):
+        pc.Model(cells={"tumor": {"secretion": {}}})
+    with pytest.raises(ValueError, match=r"death\[0\]: expected a pc.Death"):
+        pc.Cell(death=[{"model": "apoptosis", "rate": 0}])
 
     source = tmp_path / "model.yaml"
     source.write_text("cells: {tumor: {secretion: {oxygen: {uptake: 10}}}}")
-    candidate = api.Model(cells={"tumor": api.Cell(secretion={"oxygen": api.Secretion(uptake=10)})})
-    assert Model.from_yaml(source).to_bytes() == Model.from_object(candidate).to_bytes()
+    candidate = pc.Model(cells={"tumor": pc.Cell(secretion={"oxygen": pc.Secretion(uptake=10)})})
+    assert pc.Model.from_yaml(source).to_bytes() == candidate.to_bytes()
 
 
 def test_generated_projections(tmp_path, monkeypatch):
@@ -112,7 +108,10 @@ def test_generated_projections(tmp_path, monkeypatch):
     subprocess.run([os.getenv("CXX", "c++"), "-std=c++20", "-Isrc/core", "-Ithird_party/flatbuffers/include",
                     f"-I{tmp_path / gen.CPP.parent}", source, "src/core/io/input/yaml_config.cpp",
                     "src/core/io/input/model_config.cpp", "-lyaml", "-o", reader], check=True)
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (tmp_path / gen.PYTHON.parent, gen.ROOT / "src/python"))))
+    package = tmp_path / gen.PYTHON.parent
+    for module in (gen.ROOT / gen.PYTHON.parent).glob("*.py"):
+        shutil.copyfile(module, package / module.name)
+    env = dict(os.environ, PYTHONPATH=str(package.parent))
     subprocess.run([sys.executable, "-c", EXERCISE], cwd=tmp_path, env=env, check=True)
 
 
@@ -139,13 +138,13 @@ from pathlib import Path
 import subprocess
 
 import pytest
-import physicell_api as api
-from physicell import Model, messages
+import physicell as pc
+from physicell import messages
 
-data = {"z": api.Actor(label="CD8 T cell", attack={"z": 0, "a": 1}, values=2, enabled=False,
-                      updates=[api.Rate(target="a", amount=1), api.Rate(target="a", amount=2)]),
-        "a": api.Actor(parent="z", attack=[], values=[])}
-model = Model(settings=api.Model(actors=data))
+data = {"z": pc.Actor(label="CD8 T cell", attack={"z": 0, "a": 1}, values=2, enabled=False,
+                      updates=[pc.Rate(target="a", amount=1), pc.Rate(target="a", amount=2)]),
+        "a": pc.Actor(parent="z", attack=[], values=[])}
+model = pc.Model(actors=data)
 rows = model.settings["actors"]
 assert list(rows) == ["z", "a"]
 assert list(rows["z"]["attack"]) == ["z", "a"]
@@ -159,22 +158,22 @@ assert "traits" not in rows["z"]
 raw = model.to_bytes()
 assert raw[4:8] == b"PCM2"
 expected = messages.plain(model.settings)
-assert Model.from_object(messages.to_object(expected)).to_bytes() == raw
-assert Model.from_object(deepcopy(model.to_object())).to_bytes() == raw
+assert pc.Model._from_record(messages.to_object(expected)).to_bytes() == raw
+assert pc.Model._from_record(deepcopy(model.to_object())).to_bytes() == raw
 Path("input.bin").write_bytes(raw)
 Path("input.yaml").write_text(model.to_yaml())
 def read():
     return subprocess.run(["./reader", "input.yaml", "input.bin", "yaml.bin", "binary.bin"])
 assert read().returncode == 0
 for filename in ["yaml.bin", "binary.bin"]:
-    obj = api.Model.InitFromPackedBuf(Path(filename).read_bytes())
-    assert messages.plain(Model.from_object(obj).settings) == expected
+    restored = pc.Model.from_bytes(Path(filename).read_bytes())
+    assert messages.plain(restored.settings) == expected
 Path("input.yaml").write_text("actors: {z: {attack: []}}")
 assert read().returncode == 0
-assert api.Model.InitFromPackedBuf(Path("yaml.bin").read_bytes()).actors[0].traits.attack == []
+assert pc.Model.from_bytes(Path("yaml.bin").read_bytes()).to_object().actors[0].traits.attack == []
 for invalid in ["CD8 T cell", "a__b", "a_", "2cell", "é", "a-b"]:
     with pytest.raises(ValueError):
-        Model(settings=api.Model(actors={invalid: api.Actor()})).validate()
+        pc.Model(actors={invalid: pc.Actor()}).validate()
     Path("input.yaml").write_text("actors: {" + invalid + ": {}}")
     assert read().returncode == 1
 for invalid in ["{z: {name: a}}", "{z: {}, z: {}}", "{z: {traits: {}}}", "{z: {parent: Bad}}"]:
@@ -184,5 +183,5 @@ Path("input.yaml").write_text("actors: {}")
 Path("input.bin").write_bytes(raw[:4] + b"xxxx" + raw[8:])
 assert read().returncode == 1
 with pytest.raises(ValueError):
-    api.Model.InitFromPackedBuf(Path("input.bin").read_bytes())
+    pc.Model.from_bytes(Path("input.bin").read_bytes())
 '''

@@ -5,9 +5,9 @@ import argparse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import physicell_api as api
+import physicell as pc
 import yaml
-from physicell import Model, messages
+from physicell import messages
 
 if __package__:
     from .xml_config import read_xml
@@ -16,8 +16,8 @@ else:
 
 
 def write_model(settings, output, *, input_root):
-    data = Model.from_object(messages.to_object(settings), input_root=input_root).to_bytes()
-    resolved = Model.from_object(api.Model.InitFromPackedBuf(data), input_root=input_root)
+    data = pc.Model._from_record(messages.to_object(settings), input_root=input_root).to_bytes()
+    resolved = pc.Model.from_bytes(data, input_root=input_root)
     text = yaml.safe_dump(messages.plain(resolved.settings), sort_keys=False, allow_unicode=True)
     Path(output).write_text(text, encoding="utf-8")
 

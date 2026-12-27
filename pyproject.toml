@@ -33,7 +33,7 @@ markers = [
 ]
 
 [tool.ruff]
-extend-exclude = ["src/python/physicell_api"]
+extend-exclude = ["src/python/physicell/_generated"]
 line-length = 110
 target-version = "py310"
 
@@ -43,7 +43,11 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 [tool.setuptools]
 include-package-data = false
 package-dir = {"" = "src/python"}
-packages = ["physicell", "physicell_api"]
+
+[tool.setuptools.packages.find]
+where = ["src/python"]
+include = ["physicell", "physicell._generated"]
 
 [tool.setuptools.package-data]
-physicell_api = ["py.typed"]
+"physicell" = ["py.typed"]
+"physicell._generated" = ["py.typed"]

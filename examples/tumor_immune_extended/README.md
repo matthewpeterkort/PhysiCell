@@ -6,7 +6,7 @@ The [Python model](model.py) and [YAML model](model.yaml) describe the same five
 
 The model fills a 61 × 61 lattice from the center outward at 18 µm spacing. It places 2,000 tumor cells first, then 400 M0 macrophages and 400 naive T cells. At 1,440 minutes, 100 CD8 T cells enter from the left. At 2,880 minutes, another 100 enter from the right. Each arrival fills a 4 × 25 lattice. Neither file needs a coordinate table.
 
-In Python, start with `build_model()`. The `initial` and `insertions` sections use the same fields in both files. The Python model constructs the inputs directly with `physicell_api`.
+In Python, start with `build_model()`. The `initial` and `insertions` sections use the same fields in both files. The Python model constructs the inputs directly with `pc.Model(...)`.
 
 ## Validate and run
 

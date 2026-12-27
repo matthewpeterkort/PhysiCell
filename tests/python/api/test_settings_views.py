@@ -4,9 +4,9 @@ from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
-import physicell_api as api
+import physicell as pc
 import pytest
-from physicell import Model, messages
+from physicell import messages
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
 
@@ -17,7 +17,7 @@ EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
     ("behavior", {"cycle_exit": 0}, {"cycle_exit": 1}),
 ])
 def test_targeted_selector_is_live(field, initial, updated):
-    model = Model()
+    model = pc.Model()
     model.settings["rules"] = [{
         "cell": "tumor", "signal": "pressure", "behavior": "migration_speed",
         "response": "increases", "limit": 1, "half_max": 1, "hill": 1,
@@ -27,7 +27,7 @@ def test_targeted_selector_is_live(field, initial, updated):
     key, = initial
     selector[key] = updated[key]
     assert model.settings["rules"][0][field] == updated
-    restored = Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes()))
+    restored = pc.Model.from_bytes(model.to_bytes())
     assert restored.settings["rules"][0][field] == updated
     with pytest.raises(TypeError):
         del selector[key]
@@ -50,14 +50,14 @@ def assert_settings_views(value, path):
 
 @pytest.mark.parametrize("source", sorted(EXAMPLES.rglob("model.yaml")), ids=lambda path: str(path.relative_to(EXAMPLES)))
 def test_settings_collections_are_views_or_immutable(source):
-    model = Model.from_yaml(source)
+    model = pc.Model.from_yaml(source)
     # Structured metadata is independent of the simulator examples.
     model.settings["custom_metadata"] = {"labels": [{"cell": "tumor"}]}
     assert_settings_views(model.settings, "model.settings")
 
 
 def test_settings_sequence_reordering_round_trips():
-    model = Model.from_yaml(EXAMPLES / "tumor_immune_extended" / "model.yaml")
+    model = pc.Model.from_yaml(EXAMPLES / "tumor_immune_extended" / "model.yaml")
     insertions = model.settings["insertions"]
     times = [insertion["time"] for insertion in insertions]
     assert times == ["1440", "2880"]
@@ -65,5 +65,5 @@ def test_settings_sequence_reordering_round_trips():
     insertions.reverse()
     assert [insertion["time"] for insertion in model.settings["insertions"]] == times[::-1]
 
-    restored = Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes()))
+    restored = pc.Model.from_bytes(model.to_bytes())
     assert [insertion["time"] for insertion in restored.settings["insertions"]] == [2880, 1440]

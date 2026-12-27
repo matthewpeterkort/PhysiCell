@@ -2,9 +2,9 @@
 
 from unittest.mock import Mock, call
 
-import physicell_api as api
+import physicell as pc
 import pytest
-from physicell import Model, runner
+from physicell import runner
 
 
 @pytest.fixture
@@ -60,21 +60,21 @@ def test_analysis_install_reports_extras_before_creating_output(load, tmp_path):
     load.side_effect = [ModuleNotFoundError(name=f"physicell_{name}") for name in ("cuda", "xpu")]
     output = tmp_path / "run"
     with pytest.raises(RuntimeError, match=r"physicell\[cuda\].*physicell\[xpu\]"):
-        Model().simulate(output_dir=output)
+        pc.Model().simulate(output_dir=output)
     assert not output.exists()
 
 
 def test_never_retry_failed_simulation_on_another_gpu(load, tmp_path):
     load.return_value.simulate_flatbuffer.side_effect = RuntimeError("failure during simulation")
     with pytest.raises(RuntimeError, match="failure during simulation"):
-        Model().simulate(output_dir=tmp_path / "run")
+        pc.Model().simulate(output_dir=tmp_path / "run")
     load.assert_called_once_with("physicell_cuda._native")
     load.return_value.simulate_flatbuffer.assert_called_once()
 
 
 @pytest.mark.native_binary
 def test_native_validation_does_not_require_visible_gpu(load):
-    model = Model(settings=api.Model(overall=api.Overall(max_time=1)))
+    model = pc.Model(overall=pc.Overall(max_time=1))
     model.validate()
     load.assert_not_called()
     model.validate_native()

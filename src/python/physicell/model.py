@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Literal
 
 import flatbuffers
-import physicell_api as api
 import yaml
 
 from . import messages
+from ._generated import Model as _ModelRecord
 from .runner import RunResult, _select_backend, _simulate
 
 
@@ -25,17 +25,12 @@ class _ModelDumper(yaml.SafeDumper):
 class Model:
     """An editable FlatBuffers model with a live YAML mapping view."""
 
-    def __init__(
-        self,
-        *,
-        settings: api.Model | None = None,
-        input_root: str | PathLike[str] | None = None,
-        seed: int | None = None,
-    ):
+    def __init__(self, *, input_root=None, seed=None, **fields):
+        self._object = _ModelRecord(**fields)
+        self._set_input_context(input_root, seed)
+
+    def _set_input_context(self, input_root, seed):
         self.input_root = Path(input_root).resolve() if input_root is not None else Path.cwd()
-        if settings is not None and not isinstance(settings, api.Model):
-            raise TypeError("Model.settings expects an api.Model instance")
-        self._object = settings if settings is not None else api.Model()
         if seed is not None:
             if type(seed) is not int or not 0 <= seed < 2**32:
                 raise ValueError("Expected an unsigned 32-bit seed")
@@ -44,6 +39,14 @@ class Model:
             options = self.settings.setdefault("options", {})
             options.pop("clock_seed", None)
             options["seed"] = seed
+
+    @classmethod
+    def _from_record(cls, record: _ModelRecord, *, input_root=None, seed=None) -> Model:
+        model = cls.__new__(cls)
+        model._object = record
+        model._set_input_context(input_root, seed)
+        model.validate()
+        return model
 
     @property
     def settings(self):
@@ -85,24 +88,21 @@ class Model:
             settings = records[record]
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
-        model = cls(settings=messages.to_object(settings),
-                    input_root=source.parent if input_root is None else input_root, seed=seed)
-        model.validate()
-        return model
+        return cls._from_record(
+            messages.to_object(settings),
+            input_root=source.parent if input_root is None else input_root,
+            seed=seed,
+        )
 
-    def to_object(self) -> api.Model:
+    @classmethod
+    def from_bytes(cls, data: bytes, *, input_root: str | PathLike[str] | None = None) -> Model:
+        """Load a packed PCM2 model."""
+        return cls._from_record(_ModelRecord.InitFromPackedBuf(data), input_root=input_root)
+
+    def to_object(self) -> _ModelRecord:
         """Return the live FlatBuffers model after validation."""
         self.validate()
         return self._object
-
-    @classmethod
-    def from_object(cls, obj: api.Model, *, input_root: str | PathLike[str] | None = None) -> Model:
-        """Import a generated object, including objects unpacked from a binary buffer."""
-        if not isinstance(obj, api.Model):
-            raise TypeError("Expected physicell_api.Model")
-        model = cls(settings=obj, input_root=input_root)
-        model.validate()
-        return model
 
     def validate(self) -> None:
         """Check schema structure and scalar types. Partial models are allowed."""
@@ -113,7 +113,7 @@ class Model:
         buffer = self.to_bytes()
         _select_backend(require_device=False).validate_flatbuffer(buffer)
 
-    def _resolved(self) -> api.Model:
+    def _resolved(self) -> _ModelRecord:
         """Copy only the path-bearing nodes. Large inline plates stay shared."""
         obj = copy(self.to_object())
 

@@ -4,23 +4,23 @@ import inspect
 from copy import deepcopy
 
 import physicell
-import physicell_api as api
+import physicell as pc
 import pytest
 from mechanism_cases import composed_model, explicit_model, one_voxel
-from physicell import Model, composition
+from physicell import composition
 
 
 def network():
     model = one_voxel()
     cell = composition.require_cell(model, "hct116")
-    cell.traits.intracellularChemistry = api.IntracellularChemistry()
+    cell.traits.intracellularChemistry = pc.IntracellularChemistry()
     return model, cell
 
 
 def test_named_operations_preserve_order_and_isolation():
     model, cell = network()
     cells = model.to_object().cells
-    child = api.Cell(name="child", parent=cell.name, )
+    child = pc.Cell(name="child", parent=cell.name, )
     composition.add_named(cells, child)
     child.id = 1
     assert composition.require_cell(model, "child").id is None
@@ -29,7 +29,7 @@ def test_named_operations_preserve_order_and_isolation():
     with pytest.raises(ValueError, match="duplicate"):
         composition.add_named(cells, child)
     with pytest.raises(ValueError, match="Missing"):
-        composition.replace_named(cells, api.Cell(name="absent"))
+        composition.replace_named(cells, pc.Cell(name="absent"))
     cells.append(child)
     with pytest.raises(ValueError, match="duplicate key"):
         composition.require_cell(model, "child")
@@ -39,15 +39,15 @@ def test_named_operations_preserve_order_and_isolation():
 
 def test_inherited_blocks_require_explicit_copy_or_replacement():
     model, parent = network()
-    child = api.Cell(name="child", parent=parent.name, )
+    child = pc.Cell(name="child", parent=parent.name, )
     model.to_object().cells.append(child)
-    marker = api.IntracellularSpecies(name="marker")
+    marker = pc.IntracellularSpecies(name="marker")
     composition.extend_chemistry(model, parent, species=[marker])
     with pytest.raises(ValueError, match="inherited"):
         composition.extend_chemistry(model, child, species=[marker])
     with pytest.raises(ValueError, match="inherited"):
-        composition.add_conversion(model, child, api.Conversion(substrate="glucose", product="oxygen"))
-    child.traits = api.CellTraits(intracellular_chemistry=deepcopy(parent.traits.intracellularChemistry))
+        composition.add_conversion(model, child, pc.Conversion(substrate="glucose", product="oxygen"))
+    child.traits = pc.CellTraits(intracellular_chemistry=deepcopy(parent.traits.intracellularChemistry))
     composition.require_species(child, "marker").initialFmol = 3
     assert composition.require_species(parent, "marker").initialFmol is None
 
@@ -55,9 +55,9 @@ def test_inherited_blocks_require_explicit_copy_or_replacement():
 def test_independent_fragments_round_trip(tmp_path):
     model, cell = network()
     inventory = {"carbon": 1}
-    source = api.IntracellularSpecies(name="a", inventory=inventory, initial_fmol=4)
-    product = api.IntracellularSpecies(name="b", inventory=inventory)
-    reaction = api.IntracellularReaction(
+    source = pc.IntracellularSpecies(name="a", inventory=inventory, initial_fmol=4)
+    product = pc.IntracellularSpecies(name="b", inventory=inventory)
+    reaction = pc.IntracellularReaction(
         name="transfer", reactants={'a': 1},
         products={'b': 1}, law="constant", rate=2,
     )
@@ -67,8 +67,8 @@ def test_independent_fragments_round_trip(tmp_path):
     reaction.reactants[0].key = "changed"
     path = tmp_path / "model.yaml"
     path.write_text(model.to_yaml())
-    assert Model.from_yaml(path).to_bytes() == model.to_bytes()
-    restored = Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes()))
+    assert pc.Model.from_yaml(path).to_bytes() == model.to_bytes()
+    restored = pc.Model.from_bytes(model.to_bytes())
     cell = composition.require_cell(restored, "hct116")
     assert composition.require_species(cell, "a", inventory={"carbon": 1}, compartment="cell").initialFmol == 4
     assert composition.require_reaction(cell, "transfer").reactants[0].key == b"a"
@@ -81,21 +81,21 @@ def test_independent_fragments_round_trip(tmp_path):
     with pytest.raises(ValueError, match="duplicate"):
         composition.extend_chemistry(restored, cell, species=[source])
     with pytest.raises(ValueError, match="duplicate"):
-        composition.extend_chemistry(restored, cell, reactions=[api.IntracellularReaction(name='transfer')])
+        composition.extend_chemistry(restored, cell, reactions=[pc.IntracellularReaction(name='transfer')])
 
 
 @pytest.mark.parametrize("dependency", [
     dict(reactants={'absent': 1}),
     dict(driver="absent"),
-    dict(regulators=[api.ReactionRegulator(source="substrate", name="absent")]),
+    dict(regulators=[pc.ReactionRegulator(source="substrate", name="absent")]),
 ])
 def test_missing_dependency_leaves_network_unchanged(dependency):
     model, cell = network()
     before = model.to_bytes()
     with pytest.raises(ValueError, match="absent"):
         composition.extend_chemistry(
-            model, cell, species=[api.IntracellularSpecies(name='new')],
-            reactions=[api.IntracellularReaction(name="transfer", **dependency)],
+            model, cell, species=[pc.IntracellularSpecies(name='new')],
+            reactions=[pc.IntracellularReaction(name="transfer", **dependency)],
         )
     assert model.to_bytes() == before
 
@@ -105,8 +105,8 @@ def test_conversion_requires_uptake_and_unique_product():
     metabolism = cell.traits.metabolism
     metabolism.uptake.pop()
     with pytest.raises(ValueError, match="oxygen"):
-        composition.add_conversion(model, cell, api.Conversion(substrate="oxygen", product="glucose"))
-    conversion = api.Conversion(substrate="glucose", product="oxygen", yield_per_uptake=2)
+        composition.add_conversion(model, cell, pc.Conversion(substrate="oxygen", product="glucose"))
+    conversion = pc.Conversion(substrate="glucose", product="oxygen", yield_per_uptake=2)
     composition.add_conversion(model, cell, conversion)
     conversion.yieldPerUptake = 7
     assert metabolism.conversions[0].yieldPerUptake == 2
@@ -116,19 +116,19 @@ def test_conversion_requires_uptake_and_unique_product():
 
 def test_alias_requires_a_declared_membrane():
     model, cell = network()
-    alias = api.IntracellularSpecies(name="internal", substrate="glucose")
+    alias = pc.IntracellularSpecies(name="internal", substrate="glucose")
     with pytest.raises(ValueError, match="Missing substrate 'glucose'"):
         composition.extend_chemistry(model, cell, species=[alias])
-    cell.traits.metabolism.membrane = [api.MembraneExchange(substrate="glucose", kin=1, kout=1)]
+    cell.traits.metabolism.membrane = [pc.MembraneExchange(substrate="glucose", kin=1, kout=1)]
     composition.extend_chemistry(model, cell, species=[alias])
     assert composition.require_species(cell, "internal").substrate == "glucose"
 
 
 def test_conversion_cannot_claim_an_oxidation_product():
     model, cell = network()
-    cell.traits.metabolism.oxidation = api.Oxidation(product="oxygen")
+    cell.traits.metabolism.oxidation = pc.Oxidation(product="oxygen")
     with pytest.raises(ValueError, match="Duplicate release"):
-        composition.add_conversion(model, cell, api.Conversion(substrate="glucose", product="oxygen"))
+        composition.add_conversion(model, cell, pc.Conversion(substrate="glucose", product="oxygen"))
 
 
 LOOKUPS = {
@@ -166,30 +166,30 @@ def test_composed_equivalence():
     assert composed.to_yaml() == explicit.to_yaml()
     assert composed.to_bytes() == explicit.to_bytes()
     def decoded(model):
-        return Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes())).settings
+        return pc.Model.from_bytes(model.to_bytes()).settings
 
     assert decoded(composed) == decoded(explicit)
 
 
 def test_replace_middle_record():
-    records = [api.Cell(name=name) for name in ("a", "b", "c")]
+    records = [pc.Cell(name=name) for name in ("a", "b", "c")]
     original = records.copy()
-    replacement = api.Cell(name="b", id=42)
+    replacement = pc.Cell(name="b", id=42)
     composition.replace_named(records, replacement)
     replacement.id = 0
     assert records[0] is original[0] and records[2] is original[2]
     assert records[1].id == 42 and records[1].name == "b"
     with pytest.raises(TypeError):
-        composition.replace_named(records, api.Substrate(name="b"))
+        composition.replace_named(records, pc.Substrate(name="b"))
     with pytest.raises(TypeError):
-        composition.add_named(records, api.Substrate(name="other"))
+        composition.add_named(records, pc.Substrate(name="other"))
 
 
 RELEASES = {
-    "conversion": dict(conversions=[api.Conversion(product="oxygen")]),
-    "oxidation": dict(oxidation=api.Oxidation(product="oxygen")),
-    "lactate": dict(glycolysis=api.Glycolysis(lactate="oxygen")),
-    "acid": dict(glycolysis=api.Glycolysis(acid="oxygen")),
+    "conversion": dict(conversions=[pc.Conversion(product="oxygen")]),
+    "oxidation": dict(oxidation=pc.Oxidation(product="oxygen")),
+    "lactate": dict(glycolysis=pc.Glycolysis(lactate="oxygen")),
+    "acid": dict(glycolysis=pc.Glycolysis(acid="oxygen")),
 }
 
 
@@ -201,7 +201,7 @@ def test_duplicate_release(kind):
         setattr(metabolism, key, deepcopy(value))
     before = model.to_bytes()
     with pytest.raises(ValueError, match="Duplicate release"):
-        composition.add_conversion(model, cell, api.Conversion(substrate="glucose", product="oxygen"))
+        composition.add_conversion(model, cell, pc.Conversion(substrate="glucose", product="oxygen"))
     assert model.to_bytes() == before
 
 

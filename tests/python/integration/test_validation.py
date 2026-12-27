@@ -5,10 +5,9 @@ import struct
 import subprocess
 from pathlib import Path
 
-import physicell_api as api
+import physicell as pc
 import pytest
 import yaml
-from physicell import Model
 from resident_cases import read_model
 
 from tools.packaging.check_gpu_wheel import wheel_model
@@ -429,12 +428,12 @@ def test_python_authored_model(tmp_path, typed_phenotype):
     model = wheel_model()
     model.duration = 10
     if typed_phenotype:
-        model.to_object().cells[0].traits = api.CellTraits(
-            cycle=api.Cycle(model="live", transitions=[
-                api.PhaseTransition(start=0, end=0, rate=0, fixed_duration=False),
+        model.to_object().cells[0].traits = pc.CellTraits(
+            cycle=pc.Cycle(model="live", transitions=[
+                pc.PhaseTransition(start=0, end=0, rate=0, fixed_duration=False),
             ]),
-            death=[api.Death(model="apoptosis", rate=0), api.Death(model="necrosis", rate=0)],
-            motility=api.Motility(speed=0, enabled=False),
+            death=[pc.Death(model="apoptosis", rate=0), pc.Death(model="necrosis", rate=0)],
+            motility=pc.Motility(speed=0, enabled=False),
         )
     source = tmp_path / "model.yaml"
     source.write_text(model.to_yaml(), encoding="utf-8")
@@ -473,7 +472,7 @@ def test_python_authored_model(tmp_path, typed_phenotype):
     ],
 )
 def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
-    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     settings = model.settings
     settings["overall"] = {"max_time": 0}
     settings.pop("save")
@@ -502,7 +501,7 @@ def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
     "total_cells", "live", "flow_cytometry_separated", "cycling_quiescent",
 ])
 def test_cell_cycle_configurations(tmp_path, selector):
-    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["initial"]["enabled"] = False
     model.settings["initial"]["random_per_type"] = 1
     phenotype = next(iter(model.settings["cells"].values()))
@@ -518,13 +517,13 @@ def test_cell_cycle_configurations(tmp_path, selector):
 
 @pytest.mark.parametrize(("start", "end", "death"), [(0, 2, False), (1, 0, True)])
 def test_rejects_missing_phase_links(tmp_path, start, end, death):
-    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     phenotype = model.to_object().cells[0].traits
-    transition = api.PhaseTransition(start=start, end=end, rate=0.5)
+    transition = pc.PhaseTransition(start=start, end=end, rate=0.5)
     if death:
-        phenotype.death = [api.Death(model="apoptosis", rate=0, transitions=[transition])]
+        phenotype.death = [pc.Death(model="apoptosis", rate=0, transitions=[transition])]
     else:
-        phenotype.cycle = api.Cycle(model="ki67_advanced", transitions=[transition])
+        phenotype.cycle = pc.Cycle(model="ki67_advanced", transitions=[transition])
     path = tmp_path / "model.yaml"
     path.write_text(model.to_yaml(), encoding="utf-8")
 
@@ -534,7 +533,7 @@ def test_rejects_missing_phase_links(tmp_path, start, end, death):
 
 
 def test_rule_aliases_share_one_target(tmp_path):
-    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["initial"]["enabled"] = False
     model.settings["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
     source = tmp_path / "model.yaml"
@@ -810,7 +809,7 @@ def test_explicit_parent_must_be_an_earlier_cell(tmp_path, parent):
 
 @pytest.mark.parametrize("parameter", [{}, {"integer": 0, "flag": False}])
 def test_experiment_parameter_requires_one_typed_value(tmp_path, parameter):
-    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["parameters"] = {"sample": parameter}
     path = tmp_path / "parameter.yaml"
     path.write_text(model.to_yaml())
@@ -877,7 +876,7 @@ def test_fixed_field_faces(tmp_path):
 
 
 def test_overlapping_boundary_changes_rejected(tmp_path):
-    model = Model.from_yaml(TUMOR_BIOLOGY)
+    model = pc.Model.from_yaml(TUMOR_BIOLOGY)
     model.settings["boundary_schedule"] *= 2
     path = tmp_path / "invalid.yaml"
     path.write_text(model.to_yaml())
@@ -887,7 +886,7 @@ def test_overlapping_boundary_changes_rejected(tmp_path):
 
 
 def test_vessel_exchange_rejects_a_fixed_face_for_the_same_substrate(tmp_path):
-    model = yaml.safe_load(Model.from_yaml(TUMOR_BIOLOGY).to_yaml())
+    model = yaml.safe_load(pc.Model.from_yaml(TUMOR_BIOLOGY).to_yaml())
     substrates = model["substrates"]
     glucose = substrates["glucose"]
     glucose["faces"] = {"ymin": {"enabled": True, "value": 0}}

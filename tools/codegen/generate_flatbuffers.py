@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 CPP = Path("src/generated/cpp/physicell_api")
-PYTHON = Path("src/python/physicell_api")
+PYTHON = Path("src/python/physicell/_generated")
 SCHEMAS = sorted((ROOT / "src/schema").glob("*.fbs"))
 SCALARS = {"bool", "long", "double", "uint", "ulong"}
 
@@ -438,18 +438,25 @@ def generate(flatc: str, dest: Path) -> None:
     if actual != f"flatc version {version}":
         raise SystemExit(f"Expected flatc {version}, got {actual}")
     cpp = ["--cpp", "--scoped-enums", "--cpp-std", "c++17", "--cpp-static-reflection"]
-    for flags, directory in [(cpp, CPP), (["--python"], PYTHON.parent)]:
-        subprocess.run([flatc, *flags, "--gen-object-api", "--no-warnings", "-o", dest / directory,
-                        *SCHEMAS], check=True)
+    flags = ["--gen-object-api", "--no-warnings"]
+    subprocess.run([flatc, *cpp, *flags, "-o", dest / CPP, *SCHEMAS], check=True)
+    with TemporaryDirectory() as temp:
+        staged = []
+        for schema in SCHEMAS:
+            path = Path(temp) / schema.name
+            path.write_text(schema.read_text().replace("namespace physicell_api;", "namespace physicell._generated;"))
+            staged.append(path)
+        subprocess.run([flatc, "--python", *flags, "-o", dest / PYTHON.parent.parent, *staged], check=True)
     preserve_presence(dest, presence)
     write_adapters(dest, tables, labels, choices, required, plate, presence, metadata)
     package = dest / PYTHON
     exports = ['"""Generated host configuration objects."""', ""]
     exports.extend(f"from .{name} import {name}T as {name}" for name in sorted(tables))
+    exports.extend(["", "__all__ = " + pformat(sorted(tables.keys() - {"Model"}))])
     exports.extend([
         "",
         "# The public classes shadow flatc's same-named modules. Its nested unpackers",
-        "# still resolve physicell_api.Child.ChildT through the package attribute.",
+        "# still resolve physicell._generated.Child.ChildT through the package attribute.",
         "from ._contract import FIELDS as _FIELDS",
         "",
         "for _name in _FIELDS:",

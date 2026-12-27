@@ -1,10 +1,10 @@
+import physicell as pc
 import pytest
-from physicell import Model, Snapshot
 from resident_cases import ROOT, launch
 
 
 def protein_model(influx):
-    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["overall"].update(dt_diffusion=1, dt_mechanics=1, dt_phenotype=1, max_time=0.5)
     model.settings["domain"].update(
         x=[-20, 20], y=[-20, 20], z=[-20, 20], spacing=40
@@ -69,7 +69,7 @@ def test_two_cells_cannot_translate_more_than_the_field_supplies(tmp_path, influ
         "compact",
     )
     assert result.returncode == 0, result.stderr
-    frame = Snapshot(output / "final.json")
+    frame = pc.Snapshot(output / "final.json")
     ledger = frame.well_material_fmol()
     free = ledger["intracellular"]["membrane_nutrient"]
     incorporated = 2 * frame.cell_column("chemical_pool_p").sum()

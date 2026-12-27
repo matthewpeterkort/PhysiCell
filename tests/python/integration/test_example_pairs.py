@@ -5,8 +5,8 @@ import subprocess
 from runpy import run_path
 
 import numpy as np
+import physicell as pc
 import pytest
-from physicell import Model, Snapshot
 from resident_cases import ROOT
 
 PAIRS = sorted(path for path in (ROOT / "examples").glob("*/model.yaml") if path.with_suffix(".py").is_file())
@@ -16,18 +16,19 @@ CLI = os.getenv("PHYSICELL_EXAMPLE_CLI")
 @pytest.fixture(params=PAIRS, ids=lambda path: path.parent.name)
 def pair(request, monkeypatch):
     source = request.param
-    yaml_model = Model.from_yaml(source)
+    yaml_model = pc.Model.from_yaml(source)
 
     def unexpected(*args, **kwargs):
         pytest.fail("Importing or building an example must not load another model or start a simulation")
 
     with monkeypatch.context() as guard:
-        guard.setattr(Model, "simulate", unexpected)
-        guard.setattr(Model, "from_yaml", unexpected)
+        guard.setattr(pc.Model, "simulate", unexpected)
+        guard.setattr(pc.Model, "from_yaml", unexpected)
+        guard.setattr(pc.Model, "from_bytes", unexpected)
         namespace = run_path(str(source.with_suffix(".py")))
         assert callable(namespace.get("build_model"))
         python_model = namespace["build_model"]()
-    assert isinstance(python_model, Model)
+    assert isinstance(python_model, pc.Model)
     assert python_model.input_root == source.parent
     return source, yaml_model, python_model
 
@@ -69,7 +70,7 @@ def shorten_example(name, model):
 
 
 def snapshot(path):
-    frame = Snapshot(path)
+    frame = pc.Snapshot(path)
     ids = frame.cell_column("ID")
     order = np.argsort(ids)
     assert len(np.unique(ids)) == frame.cell_count

@@ -1,13 +1,13 @@
+import physicell as pc
 import pytest
 import yaml
-from physicell import Model, Snapshot
 from resident_cases import ROOT, launch, write_model
 
 CLI = ROOT / "project_gpu"
 
 
 def branching_model():
-    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["overall"].update(dt_diffusion=0.25, dt_mechanics=0.25, dt_phenotype=0.25, max_time=0.125)
     model.settings["initial"]["cells"] = [{"position_um": [0, 0, 0]}]
     # Both reactions request 1 fmol. Only the combined reaction also needs B.
@@ -29,7 +29,7 @@ def test_python_authored_branches_share_supply(tmp_path):
     result = launch(CLI, path, "--capacity", "8", "--run-dir", output,
                     "--snapshots", "on", "--snapshot-format", "compact")
     assert result.returncode == 0, result.stderr
-    frame = Snapshot(output / "final.json")
+    frame = pc.Snapshot(output / "final.json")
     actual = [frame.cell_column(f"chemical_pool_{name}").item() for name in ("a", "b", "p", "q")]
     assert actual == pytest.approx((0.4, 0, 0.5, 0.1), abs=2e-7)
 

@@ -29,30 +29,28 @@ For an editable analysis install from a checkout, run the following from the rep
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -e .
-.venv/bin/python -c 'from physicell import Snapshot'
+.venv/bin/python -c 'import physicell as pc'
 ```
 
 ## Build a model in Python
 
-The base wheel includes the generated FlatBuffers configuration classes in `physicell_api`. Use them to describe a 200 × 200 µm plane with five cells and a uniform nutrient field. The grid spacing is 20 µm and all times are in minutes. This example needs no input files.
+The base wheel exports typed configuration records from `physicell`. Use them to describe a 200 × 200 µm plane with five cells and a uniform nutrient field. The grid spacing is 20 µm and all times are in minutes. This example needs no input files.
 
 ```python
-import physicell_api as api
-from physicell import Model
+import physicell as pc
 
-config = api.Model(
-    domain=api.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
-    overall=api.Overall(max_time=0.1),
-    options=api.Options(seed=42),
-    save=api.Save(full_data=api.FullData(enabled=True, interval=0.1)),
-    substrates={"nutrient": api.Substrate(initial_condition=1)},
-    cells={"probe": api.Cell(secretion={"nutrient": api.Secretion(uptake=0.01)})},
-    initial=api.InitialPopulation(random_per_type=5),
+model = pc.Model(
+    domain=pc.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
+    overall=pc.Overall(max_time=0.1),
+    options=pc.Options(seed=42),
+    save=pc.Save(full_data=pc.FullData(enabled=True, interval=0.1)),
+    substrates={"nutrient": pc.Substrate(initial_condition=1)},
+    cells={"probe": pc.Cell(secretion={"nutrient": pc.Secretion(uptake=0.01)})},
+    initial=pc.InitialPopulation(random_per_type=5),
 )
-model = Model.from_object(config)
 ```
 
-`api.Model` holds the configuration. `Model.from_object()` checks its structure and gives you the Python interface for running it. You can stop here with the base wheel. With a backend installed, call `model.validate_native()` to check the engine inputs even without a visible GPU.
+`pc.Model(...)` builds an editable model from typed records. You can stop here with the base wheel. With a backend installed, call `model.validate_native()` to check the engine inputs even without a visible GPU.
 
 On a GPU, run the model for 0.1 simulated minutes and inspect the final coordinates.
 
@@ -82,16 +80,16 @@ After [installing the wheels](#install), save the raw [cell collision YAML](../e
 With just the base wheel, you can check the structure of the file before moving it to a GPU machine.
 
 ```sh
-.venv/bin/python -c 'from physicell import Model; Model.from_yaml("collision.yaml").validate()'
+.venv/bin/python -c 'import physicell as pc; pc.Model.from_yaml("collision.yaml").validate()'
 ```
 
 Save this as `run.py` next to the YAML file so you can choose a different output directory for each run.
 
 ```python
 import sys
-from physicell import Model
+import physicell as pc
 
-model = Model.from_yaml("collision.yaml")
+model = pc.Model.from_yaml("collision.yaml")
 model.validate()
 result = model.simulate(output_dir=sys.argv[1], snapshots=True)
 print(result.simulation_time, result.time_units, result.cell_count, "cells")
@@ -117,10 +115,10 @@ Read the final XYZ coordinates in micrometers from both runs. You can do this la
 
 ```sh
 .venv/bin/python - <<'PY'
-from physicell import Snapshot
+import physicell as pc
 
 for run in ("baseline", "short"):
-    frame = Snapshot(f"output/{run}/final.json")
+    frame = pc.Snapshot(f"output/{run}/final.json")
     print(run, frame.simulation_time, frame.time_units)
     print(frame.cell_column("position"))
 PY
@@ -244,9 +242,9 @@ Use `gpus=2` to request two connected devices of the selected backend for one ru
 Load an existing model and edit its duration before running it. Relative input paths default to the YAML file's directory. For upstream XML, [convert the file to YAML](settings-reference.md#convert-an-xml-model) first.
 
 ```python
-from physicell import Model
+import physicell as pc
 
-model = Model.from_yaml("examples/tumor_immune/model.yaml")
+model = pc.Model.from_yaml("examples/tumor_immune/model.yaml")
 model.duration = 2
 result = model.simulate(output_dir="output/python-demo", snapshots=True)
 print(result.simulation_time, result.time_units, result.cell_count)
@@ -260,9 +258,9 @@ Use the [settings reference](settings-reference.md) for YAML keys. The editable 
 Edit a targeted rule selector through its existing key, for example `model.settings["rules"][0]["signal"]["contact"] = "immune"`. To change the selector kind, assign a new selector to the rule's `signal` or `behavior` field.
 
 ```python
-from physicell import Model
+import physicell as pc
 
-model = Model.from_yaml("examples/metabolism/model.yaml")
+model = pc.Model.from_yaml("examples/metabolism/model.yaml")
 model.settings["cells"]["hct116"]["metabolism"]["uptake"]["glucose"]["max_rate"] = 6.0
 assert model.to_object().cells[0].traits.metabolism.uptake[0].maxRate == 6.0
 model.validate()
@@ -272,15 +270,15 @@ The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.0
 
 YAML scalars in `model.settings` can retain their original spelling as strings, including `"false"` and `"0"`. For arithmetic and boolean tests, read the typed attributes on `model.to_object()`. Both views edit the same records.
 
-Use `api.Model` for the generated object and `physicell.Model` for running and editing a model. Constructor keywords and the mapping view use snake_case. Use generated classes for structured Python inputs and dictionaries for named collections. Direct attributes on the underlying generated storage, such as `maxRate`, use FlatBuffers spelling. Use `copy.deepcopy(model)` for independent variants. Assigning a nested object replaces its authored block. Omitting metabolism permits parent inheritance. Assigning `api.Metabolism(uptake=[])` explicitly replaces it with no uptake.
+Use `pc.Model(...)` to build a model and `model.settings` to edit it as a mapping. Constructor keywords and the mapping view use snake_case. Use generated classes for structured Python inputs and dictionaries for named collections. Direct attributes on the underlying generated storage, such as `maxRate`, use FlatBuffers spelling. Use `copy.deepcopy(model)` for independent variants. Assigning a nested object replaces its authored block. Omitting metabolism permits parent inheritance. Assigning `pc.Metabolism(uptake=[])` explicitly replaces it with no uptake.
 
-For a positions file, set `model.settings["initial"] = api.InitialPopulation(filename="cells.csv")`. For inline positions provide `cells` and optional `defaults`. A model constructed in Python uses the current directory for relative inputs unless you pass `input_root`.
+For a positions file, set `model.settings["initial"] = pc.InitialPopulation(filename="cells.csv")`. For inline positions provide `cells` and optional `defaults`. A model constructed in Python uses the current directory for relative inputs unless you pass `input_root`.
 
 `model.validate()` checks schema structure, scalar types, required fields and enumerated choices. It accepts partial models and works with the base package. With a matching backend installed, `model.validate_native()` runs the C++ preparation checks with default run options, including input files, inheritance and cross-references. No visible GPU is required for that check. Simulation performs native preparation with the requested options. You can also export YAML and run `./project_gpu --validate model.yaml`.
 
 Use a new output directory for each simulation. The directory contains `model.bin` with the exact FlatBuffer returned by `model.to_bytes()` and passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved buffer records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint. Binary runs fingerprint PCM2 bytes and external inputs. YAML runs fingerprint the YAML and its external inputs.
 
-To inspect a saved run, use `Model.from_object(api.Model.InitFromPackedBuf(path.read_bytes()))` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
+To inspect a saved run, use `pc.Model.from_bytes(path.read_bytes())` with `path` pointing to `model.bin`. Use `model.to_yaml()` to export YAML for the CLI.
 
 For a native YAML model with cycle gates, hypoxia memory, lineage, fiber guidance and perfused vessels, see the [coupled tumor biology example](../examples/tumor_biology/README.md).
 
@@ -333,9 +331,9 @@ Use a separate checkpoint filename such as `latest.pc`. The CLI rejects a checkp
 In Python, pass `checkpoint_interval=0.3` to `model.simulate()`. The result's `checkpoint_path` is `None` until the first completed save. If the job stopped early, look for `latest.pc` in the first output directory.
 
 ```python
-from physicell import Model
+import physicell as pc
 
-model = Model.from_yaml("examples/tumor_immune/model.yaml")
+model = pc.Model.from_yaml("examples/tumor_immune/model.yaml")
 first = model.simulate(output_dir="output/python-first", snapshots=True, checkpoint_interval=0.3)
 resumed = model.simulate(output_dir="output/python-resumed", snapshots=True, resume_from=first.checkpoint_path)
 ```
@@ -359,9 +357,9 @@ if snapshot is not None:
 `result.snapshots` lists the initial, numbered, and final manifest paths in run order. Use `Snapshot(path)` to open any saved JSON manifest, including one from a previous run.
 
 ```python
-from physicell import Snapshot
+import physicell as pc
 
-snapshot = Snapshot("output/python-demo/final.json")
+snapshot = pc.Snapshot("output/python-demo/final.json")
 cells = snapshot.cells()
 fields = snapshot.fields()
 print(snapshot.metadata["cells"]["columns"])
@@ -388,10 +386,10 @@ To inspect your own output, load the saved tumor–immune frame and export the c
 
 ```python
 import pyvista as pv
-from physicell import Snapshot
+import physicell as pc
 from physicell.visualization import cell_cloud, field_grid
 
-frame = Snapshot("output/python-demo/final.json")
+frame = pc.Snapshot("output/python-demo/final.json")
 cells = cell_cloud(frame)
 fields = field_grid(frame, "cytokine")
 cells.save("cells.vtp")

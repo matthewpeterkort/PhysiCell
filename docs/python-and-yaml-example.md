@@ -45,9 +45,9 @@ python examples/tumor_immune_extended/model.py
 To load the YAML and run the same experiment with a separate output directory, use
 
 ```python
-from physicell import Model
+import physicell as pc
 
-model = Model.from_yaml("examples/tumor_immune_extended/model.yaml")
+model = pc.Model.from_yaml("examples/tumor_immune_extended/model.yaml")
 result = model.simulate(output_dir="output/tumor-immune-yaml", snapshots=True)
 print(result.simulation_time, result.time_units, result.cell_count)
 ```

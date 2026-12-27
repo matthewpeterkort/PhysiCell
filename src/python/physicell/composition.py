@@ -2,8 +2,7 @@
 
 from copy import deepcopy
 
-import physicell_api as api
-
+from . import _generated as api
 from .messages import _text
 from .model import Model
 

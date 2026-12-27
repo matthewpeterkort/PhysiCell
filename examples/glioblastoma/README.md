@@ -82,10 +82,10 @@ The point cloud contains the scheduled day-21 cell positions, radii, IDs, types,
 To export your own frame after [running the reconstruction](#reconstruct-the-mixed-tissue), use the [PyVista extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d). Replace the manifest path with the frame you want to inspect.
 
 ```python
-from physicell import Snapshot
+import physicell as pc
 from physicell.visualization import cell_cloud
 
-frame = Snapshot("output/glioblastoma/pbt025/simultaneous-17/run/output00000021.json")
+frame = pc.Snapshot("output/glioblastoma/pbt025/simultaneous-17/run/output00000021.json")
 cells = cell_cloud(frame)
 positive = (
     (frame.cell_column("egfr_antigen_level") >= 45)
@@ -176,7 +176,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from physicell import Snapshot
+import physicell as pc
 
 run = Path(sys.argv[1])
 
@@ -188,8 +188,8 @@ def positive(frame):
     )
     return np.count_nonzero((frame.cell_column("cell_type") == 0) & markers)
 
-initial = positive(Snapshot(run / "initial.json"))
-day21 = Snapshot(run / "output00000021.json")
+initial = positive(pc.Snapshot(run / "initial.json"))
+day21 = pc.Snapshot(run / "output00000021.json")
 if initial != 37110 or day21.time_units != "min" or abs(day21.simulation_time - 30240) > 0.01:
     raise ValueError("Expected the PBT025 reconstruction and its scheduled day-21 frame")
 remaining = positive(day21)

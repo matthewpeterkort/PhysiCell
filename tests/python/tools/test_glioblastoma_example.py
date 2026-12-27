@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
-import physicell_api as api
+import physicell as pc
 import pytest
 import yaml
 from glioblastoma_inputs import (
@@ -17,7 +17,6 @@ from glioblastoma_inputs import (
     prepare,
     write_model,
 )
-from physicell import Model
 
 RESULTS = EXAMPLE / "results"
 DOSE_SHA256 = "6d147801a8c583087f1c8e9fe3a21c42716a2083053caa08fd2079d093516948"
@@ -31,8 +30,8 @@ def test_seed_and_dose_inputs_use_canonical_identifiers(tmp_path):
 
 
 def test_demo_lattices_round_trip():
-    model = Model.from_yaml(EXAMPLE / "model.yaml")
-    restored = Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes()))
+    model = pc.Model.from_yaml(EXAMPLE / "model.yaml")
+    restored = pc.Model.from_bytes(model.to_bytes())
     tissue = restored.to_object().initial.lattice
     assert list(tissue.counts) == [100, 80, 10]
     assert tissue.seed == 17
@@ -79,8 +78,8 @@ def test_reconstructed_schedule_preserves_the_dose_and_engine_settings(tmp_path)
     levels = np.zeros((8000, 3))
     levels[0] = [47.5, 57.5, 42.5]
     write_model(tmp_path, levels, "sequential", 108)
-    model = Model.from_yaml(tmp_path / "model.yaml").settings
-    original = Model.from_yaml(EXAMPLE / "model.yaml").settings
+    model = pc.Model.from_yaml(tmp_path / "model.yaml").settings
+    original = pc.Model.from_yaml(EXAMPLE / "model.yaml").settings
     for section in ("domain", "overall", "cells", "substrates"):
         assert model[section] == original[section]
     assert model["rules"] == original["rules"]

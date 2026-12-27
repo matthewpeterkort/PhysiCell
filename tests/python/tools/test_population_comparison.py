@@ -5,8 +5,8 @@ import json
 import struct
 
 import numpy as np
+import physicell as pc
 import pytest
-from physicell import Model
 
 from tools.validation.compare_populations import compare_summaries, main, summarize_run
 
@@ -16,7 +16,7 @@ def test_precision_inputs_only_differ_by_seed(tmp_path):
     for seed in (5, 6):
         path = tmp_path / f"model-{seed}.yaml"
         assert main(["prepare", "--seed", str(seed), "--output", str(path)]) == 0
-        model = Model.from_yaml(path).settings
+        model = pc.Model.from_yaml(path).settings
         assert int(model["options"].pop("seed")) == seed
         assert model["initial"]["enabled"] == "false"
         assert int(model["initial"]["random_per_type"]) == 10_000_000
