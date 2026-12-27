@@ -241,12 +241,17 @@ inline void registration(Report& r, const Files& files, const Words& cpu, const 
 
 inline void examples(Report& r, const fs::path& root)
 {
-    for (const auto& entry : fs::recursive_directory_iterator(root / "examples"))
+    const auto dir = root / "examples";
+    for (const auto& entry : fs::recursive_directory_iterator(dir))
     {
-        auto path = entry.path().lexically_relative(root).generic_string();
+        const auto& file = entry.path();
+        if (file.filename() == "model.py" && file.parent_path().parent_path() == dir &&
+            fs::is_regular_file(file.parent_path() / "model.yaml"))
+            continue;
+        const auto path = file.lexically_relative(root).generic_string();
         if ((path.ends_with(".py") || path.ends_with(".ipynb")) && !entry.is_directory())
             r.add(path, 1, "PC703", "Python script or notebook in examples/",
-                  "Keep Python scripts and notebooks outside examples/.");
+                  "Only examples/<example>/model.py beside model.yaml is permitted. Keep notebooks outside examples/.");
     }
 }
 

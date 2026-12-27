@@ -1,62 +1,146 @@
 # User guide
 
-PhysiCell GPU uses [Kokkos Core](https://kokkos.org/projects/kokkos-core/) to run the same C++ simulation code on NVIDIA and Intel GPUs. Choose a backend when building the simulator or the native Python extension. You can use the same model settings and [Python API](#python-interface) with either build.
+After [installation](#install), [build a model in Python](#build-a-model-in-python) or [run a standalone YAML file](#run-a-two-cell-experiment). NVIDIA CUDA and experimental Intel XPU use the same Python interface. The [source build instructions](#build-and-choose-a-precision) cover the standalone CLI and custom precision.
 
-## Build and choose a precision
+## Install
 
-Install Make, CMake, Git, a C++20 compiler, libyaml development headers and pkg-config. The default Linux build also requires the CUDA toolkit and NVIDIA driver. For Intel hardware, follow [Intel GPUs with SYCL](#intel-gpus-with-sycl).
+For simulations, use CPython 3.10 or newer on Linux x86-64 with glibc 2.39 or newer. Sign in to GitHub, open a successful [Python wheels run on main](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/wheels.yml?query=branch%3Amain) and download **physicell** plus one backend from the same run.
 
-The first build fetches [Kokkos 5.3.1](https://github.com/kokkos/kokkos/releases/tag/5.3.1) into `build/kokkos-src` and builds it once per backend. CLI and native Python builds use the same dependency. To build offline, set `KOKKOS_SRC` to a local source checkout or `KOKKOS_PREFIX` to an existing installation with matching execution space, position-independent static libraries in `lib/` and headers in `include/`. The analysis-only Python package and `make check` need no Kokkos installation. On ARC, run `make build/kokkos-src/CMakeLists.txt` on a login node before submitting jobs. Both Slurm scripts use that source tree when present.
+| GPU | Backend artifact | System requirements |
+| --- | --- | --- |
+| NVIDIA | `physicell-cuda-linux-x86_64` | Driver compatible with CUDA 13.0.2 |
+| Intel (experimental) | `physicell-xpu-linux-x86_64` | Intel GPU driver and Level Zero |
 
-Build and run the bundled model from the repository root.
-
-```sh
-make -j8
-./project_gpu --validate examples/tumor_immune/model.yaml
-./project_gpu examples/tumor_immune/model.yaml --run-dir output/demo --snapshots on
-```
-
-Open `output/demo/run.json` for the run summary. Choose a different output directory for each run or checkpoint resume. The CLI rejects directories that already contain a snapshot manifest or run summary. A run reserves its directory while writing. If a process is killed and leaves a reservation behind, choose a fresh directory for the next run. The [Python reader](#python-interface) and host tests also work on macOS.
-
-| Build command | Intended use |
-| --- | --- |
-| `make -j8` | FP32 simulation and output, 32-bit slot indexes |
-| `make -j8 PRECISION=fp64` | Same model with double precision for comparison |
-| `make -j8 SLOT_BITS=64` | Larger resident index range, with extra index storage |
-| `make -j8 PRECISION=fp64 SLOT_BITS=64` | Reference calculation with wide slots |
-
-Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. For an explicit CUDA target, set `KOKKOS_ARCH=AMPERE80 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `AMPERE86` and `sm_86` for an A40. Make rebuilds the selected variant when its compiler command or flags change.
-
-[FP32 positions](engine-architecture.md#numerics-and-precision) are stored relative to the center of the domain in steps of 0.00001 µm. Check a reference run when very small steps, steep responses or long durations matter. FP32 output rounds absolute positions to floating point, so consecutive saved positions can look identical even when the internal coordinates moved.
-
-## Intel GPUs with SYCL
-
-The experimental Linux backend targets Intel GPUs through Level Zero. Install the Intel GPU driver and Level Zero runtime, Intel oneAPI DPC++/C++ compiler, oneDPL, Make, CMake, Git, a C++20 host compiler, Python 3, libyaml development headers and pkg-config. The compiler and library packages in Intel's APT repository are `intel-oneapi-compiler-dpcpp-cpp` and `intel-oneapi-libdpstd-devel`.
-
-Run these commands from the repository root. Check that `sycl-ls` lists your Intel GPU under `level_zero:gpu`. On machines with multiple Intel GPUs, use `ONEAPI_DEVICE_SELECTOR` to select the desired device, for example `level_zero:0` for the first Level Zero device.
+The [workflow](../.github/workflows/wheels.yml) uploads GitHub Actions artifacts and does not publish to PyPI. Extract the `.whl` files into an empty `wheels/` directory in your working folder. For model editing, validation and analysis without a GPU, install only the base wheel.
 
 ```sh
-source /opt/intel/oneapi/setvars.sh
-sycl-ls
-make -j4 BACKEND=sycl
-./project_gpu examples/tumor_immune/model.yaml --run-dir output/intel-demo --snapshots on
+python3 -m venv .venv
+.venv/bin/python -m pip install wheels/*.whl
 ```
 
-The simulator prints the selected SYCL device name at startup. The default requires a Level Zero GPU with FP64, 64-bit atomics, and device and host USM. The FP32 build also uses double precision for some calculations. The first run compiles device code for the selected GPU. Set `SYCL_CACHE_PERSISTENT=1` to reuse compiled kernels across runs.
+Select the virtual environment in your editor or start Python with `.venv/bin/python`. The base package includes the generated configuration classes and depends on NumPy, FlatBuffers and PyYAML.
 
-To build the Python binding in a virtual environment, use the same oneAPI environment and install Python development headers. Keep the oneAPI runtime available when importing the extension.
+### Install from a checkout
+
+The `cuda` and `xpu` extras in [the package metadata](../pyproject.toml) select `physicell-cuda` and `physicell-xpu`, respectively. The Intel package includes the SYCL runtime.
+
+For an editable analysis install from a checkout, run the following from the repository root.
 
 ```sh
-PHYSICELL_BACKEND=xpu python -m pip install . ./src/python/native
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -c 'from physicell import Snapshot'
 ```
 
-Use `Model.simulate()` as in the [Python interface](#python-interface). The Python package calls this backend XPU. The Makefile calls its programming model SYCL. Rebuild with `BACKEND=sycl` when switching the CLI back from CUDA. The SYCL build uses its own directory under `build/sycl/`.
+## Build a model in Python
 
-Use `make -j4 BACKEND=sycl check-gpu` for the [hardware tests](validation.md). On systems with multiple peer-connected GPUs, use `make BACKEND=sycl check-multi-gpu PEERS=2`. Multiple devices require peer access, peer atomics and virtual memory support. Set `PHYSICELL_SYCL_DEVICE=cpu` only for explicit CPU testing with the oneAPI CPU runtime.
+The base wheel includes the generated FlatBuffers configuration classes in `physicell_api`. Use them to describe a 200 × 200 µm plane with five cells and a uniform nutrient field. The grid spacing is 20 µm and all times are in minutes. This example needs no input files.
+
+```python
+import physicell_api as api
+from physicell import Model
+
+nutrient = api.Substrate(
+    name="nutrient", units="dimensionless", initialCondition=1,
+    physicalParameterSet=api.Physical(diffusionCoefficient=0, decayRate=0),
+)
+config = api.Model(
+    domain=api.Domain(xMin=-100, xMax=100, yMin=-100, yMax=100,
+                      zMin=-100, zMax=100, dx=20, dy=20, dz=20, use2D=True),
+    overall=api.Overall(maxTime=0.1, dtDiffusion=0.01, dtMechanics=0.1,
+                        dtPhenotype=6, timeUnits="min", spaceUnits="micron"),
+    microenvironmentSetup=api.Microenvironment(substrates=[nutrient]),
+    cellDefinitions=[api.CellDefinition(name="default", id=0, phenotype=api.Phenotype())],
+    userParameters=[api.UserParameterEntry(
+        key="number_of_cells", value=api.UserParameter(type="int", value="5")
+    )],
+    options=api.Options(randomSeed="42"),
+)
+model = Model.from_object(config)
+model.validate()
+```
+
+`api.Model` holds the configuration. `Model.from_object()` checks its structure and gives you the Python interface for running it. You can stop here with the base wheel. With a backend installed, call `model.validate_native()` to check the engine inputs even without a visible GPU.
+
+On a GPU, run the model for 0.1 simulated minutes and inspect the final coordinates.
+
+```python
+result = model.simulate(output_dir="output/five-cells", snapshots=True)
+print(result.final_snapshot.cell_column("position"))
+```
+
+### Change the starting population
+
+The generated classes use camelCase fields such as `maxTime`. User parameters store their values as text alongside a type, so the integer count above is written as `"5"`. To try ten cells with the same seed, edit the live configuration and run again in a fresh directory.
+
+```python
+settings = model.to_object()
+count = next(p.value for p in settings.userParameters if p.key == "number_of_cells")
+count.value = "10"
+second = model.simulate(output_dir="output/ten-cells", snapshots=True)
+print(second.cell_count, second.final_snapshot.cell_column("position").shape)
+```
+
+Each row gives one cell's x, y and z coordinates in µm. In this 2D domain, z stays zero. See [editing model inputs](#edit-model-inputs-in-python) for the equivalent mapping interface and [reading snapshots](#read-saved-cells-and-fields) for time series.
+
+For a larger experiment, [compare a complete tumor–immune model in Python and YAML](python-and-yaml-example.md). It defines seven cell types, places 2,800 cells on a lattice and schedules two later insertions.
+
+## Run a two-cell experiment
+
+After [installing the wheels](#install), save the raw [cell collision YAML](../examples/cell_collision/model.yaml) as `collision.yaml` in your working folder. It contains both starting positions, the movement rules and the save interval. From a repository checkout, you can copy it with `cp examples/cell_collision/model.yaml collision.yaml`.
+
+With just the base wheel, you can check the structure of the file before moving it to a GPU machine.
+
+```sh
+.venv/bin/python -c 'from physicell import Model; Model.from_yaml("collision.yaml").validate()'
+```
+
+Save this as `run.py` next to the YAML file so you can choose a different output directory for each run.
+
+```python
+import sys
+from physicell import Model
+
+model = Model.from_yaml("collision.yaml")
+model.validate()
+result = model.simulate(output_dir=sys.argv[1], snapshots=True)
+print(result.simulation_time, result.time_units, result.cell_count, "cells")
+```
+
+Run the baseline on a GPU. If you already ran the YAML example in the [README quick start](../README.md#quick-start), keep that baseline and skip this command.
+
+```sh
+.venv/bin/python run.py output/baseline
+```
+
+The two cells start 16 µm apart. The model saves their positions every four simulated minutes.
+
+### Change the duration and compare positions
+
+In `collision.yaml`, change `max_time: 120` under `overall` to `max_time: 60`. Keep the seed and save interval unchanged. Give each run a fresh output directory.
+
+```sh
+.venv/bin/python run.py output/short
+```
+
+Read the final XYZ coordinates in micrometers from both runs. You can do this later on a computer without a GPU. Copy the whole run directory so the JSON manifest stays with its binary data.
+
+```sh
+.venv/bin/python - <<'PY'
+from physicell import Snapshot
+
+for run in ("baseline", "short"):
+    frame = Snapshot(f"output/{run}/final.json")
+    print(run, frame.simulation_time, frame.time_units)
+    print(frame.cell_column("position"))
+PY
+```
+
+Check the recorded time because the engine can start a step at the requested time limit. Each position row represents one cell. For models where cells divide or disappear, use `frame.cell_column("ID")` to follow cells across frames. See [reading cells and fields](#read-saved-cells-and-fields) for time series, substrate concentrations and large snapshots.
 
 ## Choose GPUs and reserve space
 
-Start with one GPU. If the model needs more memory, try `--gpus 2` on one host with peer access and native peer atomics between each pair. Use `--capacity N` for the total number of slots, including expected growth. Measure a representative interval with the intended snapshot cadence and include the final write. More GPUs can increase communication time. See [one simulation across GPUs](engine-architecture.md#one-simulation-across-gpus).
+Start with one GPU. If the model needs more memory, try `model.simulate(output_dir="output/pair", gpus=2)` or the CLI option `--gpus 2` on one host with peer access and native peer atomics between each pair. Use `cell_capacity=N` in Python or `--capacity N` on the CLI for the total number of slots, including expected growth. Measure a representative interval with the intended snapshot cadence and include the final write. More GPUs can increase communication time. See [one simulation across GPUs](engine-architecture.md#one-simulation-across-gpus).
 
 ## Model support
 
@@ -74,14 +158,14 @@ Use the [XML converter](../tools/models/convert_model_xml.py) to migrate setting
 
 ## Configure a model
 
-Edit [the bundled tumor–immune model](../examples/tumor_immune/model.yaml) and its referenced CSV files. Run from the repository root for these relative paths. Changing a YAML model requires no recompilation. See the [supported model features](#model-support) before converting a model.
+For a single-file experiment, edit the [cell collision model](../examples/cell_collision/model.yaml). It stores the starting cells directly in [the YAML](settings-reference.md#initial-cells). For an example with external inputs, use [the bundled tumor–immune model](../examples/tumor_immune/model.yaml) and its referenced CSV files. Run the [built CLI](#build-and-choose-a-precision) from the repository root for these relative paths. Changing a YAML model requires no recompilation. See the [supported model features](#model-support) before converting a model.
 
 ```sh
 ./project_gpu --validate examples/tumor_immune/model.yaml
-./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/first
+./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/configured
 ```
 
-Validation parses the model, reads inputs and checks dimensions, feature support and numeric limits. It does not start a GPU. Available memory and peer capability are checked when execution begins. Use a different directory for each run. The CLI can reuse a path and overwrite files with the same names.
+Validation parses the model, reads inputs and checks dimensions, feature support and numeric limits. It does not start a GPU. Available memory and peer capability are checked when execution begins. Use a different directory for each run. The CLI rejects a directory that already contains a snapshot manifest or run summary.
 
 ### YAML reference
 
@@ -93,9 +177,9 @@ Set `domain.use_2D: true` and use equal `dx` and `dy`. The field uses a single X
 
 ### Use cell behavior rules
 
-The CUDA evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Contact counts include `contact with live cell`, `contact with dead cell`, and `contact with <cell type>`. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
+The rule evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Contact counts include `contact with live cell`, `contact with dead cell`, and `contact with <cell type>`. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
 
-Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The [extended tumor–immune example](../examples/tumor_immune_extended/README.md) uses these rules together.
+Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py#L80) · [YAML](../examples/tumor_immune_extended/model.yaml#L1)) uses these rules together.
 
 To give individual cells of one type different attack strengths, durations or recognition values, use [per-cell inputs](settings-reference.md#individual-attack-and-recognition-settings). The [immune heterogeneity example](../examples/immune_heterogeneity/README.md) uses two cell types and six pairs to show how much damage each target retains.
 
@@ -124,7 +208,16 @@ For initial tissue, each `custom_data` entry names a declared scalar and uses it
 
 ### Schedule cell insertion
 
-A scheduled event can supply a `lattice` in place of `positions`. Scheduled lattice cells use their type defaults. Omit `custom_data` for these events. See the [glioblastoma model](../examples/glioblastoma/model.yaml) for a shuffled dose at the center of a slab.
+To add a cell to the [collision experiment](../examples/cell_collision/model.yaml) after 60 minutes, add this top-level block to the original 120-minute model.
+
+```yaml
+cell_insertions:
+  - time: 60
+    cells:
+      - {cell_type: migrating_cell, position_um: [100, 0, 0]}
+```
+
+For an external batch, use `positions` instead of `cells`.
 
 ```yaml
 cell_insertions:
@@ -134,11 +227,13 @@ cell_insertions:
     positions: inputs/second-dose.csv
 ```
 
-Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inserted cells start with their type defaults. Entries due at the same boundary execute in YAML order, and IDs follow CSV row order within a batch.
+Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inline batches can include shared `defaults` and per-cell measurements. Entries due at the same boundary execute in YAML order, and IDs follow row order within a batch.
 
-The engine inserts a batch before transport, phenotype, and mechanics for that step. The initial snapshot precedes time-zero doses. A scheduled snapshot at the same boundary as a later dose also precedes insertion. For example, the day-7 frame in the sequential PBT025 run still contains only the first group. Checkpoints record which batches already ran and verify the CSV inputs on restart.
+A scheduled event can supply a `lattice` in place of `positions`. Scheduled lattice cells use their type defaults. Omit `custom_data` for these events. See the [glioblastoma model](../examples/glioblastoma/model.yaml) for a shuffled dose at the center of a slab.
 
-The default capacity includes every configured batch and the usual division headroom. When setting `--capacity` explicitly, leave room for the largest expected live population, including inserted cells and daughters. A batch that exceeds available capacity fails before any of its cells are inserted.
+The engine inserts a batch before transport, phenotype, and mechanics for that step. The initial snapshot precedes time-zero doses. A scheduled snapshot at the same boundary as a later dose also precedes insertion. Checkpoints record which batches already ran and verify the CSV inputs on restart.
+
+The default capacity includes every configured batch and the usual division headroom. When setting `cell_capacity` in Python or `--capacity` on the CLI, leave room for the largest expected live population, including inserted cells and daughters. A batch that exceeds available capacity fails before any of its cells are inserted.
 
 ### Migrate compiled model extensions
 
@@ -147,38 +242,6 @@ The engine rejects the former `extensions` key. Move supported behavior into cel
 ## Python interface
 
 Define a model in Python, load an existing settings file, or read snapshots from a saved run. `Model.simulate()` calls the C++ engine in the Python process and returns when the simulation finishes. For time-series analysis, use the snapshots saved at the model's configured interval.
-
-### Install
-
-Use Python 3.10 or newer. From the repository root, create the environment once. Skip the first command if you already have `.venv`. Using the interpreter directly keeps installation and execution in the same environment even when your shell aliases `python` or `pip`.
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e .
-.venv/bin/python -c 'from physicell import Snapshot'
-```
-
-The install includes FlatBuffers, NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
-
-The base package supports model authoring and snapshot analysis. Simulation also requires a native backend. The [wheel workflow](../.github/workflows/wheels.yml) builds three distributions from the same source revision. All three use the same `import physicell` interface.
-
-| Python requirement | What it installs | System requirements |
-| --- | --- | --- |
-| `physicell` | Python interface, FlatBuffers, NumPy and PyYAML | Python 3.10 or newer |
-| `physicell[cuda]` | Base package and `physicell-cuda` | NVIDIA driver compatible with CUDA 13.0.2 |
-| `physicell[xpu]` | Base package, `physicell-xpu` and Intel SYCL runtime | Intel GPU driver and Level Zero |
-
-The native wheels target Linux x86-64, glibc 2.39 or newer and CPython 3.10 or newer. The workflow produces CI artifacts and does not publish to PyPI. To try a build, download the `physicell` artifact and either `physicell-cuda-linux-x86_64` or `physicell-xpu-linux-x86_64` from the same workflow run. Extract the wheel files into an empty `wheels/` directory. You can include both native wheels.
-
-```sh
-.venv/bin/python -m pip install wheels/*.whl
-```
-
-To build from the repository instead, install the [CUDA prerequisites](#build-and-choose-a-precision) and Python development headers, or follow the [Intel build instructions](#intel-gpus-with-sycl). For CUDA, run the following from the repository root.
-
-```sh
-PHYSICELL_BACKEND=cuda .venv/bin/python -m pip install . ./src/python/native
-```
 
 ### Select a GPU backend
 
@@ -222,7 +285,7 @@ The example sets a maximum uptake of 6 fmol/cell/min with half-saturation at 0.0
 
 YAML scalars in `model.settings` can retain their original spelling as strings, including `"false"` and `"0"`. For arithmetic and boolean tests, read the typed attributes on `model.to_object()`. Both views edit the same records.
 
-To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. The [wheel smoke test](../tools/packaging/check_gpu_wheel.py) constructs a complete five-cell model. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
+To migrate Python constructors, use `Model.from_object(api.Model(...))` or `Model(settings={...})` with the YAML keys. See [Build a model in Python](#build-a-model-in-python) for a complete example. Use `api.Model` for the generated object and `physicell.Model` for the analyst interface. Generated objects use schema names and camelCase fields. Edit their attributes directly. Unspecified fields stay absent. Use `copy.deepcopy` for independent variants. Assigning a nested object replaces that entire block. For example, omitting metabolism allows inheritance and assigning `api.Metabolism(uptake=[])` clears it.
 
 For a positions file, set `model.settings["initial_conditions"] = {"cell_positions": {"enabled": True, "type": "csv", "filename": "cells.csv"}}`. For inline plates, supply `cells` and optional `defaults` in place of `type` and `filename`. A model constructed in Python defaults to the current directory for relative inputs.
 
@@ -255,12 +318,11 @@ Choose the model settings and select compute resources at launch. CLI arguments 
 | Spring adjacency budget | `options.gpu_spring_degree` | — | — | Model requirement | — |
 | Model | File contents | Positional path | `Model` instance | CLI uses `examples/tumor_immune/model.yaml` | — |
 | Validate only | — | `--validate` | — | Off | — |
-| Timeout in seconds | — | — | `timeout` | None | — |
 | Phase timings | — | — | — | Off | `PHYSICELL_REPORT_PHASE_TIMES` |
 | Final state scan | — | — | — | Off | `PHYSICELL_REPORT_STATE` |
 | Field traffic | — | — | — | Off | `BIOFVM_REPORT_TRANSFERS` |
 
-Every selected GPU pair must support peer memory access and native peer atomics. Allow room for daughters in the total slot limit. `run(model, output_dir=directory, gpus=2, cell_capacity=1024)` reserves 1,024 slots across both GPUs. Reserving addresses does not guarantee enough VRAM to fill every slot.
+Every selected GPU pair must support peer memory access and native peer atomics. Allow room for daughters in the total slot limit. `model.simulate(output_dir=directory, gpus=2, cell_capacity=1024)` reserves 1,024 slots across both GPUs. Reserving addresses does not guarantee enough VRAM to fill every slot.
 
 Single-GPU FP32 [spatial movement](engine-architecture.md#spatial-forces-and-movement) can use 12 extra bytes per reserved slot. A fused movement warning means the run will use less memory and may take longer. The selection is automatic.
 
@@ -297,6 +359,8 @@ resumed = model.simulate(output_dir="output/python-resumed", snapshots=True, res
 
 ## Read saved cells and fields
 
+Continue with the tumor–immune `result` from [Simulate a model](#simulate-a-model).
+
 ```python
 snapshot = result.final_snapshot
 if snapshot is not None:
@@ -324,14 +388,16 @@ Use the individual column and substrate methods for large runs. Opening a manife
 
 ### Inspect a snapshot in 3D
 
-After [creating the virtual environment](#install), install [PyVista](https://docs.pyvista.org/) and open a saved 3D frame without running a simulation.
+Install [PyVista](https://docs.pyvista.org/) in the [same virtual environment](#install) as the snapshot reader.
 
 ```sh
 .venv/bin/python -m pip install -e '.[viz]'
 .venv/bin/python -c 'import pyvista as pv; pv.read("examples/glioblastoma/results/pbt025-day21.vtp").plot(scalars="cell_type")'
 ```
 
-The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) describes the bundled frame. For your own simulation, load a saved snapshot in the same environment.
+The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) describes the bundled frame.
+
+To inspect your own output, load the saved tumor–immune frame and export the cells and cytokine field for use in other viewers.
 
 ```python
 import pyvista as pv
@@ -399,3 +465,61 @@ Each nonempty `csr-slots-u32-le` file contains `cell_count + 1` unsigned 32-bit 
 The engine captures a consistent state before the next update. Large compact cell matrices with shared profiles stream through two bounded host buffers. Fields, graph data, profile mappings and full-record fallbacks still use host memory proportional to the captured data. Initial per-cell overrides are written inline. The simulator waits for any pending background write before the next capture and before publishing `run.json`. A finished process has closed its files.
 
 See [runtime diagnostics](engine-architecture.md#diagnostics) for phase timings and the cost of final state checks.
+
+## Build and choose a precision
+
+Install Make, CMake, Git, a C++20 compiler, libyaml development headers and pkg-config. The default Linux build also requires the CUDA toolkit and NVIDIA driver. For Intel hardware, follow [Intel GPUs with SYCL](#intel-gpus-with-sycl).
+
+The first build fetches [Kokkos 5.3.1](https://github.com/kokkos/kokkos/releases/tag/5.3.1) into `build/kokkos-src` and builds it once per backend. CLI and native Python builds use the same dependency. To build offline, set `KOKKOS_SRC` to a local source checkout or `KOKKOS_PREFIX` to an existing installation with matching execution space, position-independent static libraries in `lib/` and headers in `include/`. The analysis-only Python package and `make check` need no Kokkos installation. On ARC, run `make build/kokkos-src/CMakeLists.txt` on a login node before submitting jobs. Both Slurm scripts use that source tree when present.
+
+Build and run the bundled model from the repository root.
+
+```sh
+make -j8
+./project_gpu --validate examples/tumor_immune/model.yaml
+./project_gpu examples/tumor_immune/model.yaml --run-dir output/demo --snapshots on
+```
+
+Open `output/demo/run.json` for the run summary. Choose a different output directory for each run or checkpoint resume. The CLI rejects directories that already contain a snapshot manifest or run summary. A run reserves its directory while writing. If a process is killed and leaves a reservation behind, choose a fresh directory for the next run. The [Python reader](#python-interface) and host tests also work on macOS.
+
+| Build command | Intended use |
+| --- | --- |
+| `make -j8` | FP32 simulation and output, 32-bit slot indexes |
+| `make -j8 PRECISION=fp64` | Same model with double precision for comparison |
+| `make -j8 SLOT_BITS=64` | Larger resident index range, with extra index storage |
+| `make -j8 PRECISION=fp64 SLOT_BITS=64` | Reference calculation with wide slots |
+
+Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. For an explicit CUDA target, set `KOKKOS_ARCH=AMPERE80 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `AMPERE86` and `sm_86` for an A40. Make rebuilds the selected variant when its compiler command or flags change.
+
+[FP32 positions](engine-architecture.md#numerics-and-precision) are stored relative to the center of the domain in steps of 0.00001 µm. Check a reference run when very small steps, steep responses or long durations matter. FP32 output rounds absolute positions to floating point, so consecutive saved positions can look identical even when the internal coordinates moved.
+
+To build the CUDA backend for Python, install Python development headers and run this command in a virtual environment from the repository root.
+
+```sh
+PHYSICELL_BACKEND=cuda python -m pip install . ./src/python/native
+```
+
+## Intel GPUs with SYCL
+
+The experimental Linux backend targets Intel GPUs through Level Zero. Install the Intel GPU driver and Level Zero runtime, Intel oneAPI DPC++/C++ compiler, oneDPL, Make, CMake, Git, a C++20 host compiler, Python 3, libyaml development headers and pkg-config. The compiler and library packages in Intel's APT repository are `intel-oneapi-compiler-dpcpp-cpp` and `intel-oneapi-libdpstd-devel`.
+
+Run these commands from the repository root. Check that `sycl-ls` lists your Intel GPU under `level_zero:gpu`. On machines with multiple Intel GPUs, use `ONEAPI_DEVICE_SELECTOR` to select the desired device, for example `level_zero:0` for the first Level Zero device.
+
+```sh
+source /opt/intel/oneapi/setvars.sh
+sycl-ls
+make -j4 BACKEND=sycl
+./project_gpu examples/tumor_immune/model.yaml --run-dir output/intel-demo --snapshots on
+```
+
+The simulator prints the selected SYCL device name at startup. The default requires a Level Zero GPU with FP64, 64-bit atomics, and device and host USM. The FP32 build also uses double precision for some calculations. The first run compiles device code for the selected GPU. Set `SYCL_CACHE_PERSISTENT=1` to reuse compiled kernels across runs.
+
+To build the Python binding in a virtual environment, use the same oneAPI environment and install Python development headers. Keep the oneAPI runtime available when importing the extension.
+
+```sh
+PHYSICELL_BACKEND=xpu python -m pip install . ./src/python/native
+```
+
+Use `Model.simulate()` as in the [Python interface](#python-interface). The Python package calls this backend XPU. The Makefile calls its programming model SYCL. Rebuild with `BACKEND=sycl` when switching the CLI back from CUDA. The SYCL build uses its own directory under `build/sycl/`.
+
+Use `make -j4 BACKEND=sycl check-gpu` for the [hardware tests](validation.md). On systems with multiple peer-connected GPUs, use `make BACKEND=sycl check-multi-gpu PEERS=2`. Multiple devices require peer access, peer atomics and virtual memory support. Set `PHYSICELL_SYCL_DEVICE=cpu` only for explicit CPU testing with the oneAPI CPU runtime.

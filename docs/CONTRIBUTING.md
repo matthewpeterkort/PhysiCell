@@ -16,9 +16,19 @@ ruff check src/python tools tests examples
 make check-boundaries lint
 ```
 
-Make builds the [architecture checker](../tools/architecture) with the host C++20 compiler. Run `make check-state` for resident ownership, phase order, snapshot writers and device portability. Use `make check-includes BACKEND=sycl` or `BACKEND=cuda` for include paths, schema reachability and source registration. Run `make check-links` for tracked Markdown links and benchmark citations. The checker needs no Clang development libraries. The combined targets also run Python API checks, schema round trips and pytest collection.
+Use the [PC rule guide](engine-architecture.md#extending-the-contracts) to trace a diagnostic to its owner. The [Make targets](../make/tests.mk) group checks by scope.
 
-After editing the [configuration schemas](../src/schema/README.md), run `make flatbuffers`. [The installer](../tools/codegen/install_flatc.sh) finds or installs the [pinned `flatc`](../third_party/flatbuffers/VERSION) for [the generator](../tools/codegen/generate_flatbuffers.py). When `flatc` is available, `make lint` checks for stale generated files.
+| Target | Coverage |
+| --- | --- |
+| `make check-state` | Resident ownership, phase order, snapshot writers and portable device code |
+| `make check-includes BACKEND=sycl` or `BACKEND=cuda` | Include boundaries, schema reachability and source registration for one backend |
+| `make check-architecture` | Includes, state, schema round trips, Python API checks and native test collection |
+| `make check-boundaries` | Architecture checks plus checker regressions, standalone header compilation in both precisions and Python boundary tests |
+| `make lint` | Architecture checks, tracked links and Ruff |
+
+The host C++20 compiler builds the [checker](../tools/architecture) without Clang development libraries. Collection verifies that model validation tests cover both readers. Use `make check-native-contracts` with a backend toolchain to run those cases through model preparation.
+
+Review [why we generate configuration records](engine-architecture.md#why-flatbuffers). After editing the [configuration schemas](../src/schema/README.md), run `make flatbuffers`. [The installer](../tools/codegen/install_flatc.sh) finds or installs the [pinned `flatc`](../third_party/flatbuffers/VERSION) for [the generator](../tools/codegen/generate_flatbuffers.py). When `flatc` is available, `make lint` checks for stale generated files.
 
 `make tidy-unused` uses clang-tidy on host sources, the Python binding, and host test sources. CI rejects unused declarations, dead stores, and reads after a move. The check works per translation unit, so it cannot identify an externally visible function with no callers across the program.
 
@@ -35,11 +45,13 @@ build/fp32/test_metabolism --gtest_filter='Metabolism.Biosynthesis*'
 - [`tests/python/integration/`](../tests/python/integration) drives the compiled simulator through its public entry points.
 - [`tests/python/tools/`](../tests/python/tools) covers repository scripts, examples and source checks.
 
-These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run `tests/python/integration/test_validation.py` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
+These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run the integration cases marked `native_yaml` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
 
-To run the same Markdown checks as CI, use Node.js 24 from the repository root.
+The [C++20 link checker](../tools/architecture/links.h) checks tracked Markdown paths, heading fragments and benchmark citations. Include new pages in the Git index before checking them. Run the following from the repository root with Node.js 24 for the same Markdownlint version as [CI](../.github/workflows/ci.yml).
 
 ```sh
+git diff --check
+make check-links
 git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2 --config .github/.markdownlint-cli2.jsonc
 ```
 

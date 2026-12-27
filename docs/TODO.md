@@ -9,6 +9,8 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 ## Reduce GPU memory traffic
 
+Use the [measurement protocol](performance-comparison.md#comparing-the-kokkos-build) for new comparisons. The archived CUDA layouts and timings describe earlier revisions.
+
 - [ ] Compare device counts and precision on a representative growing model with realistic saves. Record peak VRAM, startup, step times, snapshot costs and run-to-run spread before publishing GPU selection guidance.
 - [ ] If profiling warrants it, test sharing geometry within a warp or block and reusing unchanged voxel ranges. Include packing, invalidation and peak memory. Verify contacts, force and pressure, field mass, event order and [population observables](validation.md#reproduce-the-large-population-check).
 - [ ] Reduce GPU memory for automatic adhesion. With 32-bit slot indices and a spring budget of 12, one billion allocated cell slots reserve 52 GB for spring counts and neighbors, plus 48 GB for detachment candidates. Allocate detachment scratch only when a configured type can detach. Evaluate a more compact spring layout if the resident table limits capacity. [Current spring allocation](../src/core/simulation/population/setup.cpp)
@@ -16,6 +18,8 @@ Track engine changes, scientific validation and the checks each stage must pass 
   Both Figure 4 models skip automatic adhesion because all attachment rates are zero. Defer this work until a representative adhesion workload shows memory pressure or a bottleneck in the serial spring commit. Compare peak GPU memory and mechanics step time. Check that spring edits preserve attachment limits, event order, and checkpoint replay. Gathering attachment proposals during mechanics could trade a second neighbor walk for more scratch storage. Evaluate that tradeoff on the same workload. [Figure 4 reproduction](../examples/tumor_immune_extended/README.md) · [Spring commit](../src/core/simulation/mechanics/population/springs/links.h)
 
 ## Glioblastoma validation
+
+The [PBT025 comparison](glioblastoma-validation.md) used the retired compiled model. Record the engine revision and model rules for each follow-up.
 
 - [x] Implement fixed field boundaries and scheduled doses. Check dosing, restart and peer execution.
 - [x] [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue). Compare simultaneous and sequential dosing and a spatial control across [ten seeds](../examples/glioblastoma/results/pbt025.csv). Check early CPU and CUDA behavior on identical inputs.

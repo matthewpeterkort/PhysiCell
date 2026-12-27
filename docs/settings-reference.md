@@ -1,12 +1,12 @@
 # PhysiCell settings support
 
-Use this reference when setting keys in Python's `Model.settings`, writing YAML, or moving a PhysiCell 1.14.2 model to the CUDA engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
+Use this reference when setting keys in Python's `Model.settings`, writing YAML, or moving a PhysiCell 1.14.2 model to the GPU engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
 
-**Supported** settings affect the CUDA run. **Limited** settings work within the documented constraints. Arbitrary project parameters and plug-in settings depend on the project that reads them.
+**Supported** settings affect the simulation. **Limited** settings work within the documented constraints. Arbitrary project parameters and plug-in settings depend on the project that reads them.
 
 ## Convert an XML model
 
-Convert legacy XML to standalone YAML with the repository script, then load it with `Model.from_yaml(path)`.
+Convert legacy XML with the [converter](../tools/models/convert_model_xml.py) from a checkout. Keep any referenced CSV or field files available. The second command uses the [built CLI](user-guide.md#build-and-choose-a-precision).
 
 ```sh
 python3 tools/models/convert_model_xml.py path/to/PhysiCell_settings.xml path/to/model.yaml
@@ -235,9 +235,21 @@ Add `conversions` alongside `uptake` when a product should be released in propor
 
 ## Initial cells
 
+To keep an experiment in one file, list the starting cells under `initial_conditions.cell_positions.cells`. Supply each center as three coordinates in µm, including a zero Z coordinate in 2D. Use `defaults.cell_type` for a shared type or specify `cell_type` on each row. Names must match the model’s cell definitions. This excerpt comes from the [two-cell example](../examples/cell_collision/model.yaml).
+
+```yaml
+initial_conditions:
+  cell_positions:
+    enabled: true
+    defaults: {cell_type: migrating_cell}
+    cells:
+      - {position_um: [-8, 0, 0]}
+      - {position_um: [8, 0, 0]}
+```
+
 | YAML path | Support and effect |
 | --- | --- |
-| `user_parameters.number_of_cells.{type,value}` | Required. Use `type: int` and the number of randomly generated cells **per cell type**. Use zero for CSV-only initialization. |
+| `user_parameters.number_of_cells.{type,value}` | Required. Use `type: int` and the number of randomly generated cells **per cell type**. Use zero when all starting cells come from inline rows or a CSV. |
 | `initial_conditions.cell_positions.{enabled,type,folder,filename}` | Supported for `csv`. Use the bundled [cell CSV](../examples/tumor_immune/cells.csv) as a format example. Detailed CSVs can set per-cell uptake, secretion targets, net export, adhesion affinities, attachment limits, and other supported behavior and custom values. |
 | `cell_definitions[].initial_parameter_distributions.enabled` and `distributions[].{enabled,behavior,type,check_base}` | Limited to supported initial overrides. Both `enabled` fields and `check_base` default to true when absent. `check_base` enables checking the configured base behavior against the sampling range. |
 | `distributions[].{min,max,mu,sigma,lower_bound,upper_bound}` | Use `min` and `max` for `Uniform` or `LogUniform`. Use `mu` and `sigma` for `Normal`, `LogNormal` or `Log10Normal`, with optional truncation bounds. Normal distributions require positive `sigma` and an open sampling interval. |
@@ -272,14 +284,14 @@ Behavior aliases share one rule per cell type and target. Their signals are proc
 
 The signal `metabolic uptake of glucose` reads that cell's most recent realized glucose uptake in fmol/min. Substitute the configured nutrient name for `glucose`. The cell type must have a matching uptake curve. A cycle rule can use this signal even when competition has just emptied the voxel. Adding uptake alone leaves the cycle and death rates unchanged.
 
-Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the [extended tumor–immune example](../examples/tumor_immune_extended/README.md) for a model that uses these inputs.
+Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py#L80) · [YAML](../examples/tumor_immune_extended/model.yaml#L1)) for a model that uses these inputs.
 
-## CUDA-specific settings
+## GPU settings
 
 - `options.gpu_mechanics_bin_width` accepts 10, 15 or 30 µm. The spatial traversal default is 10 µm. Ordered contacts use 30 µm.
 - `options.gpu_spring_degree` reserves a positive maximum number of links per slot. The engine rejects an explicit budget below the model requirement.
-- [Scheduled insertion](user-guide.md#schedule-cell-insertion) uses `cell_insertions[].{time,positions}`.
+- [Scheduled insertion](user-guide.md#schedule-cell-insertion) accepts a time and a CSV path in `positions` or inline `cells` with optional `defaults`.
 - The engine rejects `extensions.glioblastoma`. See [migration notes](user-guide.md#migrate-compiled-model-extensions).
 - [Launch settings](user-guide.md#launch-settings) cover capacity, GPU count, checkpoints, snapshot format and diagnostics.
 
-When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident CUDA path. A converter accepting a setting is only the first of those checks.
+When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident GPU path. A converter accepting a setting is only the first of those checks.
