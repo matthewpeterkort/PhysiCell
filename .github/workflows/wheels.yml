@@ -9,7 +9,6 @@ on:
       - .github/workflows/wheels.yml
       - .github/actions/oneapi/**
       - Makefile
-      - make/**
       - MANIFEST.in
       - pyproject.toml
       - src/**

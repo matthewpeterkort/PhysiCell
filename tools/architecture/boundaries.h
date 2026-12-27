@@ -235,7 +235,7 @@ inline void registration(Report& r, const Files& files, const Words& cpu, const 
                   count != expected
                       ? "listed " + to_string(count) + " times for " + backend + ", expected " + to_string(expected)
                       : "wrong host/device compilation rule",
-                  "Correct the " + (device ? "device"s : "host"s) + " list in make/engine.mk.");
+                  "Correct the " + (device ? "device"s : "host"s) + " list in the root Makefile.");
     }
 }
 
@@ -263,7 +263,7 @@ inline void test_registration(Report& r, const fs::path& root, const Names& test
         auto path = entry.path().lexically_relative(dir).generic_string();
         if (translation_unit(entry.path().extension().string()) && entry.is_regular_file() &&
             !one(path, {"components/components.cpp", "schema_reader.cpp"}) && !tests.contains(path))
-            r.add("tests/cpp/" + path, 1, "PC704", "unregistered C++ test", "Register the test in make/tests.mk.");
+            r.add("tests/cpp/" + path, 1, "PC704", "unregistered C++ test", "Register the test in the root Makefile.");
     }
 }
 } // namespace audit
