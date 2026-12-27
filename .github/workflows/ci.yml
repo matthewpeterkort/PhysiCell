@@ -35,7 +35,7 @@ jobs:
           node-version: '24'
       - name: Precision comparison
         run: make -j3 check-precision
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: build/flatbuffers/bin
           key: flatc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/flatbuffers/VERSION', 'tools/codegen/install_flatc.sh') }}
