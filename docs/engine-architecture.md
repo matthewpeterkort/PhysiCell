@@ -337,7 +337,7 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC401 | Give new persistent cell data a separate `resident_*` owner. |
 | PC402 | Delegate each change, checkpoint and snapshot to that owner. |
 | PC403 | Register snapshot column names, units and values together in [observations.h](../src/core/io/snapshot/observations.h). |
-| PC501 | Respect include boundaries. Keep backend operations in GPU code and configuration on the host. |
+| PC501 | Respect include boundaries. Keep vendor GPU APIs behind `gpu/` throughout `src/core` and configuration on the host. |
 | PC502 | Keep file and console I/O out of device code. |
 | PC503 | Use portable device math and `cell_slot` for cell indices. |
 | PC601 | Keep the retired `scripts/architecture_legacy.json` and any `architecture_legacy.json` under `tools/` absent, even when empty. |

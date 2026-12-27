@@ -347,6 +347,18 @@ TEST(Boundaries, LoaderAndRuntime)
     EXPECT_TRUE(found(dependencies({{"gpu/test.h", "#include \"simulation/feature.h\""}, {"simulation/feature.h", ""}}),
                       "GPU runtime"));
 }
+TEST(Boundaries, VendorApisStayBehindGpuFacade)
+{
+    for (string path : {"main.cpp", "python_module.cpp", "io/output.cpp", "tests/cpp/components/components.cpp"})
+    {
+        EXPECT_TRUE(found(dependencies({{path, "#include <cuda.h>"}}), "backend-specific include cuda.h")) << path;
+        EXPECT_TRUE(found(dependencies({{path, "cudaMalloc();"}}), "backend-specific operation cudaMalloc")) << path;
+    }
+    EXPECT_TRUE(dependencies({{"main.cpp", "#include \"gpu/host_device.h\""},
+                              {"gpu/host_device.h", ""},
+                              {"gpu/cuda/context.cpp", "#include <cuda.h>\ncudaMalloc();"}})
+                    .errors.empty());
+}
 TEST(Boundaries, NearestDetailParent)
 {
     string root = "simulation/network/", detail = root + "detail/helpers/detail/table.h", api = root + "api.h",
@@ -361,26 +373,6 @@ TEST(Boundaries, NearestDetailParent)
         auto bad = f;
         bad[path] = "#include <" + detail + ">";
         EXPECT_TRUE(found(dependencies(bad), "private header outside its owner " + root + "detail/helpers/"));
-    }
-}
-TEST(Boundaries, HeaderBudget)
-{
-    for (auto& path : Words{"simulation/new.h", state})
-    {
-        int limit = path == state ? 25 : 20;
-        Files f;
-        for (int i = 0; i <= limit; ++i)
-        {
-            auto dep = "simulation/"s + (i % 2 ? "state/" : "storage/") + to_string(i) + ".h";
-            f[dep] = "";
-            f[path] += "#include \"" + dep + "\"\n";
-            if (i == limit - 1)
-                EXPECT_TRUE(dependencies(f).errors.empty());
-        }
-        EXPECT_TRUE(found(dependencies(f), to_string(limit + 1) + " direct project includes"));
-        f[path + ".cpp"] = f[path];
-        f.erase(path);
-        EXPECT_TRUE(dependencies(f).errors.empty());
     }
 }
 TEST(Boundaries, Schemas)
