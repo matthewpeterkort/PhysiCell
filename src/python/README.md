@@ -11,9 +11,9 @@ Build agent-based tissue models in Python and analyze simulation snapshots with 
 The native wheels target Linux x86-64 with glibc 2.39 or newer. Install the GPU driver for your system. Intel GPUs also need Level Zero. With both extras installed, `Model.simulate()` prefers CUDA when available. Set `PHYSICELL_BACKEND=xpu` to select Intel.
 
 ```python
-from physicell import Model
+import physicell as pc
 
-model = Model.from_yaml("model.yaml")
+model = pc.Model.from_yaml("model.yaml")
 model.duration = 60
 result = model.simulate(output_dir="output/demo", snapshots=True)
 print(result.cell_count)
@@ -23,20 +23,18 @@ print(result.cell_count)
 
 ## Configuration objects
 
-`Model.to_object()` returns the live `physicell_api.Model`. Edits through generated attributes and `model.settings` affect the same object. Use `copy.deepcopy` for an independent copy. Relative paths use the supplied input root.
+`Model.to_object()` returns the live configuration record. Edits through generated attributes and `model.settings` affect the same object. Use `copy.deepcopy` for an independent copy. Relative paths use the supplied input root.
 
 ```python
-import physicell_api as api
-
 settings = model.to_object()
 settings.overall.maxTime = 120
 packed = model.to_bytes()
-updated = Model.from_object(api.Model.InitFromPackedBuf(packed))
+updated = pc.Model.from_bytes(packed)
 ```
 
 Python and the native engine require PCM2 binary models. Use an unsigned integer for a seed override and `options.clock_seed: true` in model settings to seed from the system clock. Resuming a Python checkpoint requires byte-identical packed input, matching package versions, and the original paths.
 
-Generated `physicell_api` constructors use the same snake_case keywords as YAML. For example, write `api.MichaelisMenten(max_rate=5.0, half_saturation=0.1)`. The underlying object exposes `maxRate` and `halfSaturation` attributes. The base package supports `model.validate()` for structural checks on partial models. With a matching backend installed, `model.validate_native()` checks a complete model using C++ preparation without starting a simulation.
+Typed constructors in `physicell` use the same snake_case keywords as YAML. For example, write `pc.MichaelisMenten(max_rate=5.0, half_saturation=0.1)`. The underlying object exposes `maxRate` and `halfSaturation` attributes. The base package supports `model.validate()` for structural checks on partial models. With a matching backend installed, `model.validate_native()` checks a complete model using C++ preparation without starting a simulation.
 
 For changes to the configuration contract, edit `src/schema/*.fbs` and run `make flatbuffers`. This uses a matching `FLATC` or installs the pinned compiler under `build/flatbuffers/bin` when needed. The source fallback requires CMake and a C++ compiler. The generated object bindings ship in the wheel. Users loading YAML need no compiler.
 
@@ -45,19 +43,20 @@ For changes to the configuration contract, edit `src/schema/*.fbs` and run `make
 Use `physicell.composition` to edit generated records by name. YAML values in `model.settings` may retain spellings such as `"false"`. Read typed attributes through `model.to_object()` or the lookup functions below.
 
 ```python
-import physicell_api as api
-from physicell import Model, composition as compose
+import physicell as pc
 
-model = Model.from_yaml("examples/metabolism/model.yaml")
+compose = pc.composition
+
+model = pc.Model.from_yaml("examples/metabolism/model.yaml")
 cell = compose.require_cell(model, "hct116")
-cell.traits.intracellularChemistry = api.IntracellularChemistry()
+cell.traits.intracellularChemistry = pc.IntracellularChemistry()
 compose.extend_chemistry(model, cell, species=[
-    api.IntracellularSpecies(name="a", initial_fmol=2),
+    pc.IntracellularSpecies(name="a", initial_fmol=2),
 ])
 compose.require_species(cell, "a", compartment="cell")
 compose.extend_chemistry(model, cell,
-    species=[api.IntracellularSpecies(name="b", initial_fmol=0)],
-    reactions=[api.IntracellularReaction(
+    species=[pc.IntracellularSpecies(name="b", initial_fmol=0)],
+    reactions=[pc.IntracellularReaction(
         name="transfer", law="constant", rate=1,  # fmol/min
         reactants={"a": 1},
         products={"b": 1},
@@ -67,6 +66,6 @@ compose.require_reaction(cell, "transfer").rate = 0.5
 model.validate_native()
 ```
 
-Lookups return live records and reject missing or ambiguous names. Declare shared species once and use `require_species` with `compartment` and an optional `inventory` mapping to check compatibility. For a model with glucose uptake and a lactate field, use `compose.add_conversion(model, cell, api.Conversion(substrate="glucose", product="lactate", yield_per_uptake=1.5))`. The helper checks both substrates, local uptake and release collisions. Native validation checks the complete model.
+Lookups return live records and reject missing or ambiguous names. Declare shared species once and use `require_species` with `compartment` and an optional `inventory` mapping to check compatibility. For a model with glucose uptake and a lactate field, use `compose.add_conversion(model, cell, pc.Conversion(substrate="glucose", product="lactate", yield_per_uptake=1.5))`. The helper checks both substrates, local uptake and release collisions. Native validation checks the complete model.
 
-`add_named(records, record)` appends to an initialized list. `replace_named(records, record)` requires an existing match and keeps its position. These operations and the fragment helpers deep-copy incoming records. Use `copy.deepcopy(model)` for independent variants. Helpers only inspect locally authored blocks. To extend inherited chemistry, explicitly assign a deep copy of the parent's block first. Assigning a fresh block replaces inherited settings. Use `api.Metabolism(uptake=[])` to clear inherited metabolism.
+`add_named(records, record)` appends to an initialized list. `replace_named(records, record)` requires an existing match and keeps its position. These operations and the fragment helpers deep-copy incoming records. Use `copy.deepcopy(model)` for independent variants. Helpers only inspect locally authored blocks. To extend inherited chemistry, explicitly assign a deep copy of the parent's block first. Assigning a fresh block replaces inherited settings. Use `pc.Metabolism(uptake=[])` to clear inherited metabolism.

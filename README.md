@@ -20,19 +20,17 @@ Define an experiment in Python or YAML, run it on a GPU and explore the results 
 ### Python
 
 ```python
-import physicell_api as api
-from physicell import Model
+import physicell as pc
 
-config = api.Model(
-    domain=api.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
-    overall=api.Overall(max_time=0.1),
-    options=api.Options(seed=42),
-    save=api.Save(full_data=api.FullData(enabled=True, interval=0.1)),
-    substrates={"nutrient": api.Substrate(initial_condition=1)},
-    cells={"probe": api.Cell(secretion={"nutrient": api.Secretion(uptake=0.01)})},
-    initial=api.InitialPopulation(random_per_type=5),
+model = pc.Model(
+    domain=pc.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
+    overall=pc.Overall(max_time=0.1),
+    options=pc.Options(seed=42),
+    save=pc.Save(full_data=pc.FullData(enabled=True, interval=0.1)),
+    substrates={"nutrient": pc.Substrate(initial_condition=1)},
+    cells={"probe": pc.Cell(secretion={"nutrient": pc.Secretion(uptake=0.01)})},
+    initial=pc.InitialPopulation(random_per_type=5),
 )
-model = Model.from_object(config)
 ```
 
 Run the model and read the final cell coordinates.

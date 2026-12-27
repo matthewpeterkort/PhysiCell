@@ -8,9 +8,10 @@ from math import isfinite
 from pathlib import PurePath
 
 import numpy as np
-import physicell_api as api
 import yaml
-from physicell_api._contract import (
+
+from . import _generated as api
+from ._generated._contract import (
     CHOICES,
     FIELDS,
     IDENTIFIERS,
@@ -26,7 +27,7 @@ from physicell_api._contract import (
     TEXT_ROLES,
     VECTOR_LENGTHS,
 )
-from physicell_api._contract import FILE_IDENTIFIER as FILE_IDENTIFIER
+from ._generated._contract import FILE_IDENTIFIER as FILE_IDENTIFIER
 
 _TABLE_NAMES = {getattr(api, name): name for name in FIELDS}
 _MAPPING_TYPES = {f"[{name}]" for name, fields in FIELDS.items() if list(fields) == ["key", "value"]}
@@ -147,7 +148,7 @@ def to_object(value, kind="Model", path="native model", *, typed=False):
     if kind in FIELDS and isinstance(value, getattr(api, kind)):
         return value
     if typed and kind in FIELDS and kind != "NumberMap":
-        raise ValueError(f"{path}: expected an api.{kind} instance")
+        raise ValueError(f"{path}: expected a pc.{kind} instance")
     if kind in _SELECTORS:
         return _selector(value, kind, path, typed=typed)
     if kind == "YamlValue":

@@ -3,31 +3,28 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import physicell_api as api
-from physicell import Model
+import physicell as pc
 
 
 def wheel_model():
-    return Model.from_object(
-        api.Model(
-            domain=api.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
-            overall=api.Overall(
-                max_time=0.1,
-                dt_diffusion=0.01,
-                dt_mechanics=0.1,
-                dt_phenotype=6,
-                time_units="min",
-                space_units="micron",
+    return pc.Model(
+        domain=pc.Domain(x=[-100, 100], y=[-100, 100], spacing=20, thickness=20),
+        overall=pc.Overall(
+            max_time=0.1,
+            dt_diffusion=0.01,
+            dt_mechanics=0.1,
+            dt_phenotype=6,
+            time_units="min",
+            space_units="micron",
+        ),
+        substrates={
+            "nutrient": pc.Substrate(
+                units="dimensionless", initial_condition=1, diffusion_coefficient=0, decay_rate=0,
             ),
-            substrates={
-                "nutrient": api.Substrate(
-                    units="dimensionless", initial_condition=1, diffusion_coefficient=0, decay_rate=0,
-                ),
-            },
-            cells={"default": api.Cell(id=0)},
-            initial=api.InitialPopulation(random_per_type=5),
-            options=api.Options(seed=42),
-        )
+        },
+        cells={"default": pc.Cell(id=0)},
+        initial=pc.InitialPopulation(random_per_type=5),
+        options=pc.Options(seed=42),
     )
 
 

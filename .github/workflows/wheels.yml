@@ -36,12 +36,13 @@ jobs:
           python -m twine check --strict dist/*
           python -m pip install dist/*.whl
           python -I - <<'PYTHON'
-          from physicell import Model, Snapshot
-          import physicell_api as api
+          import physicell as pc
 
-          model = Model.from_yaml("examples/metabolism/model.yaml")
+          model = pc.Model.from_yaml("examples/metabolism/model.yaml")
           packed = model.to_bytes()
-          assert Model.from_object(api.Model.InitFromPackedBuf(packed)).to_bytes() == packed
+          assert pc.Model.from_bytes(packed).to_bytes() == packed
+          authored = pc.Model(overall=pc.Overall(max_time=1))
+          assert pc.Model.from_bytes(authored.to_bytes()).duration == 1
           PYTHON
       - uses: actions/upload-artifact@v7
         with:

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = ROOT / "src/python/physicell_api/_contract.py"
+CONTRACT = ROOT / "src/python/physicell/_generated/_contract.py"
 TABLES = next(
     ast.literal_eval(node.value)
     for node in ast.parse(CONTRACT.read_text()).body
@@ -45,8 +45,8 @@ RECORDS = FACTORIES | {
     "attr.s",
     "attr.define",
 }
-RECORD_FIX = "Define configuration in src/schema/*.fbs, run make flatbuffers and compose physicell_api records with functions in physicell/composition.py."
-MODEL_FIX = "Use Model.to_bytes(), Model.to_yaml() or Model.from_yaml() in src/python/physicell/model.py."
+RECORD_FIX = "Define configuration in src/schema/*.fbs, run make flatbuffers and compose physicell records with functions in physicell/composition.py."
+MODEL_FIX = "Use Model.to_bytes(), Model.to_yaml(), Model.from_bytes() or Model.from_yaml() in src/python/physicell/model.py."
 VIEW_FIX = (
     "Use Model.settings or Model.to_object() and keep field traversal in src/python/physicell/messages.py."
 )
@@ -75,6 +75,11 @@ def imports(tree):
                 yield node, alias.asname or alias.name, f"{node.module or ''}.{alias.name}"
 
 
+def is_record(name):
+    module, _, record = name.rpartition(".")
+    return name.startswith("physicell._generated.") or (module == "physicell" and record in TABLES)
+
+
 def field_map(node):
     """Recognize literal schema-to-attribute maps, leaving settings dictionaries alone."""
     renamed = set()
@@ -100,8 +105,10 @@ def violations(path, source):
         return f"{path}:{node.lineno}: {rule} {reason}\nFix: {fix}"
 
     for node, local, target in imports(tree):
+        if runtime and isinstance(node, ast.ImportFrom) and node.level == 1:
+            target = "physicell" + ("" if target.startswith(".") else ".") + target
         aliases[local] = local if isinstance(node, ast.Import) and target.startswith(local + ".") else target
-        if runtime and target.startswith("physicell_api._contract") and module != "messages":
+        if runtime and target.startswith("physicell._generated._contract") and module != "messages":
             yield error(node, "PC302", f"{target} exposes private fields outside messages.py", VIEW_FIX)
         if (
             runtime
@@ -134,13 +141,13 @@ def violations(path, source):
                 or node.name.endswith(("Config", "Settings", "Parameters"))
                 or node.name in TABLES
                 or any(isinstance(child, ast.AnnAssign) for child in node.body)
-                or any(isinstance(child, ast.Call) and qualified(child.func, aliases).startswith("physicell_api.")
+                or any(isinstance(child, ast.Call) and is_record(qualified(child.func, aliases))
                        for child in ast.walk(node))
-                or any(b in RECORDS or b.startswith("physicell_api.") for b in bases)
+                or any(b in RECORDS or is_record(b) for b in bases)
             ):
                 yield error(node, "PC301", f"{node.name} defines a second record class", RECORD_FIX)
         if runtime and isinstance(node, ast.Attribute) and node.attr == "_contract" and module != "messages":
-            if qualified(node, aliases) == "physicell_api._contract":
+            if qualified(node, aliases) == "physicell._generated._contract":
                 yield error(node, "PC302", "private schema fields are read outside messages.py", VIEW_FIX)
         if not isinstance(node, ast.Call):
             continue
@@ -199,10 +206,10 @@ def violations(path, source):
             yield error(node, "PC301", f"{name} creates a handwritten record", RECORD_FIX)
         if name == "vars" and module != "messages" and node.args:
             arg = node.args[0]
-            if isinstance(arg, ast.Call) and qualified(arg, aliases).startswith("physicell_api."):
+            if isinstance(arg, ast.Call) and is_record(qualified(arg, aliases)):
                 yield error(node, "PC302", "vars() reads generated fields outside messages.py", VIEW_FIX)
         if module != "model" and (method == "Pack" or (
-            name.startswith("physicell_api.") and method in {"InitFromPackedBuf", "GetRootAs"}
+            is_record(name.rpartition(".")[0]) and method in {"InitFromPackedBuf", "GetRootAs"}
         )):
             yield error(node, "PC302", f"{method}() handles model bytes outside model.py", MODEL_FIX)
         if module not in {"model", "messages"} and name in {
@@ -217,7 +224,7 @@ def violations(path, source):
             "yaml.safe_dump_all",
         }:
             yield error(node, "PC302", f"{name} handles YAML outside model.py and messages.py", MODEL_FIX)
-        if composition and method in {"from_yaml", "to_yaml", "to_bytes"}:
+        if composition and method in {"from_yaml", "from_bytes", "to_yaml", "to_bytes"}:
             yield error(node, "PC302", f"composition must work on records directly, without {method}()", VIEW_FIX)
         if module not in {"model", "runner"} and method in {
             "_select_backend",
@@ -238,7 +245,7 @@ def main():
     for directory in ("src/python", "tools"):
         for path in sorted((ROOT / directory).rglob("*.py")):
             relative = path.relative_to(ROOT)
-            if "physicell_api" not in relative.parts:
+            if not relative.is_relative_to("src/python/physicell/_generated"):
                 issues.extend(violations(relative, path.read_text()))
     if issues:
         sys.exit("\n".join(issues))

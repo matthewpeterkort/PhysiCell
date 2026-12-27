@@ -4,9 +4,9 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
-import physicell_api as api
+import physicell as pc
 import pytest
-from physicell import Model, Snapshot, composition
+from physicell import Snapshot, composition
 from resident_cases import ROOT, launch
 
 CLI = ROOT / "project_gpu"
@@ -14,7 +14,7 @@ DT = 0.25
 
 
 def one_voxel(cells=1, steps=1):
-    model = Model.from_yaml(ROOT / "examples/metabolism/model.yaml")
+    model = pc.Model.from_yaml(ROOT / "examples/metabolism/model.yaml")
     settings = model.settings
     settings["overall"].update(
         max_time=(steps - 1) * DT, dt_diffusion=DT, dt_phenotype=DT, dt_mechanics=DT
@@ -46,14 +46,14 @@ def composed_model():
     model = limited_resource()
     add_product(model)
     cell = composition.require_cell(model, "hct116")
-    cell.traits.intracellularChemistry = api.IntracellularChemistry()
-    composition.extend_chemistry(model, cell, species=[api.IntracellularSpecies(name='a', initial_fmol=2)])
+    cell.traits.intracellularChemistry = pc.IntracellularChemistry()
+    composition.extend_chemistry(model, cell, species=[pc.IntracellularSpecies(name='a', initial_fmol=2)])
     composition.require_species(cell, "a", compartment="cell")
     composition.extend_chemistry(
-        model, cell, species=[api.IntracellularSpecies(name='b', initial_fmol=0)],
-        reactions=[api.IntracellularReaction(name='transfer', law='constant', rate=1, reactants={'a': 1}, products={'b': 1})],
+        model, cell, species=[pc.IntracellularSpecies(name='b', initial_fmol=0)],
+        reactions=[pc.IntracellularReaction(name='transfer', law='constant', rate=1, reactants={'a': 1}, products={'b': 1})],
     )
-    composition.add_conversion(model, cell, api.Conversion(
+    composition.add_conversion(model, cell, pc.Conversion(
         substrate="glucose", product="product", yield_per_uptake=1.5
     ))
     return model
@@ -68,12 +68,12 @@ def explicit_model():
     product.initialCondition = 0
     substrates.append(product)
     phenotype = root.cells[0].traits
-    phenotype.intracellularChemistry = api.IntracellularChemistry(
-        species={'a': api.IntracellularSpecies(initial_fmol=2), 'b': api.IntracellularSpecies(initial_fmol=0)},
-        reactions={'transfer': api.IntracellularReaction(law='constant', rate=1, reactants={'a': 1}, products={'b': 1})},
+    phenotype.intracellularChemistry = pc.IntracellularChemistry(
+        species={'a': pc.IntracellularSpecies(initial_fmol=2), 'b': pc.IntracellularSpecies(initial_fmol=0)},
+        reactions={'transfer': pc.IntracellularReaction(law='constant', rate=1, reactants={'a': 1}, products={'b': 1})},
     )
     phenotype.metabolism.conversions = [
-        api.Conversion(substrate="glucose", product="product", yield_per_uptake=1.5)
+        pc.Conversion(substrate="glucose", product="product", yield_per_uptake=1.5)
     ]
     return model
 
@@ -127,7 +127,7 @@ def lifecycle_model():
 
 def validate_flatbuffer(source, error=None):
     def prepare():
-        model = Model.from_yaml(source) if isinstance(source, Path) else source
+        model = pc.Model.from_yaml(source) if isinstance(source, Path) else source
         model.validate_native()
 
     if error is None:

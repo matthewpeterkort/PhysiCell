@@ -7,16 +7,16 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
+import physicell as pc
 import pytest
 import yaml
-from physicell import Model, Snapshot
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
 
 
 def load_model(path=MODEL):
-    return Model.from_yaml(path)
+    return pc.Model.from_yaml(path)
 
 
 @pytest.mark.parametrize("interval", [0, -1, float("inf"), float("nan")])
@@ -203,7 +203,7 @@ class TestPythonBindings:
         assert active.cell_count == fixed.cell_count
         assert len(fixed.snapshots) == len(active.snapshots)
         for dense_path, active_path in zip(fixed.snapshots, active.snapshots):
-            dense, limited = Snapshot(dense_path), Snapshot(active_path)
+            dense, limited = pc.Snapshot(dense_path), pc.Snapshot(active_path)
             assert dense.simulation_time == limited.simulation_time
             self.assert_same_bits(dense.cells(), limited.cells())
             self.assert_same_bits(dense.fields(), limited.fields())
@@ -217,7 +217,7 @@ class TestPythonBindings:
         compact = load_model().simulate(output_dir=directory / "compact", snapshots=True)
         assert len(legacy.snapshots) == len(compact.snapshots)
         for old_path, new_path in zip(legacy.snapshots, compact.snapshots):
-            old, new = Snapshot(old_path), Snapshot(new_path)
+            old, new = pc.Snapshot(old_path), pc.Snapshot(new_path)
             assert old.simulation_time == new.simulation_time
             assert new.metadata["schema_version"] == 4
             scalar_type = new.metadata["cells"]["scalar_type"]
@@ -270,7 +270,7 @@ class TestPythonBindings:
         model = load_model()
         model.settings["initial"] = dict(enabled=True, filename=directory / "overrides.csv")
         result = model.simulate(output_dir=directory / "compact", snapshots=True)
-        snapshot = Snapshot(result.snapshots[0])
+        snapshot = pc.Snapshot(result.snapshots[0])
         rate = snapshot.cell_column("damage_rate")
         expected = np.array([0.2, 0.8, 0.4], dtype=rate.dtype)
         np.testing.assert_array_equal(rate, expected)
@@ -349,7 +349,7 @@ class TestPythonBindings:
         assert compact.final_snapshot.cell_column("dead").sum() > 0
         assert len(compact.snapshots) == len(legacy.snapshots)
         for path, original in zip(compact.snapshots, legacy.snapshots):
-            frame, full = Snapshot(path), Snapshot(original)
+            frame, full = pc.Snapshot(path), pc.Snapshot(original)
             assert frame.simulation_time == full.simulation_time
             assert (path.parent / frame.metadata["cells"]["file"]).stat().st_size < (
                 original.parent / full.metadata["cells"]["file"]

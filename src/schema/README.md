@@ -4,7 +4,7 @@
 
 ## Editing and generation
 
-Edit the tables here. Run `make flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell_api) together. Run `python tools/codegen/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
+Edit the tables here. Run `make flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell/_generated) together. Run `python tools/codegen/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
 
 The generator reads one declaration per line and uses FlatBuffers to generate both language bindings. Keep YAML identifiers and units case sensitive. Append new fields to retain wire order. Use `= null` for scalars, including flags and counts. A missing value then differs from false or zero. Vectors of key/value tables represent ordered mappings. Keep configuration defaults and inheritance in C++ model preparation.
 
@@ -31,7 +31,7 @@ Cells select reusable trait blocks with `profile`. A local block replaces the co
 
 Use `label` for display text. Both readers require canonical identifiers, which also appear in snapshot columns and input CSVs. Use `tools/models/convert_model_xml.py` to import upstream PhysiCell XML.
 
-The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. Use [generated classes](../python/physicell_api) directly for specialist settings. Python checks the structure and C++ validates engine semantics. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.
+The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. Import typed authoring records from [`physicell`](../python/physicell/__init__.py). Python checks the structure and C++ validates engine semantics. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.
 
 ## Schema checks
 

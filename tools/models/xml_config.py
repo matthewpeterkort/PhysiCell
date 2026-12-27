@@ -6,7 +6,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from physicell_api._contract import (
+from physicell._generated._contract import (
     CHOICES,
     FIELDS,
     IDENTIFIERS,

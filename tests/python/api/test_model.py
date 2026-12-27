@@ -7,9 +7,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import flatbuffers
-import physicell_api as api
+import physicell as pc
 import yaml
-from physicell import Model, messages
+from physicell import messages
 
 
 class TestModel(unittest.TestCase):
@@ -29,7 +29,7 @@ class TestModel(unittest.TestCase):
             "custom_metadata: {off: {parameter: 2026-12-17}}\n",
             encoding="utf-8",
         )
-        model = Model.from_yaml(source)
+        model = pc.Model.from_yaml(source)
         model.duration = 2
         summary = {
             "schema_version": 1,
@@ -45,9 +45,9 @@ class TestModel(unittest.TestCase):
             self.assertEqual(model_buffer, (directory / "model.bin").read_bytes())
             self.assertFalse((directory / "model.yaml").exists())
             self.assertEqual(options, (None, 0.0, -1, False, 0, 0, 0, False))
-            obj = api.Model.InitFromPackedBuf(model_buffer)
-            self.assertEqual(obj.overall.maxTime, 2)
-            config = Model.from_object(obj).settings
+            restored = pc.Model.from_bytes(model_buffer)
+            self.assertEqual(restored.duration, 2)
+            config = restored.settings
             filename = config["initial"]["filename"]
             self.assertEqual(Path(filename).read_text(encoding="utf-8"), "test data")
             (directory / "run.json").write_text(json.dumps(summary), encoding="utf-8")
@@ -59,7 +59,7 @@ class TestModel(unittest.TestCase):
                 model.simulate(output_dir=output)
         self.assertEqual((result.simulation_time, result.cell_count), (2, 1))
         saved = (output / "model.bin").read_bytes()
-        restored = Model.from_object(api.Model.InitFromPackedBuf(saved))
+        restored = pc.Model.from_bytes(saved)
         settings = restored.settings
         positions = settings["initial"]
         self.assertEqual(positions["filename"], str(inputs / "cells.csv"))
@@ -68,16 +68,16 @@ class TestModel(unittest.TestCase):
         self.assertEqual(model.settings["initial"]["filename"], "cells.csv")
 
     def test_explicit_seed_overrides_clock_seed(self):
-        settings = api.Model(options=api.Options(clock_seed=True), parameters={"other": api.Parameter(integer=2)})
-        overridden = Model(settings=settings, seed=0).settings
+        options = pc.Options(clock_seed=True)
+        overridden = pc.Model(options=options, parameters={"other": pc.Parameter(integer=2)}, seed=0).settings
         self.assertEqual(overridden["options"], {"seed": 0})
         self.assertEqual(overridden["parameters"], {"other": {"integer": 2}})
-        self.assertIs(settings.options.clockSeed, True)
+        self.assertIs(options.clockSeed, True)
 
     def test_seed_requires_an_unsigned_integer(self):
         for seed in ("random", "system_clock"):
             with self.subTest(seed=seed), self.assertRaisesRegex(ValueError, "unsigned 32-bit seed"):
-                Model(seed=seed)
+                pc.Model(seed=seed)
 
     def test_yaml_retains_scalar_text(self):
         source = self.root / "model.yaml"
@@ -85,16 +85,24 @@ class TestModel(unittest.TestCase):
             "settings: {on: 001, true: TRUE, when: 2026-12-17, rate: 1e-4, name: 1.00}\n",
             encoding="utf-8",
         )
-        model = Model.from_yaml(source)
+        model = pc.Model.from_yaml(source)
         expected = {"on": "001", "true": "TRUE", "when": "2026-12-17", "rate": "1e-4", "name": "1.00"}
         self.assertEqual(model.settings["settings"], expected)
         self.assertEqual(yaml.safe_load(model.to_yaml())["settings"], expected)
+
+    def test_settings_keyword_authors_the_schema_field(self):
+        model = pc.Model(settings=pc.YamlValue(scalar="first"))
+        view = model.settings
+        self.assertEqual(view["settings"], "first")
+        view["settings"] = "second"
+        restored = pc.Model.from_bytes(model.to_bytes())
+        self.assertEqual(restored.settings["settings"], "second")
 
     def test_yaml_rejects_duplicate_keys(self):
         source = self.root / "model.yaml"
         source.write_text("overall: {max_time: 1, max_time: 2}\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "duplicate model setting"):
-            Model.from_yaml(source)
+            pc.Model.from_yaml(source)
 
     def test_input_root_overrides_the_config_directory(self):
         source = self.root / "model.yaml"
@@ -106,7 +114,7 @@ class TestModel(unittest.TestCase):
         )
         root = self.root / "project"
         root.mkdir()
-        settings = yaml.safe_load(Model.from_yaml(source, input_root=root).to_yaml())
+        settings = yaml.safe_load(pc.Model.from_yaml(source, input_root=root).to_yaml())
         self.assertEqual(settings["rule_files"][0]["filename"], str(root / "config/rules.csv"))
         self.assertEqual(settings["insertions"][0]["positions"], str(root / "extra.csv"))
         field = settings["field_options"]["initial_condition"]
@@ -120,26 +128,26 @@ class TestModel(unittest.TestCase):
             "  treatment: {initial: {filename: treated.csv}}\n",
             encoding="utf-8",
         )
-        model = Model.from_yaml(f"{source}#control")
+        model = pc.Model.from_yaml(f"{source}#control")
         self.assertEqual(model.to_object().initial.filename, "control.csv")
         self.assertEqual(yaml.safe_load(model.to_yaml())["initial"]["filename"], str(self.root / "control.csv"))
         with self.assertRaisesRegex(ValueError, "missing YAML record"):
-            Model.from_yaml(f"{source}#absent")
+            pc.Model.from_yaml(f"{source}#absent")
 
     def test_packed_paths_resolve_without_mutating_unpacked_input(self):
-        source = Model.from_object(api.Model(
-            initial=api.InitialPopulation(filename="cells/initial.csv"),
-            matrix=api.FiberMatrix(geometry="matrix.csv"),
-            vascular_supply=api.PerfusedVessels(geometry="vessels.csv"),
-            rule_files=[api.RuleFile(filename="rules/rules.csv")],
-            insertions=[api.Insertion(time=0, positions="dose.csv")],
-            field_options=api.FieldOptions(initial_condition=api.ExternalInput(filename="field.csv")),
-        ))
+        source = pc.Model(
+            initial=pc.InitialPopulation(filename="cells/initial.csv"),
+            matrix=pc.FiberMatrix(geometry="matrix.csv"),
+            vascular_supply=pc.PerfusedVessels(geometry="vessels.csv"),
+            rule_files=[pc.RuleFile(filename="rules/rules.csv")],
+            insertions=[pc.Insertion(time=0, positions="dose.csv")],
+            field_options=pc.FieldOptions(initial_condition=pc.ExternalInput(filename="field.csv")),
+        )
         builder = flatbuffers.Builder(0)
         builder.Finish(source.to_object().Pack(builder), file_identifier=messages.FILE_IDENTIFIER)
-        obj = api.Model.InitFromPackedBuf(builder.Output())
-        model = Model.from_object(obj, input_root=self.root)
-        resolved = api.Model.InitFromPackedBuf(model.to_bytes())
+        model = pc.Model.from_bytes(builder.Output(), input_root=self.root)
+        packed = model.to_bytes()
+        resolved = pc.Model.from_bytes(packed).to_object()
         self.assertEqual(resolved.initial.filename.decode(), str(self.root / "cells/initial.csv"))
         self.assertEqual(resolved.matrix.geometry.decode(), str(self.root / "matrix.csv"))
         self.assertEqual(resolved.vascularSupply.geometry.decode(), str(self.root / "vessels.csv"))
@@ -148,4 +156,4 @@ class TestModel(unittest.TestCase):
         initial = resolved.fieldOptions.initialCondition
         self.assertEqual(initial.filename.decode(), str(self.root / "field.csv"))
         self.assertEqual(model.settings, source.settings)
-        self.assertEqual(model.to_bytes(), Model.from_object(resolved).to_bytes())
+        self.assertEqual(model.to_bytes(), pc.Model.from_bytes(packed).to_bytes())

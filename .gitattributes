@@ -1,2 +1,2 @@
 src/generated/** linguist-generated=true
-src/python/physicell_api/** linguist-generated=true
+src/python/physicell/_generated/** linguist-generated=true

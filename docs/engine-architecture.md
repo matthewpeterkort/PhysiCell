@@ -187,7 +187,7 @@ The table below connects each configuration reader and packing step to its cell-
 
 The configuration API has one source of truth in [`src/schema/*.fbs`](../src/schema/README.md), rooted at [`model.fbs`](../src/schema/model.fbs). We chose FlatBuffers over Protobuf to avoid linking the C++ engine against libprotobuf and Abseil. FlatBuffers uses a [vendored header-only runtime](../third_party/flatbuffers/include). Generating the C++ configuration structs alongside the Python classes lets contributors add a field once and maintain the same spelling, type and presence rules across both readers.
 
-1. **Python input.** The [adapter](../src/python/physicell/messages.py) exposes editable YAML keys on the generated `physicell_api.Model`. For example, `overall.max_time` and `model.to_object().overall.maxTime` refer to the same value. Python supplies a convenient interface for analysts. The [native binding](../src/core/python_module.cpp) receives packed bytes.
+1. **Python input.** The [adapter](../src/python/physicell/messages.py) exposes editable YAML keys on the model’s live configuration record. For example, `overall.max_time` and `model.to_object().overall.maxTime` refer to the same value. Python supplies a convenient interface for analysts. The [native binding](../src/core/python_module.cpp) receives packed bytes.
 2. **Host input.** The [binary reader](../src/core/io/input/model_config.cpp) verifies and unpacks those bytes. The CLI [YAML reader](../src/core/io/input/yaml_config.cpp) uses generated visitors and works independently of Python. Both paths produce the generated C++ object `physicell_api::ModelT`.
 3. **Model preparation.** C++ resolves inheritance, checks cross-references and packs typed parameters for the device. Preserve the difference between a missing value and an explicit zero, false or empty list. For example, a child inherits omitted metabolism and clears inherited uptake with an explicit empty `uptake: []` entry under `metabolism`. Kernels consume resolved records. Checkpoints have a separate format.
 
@@ -332,7 +332,7 @@ Run `make check-boundaries` when adding a system. It checks the package structur
 | PC002 | Append optional [schema fields](../src/schema/README.md#schema-checks), regenerate both bindings and supply a model that exercises each new field. |
 | PC003 | Supply nonzero kinetic defaults in experiment inputs. |
 | PC203 | Keep the existing timestep and transport phases in order, with one call per phase. |
-| PC301 | Use generated `physicell_api` records and test public composition functions. |
+| PC301 | Use typed `physicell` records and test public composition functions. |
 | PC302 | Read, write and run models through `Model`. |
 | PC401 | Give new persistent cell data a separate `resident_*` owner. |
 | PC402 | Delegate each change, checkpoint and snapshot to that owner. |

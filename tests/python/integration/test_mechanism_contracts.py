@@ -2,7 +2,7 @@
 
 from math import exp
 
-import physicell_api as api
+import physicell as pc
 import pytest
 from mechanism_cases import (
     DT,
@@ -75,15 +75,15 @@ def test_oxidation_release_rule(tmp_path, validate_input):
 @pytest.mark.native
 def test_inherit_replace_or_clear_metabolism(tmp_path, validate_input):
     model = one_voxel()
-    child = api.Cell(name="child", id=1, parent="hct116")
+    child = pc.Cell(name="child", id=1, parent="hct116")
     model.to_object().cells.append(child)
     rule(model, tmp_path, "child", "metabolic uptake of glucose")
     validate_input(model)
-    child.traits = api.CellTraits(metabolism=api.Metabolism(uptake=[]))
+    child.traits = pc.CellTraits(metabolism=pc.Metabolism(uptake=[]))
     validate_input(model, "No metabolic uptake of glucose configured")
     del model.settings["rule_files"]
     validate_input(model)
-    child.traits.metabolism = api.Metabolism()
+    child.traits.metabolism = pc.Metabolism()
     validate_input(model, "missing required field uptake")
 
 
@@ -253,8 +253,8 @@ def opening_products_model():
     model.duration = DT
     cell = composition.require_cell(model, "hct116")
     composition.extend_chemistry(
-        model, cell, species=[api.IntracellularSpecies(name='c', initial_fmol=0)],
-        reactions=[api.IntracellularReaction(name='second', law='constant', rate=1, reactants={'b': 1}, products={'c': 1})],
+        model, cell, species=[pc.IntracellularSpecies(name='c', initial_fmol=0)],
+        reactions=[pc.IntracellularReaction(name='second', law='constant', rate=1, reactants={'b': 1}, products={'c': 1})],
     )
     return model
 

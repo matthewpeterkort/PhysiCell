@@ -2,373 +2,373 @@
 
 from pathlib import Path
 
-import physicell_api as api
-from physicell import Model
+import physicell as pc
 
 
-def build_model() -> Model:
-    immune = api.CellProfile(
-        death=[api.Death(model="apoptosis", rate=7.2e-05), api.Death(model="necrosis", rate=0)],
-        mechanics=api.Mechanics(cell_cell_adhesion_strength=0.0),
+def build_model() -> pc.Model:
+    immune = pc.CellProfile(
+        death=[pc.Death(model="apoptosis", rate=7.2e-05), pc.Death(model="necrosis", rate=0)],
+        mechanics=pc.Mechanics(cell_cell_adhesion_strength=0.0),
     )
 
-    death_volume_rates = api.DeathParameters(
+    death_volume_rates = pc.DeathParameters(
         lysed_fluid_change_rate=0,
         cytoplasmic_biomass_change_rate=0.0166667,
         nuclear_biomass_change_rate=0.00583333,
     )
 
-    config = api.Model(
-        domain=api.Domain(x=[-750, 750], y=[-750, 750], thickness=20, spacing=20),
-        overall=api.Overall(max_time=7200),
-        options=api.Options(virtual_wall_at_domain_edge=True),
-        save=api.Save(folder="output/tumor-immune", full_data=api.FullData(interval=30, enabled=True)),
+    return pc.Model(
+        input_root=Path(__file__).resolve().parent,
+        domain=pc.Domain(x=[-750, 750], y=[-750, 750], thickness=20, spacing=20),
+        overall=pc.Overall(max_time=7200),
+        options=pc.Options(virtual_wall_at_domain_edge=True),
+        save=pc.Save(folder="output/tumor-immune", full_data=pc.FullData(interval=30, enabled=True)),
         substrates={
-            "debris": api.Substrate(diffusion_coefficient=1),
-            "oxygen": api.Substrate(
+            "debris": pc.Substrate(diffusion_coefficient=1),
+            "oxygen": pc.Substrate(
                 initial_condition=38.0,
                 diffusion_coefficient=100000.0,
                 decay_rate=0.1,
-                boundary=api.FixedBoundary(enabled=True, value=38.0),
+                boundary=pc.FixedBoundary(enabled=True, value=38.0),
             ),
-            "ifn_gamma": api.Substrate(diffusion_coefficient=1000, decay_rate=0.1),
-            "il_10": api.Substrate(diffusion_coefficient=1000, decay_rate=0.1),
+            "ifn_gamma": pc.Substrate(diffusion_coefficient=1000, decay_rate=0.1),
+            "il_10": pc.Substrate(diffusion_coefficient=1000, decay_rate=0.1),
         },
         cell_profiles={"immune": immune},
         cells={
-            "tumor": api.Cell(
-                custom_data={"sample": api.CustomDatum(value=1.0)},
-                cycle=api.Cycle(model="live"),
+            "tumor": pc.Cell(
+                custom_data={"sample": pc.CustomDatum(value=1.0)},
+                cycle=pc.Cycle(model="live"),
                 death=[
-                    api.Death(
+                    pc.Death(
                         model="apoptosis",
                         parameters=death_volume_rates,
                         rate=5.31667e-05,
                     ),
-                    api.Death(
+                    pc.Death(
                         model="necrosis",
                         parameters=death_volume_rates,
                         durations=[
-                            api.PhaseDuration(fixed_duration=True),
-                            api.PhaseDuration(fixed_duration=True, phase=1, duration=86400),
+                            pc.PhaseDuration(fixed_duration=True),
+                            pc.PhaseDuration(fixed_duration=True, phase=1, duration=86400),
                         ],
                         rate=0.0028,
                     ),
                 ],
-                volume=api.CellVolume(
+                volume=pc.CellVolume(
                     cytoplasmic_biomass_change_rate=0.0045,
                     nuclear_biomass_change_rate=0.0055,
                 ),
-                mechanics=api.Mechanics(cell_bm_repulsion_strength=10.0),
-                motility=api.Motility(
+                mechanics=pc.Mechanics(cell_bm_repulsion_strength=10.0),
+                motility=pc.Motility(
                     speed=0,
                     persistence_time=5,
                     enabled=True,
-                    chemotaxis=api.Chemotaxis(enabled=False, substrate="oxygen"),
+                    chemotaxis=pc.Chemotaxis(enabled=False, substrate="oxygen"),
                 ),
                 secretion={
-                    "debris": api.Secretion(target=1),
-                    "oxygen": api.Secretion(target=1, uptake=10),
-                    "ifn_gamma": api.Secretion(target=1),
-                    "il_10": api.Secretion(target=1),
+                    "debris": pc.Secretion(target=1),
+                    "oxygen": pc.Secretion(target=1, uptake=10),
+                    "ifn_gamma": pc.Secretion(target=1),
+                    "il_10": pc.Secretion(target=1),
                 },
             ),
-            "m0_macrophage": api.Cell(
+            "m0_macrophage": pc.Cell(
                 parent="tumor",
                 profile="immune",
-                cycle=api.Cycle(model="live", transitions=[api.PhaseTransition(rate=0)]),
-                motility=api.Motility(
-                    speed=1, migration_bias=0.25, chemotaxis=api.Chemotaxis(substrate="debris"),
+                cycle=pc.Cycle(model="live", transitions=[pc.PhaseTransition(rate=0)]),
+                motility=pc.Motility(
+                    speed=1, migration_bias=0.25, chemotaxis=pc.Chemotaxis(substrate="debris"),
                 ),
-                secretion={"debris": api.Secretion(uptake=1)},
-                interactions=api.CellInteractions(
+                secretion={"debris": pc.Secretion(uptake=1)},
+                interactions=pc.CellInteractions(
                     apoptotic_phagocytosis_rate=0.1,
                     necrotic_phagocytosis_rate=0.017,
                     other_dead_phagocytosis_rate=0.01,
                 ),
             ),
-            "m1_macrophage": api.Cell(
+            "m1_macrophage": pc.Cell(
                 parent="m0_macrophage",
-                secretion={"ifn_gamma": api.Secretion(rate=10, uptake=1)},
+                secretion={"ifn_gamma": pc.Secretion(rate=10, uptake=1)},
                 transformations={"m2_macrophage": 0.01},
             ),
-            "m2_macrophage": api.Cell(
+            "m2_macrophage": pc.Cell(
                 parent="m0_macrophage",
-                secretion={"ifn_gamma": api.Secretion(uptake=1), "il_10": api.Secretion(rate=10)},
+                secretion={"ifn_gamma": pc.Secretion(uptake=1), "il_10": pc.Secretion(rate=10)},
             ),
-            "naive_t_cell": api.Cell(
+            "naive_t_cell": pc.Cell(
                 parent="tumor",
                 profile="immune",
-                cycle=api.Cycle(model="live", transitions=[api.PhaseTransition(rate=7.2e-05)]),
-                motility=api.Motility(
-                    speed=1, migration_bias=0.5, chemotaxis=api.Chemotaxis(substrate="ifn_gamma"),
+                cycle=pc.Cycle(model="live", transitions=[pc.PhaseTransition(rate=7.2e-05)]),
+                motility=pc.Motility(
+                    speed=1, migration_bias=0.5, chemotaxis=pc.Chemotaxis(substrate="ifn_gamma"),
                 ),
-                secretion={"ifn_gamma": api.Secretion(uptake=1), "il_10": api.Secretion(uptake=1)},
+                secretion={"ifn_gamma": pc.Secretion(uptake=1), "il_10": pc.Secretion(uptake=1)},
                 transformations={"cd8_t_cell": 0.001},
             ),
-            "cd8_t_cell": api.Cell(
+            "cd8_t_cell": pc.Cell(
                 parent="naive_t_cell",
                 transformations={},
-                interactions=api.CellInteractions(attack_duration=15, attack={"tumor": 0.1}),
+                interactions=pc.CellInteractions(attack_duration=15, attack={"tumor": 0.1}),
             ),
-            "exhausted_t_cell": api.Cell(
+            "exhausted_t_cell": pc.Cell(
                 parent="tumor",
                 profile="immune",
-                cycle=api.Cycle(model="live", transitions=[api.PhaseTransition(rate=0)]),
-                motility=api.Motility(
+                cycle=pc.Cycle(model="live", transitions=[pc.PhaseTransition(rate=0)]),
+                motility=pc.Motility(
                     speed=0.01,
                     migration_bias=0.1,
-                    chemotaxis=api.Chemotaxis(substrate="ifn_gamma"),
+                    chemotaxis=pc.Chemotaxis(substrate="ifn_gamma"),
                 ),
                 secretion={
-                    "oxygen": api.Secretion(uptake=1.0),
-                    "ifn_gamma": api.Secretion(uptake=1),
-                    "il_10": api.Secretion(uptake=1),
+                    "oxygen": pc.Secretion(uptake=1.0),
+                    "ifn_gamma": pc.Secretion(uptake=1),
+                    "il_10": pc.Secretion(uptake=1),
                 },
             ),
         },
         rules=[
-            api.Rule(
+            pc.Rule(
                 cell="tumor",
-                signal=api.Signal(kind="pressure"),
+                signal=pc.Signal(kind="pressure"),
                 response="decreases",
-                behavior=api.Behavior(kind="cycle_entry"),
+                behavior=pc.Behavior(kind="cycle_entry"),
                 limit=0,
                 half_max=0.25,
                 hill=3,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="tumor",
-                signal=api.Signal(kind="substrate", substrate="oxygen"),
+                signal=pc.Signal(kind="substrate", substrate="oxygen"),
                 response="increases",
-                behavior=api.Behavior(kind="cycle_entry"),
+                behavior=pc.Behavior(kind="cycle_entry"),
                 limit=0.0072,
                 half_max=21.5,
                 hill=4,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="tumor",
-                signal=api.Signal(kind="substrate", substrate="oxygen"),
+                signal=pc.Signal(kind="substrate", substrate="oxygen"),
                 response="decreases",
-                behavior=api.Behavior(kind="necrosis"),
+                behavior=pc.Behavior(kind="necrosis"),
                 limit=0,
                 half_max=3.75,
                 hill=8,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="tumor",
-                signal=api.Signal(kind="damage"),
+                signal=pc.Signal(kind="damage"),
                 response="increases",
-                behavior=api.Behavior(kind="apoptosis"),
+                behavior=pc.Behavior(kind="apoptosis"),
                 limit=0.023,
                 half_max=45,
                 hill=16,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="tumor",
-                signal=api.Signal(kind="dead"),
+                signal=pc.Signal(kind="dead"),
                 response="increases",
-                behavior=api.Behavior(kind="secretion", substrate="debris"),
+                behavior=pc.Behavior(kind="secretion", substrate="debris"),
                 limit=0.017,
                 half_max=0.1,
                 hill=10,
                 apply_to_dead=True,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m0_macrophage",
-                signal=api.Signal(kind="contact_dead"),
+                signal=pc.Signal(kind="contact_dead"),
                 response="decreases",
-                behavior=api.Behavior(kind="migration_speed"),
+                behavior=pc.Behavior(kind="migration_speed"),
                 limit=0.1,
                 half_max=0.1,
                 hill=4,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m0_macrophage",
-                signal=api.Signal(kind="contact_dead"),
+                signal=pc.Signal(kind="contact_dead"),
                 response="increases",
-                behavior=api.Behavior(kind="transformation", cell="m1_macrophage"),
+                behavior=pc.Behavior(kind="transformation", cell="m1_macrophage"),
                 limit=0.05,
                 half_max=0.1,
                 hill=10,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m0_macrophage",
-                signal=api.Signal(kind="dead"),
+                signal=pc.Signal(kind="dead"),
                 response="increases",
-                behavior=api.Behavior(kind="secretion", substrate="debris"),
+                behavior=pc.Behavior(kind="secretion", substrate="debris"),
                 limit=0.017,
                 half_max=0.1,
                 hill=10,
                 apply_to_dead=True,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m1_macrophage",
-                signal=api.Signal(kind="contact_dead"),
+                signal=pc.Signal(kind="contact_dead"),
                 response="decreases",
-                behavior=api.Behavior(kind="migration_speed"),
+                behavior=pc.Behavior(kind="migration_speed"),
                 limit=0.1,
                 half_max=0.1,
                 hill=4,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m1_macrophage",
-                signal=api.Signal(kind="substrate", substrate="oxygen"),
+                signal=pc.Signal(kind="substrate", substrate="oxygen"),
                 response="decreases",
-                behavior=api.Behavior(kind="transformation", cell="m2_macrophage"),
+                behavior=pc.Behavior(kind="transformation", cell="m2_macrophage"),
                 limit=0,
                 half_max=5,
                 hill=4,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m1_macrophage",
-                signal=api.Signal(kind="dead"),
+                signal=pc.Signal(kind="dead"),
                 response="increases",
-                behavior=api.Behavior(kind="secretion", substrate="debris"),
+                behavior=pc.Behavior(kind="secretion", substrate="debris"),
                 limit=0.017,
                 half_max=0.1,
                 hill=10,
                 apply_to_dead=True,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m2_macrophage",
-                signal=api.Signal(kind="contact_dead"),
+                signal=pc.Signal(kind="contact_dead"),
                 response="decreases",
-                behavior=api.Behavior(kind="migration_speed"),
+                behavior=pc.Behavior(kind="migration_speed"),
                 limit=0.1,
                 half_max=0.1,
                 hill=4,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="m2_macrophage",
-                signal=api.Signal(kind="dead"),
+                signal=pc.Signal(kind="dead"),
                 response="increases",
-                behavior=api.Behavior(kind="secretion", substrate="debris"),
+                behavior=pc.Behavior(kind="secretion", substrate="debris"),
                 limit=0.017,
                 half_max=0.1,
                 hill=10,
                 apply_to_dead=True,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="naive_t_cell",
-                signal=api.Signal(kind="substrate", substrate="il_10"),
+                signal=pc.Signal(kind="substrate", substrate="il_10"),
                 response="decreases",
-                behavior=api.Behavior(kind="transformation", cell="cd8_t_cell"),
+                behavior=pc.Behavior(kind="transformation", cell="cd8_t_cell"),
                 limit=0,
                 half_max=0.25,
                 hill=2,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="naive_t_cell",
-                signal=api.Signal(kind="substrate", substrate="ifn_gamma"),
+                signal=pc.Signal(kind="substrate", substrate="ifn_gamma"),
                 response="increases",
-                behavior=api.Behavior(kind="transformation", cell="cd8_t_cell"),
+                behavior=pc.Behavior(kind="transformation", cell="cd8_t_cell"),
                 limit=0.01,
                 half_max=0.25,
                 hill=2,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="naive_t_cell",
-                signal=api.Signal(kind="dead"),
+                signal=pc.Signal(kind="dead"),
                 response="increases",
-                behavior=api.Behavior(kind="secretion", substrate="debris"),
+                behavior=pc.Behavior(kind="secretion", substrate="debris"),
                 limit=0.017,
                 half_max=0.1,
                 hill=10,
                 apply_to_dead=True,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="cd8_t_cell",
-                signal=api.Signal(kind="substrate", substrate="il_10"),
+                signal=pc.Signal(kind="substrate", substrate="il_10"),
                 response="decreases",
-                behavior=api.Behavior(kind="attack", cell="tumor"),
+                behavior=pc.Behavior(kind="attack", cell="tumor"),
                 limit=0,
                 half_max=0.25,
                 hill=2,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="cd8_t_cell",
-                signal=api.Signal(kind="substrate", substrate="il_10"),
+                signal=pc.Signal(kind="substrate", substrate="il_10"),
                 response="decreases",
-                behavior=api.Behavior(kind="migration_speed"),
+                behavior=pc.Behavior(kind="migration_speed"),
                 limit=0.1,
                 half_max=0.25,
                 hill=2,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="cd8_t_cell",
-                signal=api.Signal(kind="contact", cell="tumor"),
+                signal=pc.Signal(kind="contact", cell="tumor"),
                 response="decreases",
-                behavior=api.Behavior(kind="migration_speed"),
+                behavior=pc.Behavior(kind="migration_speed"),
                 limit=0.1,
                 half_max=0.1,
                 hill=2,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="cd8_t_cell",
-                signal=api.Signal(kind="substrate", substrate="ifn_gamma"),
+                signal=pc.Signal(kind="substrate", substrate="ifn_gamma"),
                 response="increases",
-                behavior=api.Behavior(kind="cycle_entry"),
+                behavior=pc.Behavior(kind="cycle_entry"),
                 limit=0.00041,
                 half_max=0.25,
                 hill=2,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="cd8_t_cell",
-                signal=api.Signal(kind="substrate", substrate="il_10"),
+                signal=pc.Signal(kind="substrate", substrate="il_10"),
                 response="increases",
-                behavior=api.Behavior(kind="transformation", cell="exhausted_t_cell"),
+                behavior=pc.Behavior(kind="transformation", cell="exhausted_t_cell"),
                 limit=0.005,
                 half_max=0.25,
                 hill=4,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="cd8_t_cell",
-                signal=api.Signal(kind="dead"),
+                signal=pc.Signal(kind="dead"),
                 response="increases",
-                behavior=api.Behavior(kind="secretion", substrate="debris"),
+                behavior=pc.Behavior(kind="secretion", substrate="debris"),
                 limit=0.017,
                 half_max=0.1,
                 hill=10,
                 apply_to_dead=True,
             ),
-            api.Rule(
+            pc.Rule(
                 cell="exhausted_t_cell",
-                signal=api.Signal(kind="dead"),
+                signal=pc.Signal(kind="dead"),
                 response="increases",
-                behavior=api.Behavior(kind="secretion", substrate="debris"),
+                behavior=pc.Behavior(kind="secretion", substrate="debris"),
                 limit=0.017,
                 half_max=0.1,
                 hill=10,
                 apply_to_dead=True,
             ),
         ],
-        initial=api.InitialPopulation(
-            lattice=api.CellLattice(
+        initial=pc.InitialPopulation(
+            lattice=pc.CellLattice(
                 counts=[61, 61, 1],
                 origin_um=[-540, -540, 0],
                 spacing_um=[18, 18, 18],
                 nearest_center=True,
                 groups=[
-                    api.LatticeGroup(cell_type="tumor", count=2000),
-                    api.LatticeGroup(cell_type="m0_macrophage", count=400),
-                    api.LatticeGroup(cell_type="naive_t_cell", count=400),
+                    pc.LatticeGroup(cell_type="tumor", count=2000),
+                    pc.LatticeGroup(cell_type="m0_macrophage", count=400),
+                    pc.LatticeGroup(cell_type="naive_t_cell", count=400),
                 ],
             ),
         ),
         insertions=[
-            api.Insertion(
+            pc.Insertion(
                 time=1440,
-                lattice=api.CellLattice(
+                lattice=pc.CellLattice(
                     cell_type="cd8_t_cell",
                     counts=[4, 25, 1],
                     origin_um=[-630, -216, 0],
                     spacing_um=[18, 18, 18],
                 ),
             ),
-            api.Insertion(
+            pc.Insertion(
                 time=2880,
-                lattice=api.CellLattice(
+                lattice=pc.CellLattice(
                     cell_type="cd8_t_cell",
                     counts=[4, 25, 1],
                     origin_um=[576, -216, 0],
@@ -377,7 +377,6 @@ def build_model() -> Model:
             ),
         ],
     )
-    return Model.from_object(config, input_root=Path(__file__).resolve().parent)
 
 
 if __name__ == "__main__":

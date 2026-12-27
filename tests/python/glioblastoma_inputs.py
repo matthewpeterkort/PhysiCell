@@ -8,7 +8,7 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
-from physicell import Model
+import physicell as pc
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/glioblastoma"
 
@@ -155,7 +155,7 @@ def write_model(directory: Path, levels: np.ndarray, schedule: str, seed: int) -
     if schedule == "shuffled":
         levels = np.random.default_rng(1701).permutation(levels)
     prepare(inputs, marker_map=levels.tolist())
-    model = Model.from_yaml(EXAMPLE / "model.yaml", input_root=Path.cwd(), seed=seed)
+    model = pc.Model.from_yaml(EXAMPLE / "model.yaml", input_root=Path.cwd(), seed=seed)
     model.settings["initial"] = dict(enabled=True, filename=inputs / "tumor.csv")
     model.settings["save"]["folder"] = str(directory / "run")
     model.settings["insertions"] = [{"time": 0, "positions": str(inputs / "dose.csv")}]

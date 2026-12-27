@@ -9,7 +9,7 @@ from pathlib import Path
 from tools.validation.check_python_api import imports, qualified
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = runpy.run_path(str(ROOT / "src/python/physicell_api/_contract.py"))
+CONTRACT = runpy.run_path(str(ROOT / "src/python/physicell/_generated/_contract.py"))
 FIELDS = CONTRACT["FIELDS"]
 ENTRY_RECORDS = {
     FIELDS[table][key][1:-1]
@@ -24,7 +24,7 @@ NUMBERS = {"bool", "double", "long", "uint", "ulong"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 MODEL_LOADERS = {
     "from_yaml", "from_xml", "from_file", "load", "load_config", "from_settings",
-    "InitFromPackedBuf", "GetRootAs",
+    "from_bytes", "_from_record", "InitFromPackedBuf", "GetRootAs",
 }
 YAML_LOADERS = {"load", "safe_load", "full_load", "unsafe_load"}
 
@@ -50,7 +50,6 @@ class PythonConfig(ast.NodeVisitor):
     def check(self, tree):
         for node, local, target in imports(tree):
             self.aliases[local] = local if isinstance(node, ast.Import) and target.startswith(local + ".") else target
-            module, _, symbol = target.rpartition(".")
             if (
                 target.split(".")[0] == "examples"
                 or (isinstance(node, ast.ImportFrom) and node.level)
@@ -58,17 +57,17 @@ class PythonConfig(ast.NodeVisitor):
             ):
                 self.report(node, "PC711", "The model imports construction code from another example.",
                             "Keep experiment-specific fragments inside model.py.")
-            if target.startswith("physicell_api.") and (
-                module != "physicell_api" or isinstance(node, ast.Import) or self.internal(symbol)
-            ):
-                self.report(node, "PC711", "Low-level generated FlatBuffers import.",
-                            "Import authoring records from physicell_api.")
+            if (target == "physicell" and local != "pc") or target.startswith("physicell."):
+                self.report(node, "PC711", "Use the public Python authoring API.",
+                            "Import physicell as pc and use pc.Model and its typed records.")
         self.visit(tree)
         return self.errors
 
-    @staticmethod
-    def internal(name):
-        return name.endswith("T") and name[:-1] in FIELDS
+    def visit_Attribute(self, node):
+        if qualified(node, self.aliases) == "physicell._generated":
+            self.report(node, "PC711", "Low-level generated FlatBuffers access.",
+                        "Use the public constructors on pc.")
+        self.generic_visit(node)
 
     def visit_FunctionDef(self, node):
         outer = self.values
@@ -169,7 +168,7 @@ class PythonConfig(ast.NodeVisitor):
             isinstance(node, ast.Dict) or (table in {"Signal", "Behavior"} and isinstance(self.literal(node), str))
         ):
             self.report(node, "PC711", f"Structured {table} input requires a typed constructor.",
-                        f"Use api.{table}(...) for this record.")
+                        f"Use pc.{table}(...) for this record.")
 
     def visit_Dict(self, node):
         seen = set()
@@ -184,7 +183,7 @@ class PythonConfig(ast.NodeVisitor):
         func = qualified(self.resolve(node.func), self.aliases)
         owner, _, symbol = func.rpartition(".")
         if (
-            (owner in {"physicell.Model", "physicell_api.Model"} and symbol in MODEL_LOADERS)
+            (owner == "physicell.Model" and symbol in MODEL_LOADERS)
             or (owner == "yaml" and symbol in YAML_LOADERS)
             or ((func == "open" or symbol in {"open", "read_text", "read_bytes"}) and any(
                 isinstance(child, (ast.Constant, ast.Name))
@@ -194,23 +193,19 @@ class PythonConfig(ast.NodeVisitor):
             ))
         ):
             self.report(node, "PC711", "The model loads configuration data from a file.",
-                        "Construct the model independently with physicell_api records.")
-        if owner == "physicell_api":
-            if self.internal(symbol):
-                self.report(node, "PC711", f"Low-level generated FlatBuffers object {symbol}.",
-                            "Use the public physicell_api authoring constructor.")
-            elif symbol in ENTRY_RECORDS or symbol == "NamedValue":
+                        "Construct the model independently with pc.Model and typed records.")
+        if owner == "physicell":
+            if symbol in ENTRY_RECORDS or symbol == "NamedValue":
                 self.report(node, "PC711", f"Manual named entry record {symbol}.",
                             "Use an ordered mapping keyed by each record's identifier.")
             elif symbol not in FIELDS:
                 self.report(node, "PC710", f"Unknown configuration constructor {symbol}.",
                             "Use a public record from the current schema.")
             else:
-                self.constructor(node, dict(public_fields(symbol)))
-        elif func == "physicell.Model":
-            for keyword in node.keywords:
-                if keyword.arg == "settings":
-                    self.record("Model", keyword.value)
+                fields = dict(public_fields(symbol))
+                if symbol == "Model":
+                    fields.update(input_root=None, seed=None)
+                self.constructor(node, fields)
         self.generic_visit(node)
 
     def constructor(self, node, fields):
@@ -224,7 +219,7 @@ class PythonConfig(ast.NodeVisitor):
             elif key not in fields:
                 self.report(keyword, "PC710", f"Unknown configuration keyword {key}.",
                             "Use a field from the current schema.")
-            else:
+            elif fields[key] is not None:
                 self.field(fields[key], keyword.value)
 
 

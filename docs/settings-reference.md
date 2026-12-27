@@ -1,6 +1,6 @@
 # PhysiCell configuration reference
 
-YAML and typed `physicell_api` constructors use the same public keys. Start with the [paired Python and YAML example](python-and-yaml-example.md) for a complete model. This reference covers common settings and the runtime constraints that matter when combining them.
+YAML and typed `physicell` constructors use the same public keys. Start with the [paired Python and YAML example](python-and-yaml-example.md) for a complete model. This reference covers common settings and the runtime constraints that matter when combining them.
 
 ## Find a field in the schema
 
@@ -112,7 +112,7 @@ Author sparse relationships by naming changed targets. An explicit zero override
 | `custom_data.<id>` | Supply a numeric scalar or vector with a common layout across cell types. `conserved: true` splits the quantity on division. Units default to `dimensionless`. |
 | `plate_attachment`, `spreading`, `matrix_response` | Set per-type substrate attachment, spreading and contact guidance. See the [well schema](../src/schema/well.fbs) for coefficients, units and initial traction alternatives. |
 
-In YAML, `sample: 1.0` under `custom_data` is a dimensionless scalar. Use a block with `value` and `units` to specify a unit. The typed Python form is `api.CustomDatum(value=1.0)`.
+In YAML, `sample: 1.0` under `custom_data` is a dimensionless scalar. Use a block with `value` and `units` to specify a unit. The typed Python form is `pc.CustomDatum(value=1.0)`.
 
 ## Metabolism
 
@@ -124,7 +124,7 @@ In `metabolism.uptake.<substrate>`, supply positive `max_rate` in fmol/cell/min 
 
 Ordinary exchange runs first. Metabolic release follows uptake, then fixed faces replenish the medium. Keep linear uptake at zero for the same cell type and substrate, including CSV, distribution and rule overrides. Snapshot column `metabolic_uptake_<substrate>` reports the realized rate in fmol/min.
 
-An omitted `metabolism` block inherits the parent mechanism. A replacement with `uptake: []` clears inherited uptake and glycolysis. In Python, use `api.Metabolism(uptake=[])`.
+An omitted `metabolism` block inherits the parent mechanism. A replacement with `uptake: []` clears inherited uptake and glycolysis. In Python, use `pc.Metabolism(uptake=[])`.
 
 ### Reversible membrane exchange
 
@@ -238,7 +238,7 @@ rules:
     hill: 4
 ```
 
-A selector with no target is a string such as `pressure` or `cycle_entry`. Use a block mapping for a targeted selector, such as `contact: tumor` under `signal`. In Python, construct the corresponding typed record, such as `api.Signal(kind="contact", cell="tumor")`. The `Signal` and `Behavior` records list supported selectors and their target fields. [Rule schema](../src/schema/run.fbs)
+A selector with no target is a string such as `pressure` or `cycle_entry`. Use a block mapping for a targeted selector, such as `contact: tumor` under `signal`. In Python, construct the corresponding typed record, such as `pc.Signal(kind="contact", cell="tumor")`. The `Signal` and `Behavior` records list supported selectors and their target fields. [Rule schema](../src/schema/run.fbs)
 
 List external CBHG v3 CSV files under `rule_files`. The engine loads typed rules first, then enabled files, keeping the order of entries in each list. Resolve relative filenames from the YAML file’s directory or the Python model’s input root. A file is enabled by default. Set `enabled: false` to skip it.
 
@@ -247,7 +247,7 @@ rule_files:
   - filename: cell_rules.csv
 ```
 
-In Python, use `api.Model(rule_files=[api.RuleFile(filename="cell_rules.csv")])`.
+In Python, use `pc.Model(rule_files=[pc.RuleFile(filename="cell_rules.csv")])`.
 
 CSV columns are cell, signal, response, behavior, limit, half-max, Hill power and the numeric apply-to-dead flag. Use canonical model identifiers in all selectors.
 

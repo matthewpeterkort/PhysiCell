@@ -7,9 +7,9 @@ The model author chooses the fields, rates and couplings. The simulator computes
 The fixture has one cell type and two uptake curves in a closed voxel. Run from the repository root with the Python package and native backend available.
 
 ```python
-from physicell import Model
+import physicell as pc
 
-model = Model.from_yaml("examples/metabolism/model.yaml")
+model = pc.Model.from_yaml("examples/metabolism/model.yaml")
 controls = model.to_object().cells[0].traits.metabolism
 controls.uptake[0].maxRate = 6.0
 run = model.simulate(output_dir="output/metabolism/edited", snapshots=True)
@@ -35,7 +35,7 @@ The example rate is in fmol/cell/min. The YAML entry is keyed by substrate and c
 | `Oxidation` and `CarbonEntry` | Explicit reaction stoichiometry and intracellular pools | Pool, oxygen and product balances |
 | `ATPAccounting` and `BufferModel` | Explicit energy partition and extracellular buffering inputs | ATP production rate and pH readouts |
 
-Leaving out the metabolism block allows inheritance. Assign `physicell_api.Metabolism(uptake=[])` or `metabolism: {uptake: []}` to clear it. [Settings and units](../../docs/settings-reference.md#saturable-uptake) cover dependencies and snapshot columns.
+Leaving out the metabolism block allows inheritance. Assign `pc.Metabolism(uptake=[])` or `metabolism: {uptake: []}` to clear it. [Settings and units](../../docs/settings-reference.md#saturable-uptake) cover dependencies and snapshot columns.
 
 ### Updating older models
 

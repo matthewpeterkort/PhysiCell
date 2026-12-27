@@ -7,12 +7,13 @@ from itertools import count
 
 import flatbuffers
 import numpy as np
-import physicell_api as api
+import physicell as pc
 import pytest
 import yaml
 from mechanism_cases import schema_witnesses
-from physicell import Model, messages
-from physicell_api._contract import (
+from physicell import messages
+from physicell._generated import Model as ModelRecord
+from physicell._generated._contract import (
     CHOICES,
     FIELDS,
     IDENTIFIERS,
@@ -71,7 +72,7 @@ def check_metadata(contract, metadata):
 
 @pytest.mark.parametrize("values", [np.array([1, 2], dtype=np.int32), np.array([[1]]), np.array(1)])
 def test_generated_vectors_require_wire_shape_and_dtype(values):
-    positions = api.Positions(mesh_multipliers=values)
+    positions = pc.Positions(mesh_multipliers=values)
     with pytest.raises(ValueError, match="mesh_multipliers"):
         messages.validate(positions)
     positions.meshMultipliers = np.array([1, 2], dtype=np.int64)
@@ -79,7 +80,7 @@ def test_generated_vectors_require_wire_shape_and_dtype(values):
 
 
 def test_generated_double_vector_rejects_integer_bytes():
-    cell = api.PlateCell(position_um=np.array([1, 2, 3], dtype=np.int64))
+    cell = pc.PlateCell(position_um=np.array([1, 2, 3], dtype=np.int64))
     with pytest.raises(ValueError, match="position_um"):
         messages.validate(cell)
     cell.positionUm = cell.positionUm.astype(np.float64)
@@ -88,11 +89,11 @@ def test_generated_double_vector_rejects_integer_bytes():
 
 def test_constructors_require_typed_numbers_but_yaml_decodes_scalar_text():
     with pytest.raises(ValueError, match="expected a Python"):
-        api.Options(seed="7")
-    with pytest.raises(ValueError, match=r"custom_data.marker.value: expected an api.CustomDatum"):
-        api.Cell(custom_data={"marker": {"value": 0.5}})
+        pc.Options(seed="7")
+    with pytest.raises(ValueError, match=r"custom_data.marker.value: expected a pc.CustomDatum"):
+        pc.Cell(custom_data={"marker": {"value": 0.5}})
     with pytest.raises(ValueError, match="expected Python"):
-        api.Domain(x=["0", "2"])
+        pc.Domain(x=["0", "2"])
     assert messages.to_object({"seed": "7"}, "Options").seed == 7
 
 
@@ -127,21 +128,21 @@ def authored(root, mode):
         n = next(serial)
         if kind == "YamlValue":
             if mode == "empty":
-                return ["", [], {}], api.YamlValue(
-                    sequence=[api.YamlValue(scalar=""), api.YamlValue(sequence=[]), api.YamlValue(mapping=[])]
+                return ["", [], {}], pc.YamlValue(
+                    sequence=[pc.YamlValue(scalar=""), pc.YamlValue(sequence=[]), pc.YamlValue(mapping=[])]
                 )
-            return {"entry": ["text"]}, api.YamlValue(
+            return {"entry": ["text"]}, pc.YamlValue(
                 mapping=[
-                    api.YamlEntry(key="entry", value=api.YamlValue(sequence=[api.YamlValue(scalar="text")]))
+                    pc.YamlEntry(key="entry", value=pc.YamlValue(sequence=[pc.YamlValue(scalar="text")]))
                 ]
             )
         if kind == "Signal":
-            return {"substrate": "oxygen"}, api.Signal(kind="substrate", substrate="oxygen")
+            return {"substrate": "oxygen"}, pc.Signal(kind="substrate", substrate="oxygen")
         if kind == "Behavior":
-            return {"cycle_exit": 0}, api.Behavior(kind="cycle_exit", phase=0)
+            return {"cycle_exit": 0}, pc.Behavior(kind="cycle_exit", phase=0)
         if kind == "NumberMap":
             raw, entries = value("[NumberEntry]")
-            row = api.NumberMap()
+            row = pc.NumberMap()
             row.entries = entries
             return raw, row
         if kind.startswith("["):
@@ -150,7 +151,7 @@ def authored(root, mode):
                 raw, item = value(FIELDS[child]["value"], nested)
                 if mode == "empty" and "value" in PRESENCE.get(child, ()):
                     raw, item = {}, []
-                return {"key": raw}, [getattr(api, child)(key="key", value=item)]
+                return {"key": raw}, [getattr(pc, child)(key="key", value=item)]
             raw, item = value(child, nested)
             return [raw], [item]
         if kind not in FIELDS:
@@ -162,7 +163,8 @@ def authored(root, mode):
             if kind == "double":
                 scalar = float(scalar)
             return scalar, scalar
-        raw, obj = {}, getattr(api, kind)()
+        record = ModelRecord if kind == "Model" else getattr(pc, kind)
+        raw, obj = {}, record()
         for key, (attr, child) in messages.members(kind).items():
             preserve = key in PRESENCE.get(kind, ())
             identifier = (kind, key) in IDENTIFIERS or (kind, key) in REFERENCES
@@ -213,7 +215,7 @@ def authored(root, mode):
 
 def packed(obj):
     builder = flatbuffers.Builder(1024)
-    builder.Finish(obj.Pack(builder), file_identifier=messages.FILE_IDENTIFIER if isinstance(obj, api.Model) else None)
+    builder.Finish(obj.Pack(builder), file_identifier=messages.FILE_IDENTIFIER if isinstance(obj, ModelRecord) else None)
     return bytes(builder.Output())
 
 
@@ -265,7 +267,7 @@ def test_native_readers(reader, tmp_path, mode):
     result, left, right = run_reader(reader, tmp_path, yaml.safe_dump(raw, sort_keys=False), packed(obj))
     assert result.returncode == 0, result.stderr
     for label, path in [("native YAML", left), ("native FlatBuffers", right)]:
-        compare(obj, api.Model.InitFromPackedBuf(path.read_bytes()), "Model", label)
+        compare(obj, ModelRecord.InitFromPackedBuf(path.read_bytes()), "Model", label)
 
 
 @pytest.mark.parametrize(
@@ -287,7 +289,7 @@ def test_native_readers(reader, tmp_path, mode):
     ],
 )
 def test_native_rejection(reader, tmp_path, text, data, error):
-    result, _, _ = run_reader(reader, tmp_path, text, data or packed(api.Model()))
+    result, _, _ = run_reader(reader, tmp_path, text, data or packed(ModelRecord()))
     assert result.returncode == 1 and error.lower() in result.stderr.lower(), result.stderr
 
 
@@ -305,7 +307,7 @@ def test_python_yaml_protections(tmp_path, text):
     path = tmp_path / "model.yaml"
     path.write_text(text)
     with pytest.raises(ValueError):
-        Model.from_yaml(path)
+        pc.Model.from_yaml(path)
 
 
 @pytest.mark.parametrize("root", ["Model", "Study"])
@@ -314,7 +316,7 @@ def test_python_parity(root, mode):
     raw, obj = authored(root, mode)
     converted = messages.to_object(yaml.safe_load(yaml.safe_dump(raw, sort_keys=False)), root)
     compare(obj, converted, root, "Python YAML")
-    compare(obj, getattr(api, root).InitFromPackedBuf(packed(obj)), root, "Python FlatBuffers")
+    compare(obj, type(obj).InitFromPackedBuf(packed(obj)), root, "Python FlatBuffers")
     if mode == "full":
         messages.validate(converted)
         covered = set(witnessed(obj, root)) | set(SELECTOR_TARGETS)
@@ -397,7 +399,7 @@ def test_schema_coverage():
                     f"{table}.{key} has no explicit empty case",
                     "Extend authored() in test_schema_contract.py to reach this field.",
                 )
-    covered = {field for path in schema_witnesses() for field in witnessed(Model.from_yaml(path).to_object())}
+    covered = {field for path in schema_witnesses() for field in witnessed(pc.Model.from_yaml(path).to_object())}
     check_witnesses(tables, baseline, locations, covered)
 
 
@@ -407,14 +409,14 @@ def test_schema_coverage():
 def test_selector_targets(table, key, token):
     target = 0 if key == "phase" else "target"
     raw = {token: target}
-    obj = getattr(api, table)(kind=token, **{key: target})
+    obj = getattr(pc, table)(kind=token, **{key: target})
     compare(obj, messages.to_object(raw, table), table, "Python YAML")
-    compare(obj, getattr(api, table).InitFromPackedBuf(packed(obj)), table, "Python FlatBuffers")
+    compare(obj, getattr(pc, table).InitFromPackedBuf(packed(obj)), table, "Python FlatBuffers")
 
 
 @pytest.mark.parametrize("tag", [None, b"PCM1", b"PCM3"])
 def test_reject_unsupported_model_identifiers(tag):
     builder = flatbuffers.Builder(1024)
-    builder.Finish(api.Model().Pack(builder), file_identifier=tag)
+    builder.Finish(ModelRecord().Pack(builder), file_identifier=tag)
     with pytest.raises(ValueError, match="requires PCM2"):
-        api.Model.InitFromPackedBuf(builder.Output())
+        ModelRecord.InitFromPackedBuf(builder.Output())

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 from physicell import Snapshot
-from physicell_api._contract import PROFILE_BLOCKS
+from physicell._generated._contract import PROFILE_BLOCKS
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
