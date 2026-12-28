@@ -535,3 +535,14 @@ then both remain documented gaps, not patched.
   calibration was attempted. All engine-side work that does
   not need the paper is done and verified; the goal remains
   open pending paper access.
+
+## Progress update — 2026-12-28 09:30 UTC (horizon dependence)
+
+- Horizon varied at fixed gradient 2 -> 0 (N=10648): 0.25 min
+  gives drift 10.44 um/min (y=-10.24); 0.5 min: 10.87
+  (y=-10.86); 1.0 min: 9.34 (y=-9.27). Drift speed is
+  roughly horizon-independent (within ~15%), so the 1.0-min
+  values used throughout the characterization are a
+  steady-state property, not a transient artifact; the
+  slight decline by 1.0 min is consistent with boundary
+  pinning. Placeholder-model characterization only.
