@@ -614,3 +614,19 @@ then both remain documented gaps, not patched.
   single A40 as expected. `check-gpu-parity` is a CI
   provenance gate requiring a supplied reference binary
   and hash, not runnable here.
+
+## Progress update — 2026-12-28 10:10 UTC (calibration readiness)
+
+- Calibration from secondary evidence only would be
+  indefensible for a reproduction: the only retrieved values
+  (run ~1 s exponential, tumble ~0.1 s, turn angle ~70
+  degrees) are Wikipedia summaries citing Berg 2004 and
+  Wadhams & Armitage 2004, with no uncertainties, no
+  swimming speed, and no gradient, adaptation-time, or
+  coupling values. The persistence_time placeholder (1.0 s)
+  coincides with the secondary mean run duration but was set
+  before retrieval; it is not a calibration. No parameter
+  was tuned to secondary evidence. A defensible calibration
+  requires Berg & Brown (1972) primary measurements.
+  Retrieval remains exhausted (nature.com 503 in every
+  variant tried this turn).
