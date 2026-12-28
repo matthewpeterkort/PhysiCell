@@ -733,3 +733,16 @@ then both remain documented gaps, not patched.
   node. The paper must be supplied by the user (or network
   access restored) before any primary-value comparison or
   calibration is possible.
+
+## Progress update — 2026-12-28 11:05 UTC (run length vs heading)
+
+- Run length binned by heading relative to the gradient
+  (wide_fine run, N=10648): early (t<0.02 min) up-gradient
+  runs average 17.43 frames vs 16.74 down-gradient (~4%
+  longer); late (t>0.1) 14.07 vs 13.77 (~2%). Up-gradient
+  runs last longer in both regimes, confirming the
+  temporal-sensing mechanism at the run level. The effect
+  is weak because the fraction-adaptation signal is small
+  (alpha=2, signal <= ~0.17), consistent with the drift
+  being only ~0.8% of swimming speed. Placeholder-model
+  characterization only.
