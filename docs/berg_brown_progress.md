@@ -17,16 +17,22 @@ seccomp-blocked). GoogleTest v1.17.0 reconstructed in
 
 - Bibliographic metadata VERIFIED via Crossref API
   (doi:10.1038/239500a0, *Nature* 239(5374):500–504, Oct 1972,
-  Berg & Brown, 2080 citing works, 16 references).
-  doi.org resolves (302 → nature.com/articles/239500a0).
-- Full text NOT YET RETRIEVED. nature.com returns HTTP 503 (bot
-  block) for the article page; Unpaywall, Semantic Scholar, PubMed
-  (E-utilities), OpenAlex, Europe PMC, archive.org all fail from this
-  node (connection reset / HTTP 000). `web_search` provider error.
-  Exa rate-limited per task brief.
-- Consequently NO paper-measured values are recorded. All numbers in
-  `examples/berg_brown_chemotaxis/` are labeled placeholders (see its
-  README). Do not treat them as measurements.
+  Berg & Brown, 2080 citing works, 16 references). Reprint:
+  *Antibiotics and Chemotherapy*, pp. 55–78, doi:10.1159/000395424.
+- Full text NOT RETRIEVED — retrieval definitively exhausted
+  from this node (see the 09:20 UTC update): nature.com 503 in
+  every variant, Karger CAPTCHA, PMC/Europe PMC body truncation,
+  BioC broken, Bing/Brave/Google bot-blocked, Crossref metadata
+  only, Unpaywall confirms `is_oa: false` (no OA copy exists).
+  Secondary evidence retrieved via Jina Reader: run ~1 s
+  (exponential), tumble ~0.1 s, turn angle ~70 degrees
+  (Wikipedia, citing Berg 2004 / Wadhams & Armitage 2004).
+- Consequently NO Berg & Brown primary measurements are
+  recorded and NO calibration was attempted. All numbers in
+  `examples/berg_brown_chemotaxis/` are labeled placeholders
+  (see its README). Do not treat them as measurements. All
+  engine-side verification and characterization is complete
+  and recorded below; the reproduction awaits the paper.
 
 ## Current state (pre-existing WIP, preserved)
 
