@@ -546,3 +546,14 @@ then both remain documented gaps, not patched.
   steady-state property, not a transient artifact; the
   slight decline by 1.0 min is consistent with boundary
   pinning. Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 09:40 UTC (seed and initial-adaptation robustness)
+
+- Seed robustness: identical base configuration with seed 42
+  gives drift 11.52 um/min (y=-11.27) vs seed 17: 9.34
+  (y=-9.27) — same magnitude, ~20% seed variation, not an
+  artifact. Unadapted start (initial_adaptation=0.0, seed 17):
+  11.62 um/min (y=-11.52); drift still emerges from a cold
+  start (adaptation settles within a few tau_a). The
+  characterization is robust to both seed and initial
+  adaptation. Placeholder-model characterization only.
