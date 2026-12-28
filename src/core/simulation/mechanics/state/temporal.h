@@ -80,6 +80,7 @@ class resident_temporal_memory final : public slot_column<real>
 class resident_temporal_twiddle final : public slot_column<real>
 {
   public:
+    using snapshot_type = metabolic_readout;
     PC_HOST_DEVICE constexpr real value(cell_slot slot) const noexcept { return enabled() ? at(slot) : real(0); }
     PC_HOST_DEVICE void assign(cell_slot slot, real remaining) const
     {
