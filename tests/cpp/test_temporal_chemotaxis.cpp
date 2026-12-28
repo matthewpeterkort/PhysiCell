@@ -339,6 +339,24 @@ TEST(TemporalChemotaxis, MemoryUpdatesOnlyOnRedraw)
     EXPECT_NEAR(double(results[0].memory), 0.5, test_tolerance());
 }
 
+TEST(TemporalChemotaxis, UnsetMemoryEquilibratesOnFirstEvaluation)
+{
+    // memory = -1 (unset seed): the first evaluation equilibrates
+    // memory to the local fraction (C = 3, K = 1 -> 0.75) with no
+    // rate term applied, even when no redraw occurs (dt = 0).
+    const auto field = make_field(3.0);
+    auto input = temporal_input(1.0, 2.0, 2.0, 0.75, 12.0, 0);
+    input.memory = -1.0;
+    input.rate_response = 2.0;
+    input.signal_scale = 0.05;
+    input.rectified_response = true;
+    std::vector<gpu_motility_output> results(1);
+    gpu_compute_motility(field.get(), spacing, {input}, {}, results, motility_random(0.0));
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_FALSE(results[0].redrawn);
+    EXPECT_NEAR(double(results[0].memory), 0.75, test_tolerance());
+}
+
 TEST(TemporalChemotaxis, RedrawVelocityMatchesDirectionComponentwise)
 {
     constexpr unsigned int cell_count = 512;

@@ -38,9 +38,11 @@ class resident_temporal_adaptation final : public slot_column<real>
 };
 
 // Fraction at the start of the current run (last redraw), used by
-// the run-start memory rate sensor. Seeded from initial_adaptation
-// (the proxy for the initial fraction, as for the adaptation
-// column); updated by compute_motility on redraw only.
+// the run-start memory rate sensor. Seeded as -1 (unset):
+// compute_motility equilibrates it to the local fraction on the
+// first evaluation, so the initial condition does not depend on a
+// global fraction proxy when the field is not yet at its steady
+// state. Updated on redraw only thereafter.
 class resident_temporal_memory final : public slot_column<real>
 {
   public:
@@ -51,9 +53,9 @@ class resident_temporal_memory final : public slot_column<real>
     {
         if (enabled()) write(slot) = memory;
     }
-    PC_HOST_DEVICE void seed(cell_slot slot, const gpu_motility_input& motility) const
+    PC_HOST_DEVICE void seed(cell_slot slot, const gpu_motility_input&) const
     {
-        if (enabled()) write(slot) = motility.initial_adaptation;
+        if (enabled()) write(slot) = real(-1); // unset: equilibrate on first evaluation
     }
     PC_HOST_DEVICE void change_type(cell_slot slot, const gpu_motility_input& motility) const
     {

@@ -60,9 +60,12 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             temporal_chemotaxis_step(input.adaptation, fraction, input.adaptation_time, random.dt);
         output.adaptation = adaptation;
         output.twiddle_remaining = input.twiddle_remaining;
-        output.memory = input.memory;
-        const real memory_signal = temporal_chemotaxis_memory_signal(fraction, input.memory, input.signal_scale,
-                                                                     input.rectified_response);
+        // Unset memory (-1): equilibrate to the local fraction on
+        // first evaluation and apply no rate term until a run starts.
+        const bool memory_unset = input.memory < real(0);
+        output.memory = memory_unset ? fraction : input.memory;
+        const real memory_signal = memory_unset ? real(0) : temporal_chemotaxis_memory_signal(
+            fraction, input.memory, input.signal_scale, input.rectified_response);
         const auto uniform = [&](unsigned int index) {
             return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
         };
