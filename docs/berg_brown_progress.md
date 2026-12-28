@@ -642,3 +642,18 @@ then both remain documented gaps, not patched.
   drift (-5.98 um/min) is therefore the zero-velocity
   transient, not a forming gradient. Placeholder-model
   characterization only.
+
+## Progress update — 2026-12-28 10:25 UTC (domain-size check)
+
+- Doubled domain to [-600,600] um (spacing 60, faces 4 -> 0,
+  same gradient slope 1/300 per um, N=10648, 1.0 min):
+  drift 4.43 um/min (y=-4.10) vs 9.34 (y=-9.27) in the
+  [-300,300] domain. The smaller domain drifts faster despite
+  more boundary pinning, because the absolute concentration
+  range (0-2, mean 1) keeps fraction C/(K+C) sensitive over
+  most of the volume, while the doubled domain (0-4, mean
+  2) saturates the fraction over most of the volume. The
+  9.34 um/min is not a boundary-pinning artifact; it is the
+  fraction-saturation effect already seen in the K and
+  absolute-level sweeps. Placeholder-model characterization
+  only.
