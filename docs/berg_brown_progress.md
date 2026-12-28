@@ -630,3 +630,15 @@ then both remain documented gaps, not patched.
   requires Berg & Brown (1972) primary measurements.
   Retrieval remains exhausted (nature.com 503 in every
   variant tried this turn).
+
+## Progress update — 2026-12-28 10:15 UTC (gradient formation time)
+
+- Y-profile of the attractant in the wide_fine run: uniform
+  1.0 at t=0, boundary layers at t=0.001, and a linear
+  2.0 -> 0 profile already at t=0.02, identical (to 3
+  decimals) at 0.05, 0.1 and 0.2 min. The imposed gradient
+  establishes in ~0.02 min, well before the 1.0-min horizon
+  and before most of the run; the first interval's lower
+  drift (-5.98 um/min) is therefore the zero-velocity
+  transient, not a forming gradient. Placeholder-model
+  characterization only.
