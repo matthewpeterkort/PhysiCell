@@ -791,3 +791,14 @@ completion is declared.
   files. Both input paths for the temporal example are now
   verified (the YAML path was already covered by the
   integration smoke test).
+
+## Progress update — 2026-12-28 11:35 UTC (cross-path reproducibility)
+
+- Drift-speed analysis of the Python-authored run
+  (/tmp/py_model_run) and the YAML-authored run
+  (/tmp/bb_clean) gives identical results: 53.412 um/min,
+  vector (-43.44, -22.044, 21.906), 125 matched. The two
+  authoring paths are numerically identical for the
+  temporal example (the smoke-horizon metric is
+  noise-dominated, as documented; this confirms path
+  equivalence, not a paper comparison).
