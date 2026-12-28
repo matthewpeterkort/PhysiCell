@@ -89,8 +89,9 @@ distributions are shifted to longer runs (Fig. 6c).
 - Tracking: 12.6 words/s (data points), 32.0 °C, viscosity 2.7 cp
   (Methocel 90 HG), chamber 2 mm diameter × 2 mm high.
 - Run scoring: angular speed < 35°/word for three successive words;
-  end of run at > 35°/word for two successive words (or one word with
-  > 35° change in average direction between successive word pairs).
+  end of run at > 35°/word for two successive words, or > 35°/word for
+  one word provided that the change in the average direction between
+  successive pairs of words was also greater than 35° (both required).
 - Uniform-solution experiments: bacteria diluted to absorbance 0.02
   (590 nm), mixed with equal volume of medium containing amino acid;
   Fig. 5 plots the ratio of mean run lengths with/without amino acid
@@ -111,14 +112,19 @@ distributions are shifted to longer runs (Fig. 6c).
   Dahlquist, Lovely & Koshland 1972 for *Salmonella*.)
 - **Table 3 "expected from control" row**: derived from Table 2
   control run lengths plus the Fig. 5 concentration dependence.
-- **Linear-regression correlations** between run length and
-  dC/dr, (dC/dr)/C, −dC/dt, −(dC/dt)/C: coefficients ~0.12 ± 0.02
-  overall, ~0.19 ± 0.03 for up-gradient runs, −0.02 ± 0.02 for
-  down-gradient runs.
-- **Serine secondary effects** (from Fig. 5 text, qualitative):
-  mean speed +~40%; mean twiddle length, mean turn angle, and mean
-  angular speed while running each −~40% with aspartate only a slight
-  speed increase. These are approximate ("about 40%").
+- **Linear-regression correlations** between run length and the
+  concentration derivatives: coefficients ~0.12 ± 0.02 overall,
+  ~0.19 ± 0.03 for up-gradient runs, −0.02 ± 0.02 for down-gradient
+  runs. *Predictor list reconstructed from OCR-garbled text*
+  (the OCR reads "−aC/ar, or −(oCjar)/C"; the intended set
+  dC/dr, (dC/dr)/C, −dC/dt, −(dC/dt)/C is inferred from the
+  Table 2 footnote definitions — plausible, not verified).
+- **Serine secondary effects** (reported observations in the text,
+  approximate — "about 40%", not derived calculations): mean speed
+  +~40%; mean twiddle length, mean turn angle, and mean angular
+  speed while running each −~40% with aspartate only a slight
+  speed increase. (Listed here for completeness; these are direct
+  reported observations, unlike the drift estimates above.)
 
 ## 3. Engine mapping
 
@@ -130,7 +136,7 @@ distributions are shifted to longer runs (Fig. 6c).
 | Turn-angle mean 68 ± 36° (skewed to small angles) | uniform redraw (measured mean 90.04°) | Capability gap: non-uniform reorientation deferred |
 | D_serine 60,000 µm²/min | diffusion_coefficient | Calibrated in probe run (§5) |
 | Mean C ≈ 9.5 µM (serine gradient) | normalized field, mean C = 1, faces 2 → 0; K = 1 ↔ ~9.5 µM | Assumed mapping; geometry differs (linear vs. capillary) |
-| (aC/ar)/C ≈ 2.5 mm⁻¹ | linear gradient gives (dC/dx)/C ≈ 1.67 mm⁻¹ at mean C = 1 | Same order; not a fit |
+| (aC/ar)/C ≈ 2.5 mm⁻¹ | linear gradient gives (dC/dx)/C = 3.33 mm⁻¹ at mean C = 1 (slope 2/600 µm) | Same order; not a fit |
 | K, τ_a, α, p0 | half_saturation, adaptation_time, tumble_response, initial_adaptation | **Not reported by the paper**; placeholders (1, 0.05 min, 2, 0.5) retained and labeled |
 
 ## 4. OCR ambiguities and unverified items
