@@ -825,3 +825,11 @@ completion is declared.
   verifies recovery. Those are the injected failure, not
   memory errors. Sanitizer coverage of the GPU suite is
   now complete.
+
+## Progress update — 2026-12-28 12:20 UTC (racecheck complete for GPU suite)
+
+- Compute Sanitizer racecheck on the remaining Kokkos GPU
+  binaries: test_diffusion_gpu (5), test_diffusion_
+  integration_gpu (16) and test_positions_gpu (3) all pass
+  with 0 hazards (0 errors, 0 warnings). Both sanitizers
+  now cover the complete GPU test suite.
