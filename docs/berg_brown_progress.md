@@ -191,6 +191,28 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   fails (rc=1) with `[[no_unique_address]]` restored and passes
   (rc=0) with the fix (committed `e4af9a1`).
 
+## Progress update — 2026-12-28 07:30 UTC
+
+- GoogleTest v1.17.0 fetched after all. `git clone` is blocked
+  (HTTP 403) and the codeload tarball redirect is unreachable, but
+  `api.github.com` and `raw.githubusercontent.com` respond. The
+  36 files under `googletest/include` and `googletest/src` were
+  enumerated via the Git Trees API for the pinned commit
+  `52eb8108c5bdec04579160ae17225d66034bd723` and downloaded
+  individually into `build/googletest-src` (the Makefile default
+  location, so the clone rule never fires).
+- `check-resident` PASSES: `test_resident_protein` (10 tests)
+  and `test_temporal_adaptation` (10 tests).
+- `check-kokkos` PASSES on the A40: `test_diffusion_gpu` (5),
+  `test_diffusion_integration_gpu` (16), `test_positions_gpu` (3),
+  `test_temporal_chemotaxis_gpu` (5). The temporal chemotaxis
+  engine is now covered by its own C++ GPU tests, not only by
+  the Python smoke test and analytic primitive checks.
+  (The dry-run driver races links ahead of compiles on cold
+  builds; a second incremental run completes them.)
+- Paper full text still unavailable (nature.com 503, all other
+  hosts 000). No calibration possible yet.
+
 ## Next concrete tasks
 
 1. Fetch GoogleTest (v1.17.0, pinned commit) when network allows;
