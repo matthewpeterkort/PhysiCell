@@ -104,6 +104,7 @@ table TemporalChemotaxis {
   tumble_response:double = null (mandatory);
   initial_adaptation:double = null;
   turn_concentration:double = null;
+  twiddle_time:double = null;
 }
 
 table Motility {

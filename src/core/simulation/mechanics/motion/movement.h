@@ -58,17 +58,58 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         const real signal = temporal_chemotaxis_signal(concentration, input.half_saturation, input.adaptation);
         const real adaptation =
             temporal_chemotaxis_step(input.adaptation, fraction, input.adaptation_time, random.dt);
-        const real probability =
-            temporal_chemotaxis_probability(signal, draw.persistence_time, input.tumble_response, random.dt);
         output.adaptation = adaptation;
-        if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
-        {
-            output.redrawn = false;
-            return;
-        }
+        output.twiddle_remaining = input.twiddle_remaining;
         const auto uniform = [&](unsigned int index) {
             return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
         };
+        if (input.twiddle_time > real(0) && input.twiddle_remaining > real(0))
+        {
+            if (input.twiddle_remaining > random.dt)
+            {
+                // Still twiddling: count down, hold heading, no motion.
+                output.twiddle_remaining = input.twiddle_remaining - random.dt;
+                output.redrawn = true;
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    output.bias_direction[axis] = input.bias_direction[axis];
+                    output.velocity[axis] = real(0);
+                }
+                return;
+            }
+            output.twiddle_remaining = real(0); // expired: redraw below
+        }
+        else if (input.twiddle_time > real(0))
+        {
+            // Not twiddling: sample the tumble event; on an event
+            // enter a twiddle instead of redrawing immediately.
+            const real probability =
+                temporal_chemotaxis_probability(signal, draw.persistence_time, input.tumble_response, random.dt);
+            if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
+            {
+                output.redrawn = false;
+                return;
+            }
+            output.twiddle_remaining =
+                temporal_chemotaxis_twiddle_duration(uniform(5), input.twiddle_time);
+            output.redrawn = true;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                output.bias_direction[axis] = input.bias_direction[axis];
+                output.velocity[axis] = real(0);
+            }
+            return;
+        }
+        else
+        {
+            const real probability =
+                temporal_chemotaxis_probability(signal, draw.persistence_time, input.tumble_response, random.dt);
+            if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
+            {
+                output.redrawn = false;
+                return;
+            }
+        }
         // Precedence: uniform_polar_angle (when requested) overrides
         // turn_concentration; planar inputs ignore turn_concentration
         // and use the flat uniform draw below (von Mises on a circle

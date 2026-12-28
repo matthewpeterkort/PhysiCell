@@ -73,8 +73,15 @@ class TemporalChemotaxis(object):
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
+    # TemporalChemotaxis
+    def TwiddleTime(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(18))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
 def TemporalChemotaxisStart(builder):
-    builder.StartObject(7)
+    builder.StartObject(8)
 
 def Start(builder):
     TemporalChemotaxisStart(builder)
@@ -121,6 +128,12 @@ def TemporalChemotaxisAddTurnConcentration(builder, turnConcentration):
 def AddTurnConcentration(builder, turnConcentration):
     TemporalChemotaxisAddTurnConcentration(builder, turnConcentration)
 
+def TemporalChemotaxisAddTwiddleTime(builder, twiddleTime):
+    builder.PrependFloat64Slot(7, twiddleTime, None)
+
+def AddTwiddleTime(builder, twiddleTime):
+    TemporalChemotaxisAddTwiddleTime(builder, twiddleTime)
+
 def TemporalChemotaxisEnd(builder):
     return builder.EndObject()
 
@@ -144,6 +157,7 @@ class TemporalChemotaxisT(object):
         tumbleResponse = None,
         initialAdaptation = None,
         turnConcentration = None,
+        twiddleTime = None,
     ):
         self.enabled = enabled  # type: Optional[bool]
         self.substrate = substrate  # type: Optional[str]
@@ -152,6 +166,7 @@ class TemporalChemotaxisT(object):
         self.tumbleResponse = tumbleResponse  # type: Optional[float]
         self.initialAdaptation = initialAdaptation  # type: Optional[float]
         self.turnConcentration = turnConcentration  # type: Optional[float]
+        self.twiddleTime = twiddleTime  # type: Optional[float]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -181,6 +196,7 @@ class TemporalChemotaxisT(object):
         self.tumbleResponse = temporalChemotaxis.TumbleResponse()
         self.initialAdaptation = temporalChemotaxis.InitialAdaptation()
         self.turnConcentration = temporalChemotaxis.TurnConcentration()
+        self.twiddleTime = temporalChemotaxis.TwiddleTime()
 
     # TemporalChemotaxisT
     def Pack(self, builder):
@@ -195,5 +211,6 @@ class TemporalChemotaxisT(object):
         TemporalChemotaxisAddTumbleResponse(builder, self.tumbleResponse)
         TemporalChemotaxisAddInitialAdaptation(builder, self.initialAdaptation)
         TemporalChemotaxisAddTurnConcentration(builder, self.turnConcentration)
+        TemporalChemotaxisAddTwiddleTime(builder, self.twiddleTime)
         temporalChemotaxis = TemporalChemotaxisEnd(builder)
         return temporalChemotaxis

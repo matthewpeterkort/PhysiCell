@@ -241,6 +241,9 @@ inline prepared_columns prepared_columns::prepare_columns(
     static_assert(ColumnBinding<temporal_adaptation_binding, column_storage, cell_slot>);
     view.temporal_adaptation = temporal_adaptation_binding::bind(std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.motility.temporal; }), columns, slots);
+    static_assert(ColumnBinding<temporal_twiddle_binding, column_storage, cell_slot>);
+    view.temporal_twiddle = temporal_twiddle_binding::bind(std::any_of(initial.types.begin(), initial.types.end(),
+        [](const auto& type) { return type.motility.twiddle_time > real(0); }), columns, slots);
     static_assert(ParameterBinding<environment_binding>);
     view.environment = environment_binding::bind(
         {initial.plate, initial.coating, p.execution.field.mesh.boundary(), p.execution.field.fibers.data()}, p.environment);

@@ -208,7 +208,10 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         auto input = type.motility;
         input.voxel = static_cast<unsigned int>(voxel);
         if (input.temporal)
+        {
             input.adaptation = view.temporal_adaptation.value(row);
+            input.twiddle_remaining = view.temporal_twiddle.value(row);
+        }
         view.kinematics.prepare(row, input);
         input.bias = view.rule_value(row, resident_behavior::migration_bias, 0, input.bias);
         input.draw.persistence_time = view.rule_value(
@@ -219,7 +222,10 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         compute_motility(density, nx, ny, nz, voxels, spacing, input, sensitivities, motility,
                          {epoch, view.runtime.seed, dt, true, distribution});
         if (input.temporal)
+        {
             view.temporal_adaptation.assign(row, motility.adaptation);
+            view.temporal_twiddle.assign(row, motility.twiddle_remaining);
+        }
         if (motility.redrawn)
         {
             if (type.matrix_guidance > 0)

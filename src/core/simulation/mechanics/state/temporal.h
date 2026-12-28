@@ -36,4 +36,36 @@ class resident_temporal_adaptation final : public slot_column<real>
         if (enabled()) stream.column(data(), rows);
     }
 };
+
+// Remaining twiddle time for a temporal-chemotaxis cell; 0 means not
+// twiddling. While positive, the cell's velocity is zero and no new
+// tumble is sampled; the heading is redrawn when it expires.
+class resident_temporal_twiddle final : public slot_column<real>
+{
+  public:
+    PC_HOST_DEVICE constexpr real value(cell_slot slot) const noexcept { return enabled() ? at(slot) : real(0); }
+    PC_HOST_DEVICE void assign(cell_slot slot, real remaining) const
+    {
+        if (enabled()) write(slot) = remaining;
+    }
+    PC_HOST_DEVICE void seed(cell_slot slot, const gpu_motility_input&) const
+    {
+        if (enabled()) write(slot) = real(0);
+    }
+    PC_HOST_DEVICE void change_type(cell_slot slot, const gpu_motility_input&) const
+    {
+        seed(slot, gpu_motility_input{});
+    }
+    PC_HOST_DEVICE void inherit(cell_slot parent, cell_slot daughter) const { relocate(parent, daughter); }
+
+    template<class Download> void capture(metabolic_readout& output, std::size_t rows, Download download) const
+    {
+        output.capture(data(), rows, download);
+    }
+
+    template<class Stream> void checkpoint(Stream& stream, cell_slot rows) const
+    {
+        if (enabled()) stream.column(data(), rows);
+    }
+};
 }

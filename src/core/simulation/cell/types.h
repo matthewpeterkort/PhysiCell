@@ -68,6 +68,8 @@ struct gpu_motility_input
     real tumble_response = 0.0;
     real initial_adaptation = 0.0;
     real turn_concentration = 0.0;
+    real twiddle_time = 0.0;
+    real twiddle_remaining = 0.0; // current per-cell twiddle time left; kernel writes next value
     real adaptation = 0.0;   // current per-cell p input; kernel writes next p
 };
 
@@ -77,6 +79,7 @@ struct gpu_motility_output
     real velocity[3];
     bool redrawn;
     real adaptation = 0.0;
+    real twiddle_remaining = 0.0;
 };
 
 struct gpu_motion_grid

@@ -114,6 +114,8 @@ static void validate_temporal_motility(const Motility& motility, Motility_Bias b
         throw std::invalid_argument("temporal_chemotaxis.tumble_response must be finite and nonnegative");
     if (!std::isfinite(motility.temporal_turn_concentration) || motility.temporal_turn_concentration < 0.0)
         throw std::invalid_argument("temporal_chemotaxis.turn_concentration must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_twiddle_time) || motility.temporal_twiddle_time < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.twiddle_time must be finite and nonnegative");
     if (!std::isfinite(motility.temporal_initial_adaptation) || motility.temporal_initial_adaptation < 0.0 ||
         motility.temporal_initial_adaptation > 1.0)
         throw std::invalid_argument("temporal_chemotaxis.initial_adaptation must be in [0,1]");
@@ -280,6 +282,8 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
                 pMot->temporal_initial_adaptation = *temporal->initial_adaptation;
             if (temporal->turn_concentration)
                 pMot->temporal_turn_concentration = *temporal->turn_concentration;
+            if (temporal->twiddle_time)
+                pMot->temporal_twiddle_time = *temporal->twiddle_time;
             pMot->temporal_chemotaxis = temporal->enabled.value_or(true);
         }
         validate_temporal_motility(*pMot, bias, microenvironment);

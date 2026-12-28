@@ -61,6 +61,7 @@ struct resident_view
     resident_carbon_entry_view carbon_entry;
     resident_hypoxia_memory hypoxia;
     resident_temporal_adaptation temporal_adaptation;
+    resident_temporal_twiddle temporal_twiddle;
     resident_plate_environment environment{};
     resident_plate_attachment plate{};
     resident_extrusion extrusion{};

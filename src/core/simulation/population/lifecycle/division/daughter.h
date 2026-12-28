@@ -33,6 +33,7 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     view.secretion.inherit(slot, daughter_slot);
     view.hypoxia.inherit(slot, daughter_slot);
     view.temporal_adaptation.inherit(slot, daughter_slot);
+    view.temporal_twiddle.inherit(slot, daughter_slot);
     view.kinematics.inherit(slot, daughter_slot);
     view.cycle.copy(slot, daughter_slot);
     view.rates.copy(slot, daughter_slot);

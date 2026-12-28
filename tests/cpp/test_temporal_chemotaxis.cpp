@@ -394,6 +394,48 @@ TEST(TemporalChemotaxis, TurnConcentrationRedrawDistribution)
     EXPECT_NEAR(mean_dot / double(cell_count), 0.0, 0.03);
 }
 
+TEST(TemporalChemotaxis, TwiddlePausesMotionUntilExpiry)
+{
+    // With twiddle_time > 0 a tumble event enters a twiddle: velocity
+    // is zero and a positive remaining time is drawn. While remaining
+    // exceeds dt the heading holds and the remaining time counts down;
+    // once it expires the cell redraws with full speed. With
+    // twiddle_time == 0 the event redraws immediately (existing
+    // behaviour, covered by the other tests).
+    const auto field = make_field(1.0);
+    auto input = temporal_input(1.0, 2.0, 2.0, 0.5, 12.0, 0);
+    input.bias_direction[0] = 0.0;
+    input.bias_direction[1] = 0.0;
+    input.bias_direction[2] = 1.0;
+    input.twiddle_time = 1.0;
+    std::vector<gpu_motility_output> results(1);
+    gpu_compute_motility(field.get(), spacing, {input}, {}, results, motility_random(1e6));
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_TRUE(results[0].redrawn);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        EXPECT_EQ(double(results[0].velocity[axis]), 0.0);
+        EXPECT_EQ(double(results[0].bias_direction[axis]), double(input.bias_direction[axis]));
+    }
+    EXPECT_GT(double(results[0].twiddle_remaining), 0.0);
+
+    input.twiddle_remaining = 0.5;
+    gpu_compute_motility(field.get(), spacing, {input}, {}, results, motility_random(0.1));
+    EXPECT_TRUE(results[0].redrawn);
+    EXPECT_NEAR(double(results[0].twiddle_remaining), 0.4, test_tolerance());
+    for (int axis = 0; axis < 3; ++axis)
+        EXPECT_EQ(double(results[0].velocity[axis]), 0.0);
+
+    input.twiddle_remaining = 0.05;
+    gpu_compute_motility(field.get(), spacing, {input}, {}, results, motility_random(0.1));
+    EXPECT_TRUE(results[0].redrawn);
+    EXPECT_EQ(double(results[0].twiddle_remaining), 0.0);
+    double speed = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+        speed += double(results[0].velocity[axis]) * double(results[0].velocity[axis]);
+    EXPECT_NEAR(std::sqrt(speed), 12.0, 1e-4);
+}
+
 TEST(TemporalChemotaxis, DisabledTemporalModePreservesLegacyBehavior)
 {
     constexpr unsigned int cell_count = 4096;
