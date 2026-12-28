@@ -420,3 +420,19 @@ then both remain documented gaps, not patched.
   seeding. (The alpha=0 control, N=1000, 0.5 min, flips the
   y sign to +5.20, confirming the response needs the
   temporal signal.)
+
+## Progress update — 2026-12-28 08:40 UTC (relative vs absolute sensing)
+
+- Matched relative-gradient pair (N=10648, 1.0 min, same
+  relative gradient DeltaC/Cbar = 0.667, 10x different
+  absolute levels): faces 2 -> 1 gives drift 2.66 um/min,
+  vector (-0.85, -2.34, 0.94); faces 0.2 -> 0.1 gives
+  1.06 um/min, vector (-0.67, -0.54, 0.62) — barely above
+  the uniform control (1.38 um/min). The engine senses the
+  saturating fraction C/(K+C), so drift tracks the fraction
+  difference (0.167 vs 0.076 across the domain), not the
+  relative gradient alone: at C << K the response weakens.
+  This is a numerical characterization of the placeholder
+  model (K=1), not a Berg & Brown comparison; a pure
+  relative-gradient sensor would drift similarly at both
+  levels.
