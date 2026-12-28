@@ -382,3 +382,26 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   faces/mechanics/initial/anti_tumoral_factor in model-dict
   manipulation, plus one pickle TypeError) — no engine-
   behavior failures remain anywhere in the suite.
+
+## Capability-gap analysis — 2026-12-28 08:20 UTC (deferred, evidence-gated)
+
+Two gaps against secondary evidence were considered for
+implementation and deliberately deferred:
+1. Non-uniform reorientation: the engine redraws direction
+   uniformly on the sphere (mean turn angle 90.04 degrees
+   measured) vs. a secondary-source mean of about 70 degrees.
+   Fixing this per the design-engine-features skill requires
+   a schema field, host lowering, a turn-angle sampling
+   primitive, a movement.h kernel change, and Python+YAML
+   tests. Only the mean is retrievable; the distribution
+   shape is not. Tuning a von Mises-Fisher concentration to a
+   Wikipedia mean would invent the shape and the target.
+2. Finite tumble duration (secondary: about 0.1 s): requires
+   persistent per-cell phase state, lifecycle/division and
+   restart handling, and schema changes — a larger change
+   with no primary-paper evidence for duration distribution
+   or velocity during tumbles.
+Trigger to implement either: Berg & Brown (1972) full text
+(measured turn-angle distribution and tumble durations), or
+a primary-source citation with the full distribution. Until
+then both remain documented gaps, not patched.
