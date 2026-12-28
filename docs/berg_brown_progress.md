@@ -170,6 +170,27 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   and exponential relaxation with tau_a are both present
   at simulation level, not just in the primitive unit checks.
 
+## Progress update — 2026-12-28 07:10 UTC
+
+- Full test suites run against the fixed CUDA build
+  (`build/fp32/cuda-dev-sm86/_native.so`): non-integration Python
+  suite 576 passed, 22 skipped, 1 deselected, 1 failed;
+  integration suite (`--require-gpu`) 377 passed, 4 skipped,
+  13 failed, 5 errors. Remaining failures are pre-existing
+  PR-76 WIP drift, not regressions from the fix: `test_generated_
+  projections` needs flatc 26.12.11 (system has 2.0.8);
+  `test_run_and_read_snapshots` fails on a string replace against
+  block-style `full_data:` in `examples/tumor_immune/model.yaml`
+  (the simulation itself succeeds: 0.5 min, 48 cells); the 13
+  integration failures are test-side `KeyError: 'faces'` /
+  `KeyError: 'mechanics'` in model-dict manipulation (no
+  simulation runs) or a never-built C++ test binary; the 5
+  errors are multi-GPU tests on a single A40. The Berg & Brown
+  example test passes with `--require-gpu`.
+- Regression test added: `tools/dev/slot_column_capture_test.cpp`
+  fails (rc=1) with `[[no_unique_address]]` restored and passes
+  (rc=0) with the fix (committed `e4af9a1`).
+
 ## Next concrete tasks
 
 1. Fetch GoogleTest (v1.17.0, pinned commit) when network allows;
