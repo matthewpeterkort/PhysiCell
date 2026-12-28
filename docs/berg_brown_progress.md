@@ -246,6 +246,33 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   indexes unreachable. Calibration remains blocked on the
   paper full text; all example parameters stay placeholders.
 
+## Progress update — 2026-12-28 07:55 UTC (Jina Reader fallback)
+
+- The `public-research` skill's Jina Reader fallback
+  (`https://r.jina.ai/<url>`) works from this node. nature.com
+  still 503s behind it; the Karger PDF is CAPTCHA-gated.
+  Berg & Purcell (1977) "Physics of chemoreception"
+  (Biophys. J. 20(2):193–219, PMC1473391) is open access:
+  abstract retrieved (confirms Berg & Brown 1972 as ref. 4),
+  but the measurement-bearing body truncates at ~8–10 KB
+  through every Jina route (efetch, HTML, BioC, Europe PMC).
+- SECONDARY-SOURCE VALUES RETRIEVED (Wikipedia
+  "Run-and-tumble motion", fetched via Jina; citing Berg 2004,
+  *E. coli in Motion*, and Wadhams & Armitage 2004):
+  wild-type *E. coli* in dilute aqueous medium — run duration
+  exponentially distributed with mean about 1 second; tumble
+  duration about 0.1 seconds; mean tumble turn angle about
+  70 degrees. These are secondary summaries, NOT Berg & Brown
+  (1972) primary measurements; no uncertainties were stated.
+  The example placeholder persistence_time (0.0166667 min =
+  1.0 s) coincides with the secondary-source mean run duration
+  but was set before retrieval and is not a calibration. No
+  retrieved swimming-speed value exists, so the 1200 µm/min
+  placeholder remains unvalidated. The engine models tumbles as
+  instantaneous direction redraws (no finite 0.1 s tumble
+  duration) — recorded as a capability gap, not patched
+  speculatively without the primary paper.
+
 ## Progress update — 2026-12-28 07:35 UTC
 
 - Paper retrieval re-attempted via `web_fetch` (blocked: resolves
