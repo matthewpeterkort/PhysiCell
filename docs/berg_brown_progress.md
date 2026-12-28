@@ -288,6 +288,17 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   is still unretrieved, so no reorientation kernel change was
   made speculatively.
 
+## Progress update — 2026-12-28 08:05 UTC (remaining test gaps closed)
+
+- `test_repeated_runs_gpu` built in the existing CUDA build dir
+  (single-target dry-run invocation) and
+  `tests/python/integration/test_replay.py` now passes
+  (1 passed, 1 skipped) — closing the one integration failure
+  caused by a never-built C++ test binary.
+- `check-models` equivalent passes: `--require-native -m
+  native_yaml tests/python/integration` = 244 passed,
+  155 deselected.
+
 ## Progress update — 2026-12-28 07:35 UTC
 
 - Paper retrieval re-attempted via `web_fetch` (blocked: resolves
