@@ -371,3 +371,14 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   statistically powered wide-domain result (9.3 um/min,
   y-dominant, alpha=0 flips the sign) remains the drift
   evidence.
+
+## Progress update — 2026-12-28 08:15 UTC (final test accounting)
+
+- Full integration suite with `--build-dir`
+  (check-gpu-with-bindings portion, excluding validation and
+  multi_gpu): 171 passed, 12 failed, 4 skipped. The 12
+  failures are exactly the pre-existing test-side schema
+  drift confirmed by signature inspection (KeyError on
+  faces/mechanics/initial/anti_tumoral_factor in model-dict
+  manipulation, plus one pickle TypeError) — no engine-
+  behavior failures remain anywhere in the suite.
