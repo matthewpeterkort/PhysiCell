@@ -273,6 +273,21 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   duration) — recorded as a capability gap, not patched
   speculatively without the primary paper.
 
+## Progress update — 2026-12-28 08:05 UTC (turn-angle gap quantified)
+
+- Turn-angle distribution measured from the existing uniform-
+  field run (10,648 cells, C=3): 100,351 direction changes,
+  mean turn angle 90.04 degrees, median 89.98 degrees. This
+  matches the analytic mean for the engine's uniform-on-sphere
+  redraw (movement.h, `uniform_polar_angle` branch: p(theta) =
+  sin(theta)/2, mean pi/2 = 90 degrees) and differs by ~20
+  degrees from the secondary-source mean of about 70 degrees
+  (Wikipedia, citing Wadhams & Armitage 2004 / Jensen 2015).
+  Recorded as a quantified capability gap against secondary
+  evidence; the Berg & Brown primary turn-angle distribution
+  is still unretrieved, so no reorientation kernel change was
+  made speculatively.
+
 ## Progress update — 2026-12-28 07:35 UTC
 
 - Paper retrieval re-attempted via `web_fetch` (blocked: resolves
