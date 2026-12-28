@@ -463,3 +463,13 @@ then both remain documented gaps, not patched.
   the C=1 initial adaptation: slow adaptation preserves the
   static fraction offset (spatial bias), fast adaptation
   erases the signal. Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 09:00 UTC (tumble-response sweep)
+
+- Tumble response (alpha) varied at fixed gradient 2 -> 0
+  (N=10648, 1.0 min): alpha=1 gives drift 4.56 um/min
+  (y=-4.42); alpha=2: 9.34 (y=-9.27); alpha=4: 20.65
+  (y=-20.58). Drift scales roughly linearly with alpha
+  (ratios 1 : 2.05 : 4.53 vs alpha 1 : 2 : 4), up-gradient
+  in y throughout; the uniform control (alpha=2) stays at
+  1.38 um/min. Placeholder-model characterization only.
