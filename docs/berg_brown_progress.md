@@ -515,3 +515,23 @@ then both remain documented gaps, not patched.
   tumble modulation is weak. Drift peaks at intermediate K
   where the fraction varies smoothly with large amplitude.
   Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 09:20 UTC (retrieval exhausted)
+
+- Final retrieval sweep: Brave Search via Jina returns
+  429/CAPTCHA; Google via Jina redirects to /sorry. With
+  these, every route for the primary paper has now been
+  tried and ruled out from this node: direct curl (only
+  Crossref/GitHub respond; nature.com 503), web_fetch
+  (blocked), web_search (provider error), Jina Reader
+  (nature.com 503, Karger CAPTCHA, PMC/Europe PMC body
+  truncation, BioC broken, Bing junk), Crossref (metadata
+  only, no abstract for the paper or the Karger reprint),
+  archive.org (dark/truncated). Secondary evidence retrieved
+  via Jina: run ~1 s exponential, tumble ~0.1 s, turn angle
+  ~70 degrees (Wikipedia, citing Berg 2004 / Wadhams &
+  Armitage 2004). The reproduction is NOT complete: no
+  Berg & Brown primary measurements were recorded and no
+  calibration was attempted. All engine-side work that does
+  not need the paper is done and verified; the goal remains
+  open pending paper access.
