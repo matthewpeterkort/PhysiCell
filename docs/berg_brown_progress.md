@@ -833,3 +833,11 @@ completion is declared.
   integration_gpu (16) and test_positions_gpu (3) all pass
   with 0 hazards (0 errors, 0 warnings). Both sanitizers
   now cover the complete GPU test suite.
+
+## Progress update — 2026-12-28 12:30 UTC (memcheck on updated chemotaxis binary)
+
+- Re-ran Compute Sanitizer memcheck on the updated
+  test_temporal_chemotaxis_gpu (7 tests, including
+  UniformPolarAngleRedrawDistribution and
+  RestrictTo2DRedrawStaysInPlane): all pass, ERROR
+  SUMMARY: 0 errors.
