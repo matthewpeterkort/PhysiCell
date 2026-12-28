@@ -704,3 +704,15 @@ then both remain documented gaps, not patched.
   in every 0.01-min bin. Adaptation is verified in both
   directions (step-up: 39.1 -> 56.9 vs 38.2 -> 59.4).
   Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 10:50 UTC (make lint equivalent verified)
+
+- The `make lint` gate was run via equivalent invocations
+  (GNU make recipe spawning is blocked; the audit binary was
+  built with run_make_dry.py): schema, config-schema,
+  config-examples, state, links, includes (84 host + 29
+  device files) and repository audits all pass; the Python
+  API validation passes; the native-contract collection
+  collects 75 tests without error; ruff reports "All
+  checks passed!" and test_documented_commands passes
+  (9 tests). Lint is clean on the current tree.
