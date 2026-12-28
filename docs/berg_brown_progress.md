@@ -746,3 +746,15 @@ then both remain documented gaps, not patched.
   (alpha=2, signal <= ~0.17), consistent with the drift
   being only ~0.8% of swimming speed. Placeholder-model
   characterization only.
+
+## Progress update — 2026-12-28 11:10 UTC (nondeterminism diagnosed)
+
+- The one-cell divergence between identical-seed runs was
+  traced to cell ID 2698: bit-identical to t=0.7, fp32
+  rounding level (0.005 um) at t=0.8-0.9, then a 39.67 um
+  difference appearing in the final interval only. It is a
+  single tumble/redraw branch difference in the last step
+  (pre-existing GPU nondeterminism, likely atomic ordering),
+  not state corruption and not caused by checkpointing or
+  the slot_column fix. Immaterial to all drift statistics
+  (mean difference 0.0038 um over 10648 cells).
