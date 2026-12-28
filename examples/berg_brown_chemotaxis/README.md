@@ -4,11 +4,14 @@ This example configures the M2 reduced run-and-tumble experiment with
 `motility.temporal_chemotaxis`. The [YAML model](model.yaml) and the
 [Python model](model.py) describe the same inputs.
 
-Reference metadata: Berg HC, Brown DA. Chemotaxis in *Escherichia coli* analysed
+Reference: Berg HC, Brown DA. Chemotaxis in *Escherichia coli* analysed
 by three-dimensional tracking. *Nature*. 1972;239(5374):500–504.
-doi:10.1038/239500a0. Only the bibliographic metadata is verified. The paper
-full text and its measured values were not available here, so none of the
-numbers below is a paper-measured value.
+doi:10.1038/239500a0. The five-page scan is available locally for this
+reproduction; Table 1, Table 3, and the Fig. 5 caption values are verified
+against it (Fig. 5 marker values remain visual-only digitization). The
+numbers in the example below are still placeholders; paper-measured values
+and calibrated probe parameters are recorded in the section
+"Calibrated sensing-law probes" at the end of this file.
 
 ## Modeling placeholders
 
@@ -42,9 +45,11 @@ supplied.
   `persistence_time = 0.0166667 min` (about 1 s). These are order-of-magnitude
   placeholders, not paper measurements. `dt_mechanics = 0.0001 min` resolves
   the run and tumble timescales; the default 0.1 min step would be
-  coarse-grained. Reorientation is instantaneous: on a redraw the primitive
+  coarse-grained. Reorientation is instantaneous by default: on a redraw the primitive
   draws a direction from the existing 3D direction law and sets the velocity
-  immediately. A between-tumble pause is deferred and is not modeled.
+  immediately. A finite between-tumble pause is available via
+  `temporal_chemotaxis.twiddle_time` (mean twiddle duration, exponential),
+  which holds the heading with zero velocity; the example leaves it unset.
   Every cell starts with zero motility velocity (`motility_vector` defaults to
   zero and is not seeded with a heading), so its first velocity appears at its
   first reorientation event; this matches the legacy motility convention. The
@@ -128,3 +133,39 @@ python3 /sandbox/.local/bin/physicell-gpu-test.py run "$JOB_ID" -- \
 
 Reuse the same job ID after that build and take a new snapshot after any source
 change.
+
+## Calibrated sensing-law probes
+
+The example above is a placeholder smoke configuration. The
+reproduction's calibrated sensing-law probes use
+`level_response` (steady-state absolute-level response) plus a
+rectified run-start memory term (`rate_response`,
+`signal_scale`, `rectified_response`; memory equilibrates on
+first evaluation), with paper-calibrated motility
+(`speed = 852 µm/min`, `persistence_time = 0.0143333 min`,
+`K = 1` as a labeled assumption). Probe configs are
+node-local research artifacts, not committed; results are
+summarized here.
+
+Targets are paper measurements unless marked derived. Hazard
+ratios use heading-change events per established cell-frame
+(completed-interval means are window-censored and were not
+used for calibration).
+
+| Candidate | level | rate | scale | Up/down ratio | Drift (0.1 min) |
+|---|---|---|---|---|---|
+| Serine (exponential profile, L=400 µm) | 1.2 | 5 | 0.025 | 1.576 (paper 1.56) | 47 µm/min |
+| Aspartate (exponential profile, L=400 µm) | 0 | 3 | 0.022 | 1.306 (paper 1.34) | 44 µm/min |
+| Serine (linear faces 2→0) | 1.2 | 5 | 0.002 | 1.586 (paper 1.56) | 126 µm/min (0.5 min) |
+
+The exponential profile (mean C ≈ 1.0, mean log-gradient
+2.5 mm⁻¹) is an assumed proxy for the capillary profile of
+Futrelle & Berg (1972, *Nature* 239:517, doi:10.1038/
+239517a0, eq. 4), whose full text is unavailable; linear
+faces at the paper mean gradient give ratios 1.33/1.19, so
+profile family (mouth-concentrated dC/dy), not mean gradient
+alone, sets the ratio. Homogeneous pre-adapted dose-response
+matches exp(β·f(C)) within ~10% measurement bias; the Fig. 5
+10⁻² M decline is unmodeled. Paper drift values (~2.0 and
+~0.9 µm/s) are derived assuming run-length bias proportional
+to cos θ, not direct measurements.
