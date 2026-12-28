@@ -595,3 +595,11 @@ then both remain documented gaps, not patched.
   test binaries are host-side (no instrumented API calls)
   and pass as before. The slot_column fix's kernel path is
   memory-clean under sanitizer, beyond the functional tests.
+
+## Progress update — 2026-12-28 10:00 UTC (racecheck)
+
+- NVIDIA Compute Sanitizer racecheck on
+  `test_temporal_chemotaxis_gpu`: 5 tests pass, RACECHECK
+  SUMMARY: 0 hazards displayed (0 errors, 0 warnings).
+  Together with the memcheck results, the fixed kernel path
+  is clean under both sanitizers.
