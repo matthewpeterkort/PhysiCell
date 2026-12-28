@@ -557,3 +557,14 @@ then both remain documented gaps, not patched.
   start (adaptation settles within a few tau_a). The
   characterization is robust to both seed and initial
   adaptation. Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 09:45 UTC (interval-level drift)
+
+- Interval-level analysis of the wide_10k run (10 x 0.1-min
+  intervals, N=10648): the y-component of drift is negative
+  (up-gradient) in every interval, ranging -3.21 to -14.93
+  um/min, with the first interval lower (-5.98, initial
+  zero-velocity transient) and the last lower (-3.21,
+  boundary pinning). Up-gradient drift is a persistent
+  process throughout the run, not an endpoint artifact.
+  Placeholder-model characterization only.
