@@ -354,3 +354,20 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
 - Python deps: use `/opt/physicell-venv/bin/python` (pytest,
   numpy, yaml present); build `_native.so` via the cuda-dev
   invocation recorded in build logs.
+
+## Progress update — 2026-12-28 08:10 UTC (clean-run reproducibility)
+
+- Berg & Purcell (1977) full text still unreachable: Europe PMC
+  fullTextXML times out through Jina's browser; Unpaywall
+  confirms the only OA location is the publisher DOI (no PDF);
+  Semantic Scholar via Jina confirms PMC1473391 only.
+- Example verified end-to-end from a fresh run-dir
+  (`project_gpu examples/berg_brown_chemotaxis/model.yaml`):
+  125 cells, 0.05 min, 6 snapshot frames, 125/125 matched,
+  drift vector (-43.4, -22.0, 21.9) um/min. y-component is
+  up-gradient as in the earlier baseline, but x/z noise
+  dominates at this horizon (mean displacement << run length),
+  so this smoke metric is not a paper comparison; the
+  statistically powered wide-domain result (9.3 um/min,
+  y-dominant, alpha=0 flips the sign) remains the drift
+  evidence.
