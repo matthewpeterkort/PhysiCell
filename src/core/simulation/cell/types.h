@@ -69,6 +69,11 @@ struct gpu_motility_input
     real initial_adaptation = 0.0;
     real turn_concentration = 0.0;
     real twiddle_time = 0.0;
+    real level_response = 0.0;
+    real rate_response = 0.0;
+    real signal_scale = 0.0;
+    bool rectified_response = false;
+    real memory = 0.0; // fraction at last redraw (run-start memory)
     real twiddle_remaining = 0.0; // current per-cell twiddle time left; kernel writes next value
     real adaptation = 0.0;   // current per-cell p input; kernel writes next p
 };
@@ -78,6 +83,7 @@ struct gpu_motility_output
     real bias_direction[3];
     real velocity[3];
     bool redrawn;
+    real memory = 0.0; // next run-start memory (fraction at redraw)
     real adaptation = 0.0;
     real twiddle_remaining = 0.0;
 };

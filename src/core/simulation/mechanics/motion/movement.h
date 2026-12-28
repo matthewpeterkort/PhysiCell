@@ -60,6 +60,9 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             temporal_chemotaxis_step(input.adaptation, fraction, input.adaptation_time, random.dt);
         output.adaptation = adaptation;
         output.twiddle_remaining = input.twiddle_remaining;
+        output.memory = input.memory;
+        const real memory_signal = temporal_chemotaxis_memory_signal(fraction, input.memory, input.signal_scale,
+                                                                     input.rectified_response);
         const auto uniform = [&](unsigned int index) {
             return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
         };
@@ -83,8 +86,9 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         {
             // Not twiddling: sample the tumble event; on an event
             // enter a twiddle instead of redrawing immediately.
-            const real probability =
-                temporal_chemotaxis_probability(signal, draw.persistence_time, input.tumble_response, random.dt);
+            const real probability = temporal_chemotaxis_probability(
+                signal, draw.persistence_time, input.tumble_response, random.dt, input.level_response, fraction,
+                memory_signal, input.rate_response);
             if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
             {
                 output.redrawn = false;
@@ -102,8 +106,9 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         }
         else
         {
-            const real probability =
-                temporal_chemotaxis_probability(signal, draw.persistence_time, input.tumble_response, random.dt);
+            const real probability = temporal_chemotaxis_probability(
+                signal, draw.persistence_time, input.tumble_response, random.dt, input.level_response, fraction,
+                memory_signal, input.rate_response);
             if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
             {
                 output.redrawn = false;
@@ -129,6 +134,7 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         else
             random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
         output.redrawn = true;
+        output.memory = fraction; // new run starts here
         for (int axis = 0; axis < 3; ++axis)
         {
             output.bias_direction[axis] = generated[axis];

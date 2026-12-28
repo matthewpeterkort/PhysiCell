@@ -225,6 +225,10 @@ class Motility
 	double temporal_initial_adaptation = 0.0;
 	double temporal_turn_concentration = 0.0;
 	double temporal_twiddle_time = 0.0;
+	double temporal_level_response = 0.0;
+	double temporal_rate_response = 0.0;
+	double temporal_signal_scale = 0.0;
+	bool temporal_rectified_response = false;
 
 	void sync_to_microenvironment( BioFVM::Microenvironment* pNew_Microenvironment );
 	

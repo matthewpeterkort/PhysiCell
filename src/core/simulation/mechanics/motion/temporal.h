@@ -39,10 +39,32 @@ inline real temporal_chemotaxis_twiddle_duration(real u, real twiddle_time)
     return -twiddle_time * log(real(1) - u);
 }
 
+// Run-start memory signal: fraction change since the last
+// redraw, saturated to (-1, 1) by signal_scale. Rectified
+// clamps decreases to 0 (only increases suppress tumbling).
 PC_HOST_DEVICE
-inline real temporal_chemotaxis_probability(real signal, real persistence_time, real tumble_response, real dt)
+inline real temporal_chemotaxis_memory_signal(real fraction, real memory, real signal_scale, bool rectified)
 {
-    real exponent = tumble_response * signal;
+    if (!(signal_scale > real(0)))
+        return real(0);
+    const real change = fraction - memory;
+    real signal = change / (signal_scale + (change < real(0) ? -change : change));
+    if (rectified && signal < real(0))
+        signal = real(0);
+    return signal;
+}
+
+PC_HOST_DEVICE
+inline real temporal_chemotaxis_probability(real signal, real persistence_time, real tumble_response, real dt,
+                                             real level_response = real(0), real fraction = real(0),
+                                             real memory_signal = real(0), real rate_response = real(0))
+{
+    // Absolute-level term (level_response * fraction), EMA
+    // temporal term (tumble_response * signal) and run-start
+    // memory term (rate_response * memory_signal). With
+    // level_response and rate_response == 0 this is exactly the
+    // previous law.
+    real exponent = level_response * fraction + tumble_response * signal + rate_response * memory_signal;
     if (exponent < real(-30))
         exponent = real(-30);
     else if (exponent > real(30))

@@ -80,8 +80,36 @@ class TemporalChemotaxis(object):
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
+    # TemporalChemotaxis
+    def LevelResponse(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(20))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # TemporalChemotaxis
+    def RateResponse(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # TemporalChemotaxis
+    def SignalScale(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(24))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # TemporalChemotaxis
+    def RectifiedResponse(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(26))
+        if o != 0:
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
+        return None
+
 def TemporalChemotaxisStart(builder):
-    builder.StartObject(8)
+    builder.StartObject(12)
 
 def Start(builder):
     TemporalChemotaxisStart(builder)
@@ -134,6 +162,30 @@ def TemporalChemotaxisAddTwiddleTime(builder, twiddleTime):
 def AddTwiddleTime(builder, twiddleTime):
     TemporalChemotaxisAddTwiddleTime(builder, twiddleTime)
 
+def TemporalChemotaxisAddLevelResponse(builder, levelResponse):
+    builder.PrependFloat64Slot(8, levelResponse, None)
+
+def AddLevelResponse(builder, levelResponse):
+    TemporalChemotaxisAddLevelResponse(builder, levelResponse)
+
+def TemporalChemotaxisAddRateResponse(builder, rateResponse):
+    builder.PrependFloat64Slot(9, rateResponse, None)
+
+def AddRateResponse(builder, rateResponse):
+    TemporalChemotaxisAddRateResponse(builder, rateResponse)
+
+def TemporalChemotaxisAddSignalScale(builder, signalScale):
+    builder.PrependFloat64Slot(10, signalScale, None)
+
+def AddSignalScale(builder, signalScale):
+    TemporalChemotaxisAddSignalScale(builder, signalScale)
+
+def TemporalChemotaxisAddRectifiedResponse(builder, rectifiedResponse):
+    builder.PrependBoolSlot(11, rectifiedResponse, None)
+
+def AddRectifiedResponse(builder, rectifiedResponse):
+    TemporalChemotaxisAddRectifiedResponse(builder, rectifiedResponse)
+
 def TemporalChemotaxisEnd(builder):
     return builder.EndObject()
 
@@ -158,6 +210,10 @@ class TemporalChemotaxisT(object):
         initialAdaptation = None,
         turnConcentration = None,
         twiddleTime = None,
+        levelResponse = None,
+        rateResponse = None,
+        signalScale = None,
+        rectifiedResponse = None,
     ):
         self.enabled = enabled  # type: Optional[bool]
         self.substrate = substrate  # type: Optional[str]
@@ -167,6 +223,10 @@ class TemporalChemotaxisT(object):
         self.initialAdaptation = initialAdaptation  # type: Optional[float]
         self.turnConcentration = turnConcentration  # type: Optional[float]
         self.twiddleTime = twiddleTime  # type: Optional[float]
+        self.levelResponse = levelResponse  # type: Optional[float]
+        self.rateResponse = rateResponse  # type: Optional[float]
+        self.signalScale = signalScale  # type: Optional[float]
+        self.rectifiedResponse = rectifiedResponse  # type: Optional[bool]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -197,6 +257,10 @@ class TemporalChemotaxisT(object):
         self.initialAdaptation = temporalChemotaxis.InitialAdaptation()
         self.turnConcentration = temporalChemotaxis.TurnConcentration()
         self.twiddleTime = temporalChemotaxis.TwiddleTime()
+        self.levelResponse = temporalChemotaxis.LevelResponse()
+        self.rateResponse = temporalChemotaxis.RateResponse()
+        self.signalScale = temporalChemotaxis.SignalScale()
+        self.rectifiedResponse = temporalChemotaxis.RectifiedResponse()
 
     # TemporalChemotaxisT
     def Pack(self, builder):
@@ -212,5 +276,9 @@ class TemporalChemotaxisT(object):
         TemporalChemotaxisAddInitialAdaptation(builder, self.initialAdaptation)
         TemporalChemotaxisAddTurnConcentration(builder, self.turnConcentration)
         TemporalChemotaxisAddTwiddleTime(builder, self.twiddleTime)
+        TemporalChemotaxisAddLevelResponse(builder, self.levelResponse)
+        TemporalChemotaxisAddRateResponse(builder, self.rateResponse)
+        TemporalChemotaxisAddSignalScale(builder, self.signalScale)
+        TemporalChemotaxisAddRectifiedResponse(builder, self.rectifiedResponse)
         temporalChemotaxis = TemporalChemotaxisEnd(builder)
         return temporalChemotaxis

@@ -196,6 +196,10 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		      motility.temporal_initial_adaptation < 0.0 || motility.temporal_initial_adaptation > 1.0 ||
 		      !std::isfinite(motility.temporal_turn_concentration) || motility.temporal_turn_concentration < 0.0 ||
 		      !std::isfinite(motility.temporal_twiddle_time) || motility.temporal_twiddle_time < 0.0 ||
+		      !std::isfinite(motility.temporal_level_response) || motility.temporal_level_response < 0.0 ||
+		      !std::isfinite(motility.temporal_rate_response) || motility.temporal_rate_response < 0.0 ||
+		      !std::isfinite(motility.temporal_signal_scale) || motility.temporal_signal_scale < 0.0 ||
+		      (motility.temporal_rate_response > 0.0 && !(motility.temporal_signal_scale > 0.0)) ||
 		      !std::isfinite(motility.persistence_time) || !(motility.persistence_time > 0.0) ||
 		      !std::isfinite(motility.migration_speed) || motility.migration_speed < 0.0)))
 			throw std::invalid_argument("Invalid resident CUDA per-type parameters for " + definition->name);
@@ -239,6 +243,10 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		type.motility.initial_adaptation = real(motility.temporal_initial_adaptation);
 		type.motility.turn_concentration = real(motility.temporal_turn_concentration);
 		type.motility.twiddle_time = real(motility.temporal_twiddle_time);
+		type.motility.level_response = real(motility.temporal_level_response);
+		type.motility.rate_response = real(motility.temporal_rate_response);
+		type.motility.signal_scale = real(motility.temporal_signal_scale);
+		type.motility.rectified_response = motility.temporal_rectified_response;
 		type.motility.adaptation = real(motility.temporal_initial_adaptation);
 		std::copy(motility.migration_bias_direction.begin(), motility.migration_bias_direction.end(),
 		          type.motility.bias_direction);

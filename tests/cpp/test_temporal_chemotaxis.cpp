@@ -235,6 +235,110 @@ TEST(TemporalChemotaxis, ProbabilityZeroDtAndClampBounds)
     EXPECT_LT(lower_expected, 0.5);
 }
 
+TEST(TemporalChemotaxis, LevelResponsePrimitive)
+{
+    // Absolute-level term: exponent = level_response * fraction +
+    // tumble_response * signal, rate = exp(-exponent) / persistence.
+    const double tolerance = sizeof(real) == sizeof(float) ? 1e-6 : 1e-12;
+    // Level only (signal = 0): fraction 0.5, level 2 -> rate exp(-1).
+    EXPECT_NEAR(double(temporal_chemotaxis_probability(real(0.0), real(1.0), real(2.0), real(0.01), real(2.0), real(0.5))),
+                1.0 - std::exp(-std::exp(-1.0) * 0.01), tolerance);
+    // Combined: signal 0.5 (tumble 2 -> 1.0) + level 2 * fraction 0.25
+    // (= 0.5) -> exponent 1.5, rate exp(-1.5).
+    EXPECT_NEAR(double(temporal_chemotaxis_probability(real(0.5), real(1.0), real(2.0), real(0.01), real(2.0), real(0.25))),
+                1.0 - std::exp(-std::exp(-1.5) * 0.01), tolerance);
+    // Disabled: level_response = 0 reproduces the previous law for
+    // any fraction, and the defaulted call equals the explicit one.
+    EXPECT_EQ(temporal_chemotaxis_probability(real(0.5), real(1.0), real(2.0), real(0.01)),
+              temporal_chemotaxis_probability(real(0.5), real(1.0), real(2.0), real(0.01), real(0.0), real(0.9)));
+    // Zero fraction: level term vanishes.
+    EXPECT_EQ(temporal_chemotaxis_probability(real(-0.5), real(1.0), real(2.0), real(0.01), real(3.0), real(0.0)),
+              temporal_chemotaxis_probability(real(-0.5), real(1.0), real(2.0), real(0.01)));
+    // dt = 0 still yields 0 with a level term.
+    EXPECT_EQ(temporal_chemotaxis_probability(real(0.0), real(1.0), real(2.0), real(0.0), real(2.0), real(1.0)), real(0.0));
+}
+
+TEST(TemporalChemotaxis, LevelResponseSuppressesRedrawAtZeroSignal)
+{
+    // C = 1, K = 1 gives fraction 0.5; adaptation 0.5 makes signal 0,
+    // so only the level term acts. dt = 0.01, persistence 1:
+    // level 0 -> q = 1 - exp(-0.01) ~ 0.00995; level 2 ->
+    // rate exp(-1) ~ 0.368, q ~ 0.00367. Redraw counts must separate.
+    constexpr unsigned int cell_count = 4096;
+    constexpr double speed = 12.0;
+    const auto field = make_field(1.0);
+    const auto make_inputs = [](double level) {
+        std::vector<gpu_motility_input> inputs(cell_count);
+        for (unsigned int id = 0; id < cell_count; ++id)
+        {
+            inputs[id] = temporal_input(1.0, 2.0, 2.0, 0.5, speed, id);
+            inputs[id].level_response = level;
+        }
+        return inputs;
+    };
+    const auto count_redrawn = [](const std::vector<gpu_motility_output>& results) {
+        return static_cast<unsigned int>(
+            std::count_if(results.begin(), results.end(), [](const auto& result) { return result.redrawn; }));
+    };
+    std::vector<gpu_motility_output> level_zero, level_two;
+    run_cells(field.get(), make_inputs(0.0), level_zero, 0.01);
+    run_cells(field.get(), make_inputs(2.0), level_two, 0.01);
+    ASSERT_EQ(level_zero.size(), cell_count);
+    ASSERT_EQ(level_two.size(), cell_count);
+    EXPECT_GE(count_redrawn(level_zero), 25u);
+    EXPECT_LE(count_redrawn(level_zero), 55u);
+    EXPECT_GE(count_redrawn(level_two), 5u);
+    EXPECT_LE(count_redrawn(level_two), 28u);
+    EXPECT_LT(count_redrawn(level_two), count_redrawn(level_zero));
+}
+
+TEST(TemporalChemotaxis, MemorySignalPrimitive)
+{
+    const double tolerance = sizeof(real) == sizeof(float) ? 1e-6 : 1e-12;
+    // No change -> 0. Increase: 0.25/(0.05+0.25) = 5/6.
+    EXPECT_EQ(double(temporal_chemotaxis_memory_signal(real(0.5), real(0.5), real(0.05), false)), 0.0);
+    EXPECT_NEAR(double(temporal_chemotaxis_memory_signal(real(0.75), real(0.5), real(0.05), false)), 5.0 / 6.0, tolerance);
+    EXPECT_NEAR(double(temporal_chemotaxis_memory_signal(real(0.25), real(0.5), real(0.05), false)), -5.0 / 6.0, tolerance);
+    // Rectified: decreases clamp to 0, increases unchanged.
+    EXPECT_EQ(double(temporal_chemotaxis_memory_signal(real(0.25), real(0.5), real(0.05), true)), 0.0);
+    EXPECT_NEAR(double(temporal_chemotaxis_memory_signal(real(0.75), real(0.5), real(0.05), true)), 5.0 / 6.0, tolerance);
+    // Bounded in (-1, 1) for arbitrarily large changes.
+    EXPECT_LT(double(temporal_chemotaxis_memory_signal(real(1.0), real(0.0), real(0.05), false)), 1.0);
+    EXPECT_GT(double(temporal_chemotaxis_memory_signal(real(0.0), real(1.0), real(0.05), false)), -1.0);
+    // Non-positive scale disables the signal.
+    EXPECT_EQ(double(temporal_chemotaxis_memory_signal(real(1.0), real(0.0), real(0.0), false)), 0.0);
+    // Probability: rectified memory term suppresses tumbling on an
+    // increase (rate_response 2 * 5/6 = 5/3 exponent) and does
+    // nothing on a decrease; unrectified reverses the sign.
+    EXPECT_NEAR(double(temporal_chemotaxis_probability(real(0.0), real(1.0), real(2.0), real(0.01), real(0.0), real(0.75), real(5.0 / 6.0), real(2.0))),
+                1.0 - std::exp(-std::exp(-5.0 / 3.0) * 0.01), tolerance);
+    EXPECT_EQ(temporal_chemotaxis_probability(real(0.0), real(1.0), real(2.0), real(0.01), real(0.0), real(0.25), real(0.0), real(2.0)),
+              temporal_chemotaxis_probability(real(0.0), real(1.0), real(2.0), real(0.01)));
+}
+
+TEST(TemporalChemotaxis, MemoryUpdatesOnlyOnRedraw)
+{
+    // C = 3, K = 1 -> fraction 0.75. Start memory 0.5. A forced
+    // redraw (dt huge) must set output.memory to 0.75; a later
+    // small-dt call with no redraw must preserve it.
+    const auto field = make_field(3.0);
+    auto input = temporal_input(1.0, 2.0, 2.0, 0.75, 12.0, 0);
+    input.memory = 0.5;
+    input.rate_response = 2.0;
+    input.signal_scale = 0.05;
+    input.rectified_response = true;
+    std::vector<gpu_motility_output> results(1);
+    gpu_compute_motility(field.get(), spacing, {input}, {}, results, motility_random(1e6));
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_TRUE(results[0].redrawn);
+    EXPECT_NEAR(double(results[0].memory), 0.75, test_tolerance());
+    // No redraw at dt = 0: memory preserved.
+    gpu_compute_motility(field.get(), spacing, {input}, {}, results, motility_random(0.0));
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_FALSE(results[0].redrawn);
+    EXPECT_NEAR(double(results[0].memory), 0.5, test_tolerance());
+}
+
 TEST(TemporalChemotaxis, RedrawVelocityMatchesDirectionComponentwise)
 {
     constexpr unsigned int cell_count = 512;

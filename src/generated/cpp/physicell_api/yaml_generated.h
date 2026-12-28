@@ -133,6 +133,10 @@ void visit(TemporalChemotaxisT& object, Reader& read)
     read(keys[5], object.initial_adaptation);
     read(keys[6], object.turn_concentration);
     read(keys[7], object.twiddle_time);
+    read(keys[8], object.level_response);
+    read(keys[9], object.rate_response);
+    read(keys[10], object.signal_scale);
+    read(keys[11], object.rectified_response);
 }
 
 template<class Reader>

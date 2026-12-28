@@ -116,6 +116,14 @@ static void validate_temporal_motility(const Motility& motility, Motility_Bias b
         throw std::invalid_argument("temporal_chemotaxis.turn_concentration must be finite and nonnegative");
     if (!std::isfinite(motility.temporal_twiddle_time) || motility.temporal_twiddle_time < 0.0)
         throw std::invalid_argument("temporal_chemotaxis.twiddle_time must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_level_response) || motility.temporal_level_response < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.level_response must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_rate_response) || motility.temporal_rate_response < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.rate_response must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_signal_scale) || motility.temporal_signal_scale < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.signal_scale must be finite and nonnegative");
+    if (motility.temporal_rate_response > 0.0 && !(motility.temporal_signal_scale > 0.0))
+        throw std::invalid_argument("temporal_chemotaxis.signal_scale must be positive when rate_response > 0");
     if (!std::isfinite(motility.temporal_initial_adaptation) || motility.temporal_initial_adaptation < 0.0 ||
         motility.temporal_initial_adaptation > 1.0)
         throw std::invalid_argument("temporal_chemotaxis.initial_adaptation must be in [0,1]");
@@ -284,6 +292,14 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
                 pMot->temporal_turn_concentration = *temporal->turn_concentration;
             if (temporal->twiddle_time)
                 pMot->temporal_twiddle_time = *temporal->twiddle_time;
+            if (temporal->level_response)
+                pMot->temporal_level_response = *temporal->level_response;
+            if (temporal->rate_response)
+                pMot->temporal_rate_response = *temporal->rate_response;
+            if (temporal->signal_scale)
+                pMot->temporal_signal_scale = *temporal->signal_scale;
+            if (temporal->rectified_response)
+                pMot->temporal_rectified_response = *temporal->rectified_response;
             pMot->temporal_chemotaxis = temporal->enabled.value_or(true);
         }
         validate_temporal_motility(*pMot, bias, microenvironment);

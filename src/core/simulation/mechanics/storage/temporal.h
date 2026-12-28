@@ -7,4 +7,5 @@ namespace BioFVM
 {
 using temporal_adaptation_binding = column_binding<resident_temporal_adaptation>;
 using temporal_twiddle_binding = column_binding<resident_temporal_twiddle>;
+using temporal_memory_binding = column_binding<resident_temporal_memory>;
 }

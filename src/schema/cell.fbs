@@ -105,6 +105,10 @@ table TemporalChemotaxis {
   initial_adaptation:double = null;
   turn_concentration:double = null;
   twiddle_time:double = null;
+  level_response:double = null;
+  rate_response:double = null;
+  signal_scale:double = null;
+  rectified_response:bool = null;
 }
 
 table Motility {

@@ -407,6 +407,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     p.view.hypoxia.capture(snapshot.hypoxia, count, download_bytes);
     p.view.temporal_adaptation.capture(snapshot.temporal_adaptation, count, download_bytes);
     p.view.temporal_twiddle.capture(snapshot.temporal_twiddle, count, download_bytes);
+    p.view.temporal_memory.capture(snapshot.temporal_memory, count, download_bytes);
     p.view.lineage.capture(snapshot.lineage, count, download_bytes);
     p.view.metabolism.capture(snapshot.metabolism, count, p.metabolism.layout(), download_bytes);
     const auto selected = resident_select_snapshot_rows(p, snapshot.projection, count);

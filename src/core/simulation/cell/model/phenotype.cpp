@@ -274,6 +274,10 @@ Motility::Motility()
 	temporal_initial_adaptation = 0.0;
 	temporal_turn_concentration = 0.0;
 	temporal_twiddle_time = 0.0;
+	temporal_level_response = 0.0;
+	temporal_rate_response = 0.0;
+	temporal_signal_scale = 0.0;
+	temporal_rectified_response = false;
 	
 	return;
 }
