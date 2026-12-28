@@ -876,3 +876,25 @@ completion is declared.
   Gap is structural or estimate-inflated, not parameter-tunable.
   Independent read-only audit of the comparison doc vs. OCR
   running (subagent bb-source-audit).
+
+## Progress update — 2026-12-28 18:20 UTC (turn_concentration implemented)
+
+- Implemented `temporal_chemotaxis.turn_concentration` (commit 0b83521):
+  VMF turn-angle distribution around the current heading
+  (`vmf_cos_theta`/`turn_direction` in directions.h; temporal branch
+  in movement.h). kappa=0 falls through to the previous uniform
+  redraw with identical RNG indices. Schema field appended; generated
+  C++/YAML/Python bindings hand-edited (pinned flatc 26.12.11
+  unreachable; GitHub release assets blocked). Python Pack/UnPack
+  round-trip verified.
+- Verification: host primitives ALL PASS (incl. mean cos(theta) =
+  coth(k)-1/k); GPU suite 8/8 incl. new
+  TurnConcentrationRedrawDistribution (kappa=1.25 mean dot ~0.379,
+  kappa=0 ~0). Clean-build probes: kappa=0 drift 3.435402 um/min
+  (bit-identical to pre-change baseline); kappa=1.25 drift
+  3.147359 um/min, vector (0.76, -2.97, 0.70) — parameter flows.
+  (An earlier identical-drift scare was a stale-object build;
+  resolved by forced rebuild + debug print, since removed.)
+- Remaining discrepancies: drift magnitude (~17x below the paper's
+  cos-theta-inferred estimate), finite twiddle duration (0.14 s,
+  still instant redraw), Table 2 mean run lengths (unrecovered).
