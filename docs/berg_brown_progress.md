@@ -127,6 +127,34 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   unreachable; only Crossref responds. GoogleTest still
   unfetchable (codeload HTTP 000), so C++ tests remain unrun.
 
+## Progress update — 2026-12-28 06:50 UTC
+
+- Supporting sources via Crossref (secondary evidence only):
+  Weis & Koshland, J. Bacteriol. 1990, 172(2):1099-1105
+  (doi:10.1128/jb.172.2.1099-1105.1990) — abstract retrieved:
+  chemotactic ability is insensitive to the adapted tumble level
+  when the signal-processing system is normal; a largely
+  smooth-swimming mutant can chemotax by raising tumble
+  frequency in negative gradients. This supports the
+  adaptation-centric model structure but is NOT a Berg & Brown
+  (1972) measurement. Berg & Brown was also reprinted as a
+  book chapter (Antibiotics and Chemotherapy, pp. 55-78,
+  doi:10.1159/000395424); Karger is unreachable, so the
+  full text is still unavailable.
+- Numerical verification (placeholders, not a reproduction):
+  wide-domain experiment ([-300,300] um, spacing 30, faces
+  2 -> 0, 1000 cells, 0.5 min) gives net drift 5.7 um/min with
+  y-dominant but noise-marginal bias; alpha=0 control flips the
+  y sign (+5.2). At 10,648 cells, 1.0 min: net drift 9.3 um/min,
+  vector (-1.06, -9.27, 0.38) — y-dominant, x/z noise ~1 um/min.
+  The up-gradient bias is real and resolves with sample size.
+  (1476/10648 cells pinned at the box faces by 1 min, so the
+  drift magnitude is a lower bound for the placeholder model.)
+  Steady-state path speed ~760 um/min (vs configured 1200;
+  the deficit is the boundary-pinned fraction).
+- GoogleTest still unfetchable; paper full text still
+  unreachable. No calibration is possible without the paper.
+
 ## Next concrete tasks
 
 1. Fetch GoogleTest (v1.17.0, pinned commit) when network allows;
