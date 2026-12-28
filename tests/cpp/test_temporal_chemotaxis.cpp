@@ -342,6 +342,58 @@ TEST(TemporalChemotaxis, RestrictTo2DRedrawStaysInPlane)
     }
 }
 
+TEST(TemporalChemotaxis, TurnConcentrationRedrawDistribution)
+{
+    // With a fixed heading and kappa = 1.25, the redrawn heading is
+    // von Mises-Fisher around the heading: mean dot(new, heading)
+    // = coth(1.25) - 1/1.25 ~= 0.379 (mean turn angle ~68 deg, the
+    // Berg and Brown Table 1 value), versus 0 for the uniform redraw
+    // (kappa = 0). Planar inputs must ignore kappa and stay in plane.
+    constexpr unsigned int cell_count = 8192;
+    constexpr double speed = 12.0;
+    const auto field = make_field(1.0);
+    std::vector<gpu_motility_input> inputs(cell_count);
+    for (unsigned int id = 0; id < cell_count; ++id)
+    {
+        inputs[id] = temporal_input(1.0, 2.0, 2.0, 0.0, speed, id);
+        inputs[id].bias_direction[0] = 0.0;
+        inputs[id].bias_direction[1] = 0.0;
+        inputs[id].bias_direction[2] = 1.0;
+        inputs[id].turn_concentration = 1.25;
+    }
+    auto random = motility_random(1e6);
+    std::vector<gpu_motility_output> results;
+    run_cells_distribution(field.get(), inputs, results, random);
+    ASSERT_EQ(results.size(), cell_count);
+    double mean_dot = 0.0;
+    for (const auto& result : results)
+    {
+        ASSERT_TRUE(result.redrawn);
+        mean_dot += double(result.bias_direction[2]);
+        double direction_squared = 0.0;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            direction_squared += double(result.bias_direction[axis]) * result.bias_direction[axis];
+            EXPECT_EQ(result.velocity[axis], real(speed) * result.bias_direction[axis]);
+        }
+        EXPECT_NEAR(std::sqrt(direction_squared), 1.0, 1e-4);
+    }
+    EXPECT_NEAR(mean_dot / double(cell_count), 1.0 / std::tanh(1.25) - 1.0 / 1.25, 0.03);
+
+    inputs[0].turn_concentration = 0.0;
+    for (unsigned int id = 1; id < cell_count; ++id)
+        inputs[id].turn_concentration = 0.0;
+    run_cells_distribution(field.get(), inputs, results, random);
+    ASSERT_EQ(results.size(), cell_count);
+    mean_dot = 0.0;
+    for (const auto& result : results)
+    {
+        ASSERT_TRUE(result.redrawn);
+        mean_dot += double(result.bias_direction[2]);
+    }
+    EXPECT_NEAR(mean_dot / double(cell_count), 0.0, 0.03);
+}
+
 TEST(TemporalChemotaxis, DisabledTemporalModePreservesLegacyBehavior)
 {
     constexpr unsigned int cell_count = 4096;

@@ -272,6 +272,7 @@ Motility::Motility()
 	temporal_adaptation_time = 0.0;
 	temporal_tumble_response = 0.0;
 	temporal_initial_adaptation = 0.0;
+	temporal_turn_concentration = 0.0;
 	
 	return;
 }

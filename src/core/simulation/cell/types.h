@@ -67,6 +67,7 @@ struct gpu_motility_input
     real adaptation_time = 0.0;
     real tumble_response = 0.0;
     real initial_adaptation = 0.0;
+    real turn_concentration = 0.0;
     real adaptation = 0.0;   // current per-cell p input; kernel writes next p
 };
 

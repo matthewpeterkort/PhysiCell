@@ -79,6 +79,8 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             generated[1] = radius * sin(azimuth);
             generated[2] = cos(polar);
         }
+        else if (input.turn_concentration > real(0) && !draw.restrict_to_2D)
+            turn_direction(input.bias_direction, uniform(3), uniform(4), input.turn_concentration, generated);
         else
             random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
         output.redrawn = true;

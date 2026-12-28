@@ -103,6 +103,7 @@ table TemporalChemotaxis {
   adaptation_time:double = null (mandatory, units: "time");
   tumble_response:double = null (mandatory);
   initial_adaptation:double = null;
+  turn_concentration:double = null;
 }
 
 table Motility {

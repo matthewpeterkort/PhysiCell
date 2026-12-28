@@ -1715,6 +1715,7 @@ struct TemporalChemotaxisT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> adaptation_time = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> tumble_response = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> turn_concentration = ::flatbuffers::nullopt;
 };
 
 struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1727,7 +1728,8 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
     VT_HALF_SATURATION = 8,
     VT_ADAPTATION_TIME = 10,
     VT_TUMBLE_RESPONSE = 12,
-    VT_INITIAL_ADAPTATION = 14
+    VT_INITIAL_ADAPTATION = 14,
+    VT_TURN_CONCENTRATION = 16
   };
   ::flatbuffers::Optional<bool> enabled() const {
     return GetOptional<uint8_t, bool>(VT_ENABLED);
@@ -1747,6 +1749,9 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   ::flatbuffers::Optional<double> initial_adaptation() const {
     return GetOptional<double, double>(VT_INITIAL_ADAPTATION);
   }
+  ::flatbuffers::Optional<double> turn_concentration() const {
+    return GetOptional<double, double>(VT_TURN_CONCENTRATION);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return enabled();
@@ -1755,6 +1760,7 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
     else if constexpr (Index == 3) return adaptation_time();
     else if constexpr (Index == 4) return tumble_response();
     else if constexpr (Index == 5) return initial_adaptation();
+    else if constexpr (Index == 6) return turn_concentration();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1767,6 +1773,7 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
            VerifyField<double>(verifier, VT_ADAPTATION_TIME, 8) &&
            VerifyField<double>(verifier, VT_TUMBLE_RESPONSE, 8) &&
            VerifyField<double>(verifier, VT_INITIAL_ADAPTATION, 8) &&
+           VerifyField<double>(verifier, VT_TURN_CONCENTRATION, 8) &&
            verifier.EndTable();
   }
   TemporalChemotaxisT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1796,6 +1803,9 @@ struct TemporalChemotaxisBuilder {
   void add_initial_adaptation(double initial_adaptation) {
     fbb_.AddElement<double>(TemporalChemotaxis::VT_INITIAL_ADAPTATION, initial_adaptation);
   }
+  void add_turn_concentration(double turn_concentration) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_TURN_CONCENTRATION, turn_concentration);
+  }
   explicit TemporalChemotaxisBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1814,8 +1824,10 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(
     ::flatbuffers::Optional<double> half_saturation = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> adaptation_time = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> tumble_response = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> turn_concentration = ::flatbuffers::nullopt) {
   TemporalChemotaxisBuilder builder_(_fbb);
+  if(turn_concentration) { builder_.add_turn_concentration(*turn_concentration); }
   if(initial_adaptation) { builder_.add_initial_adaptation(*initial_adaptation); }
   if(tumble_response) { builder_.add_tumble_response(*tumble_response); }
   if(adaptation_time) { builder_.add_adaptation_time(*adaptation_time); }
@@ -1830,14 +1842,15 @@ struct TemporalChemotaxis::Traits {
   static auto constexpr Create = CreateTemporalChemotaxis;
   static constexpr auto name = "TemporalChemotaxis";
   static constexpr auto fully_qualified_name = "physicell_api.TemporalChemotaxis";
-  static constexpr size_t fields_number = 6;
+  static constexpr size_t fields_number = 7;
   static constexpr std::array<const char *, fields_number> field_names = {
     "enabled",
     "substrate",
     "half_saturation",
     "adaptation_time",
     "tumble_response",
-    "initial_adaptation"
+    "initial_adaptation",
+    "turn_concentration"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -1850,7 +1863,8 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxisDirect(
     ::flatbuffers::Optional<double> half_saturation = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> adaptation_time = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> tumble_response = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> turn_concentration = ::flatbuffers::nullopt) {
   auto substrate__ = substrate ? _fbb.CreateString(substrate) : 0;
   return physicell_api::CreateTemporalChemotaxis(
       _fbb,
@@ -1859,7 +1873,8 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxisDirect(
       half_saturation,
       adaptation_time,
       tumble_response,
-      initial_adaptation);
+      initial_adaptation,
+      turn_concentration);
 }
 
 ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4325,6 +4340,7 @@ inline void TemporalChemotaxis::UnPackTo(TemporalChemotaxisT *_o, const ::flatbu
   { auto _e = adaptation_time(); _o->adaptation_time = _e; }
   { auto _e = tumble_response(); _o->tumble_response = _e; }
   { auto _e = initial_adaptation(); _o->initial_adaptation = _e; }
+  { auto _e = turn_concentration(); _o->turn_concentration = _e; }
 }
 
 inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4341,6 +4357,7 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> TemporalChemotaxis::Pack(::flat
   auto _adaptation_time = _o->adaptation_time;
   auto _tumble_response = _o->tumble_response;
   auto _initial_adaptation = _o->initial_adaptation;
+  auto _turn_concentration = _o->turn_concentration;
   return physicell_api::CreateTemporalChemotaxis(
       _fbb,
       _enabled,
@@ -4348,7 +4365,8 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> TemporalChemotaxis::Pack(::flat
       _half_saturation,
       _adaptation_time,
       _tumble_response,
-      _initial_adaptation);
+      _initial_adaptation,
+      _turn_concentration);
 }
 
 inline MotilityT::MotilityT(const MotilityT &o)
