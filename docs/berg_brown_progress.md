@@ -802,3 +802,13 @@ completion is declared.
   temporal example (the smoke-horizon metric is
   noise-dominated, as documented; this confirms path
   equivalence, not a paper comparison).
+
+## Progress update — 2026-12-28 11:50 UTC (final native check at HEAD)
+
+- Full native `check` re-run at HEAD (2a54d78): all 14
+  binaries pass, including the 7 TemporalChemotaxis tests
+  (5 pre-existing + UniformPolarAngleRedrawDistribution +
+  RestrictTo2DRedrawStaysInPlane). The two Kokkos-backend
+  skips are covered by their _gpu variants. The temporal
+  kernel's reorientation branches are now fully tested:
+  uniform sphere, uniform polar angle, and 2D restriction.
