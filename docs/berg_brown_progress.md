@@ -716,3 +716,14 @@ then both remain documented gaps, not patched.
   collects 75 tests without error; ruff reports "All
   checks passed!" and test_documented_commands passes
   (9 tests). Lint is clean on the current tree.
+
+## Progress update — 2026-12-28 11:00 UTC (Unpaywall: no OA copy exists)
+
+- Unpaywall (via Jina) for doi:10.1038/239500a0 reports
+  is_oa=false with no OA locations: no legal open-access
+  copy of the 1972 paper exists in its index. Combined with
+  the nature.com 503, Karger CAPTCHA and search-engine
+  blocks, retrieval is definitively exhausted from this
+  node. The paper must be supplied by the user (or network
+  access restored) before any primary-value comparison or
+  calibration is possible.
