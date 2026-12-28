@@ -53,6 +53,12 @@ supplied.
 - **Horizon and output:** `max_time = 0.05 min` with snapshots every
   `0.01 min` in `output/berg_brown_chemotaxis`. The horizon and snapshot
   interval are measurement-window placeholders for a drift-speed comparison.
+  Verified limitation: at the placeholder speed (1200 µm/min) and
+  persistence time (~1 s), a run length is ~20 µm, so horizons much
+  longer than ~0.05 min push cells to the box faces (986/1000 cells are
+  pinned at ±100 µm by 1.0 min in a 1000-cell test), which corrupts
+  drift measurements. Longer horizons need a larger domain and a
+  rescaled gradient.
 - **Drift metric:** [drift_speed.py](../../tools/analysis/drift_speed.py)
   matches cells by ID between snapshot endpoints. Its drift speed is the norm
   of the mean matched-cell displacement divided by elapsed time, reported in
