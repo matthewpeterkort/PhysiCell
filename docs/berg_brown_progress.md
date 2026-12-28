@@ -436,3 +436,18 @@ then both remain documented gaps, not patched.
   model (K=1), not a Berg & Brown comparison; a pure
   relative-gradient sensor would drift similarly at both
   levels.
+
+## Progress update — 2026-12-28 08:45 UTC (fixed-mean response curve)
+
+- Gradient-strength sweep at fixed mean concentration Cbar=1
+  (N=10648, 1.0 min, identical otherwise): face contrast 2.0
+  (2 -> 0): drift 9.34 um/min, y=-9.27; contrast 1.0
+  (1.5 -> 0.5): 4.07 um/min, y=-3.93; contrast 0.5
+  (1.25 -> 0.75): 1.92 um/min, y=-1.51; contrast 0 (uniform):
+  1.38 um/min, y=+0.82 (noise). Drift is monotonic in
+  gradient strength and up-gradient in y for every nonzero
+  contrast; x/z components stay at the ~0.9 um/min noise
+  floor. The response is close to linear in contrast in this
+  range (ratios 1 : 0.44 : 0.21 vs contrast 1 : 0.5 : 0.25),
+  consistent with fraction sensing near K=1. Placeholder-model
+  characterization only.
