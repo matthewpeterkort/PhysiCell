@@ -812,3 +812,16 @@ completion is declared.
   skips are covered by their _gpu variants. The temporal
   kernel's reorientation branches are now fully tested:
   uniform sphere, uniform polar angle, and 2D restriction.
+
+## Progress update — 2026-12-28 12:15 UTC (memcheck on remaining GPU kernels)
+
+- Compute Sanitizer memcheck on the remaining Kokkos GPU
+  binaries: test_diffusion_gpu (5 tests) and
+  test_positions_gpu (3 tests) pass with 0 errors.
+  test_diffusion_integration_gpu passes all 16 tests with
+  2 sanitizer reports, both from
+  Components.RecoversAfterAllocationFailure — a test that
+  intentionally injects a cudaErrorMemoryAllocation and
+  verifies recovery. Those are the injected failure, not
+  memory errors. Sanitizer coverage of the GPU suite is
+  now complete.
