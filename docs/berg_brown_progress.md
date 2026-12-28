@@ -162,6 +162,13 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   ~16.7%. Velocity magnitude is exactly 1200 or 0 in every
   frame, as the model specifies. (An initial unsorted-glob
   analysis gave 68.4/min; corrected sorting gives 56.6/min.)
+- Adaptation dynamics verified (uniform C=3, K=1, p0=0.5,
+  alpha=2, tau_a=0.05 min, 10648 cells): measured tumble rate
+  rises 39.1 -> 56.9 /min over 0.2 min against analytic
+  60*exp(-0.5*exp(-20t)) = 38.2 -> 59.4 /min (within ~3%
+  in every 0.01-min bin). The initial signal suppression
+  and exponential relaxation with tau_a are both present
+  at simulation level, not just in the primitive unit checks.
 
 ## Next concrete tasks
 
