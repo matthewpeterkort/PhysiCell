@@ -155,6 +155,22 @@ class resident_kinematics
         if (speeds) input.speed = speeds[i];
         if (input.mode == gpu_motility_bias::none && bias)
             for (int a = 0; a < 3; ++a) input.bias_direction[a] = bias[i].axes[a];
+        if (input.temporal && motion)
+        {
+            // Temporal redraws sample around the current heading, which
+            // is the live velocity direction (bias is not allocated for
+            // temporal motility). A stationary cell keeps the input's
+            // bias_direction and the VMF primitive falls back to uniform.
+            real squared = 0;
+            for (int a = 0; a < 3; ++a)
+                squared += motion[i].axes[a] * motion[i].axes[a];
+            if (squared > real(1e-32))
+            {
+                const auto scale = real(1) / sqrt(squared);
+                for (int a = 0; a < 3; ++a)
+                    input.bias_direction[a] = motion[i].axes[a] * scale;
+            }
+        }
     }
 
     KOKKOS_FUNCTION void redraw(cell_slot i, const gpu_motility_output& draw) const
