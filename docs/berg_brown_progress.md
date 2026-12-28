@@ -486,3 +486,17 @@ then both remain documented gaps, not patched.
   level, adaptation time, tumble response, persistence)
   have each been characterized at matched N and horizon.
   Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 09:15 UTC (half-saturation sweep)
+
+- Half-saturation (K) varied at fixed gradient 2 -> 0
+  (N=10648, 1.0 min): K=0.1 gives drift 4.75 um/min
+  (y=-4.59); K=1: 9.34 (y=-9.27); K=10: 4.09 (y=-4.08).
+  Non-monotonic in K. Fraction spans across the domain are
+  0.952 (K=0.1), 0.667 (K=1), 0.167 (K=10): at K << C the
+  fraction saturates near 1 over most of the domain so the
+  signal is informative only near the low-C end; at K >> C
+  the fraction varies smoothly but with small amplitude, so
+  tumble modulation is weak. Drift peaks at intermediate K
+  where the fraction varies smoothly with large amplitude.
+  Placeholder-model characterization only.
