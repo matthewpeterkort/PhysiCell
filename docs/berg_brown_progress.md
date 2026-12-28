@@ -758,3 +758,26 @@ then both remain documented gaps, not patched.
   not state corruption and not caused by checkpointing or
   the slot_column fix. Immaterial to all drift statistics
   (mean difference 0.0038 um over 10648 cells).
+
+## Status — 2026-12-28 11:15 UTC (all independent work complete)
+
+Retrieval: every route ruled out (nature.com 503, Karger
+CAPTCHA, PMC/Europe PMC truncation, BioC broken, Bing/Brave/
+Google/scholar.archive.org bot-blocked or rate-limited,
+Wayback abuse-blocked via Jina, Unpaywall is_oa=false,
+archive.org 404). Engine: slot_column fix + regression test,
+all C++ native/GPU, Python, validation, native-YAML and
+analysis suites accounted for, memcheck/racecheck clean,
+make lint equivalent verified. Numerical verification:
+primitives, run lengths (Kaplan-Meier), adaptation
+transients both directions, field formation, drift across
+gradient strength/level, tau_a, alpha, persistence, K,
+horizon, seed, initial adaptation, direction and domain
+size, interval and position/heading-resolved mechanism,
+checkpoint non-perturbation. Capability gaps (non-uniform
+reorientation, finite tumble duration) documented as
+evidence-gated deferrals. Calibration readiness assessed:
+secondary evidence cannot support calibration. The
+reproduction is INCOMPLETE and awaits the paper full text
+(supplied by the user or restored network access); no
+completion is declared.
