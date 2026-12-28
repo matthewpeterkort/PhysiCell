@@ -863,3 +863,16 @@ completion is declared.
   the ~35× gap to the paper's derived ~120 µm/min is a sensing-
   parameter effect, not a field transient. Sensing calibration
   remains evidence-gated (paper reports no K, τ_a, α).
+
+## Progress update — 2026-12-28 17:40 UTC (sensing discrimination)
+
+- Calibrated probes (speed 852, persistence 0.0143333, D 60000,
+  faces 2->0, N=10648, 1.0 min, seed 42): baseline alpha=2,
+  tau_a=0.05 -> 3.44 um/min; extreme alpha=4, tau_a=0.2 ->
+  6.95 um/min (y-dominant); alpha=0 control -> 0.89 um/min
+  (no directional dominance). Drift responds monotonically to
+  sensing strength and vanishes without it, but even the extreme
+  setting is ~17x below the paper's cos-theta-inferred ~120 um/min.
+  Gap is structural or estimate-inflated, not parameter-tunable.
+  Independent read-only audit of the comparison doc vs. OCR
+  running (subagent bb-source-audit).

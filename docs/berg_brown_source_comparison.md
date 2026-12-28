@@ -184,6 +184,23 @@ diffusion 60,000 µm²/min.
   (K, τ_a, α, p0), which the paper does not report. Full
   calibration of the sensing law is evidence-gated.
 
+- **Sensing-parameter discrimination** (1.0 min, seed 42,
+  otherwise identical): α=4, τ_a=0.2 → drift 6.95 µm/min,
+  vector (−0.30, −6.94, −0.21) (y-dominant, ~2× baseline);
+  α=0 control → 0.89 µm/min, vector (−0.47, −0.43, −0.62)
+  (no directional dominance — noise level). The sensing
+  mechanism responds monotonically and the α=0 control confirms
+  the drift is sensing-driven. But even the extreme
+  (α=4, τ_a=0.2) setting reaches only ~6.9 µm/min, ~17× below
+  the paper's cos-θ-inferred ~120 µm/min. The gap is therefore
+  **not closable by parameter tuning** within the ranges the
+  paper's qualitative evidence supports; it is structural
+  (engine exponential-adaptation law vs. the paper's
+  mechanism) or the paper's estimate is inflated by its
+  cos-θ assumption. Next decision: implement a different
+  sensing law only with new evidence, or record the drift
+  magnitude as an unresolved discrepancy.
+
 This probe is a calibration check on speed/persistence/diffusion
 only. It is **not** a reproduction: the sensing parameters, twiddle
 duration, and turn-angle distribution are uncalibrated or
