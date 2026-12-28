@@ -673,3 +673,13 @@ then both remain documented gaps, not patched.
   (Resume requires identical model inputs by design, so a
   split-horizon continue is not supported; the Python API
   exposes only one-shot simulate with checkpoint_interval.)
+
+## Progress update — 2026-12-28 10:35 UTC (gradient direction generality)
+
+- Gradient moved to x (faces xmin=2, xmax=0, identical
+  otherwise, N=10648, 1.0 min): drift 11.26 um/min, vector
+  (-11.17, 1.13, 0.79) — x-dominant up-gradient, same
+  magnitude as the y-gradient run (9.34 um/min, y=-9.27).
+  Drift follows the gradient generically; no axis-specific
+  bug in the field or motility handling. Placeholder-model
+  characterization only.
