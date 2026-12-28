@@ -451,3 +451,15 @@ then both remain documented gaps, not patched.
   range (ratios 1 : 0.44 : 0.21 vs contrast 1 : 0.5 : 0.25),
   consistent with fraction sensing near K=1. Placeholder-model
   characterization only.
+
+## Progress update — 2026-12-28 08:50 UTC (adaptation-time sweep)
+
+- Adaptation time varied at fixed gradient 2 -> 0 (N=10648,
+  1.0 min, initial_adaptation 0.5): tau_a=0.01 min gives
+  drift 4.19 um/min (y=-4.04); tau_a=0.05: 9.34 (y=-9.27);
+  tau_a=0.2: 11.76 (y=-11.59). Drift increases monotonically
+  with tau_a over this range — no interior optimum. This is
+  consistent with the signal = fraction - adaptation and
+  the C=1 initial adaptation: slow adaptation preserves the
+  static fraction offset (spatial bias), fast adaptation
+  erases the signal. Placeholder-model characterization only.
