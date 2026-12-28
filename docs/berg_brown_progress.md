@@ -841,3 +841,25 @@ completion is declared.
   UniformPolarAngleRedrawDistribution and
   RestrictTo2DRedrawStaysInPlane): all pass, ERROR
   SUMMARY: 0 errors.
+
+## Progress update — 2026-12-28 17:30 UTC (primary-source comparison + calibration probe)
+
+- Primary paper recovered locally (5-page scan, no text layer;
+  CCITT Group 4 pages decoded via a libtiff-derived C decoder to
+  PNG; page 3 confirmed "502"). Source-backed comparison written
+  to `docs/berg_brown_source_comparison.md`: Table 1, Table 2
+  (verified rows), Table 3, tracking conditions, capillary
+  geometry; direct measurements separated from derived estimates
+  (drift 2.0/0.9 µm/s under a cos θ assumption; Table 3 expected
+  values). OCR ambiguities flagged: Table 2 mean run lengths
+  (4 values) dropped by OCR and unrecovered (bounded by Table 3
+  up/down means, not invented); AW539 fragment attribution
+  probable; unc602 "6+61" likely 6±6.
+- Calibrated GPU probe (speed 852 µm/min, persistence 0.0143333
+  min, D_serine 60000 µm²/min, faces 2→0, N=10648, seed 42,
+  sensing placeholders retained): 1.0 min drift 3.44 µm/min,
+  2.0 min drift 3.01 µm/min, vector y-dominant up-gradient in
+  every 0.25-min interval (2.2–5.0 µm/min). No horizon trend →
+  the ~35× gap to the paper's derived ~120 µm/min is a sensing-
+  parameter effect, not a field transient. Sensing calibration
+  remains evidence-gated (paper reports no K, τ_a, α).
