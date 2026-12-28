@@ -69,6 +69,10 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         const auto uniform = [&](unsigned int index) {
             return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
         };
+        // Precedence: uniform_polar_angle (when requested) overrides
+        // turn_concentration; planar inputs ignore turn_concentration
+        // and use the flat uniform draw below (von Mises on a circle
+        // is deferred).
         if (!draw.restrict_to_2D && random.distribution == direction_distribution::uniform_polar_angle)
         {
             constexpr real pi = 3.14159265358979323846;

@@ -160,7 +160,8 @@ class resident_kinematics
             // Temporal redraws sample around the current heading, which
             // is the live velocity direction (bias is not allocated for
             // temporal motility). A stationary cell keeps the input's
-            // bias_direction and the VMF primitive falls back to uniform.
+            // bias_direction (zero by default; the VMF primitive then
+            // falls back to uniform).
             real squared = 0;
             for (int a = 0; a < 3; ++a)
                 squared += motion[i].axes[a] * motion[i].axes[a];

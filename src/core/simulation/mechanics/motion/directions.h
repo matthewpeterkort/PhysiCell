@@ -33,7 +33,9 @@ inline void random_unit_direction(real z_draw, real angle_draw, bool flat, real 
 PC_HOST_DEVICE
 inline real vmf_cos_theta(real u, real kappa)
 {
-    if (kappa <= real(0))
+    // Below this, VMF is indistinguishable from uniform and the
+    // log()/kappa form amplifies fp32 rounding; take the limit.
+    if (kappa <= real(1e-3))
         return real(2) * u - real(1);
     const auto decay = exp(-real(2) * kappa);
     const auto inside = decay + u * (-expm1(-real(2) * kappa));
