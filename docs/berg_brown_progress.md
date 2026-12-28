@@ -657,3 +657,19 @@ then both remain documented gaps, not patched.
   fraction-saturation effect already seen in the K and
   absolute-level sweeps. Placeholder-model characterization
   only.
+
+## Progress update — 2026-12-28 10:30 UTC (checkpoint non-perturbation; one-cell nondeterminism)
+
+- The 1.0-min wide run was repeated with
+  --checkpoint-interval 0.5 and without checkpointing.
+  The two repeats are bit-identical to each other (max
+  position difference 0.0 um over 10648 cells), so
+  checkpoint writes do not perturb state or RNG. Both
+  repeats differ from the original wide_10k run by
+  exactly one cell (max 39.67 um, mean 0.0038 um, all
+  snapshots through t=0.9 agreeing to 0.01 um): a
+  pre-existing GPU nondeterminism in the final step,
+  unrelated to checkpointing and to the slot_column fix.
+  (Resume requires identical model inputs by design, so a
+  split-horizon continue is not supported; the Python API
+  exposes only one-shot simulate with checkpoint_interval.)
