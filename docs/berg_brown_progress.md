@@ -898,3 +898,22 @@ completion is declared.
 - Remaining discrepancies: drift magnitude (~17x below the paper's
   cos-theta-inferred estimate), finite twiddle duration (0.14 s,
   still instant redraw), Table 2 mean run lengths (unrecovered).
+
+## Progress update — 2026-12-28 18:35 UTC (heading fix; turn angles verified)
+
+- Root cause of the uniform turn distribution: the bias resident
+  column is allocated only when motility mode != none, so temporal
+  inputs always saw bias_direction = 0 and VMF fell back to uniform.
+  Fixed in kinematics.h prepare(): temporal inputs now get the
+  normalized live velocity direction. (A stale-object build first
+  masked the fix; forced rebuild + debug markers isolated it.)
+- Uniform-field end-to-end check (2000 cells, 0.05 min, snapshots
+  every 0.001 min; heading changes from motility_vector): kappa=1.25
+  -> mean turn 64.35 deg, sd 34.93 deg, 34.0% < 45 deg, 3.8% > 135
+  deg (paper Table 1: 68 +/- 36 deg, skewed to small angles);
+  kappa=0 -> 90.10 deg, sd 39.56 deg (uniform theory 90 / 39.2).
+  The kappa=1.25 mean is slightly below the VMF mean cos-theta
+  prediction (~68 deg) because multiple redraws within one
+  snapshot interval collapse into one observed heading change.
+- kappa=0 gradient drift remains bit-identical to the pre-change
+  baseline (3.435402 um/min). GPU suite 8/8.
