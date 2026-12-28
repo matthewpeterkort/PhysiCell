@@ -228,6 +228,24 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   ruff now reports "All checks passed!" and the driver still
   passes `check-resident`.
 
+## Progress update — 2026-12-28 07:45 UTC (verification closed)
+
+- All 13 integration failures confirmed pre-existing test/model
+  drift by signature inspection (no pre-fix rebuild needed):
+  every sampled failure raises in pure-Python model-dict
+  manipulation before any simulation runs — `KeyError` on
+  `faces`, `mechanics`, `initial`, `anti_tumoral_factor`, one
+  `TypeError: cannot pickle 'dict_values'`, and one missing
+  C++ test binary. None is an engine-behavior failure, and none
+  can be caused by the one-line `slot_column` fix.
+- Secondary-source sweep via Crossref exhausted: review/theory
+  abstracts retrieved (run-and-tumble path-integral, learning
+  chemotaxis, Weis & Koshland) do not quote Berg & Brown's
+  measured run/tumble/drift values. Network allowlist remains
+  Crossref + GitHub only; nature.com 503, all other scholarly
+  indexes unreachable. Calibration remains blocked on the
+  paper full text; all example parameters stay placeholders.
+
 ## Progress update — 2026-12-28 07:35 UTC
 
 - Paper retrieval re-attempted via `web_fetch` (blocked: resolves
