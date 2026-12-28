@@ -693,3 +693,14 @@ then both remain documented gaps, not patched.
   10 passed. Sanitizer coverage now includes the chemotaxis
   kernel test, a full `project_gpu` smoke run, and the
   Python storage/checkpoint paths.
+
+## Progress update — 2026-12-28 10:45 UTC (step-down adaptation transient)
+
+- Uniform C=1, K=1, p0=0.5, alpha=2, tau_a=0.05 min with
+  initial_adaptation=0.75 (above the C=1 fixed point 0.5):
+  measured tumble rate falls 93.1 -> 59.0 /min over 0.2 min
+  (10,648 cells) against analytic
+  60*exp(0.5*exp(-20t)) = 94.3 -> 60.0 /min, within ~1.5%
+  in every 0.01-min bin. Adaptation is verified in both
+  directions (step-up: 39.1 -> 56.9 vs 38.2 -> 59.4).
+  Placeholder-model characterization only.
