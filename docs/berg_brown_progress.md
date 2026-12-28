@@ -4,9 +4,14 @@ Goal: reproduce Berg and Brown (1972), *Nature* 239(5374):500–504
 ("Chemotaxis in Escherichia coli analysed by three-dimensional
 tracking"), using PhysiCell PR 76 (temporal run-and-tumble chemotaxis),
 not merely make the example run. Branch: `pr-76`, HEAD
-`73ad540` ("WIP: preserve temporal chemotaxis work from Phoenix").
-Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
-(compute cap 8.6). CPUs: 8. Network: read-only; no publishing/pushing.
+`b9bfe6f` (fix commit `66d3e3c` for the `slot_column` capture
+bug). Workspace: `/sandbox/workspace` (node-local). GPU:
+NVIDIA A40 (compute cap 8.6). CPUs: 8. Network: read-only;
+no publishing/pushing. Build: Kokkos 5.3.1 CUDA AMPERE86
++ `project_gpu` / `_native.so` in `build/fp32/cuda-dev-sm86`
+via `tools/dev/run_make_dry.py` (GNU make recipe spawning is
+seccomp-blocked). GoogleTest v1.17.0 reconstructed in
+`build/googletest-src` from the Git Trees API.
 
 ## Evidence status
 
@@ -54,12 +59,10 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
 
 ## Running jobs
 
-- Kokkos CUDA build: `cmake --build build/kokkos-cuda-AMPERE86
-  --target install -j8` (started 2026-12-28 03:27 UTC). After it
-  completes, touch `build/kokkos-cuda-AMPERE86/.installed` (the
-  Makefile stamp the driver expects), then build `project_gpu` via
-  the driver with `BACKEND=cuda KOKKOS_ARCH=AMPERE86
-  CUDA_DEV_ARCH=86`.
+- None. All builds complete; all sweeps analyzed. The only
+  open blocker is paper full-text retrieval (nature.com 503;
+  all other scholarly indexes unreachable or truncated
+  through Jina Reader).
 
 ## Progress update — 2026-12-28 06:20 UTC
 
@@ -334,17 +337,29 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
 
 ## Next concrete tasks
 
-1. Fetch GoogleTest (v1.17.0, pinned commit) when network allows;
-   run `check-resident` and `test_temporal_chemotaxis_gpu`.
-2. Retry paper retrieval (nature.com with alternate clients, CORE,
-   OpenAlex, publisher TDM link from Crossref `link` field).
-   Record measured run/tumble/drift values with units/uncertainties.
-3. Compare paper measurables with what the engine computes; list
-   missing capabilities (e.g. finite tumble duration, run-length
-   distributions, gradient geometry) and implement only what
-   evidence requires, with focused tests.
-4. Calibrate only against retrieved evidence; keep biological
+1. Retry paper retrieval when network allows (nature.com,
+   Karger PDF, PMC/Europe PMC full text via Jina). Record
+   measured run/tumble/drift values with units/uncertainties.
+2. With the paper in hand: compare its measurables against
+   the engine (drift vs gradient, run/tumble statistics,
+   turn-angle distribution, tumble duration); implement the
+   deferred non-uniform reorientation and/or finite tumble
+   duration only if the paper's distributions require it, with
+   focused tests per the design-engine-features skill.
+3. Calibrate only against retrieved evidence; keep biological
    claims separate from numerical verification.
+
+## Characterization summary (placeholder model, wide domain, N=10648, 1.0 min)
+
+Base: faces 2 -> 0, K=1, tau_a=0.05, alpha=2, persistence
+0.0166667 min, speed 1200 um/min, initial_adaptation 0.5.
+Drift (um/min): base 9.34 (y=-9.27); uniform 1.38 (noise);
+contrast 1.0 -> 4.07, 0.5 -> 1.92; tau_a 0.01/0.2 -> 4.19/11.76;
+alpha 1/4 -> 4.56/20.65; persistence 0.5/2 s -> 5.56/15.89;
+K 0.1/10 -> 4.75/4.09. Turn angle mean 90.04 degrees
+(uniform redraw; secondary source ~70). Run lengths
+exponential (Kaplan-Meier within 4% of analytic hazard);
+adaptation transient within ~3% per 0.01-min bin.
 
 ## Blockers / gaps
 
