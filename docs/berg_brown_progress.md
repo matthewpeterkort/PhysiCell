@@ -288,6 +288,21 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   is still unretrieved, so no reorientation kernel change was
   made speculatively.
 
+## Progress update — 2026-12-28 08:05 UTC (run-length distribution, censoring-aware)
+
+- Run-length distribution re-analyzed with Kaplan-Meier
+  survival (right-censoring of final in-progress runs; the
+  initial zero-velocity first-event transient excluded):
+  1,233 runs (1,017 completed, 216 censored) from the uniform
+  C=1 runs_stats run track the exponential within ~0.04 at
+  every k (e.g. S(16)=0.394 vs 0.407 analytic, S(48)=0.063
+  vs 0.060); hazard 0.0559/frame vs analytic 0.0582 (within
+  4%). A naive completed-runs-only mean (14.2 vs 16.7
+  frames) was shown to be window-censoring bias — the same
+  analysis on synthetic geometric data with true mean 17.17
+  frames also returns 14.13 — not an engine error. The
+  engine's run lengths are exponential as specified.
+
 ## Progress update — 2026-12-28 08:05 UTC (remaining test gaps closed)
 
 - `test_repeated_runs_gpu` built in the existing CUDA build dir
