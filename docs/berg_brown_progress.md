@@ -1,0 +1,121 @@
+# Berg & Brown (1972) reproduction — progress log
+
+Goal: reproduce Berg and Brown (1972), *Nature* 239(5374):500–504
+("Chemotaxis in Escherichia coli analysed by three-dimensional
+tracking"), using PhysiCell PR 76 (temporal run-and-tumble chemotaxis),
+not merely make the example run. Branch: `pr-76`, HEAD
+`73ad540` ("WIP: preserve temporal chemotaxis work from Phoenix").
+Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
+(compute cap 8.6). CPUs: 8. Network: read-only; no publishing/pushing.
+
+## Evidence status
+
+- Bibliographic metadata VERIFIED via Crossref API
+  (doi:10.1038/239500a0, *Nature* 239(5374):500–504, Oct 1972,
+  Berg & Brown, 2080 citing works, 16 references).
+  doi.org resolves (302 → nature.com/articles/239500a0).
+- Full text NOT YET RETRIEVED. nature.com returns HTTP 503 (bot
+  block) for the article page; Unpaywall, Semantic Scholar, PubMed
+  (E-utilities), OpenAlex, Europe PMC, archive.org all fail from this
+  node (connection reset / HTTP 000). `web_search` provider error.
+  Exa rate-limited per task brief.
+- Consequently NO paper-measured values are recorded. All numbers in
+  `examples/berg_brown_chemotaxis/` are labeled placeholders (see its
+  README). Do not treat them as measurements.
+
+## Current state (pre-existing WIP, preserved)
+
+- `examples/berg_brown_chemotaxis/{model.py,model.yaml,README.md}`:
+  reduced M2 run-and-tumble model on `motility.temporal_chemotaxis`,
+  125-cell lattice, uniform attractant relaxing to a y-gradient.
+- Engine: temporal chemotaxis in `src/core/simulation/mechanics/motion/temporal.h`,
+  `movement.h`, `state/temporal.h`; schema `src/schema/cell.fbs`;
+  generated bindings; C++ tests `test_temporal_adaptation.cpp`,
+  `test_temporal_chemotaxis.cpp`; Python smoke test
+  `tests/python/integration/test_berg_brown_example.py`;
+  analysis tool `tools/analysis/drift_speed.py`.
+- No progress log existed before this run; no built binaries; no
+  Python deps installed (pytest/numpy absent); no Phoenix GPU bridge
+  (`/sandbox/.local/bin/physicell-gpu-test.py` absent).
+
+## Environment workaround (this run)
+
+- GNU make recipe spawning is blocked by the sandbox seccomp profile:
+  every recipe child exec returns EPERM (Error 127), even for
+  `/bin/true` and trivial makefiles, while `make -n`, `make -p`, direct
+  `fork`/`vfork`/`posix_spawn`/`clone` C tests all succeed. Root cause
+  not pinpointed (make 4.3 spawn path; clone3 returns ENOSYS here).
+- Workaround: `tools/dev/run_make_dry.py` expands `make -n` into
+  shell commands (with make's exported `STAMP_*` vars from `make -p`)
+  and runs them via subprocess. Verified on stamp + single object.
+- Kokkos configure must use `-G Ninja` (cmake's compiler test drives
+  gmake, which fails). Kokkos 5.3.1 pinned checkout already present at
+  `build/kokkos-src` (HEAD ede7b0af, matches Makefile pin).
+
+## Running jobs
+
+- Kokkos CUDA build: `cmake --build build/kokkos-cuda-AMPERE86
+  --target install -j8` (started 2026-12-28 03:27 UTC). After it
+  completes, touch `build/kokkos-cuda-AMPERE86/.installed` (the
+  Makefile stamp the driver expects), then build `project_gpu` via
+  the driver with `BACKEND=cuda KOKKOS_ARCH=AMPERE86
+  CUDA_DEV_ARCH=86`.
+
+## Progress update — 2026-12-28 06:20 UTC
+
+- Build completed: Kokkos 5.3.1 CUDA AMPERE86 (Ninja) + `project_gpu`
+  (fp32, O3) and a PIC `cuda-dev-sm86` build with `_native.so`, using
+  `tools/dev/run_make_dry.py` (make recipe spawning is seccomp-blocked;
+  `YAML_LIBS=-lyaml` must be passed explicitly because `$(shell
+  pkg-config ...)` also fails inside make).
+- BUG FOUND AND FIXED: periodic snapshots segfaulted and device cell
+  state read back as zeros. Root cause: `slot_column` in
+  `src/core/simulation/contracts/slot_column.h` declared its metadata
+  with `[[no_unique_address]]`. In this nvcc 13 / Kokkos 5.3.1 build,
+  a struct containing an empty `[[no_unique_address]]` subobject is
+  zeroed when passed by value (kernel capture and scalar deep_copy).
+  This affected every `resident_view`-capturing kernel (seeding,
+  phenotype, mechanics). Fix: removed the attribute (one-line change
+  plus comment). Verified with minimal reproducers (deep_copy and
+  kernel capture of `WithSlotCol` broke before, work after) and by
+  re-running the example.
+- Verified after fix: `--validate` passes; 1-step and 0.005 min
+  smoke runs complete with snapshots; divide test 125 -> 188 cells
+  in 1 min at rate 1/min (phenotype works); the repo Python smoke test
+  `tests/python/integration/test_berg_brown_example.py` passes with
+  `--require-gpu` (venv python, `PHYSICELL_TEST_EXTENSION` set).
+- Baseline (placeholders, 0.005 min smoke): drift speed
+  24.45 µm/min, drift vector approx (-2.7, -24.2, 1.6) µm/min
+  (toward -y, i.e. up-gradient toward ymin face value 2), coherence
+  ratio 0.17, 125/125 matched, 0 exclusions. Short-horizon metric,
+  not a paper comparison.
+- GoogleTest (v1.17.0) could not be fetched (git clone TLS error,
+  codeload unreachable), so C++ `check-resident` / `check-kokkos`
+  tests (test_temporal_adaptation, test_temporal_chemotaxis) could
+  not be run this turn. Recorded as a gap.
+- Paper full text still unavailable: nature.com returns HTTP 503 for
+  HTML and PDF; Crossref confirms bibliographic metadata only
+  (no abstract). No measured values recorded.
+
+## Next concrete tasks
+
+1. Fetch GoogleTest (v1.17.0, pinned commit) when network allows;
+   run `check-resident` and `test_temporal_chemotaxis_gpu`.
+2. Retry paper retrieval (nature.com with alternate clients, CORE,
+   OpenAlex, publisher TDM link from Crossref `link` field).
+   Record measured run/tumble/drift values with units/uncertainties.
+3. Compare paper measurables with what the engine computes; list
+   missing capabilities (e.g. finite tumble duration, run-length
+   distributions, gradient geometry) and implement only what
+   evidence requires, with focused tests.
+4. Calibrate only against retrieved evidence; keep biological
+   claims separate from numerical verification.
+
+## Blockers / gaps
+
+- Paper full text unavailable (see Evidence status).
+- `make` recipe execution blocked (workaround in place).
+- GoogleTest not fetchable (network allowlist); C++ tests unrun.
+- Python deps: use `/opt/physicell-venv/bin/python` (pytest,
+  numpy, yaml present); build `_native.so` via the cuda-dev
+  invocation recorded in build logs.

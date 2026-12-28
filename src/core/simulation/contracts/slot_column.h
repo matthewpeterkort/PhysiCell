@@ -14,7 +14,11 @@ class slot_column
 {
     template<class> friend struct column_binding;
     T* rows{};
-    [[no_unique_address]] Metadata metadata{};
+    // Deliberately no [[no_unique_address]] here: this nvcc/Kokkos build
+    // zeroes the whole containing struct when a member with an empty
+    // [[no_unique_address]] subobject is passed by value (kernel capture
+    // and scalar deep_copy). The one-byte metadata slot is harmless.
+    Metadata metadata{};
 
   protected:
     constexpr void configure(Metadata settings) noexcept { metadata = settings; }
