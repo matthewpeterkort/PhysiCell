@@ -29,6 +29,7 @@ cell_profiles:
         adaptation_time: 2
         tumble_response: 2
         initial_adaptation: 0.25
+        turn_concentration: 1.25
 cells:
   founder:
     profile: run_tumble
