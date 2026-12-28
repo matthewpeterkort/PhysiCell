@@ -97,6 +97,36 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   HTML and PDF; Crossref confirms bibliographic metadata only
   (no abstract). No measured values recorded.
 
+## Progress update — 2026-12-28 06:35 UTC
+
+- Primitive math verified analytically: `tools/dev/
+  temporal_primitives_test.cpp` (host-only, no GoogleTest) checks
+  the four functions in `src/core/simulation/mechanics/motion/
+  temporal.h` — occupancy, signal, exponential adaptation, tumble
+  probability, sign behavior, dt=0 limits. All 13 checks pass.
+- Gradient field verified: final attractant field is linear
+  2.0 (ymin) -> 0.0 (ymax) across 10 y-layers; uniform control
+  stays exactly 1.0. Diffusion/face handling works.
+- Drift baseline (placeholders): 1000 cells, 0.05 min, gradient:
+  net drift 25.4 um/min, vector (-9.3, -18.8, -14.3) — y
+  component dominant, i.e. up-gradient, but x/z noise is comparable
+  because mean displacement (~1.3 um) << run length (~20 um).
+  Uniform control at 125 cells: 45.0 um/min with coherence 0.084
+  (pure sampling noise). Path speed ramps 251 -> 973 um/min over
+  the 5 intervals, confirming velocity persistence; the first
+  interval is depressed by the initial zero-velocity transient.
+- Domain/horizon inconsistency found: at max_time 1.0 min,
+  986/1000 cells are pinned at the +/-100 um box faces (run
+  length ~20 um, ~60 runs). The placeholder domain is too
+  small for long horizons; drift measurements require the
+  paper's assay geometry or a rescaled domain/gradient, neither
+  of which is available without the paper. Documented, not
+  patched over.
+- Paper retrieval re-attempted 06:30 UTC: nature.com still
+  HTTP 503 (HTML + PDF), OpenAlex/Europe PMC/Unpaywall still
+  unreachable; only Crossref responds. GoogleTest still
+  unfetchable (codeload HTTP 000), so C++ tests remain unrun.
+
 ## Next concrete tasks
 
 1. Fetch GoogleTest (v1.17.0, pinned commit) when network allows;
