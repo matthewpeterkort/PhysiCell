@@ -603,3 +603,14 @@ then both remain documented gaps, not patched.
   SUMMARY: 0 hazards displayed (0 errors, 0 warnings).
   Together with the memcheck results, the fixed kernel path
   is clean under both sanitizers.
+
+## Progress update — 2026-12-28 10:05 UTC (validation tests complete)
+
+- `tests/python/integration/test_validation.py` (previously
+  excluded from the final tally): 207 passed. Integration
+  accounting is now complete: 378 passed, 12 failed
+  (pre-existing test-side schema drift, confirmed by
+  signature), 4 skipped; multi-GPU tests error on the
+  single A40 as expected. `check-gpu-parity` is a CI
+  provenance gate requiring a supplied reference binary
+  and hash, not runnable here.
