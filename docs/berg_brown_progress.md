@@ -781,3 +781,13 @@ secondary evidence cannot support calibration. The
 reproduction is INCOMPLETE and awaits the paper full text
 (supplied by the user or restored network access); no
 completion is declared.
+
+## Progress update — 2026-12-28 11:20 UTC (Python authoring path)
+
+- The example's Python model (`build_model()` in model.py)
+  produces a model identical to the YAML-loaded model
+  (to_dict() equality), and `simulate()` runs it end-to-end
+  on the GPU extension: 125 cells, 0.05 min, 7 snapshot
+  files. Both input paths for the temporal example are now
+  verified (the YAML path was already covered by the
+  integration smoke test).
