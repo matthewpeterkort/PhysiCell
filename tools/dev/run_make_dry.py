@@ -7,8 +7,12 @@ This driver expands a dry run into shell scripts and runs them with
 subprocess, preserving make's environment (exported variables) via
 `make -p` parsing. Use only when direct `make` execution fails.
 """
-import re, subprocess, sys, os
+import os
+import re
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
+
 
 def parse_make_p(text):
     env = {}
@@ -42,10 +46,12 @@ def main():
     for line in dry.stdout.splitlines():
         if line.strip() == '':
             if cur:
-                scripts.append('\n'.join(cur)); cur = []
+                scripts.append('\n'.join(cur))
+                cur = []
             continue
         cur.append(line)
-    if cur: scripts.append('\n'.join(cur))
+    if cur:
+        scripts.append('\n'.join(cur))
     # Merge continuation lines into single commands.
     commands = []
     for s in scripts:
@@ -54,8 +60,11 @@ def main():
             if line.rstrip().endswith('\\'):
                 buf += line.rstrip()[:-1] + '\n'
             else:
-                buf += line; commands.append(buf); buf = ''
-        if buf: commands.append(buf)
+                buf += line
+                commands.append(buf)
+                buf = ''
+        if buf:
+            commands.append(buf)
     print(f"# {len(commands)} commands from make -n", file=sys.stderr)
     def run_one(pair):
         i, cmd = pair

@@ -213,6 +213,21 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
 - Paper full text still unavailable (nature.com 503, all other
   hosts 000). No calibration possible yet.
 
+## Progress update — 2026-12-28 07:45 UTC
+
+- `check-analysis` passes: 96 passed, 2 skipped.
+- tumor_biology anomaly explained (not a bug): the run loop's
+  horizon is deliberately inclusive (`time <= max_time`, step at
+  t=0, see `src/core/simulation/run/run.cpp:269`), so a 0.75-min
+  horizon with dt=0.25 takes steps at 0, 0.25, 0.5, 0.75 and
+  reports simulation_time=1.0; the 4 cells come from division
+  of the single seeded cell. Horizon semantics left unchanged.
+- `make lint` Python parts clean: `test_documented_commands`
+  9 passed; ruff found 7 style errors, all in
+  `tools/dev/run_make_dry.py` (this run's build driver) — fixed;
+  ruff now reports "All checks passed!" and the driver still
+  passes `check-resident`.
+
 ## Progress update — 2026-12-28 07:35 UTC
 
 - Paper retrieval re-attempted via `web_fetch` (blocked: resolves
