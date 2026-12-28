@@ -14,4 +14,9 @@ python tools/codegen/generate_flatbuffers.py
 python tools/codegen/generate_flatbuffers.py --check
 ```
 
+For a sandbox without access to upstream archives, place the pinned Linux x86-64 release zip at
+`build/flatbuffers/archives/flatc-26.12.11-Linux-x86_64.zip` or the pinned source tarball at
+`build/flatbuffers/archives/flatbuffers-26.12.11.tar.gz`. The installer verifies the same hashes
+for cached and downloaded files. Use `FLATC_ARCHIVE_DIR` to select another cache directory.
+
 For a version update, replace the header tree and license together, update [VERSION](VERSION), the archive details and Python dependency, then regenerate with the matching compiler. Review the [schema](../../src/schema/README.md) and generated files together.

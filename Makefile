@@ -337,9 +337,7 @@ check-schema: $(AUDIT) check-config-schema
 	$(AUDIT) schema
 	$(MAKE) $(BUILD)/schema_reader
 	PHYSICELL_SCHEMA_READER="$(abspath $(BUILD)/schema_reader)" $(PYTEST) tests/python/api/test_schema_contract.py tests/python/api/test_composition.py tests/python/api/test_authoring.py
-	@if [ -n "$(FLATC)" ] || [ -x "$(LOCAL_FLATC)" ] || command -v flatc >/dev/null; then \
-	    $(PYTHON) tools/codegen/generate_flatbuffers.py --check; \
-	else echo "Skipping FlatBuffers check (flatc unavailable)"; fi
+	@compiler=$$(tools/codegen/install_flatc.sh) && FLATC="$$compiler" $(PYTHON) tools/codegen/generate_flatbuffers.py --check
 
 .PHONY: check-links check-state
 check-links: $(AUDIT)
