@@ -405,3 +405,18 @@ Trigger to implement either: Berg & Brown (1972) full text
 (measured turn-angle distribution and tumble durations), or
 a primary-source citation with the full distribution. Until
 then both remain documented gaps, not patched.
+
+## Progress update — 2026-12-28 08:30 UTC (matched gradient/uniform controls)
+
+- Uniform control run in the wide domain, identical to
+  wide_10k except both faces set to 1.0 (model_wide_uniform.yaml,
+  N=10648, 1.0 min): drift speed 1.38 um/min, vector
+  (-0.88, 0.82, 0.69) — noise level, no dominant component.
+  Gradient run (faces 2 -> 0): 9.34 um/min, vector
+  (-1.06, -9.27, 0.38) — y-dominant up-gradient. The
+  gradient/uniform contrast is now matched in N, horizon,
+  seed and configuration, so the up-gradient bias is
+  attributable to gradient sensing, not to the domain or
+  seeding. (The alpha=0 control, N=1000, 0.5 min, flips the
+  y sign to +5.20, confirming the response needs the
+  temporal signal.)
