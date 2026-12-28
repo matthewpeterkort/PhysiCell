@@ -154,6 +154,14 @@ Workspace: `/sandbox/workspace` (node-local). GPU: NVIDIA A40
   the deficit is the boundary-pinned fraction).
 - GoogleTest still unfetchable; paper full text still
   unreachable. No calibration is possible without the paper.
+- Run-length statistics verified (uniform field, C=1, K=1,
+  p0=0.5 adapted, alpha=2, 216 cells, snapshot interval 0.001
+  min): direction-change fraction per frame 0.0566 vs analytic
+  1-exp(-0.001/0.0166667)=0.0582 (within 3%); zero-velocity
+  fraction 17.5% vs exponential first-redraw expectation
+  ~16.7%. Velocity magnitude is exactly 1200 or 0 in every
+  frame, as the model specifies. (An initial unsorted-glob
+  analysis gave 68.4/min; corrected sorting gives 56.6/min.)
 
 ## Next concrete tasks
 
