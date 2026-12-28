@@ -91,6 +91,12 @@ void run_cells(batch_field* field, const std::vector<gpu_motility_input>& inputs
 {
     gpu_compute_motility(field, spacing, inputs, {}, results, motility_random(dt));
 }
+
+void run_cells_distribution(batch_field* field, const std::vector<gpu_motility_input>& inputs,
+                           std::vector<gpu_motility_output>& results, const gpu_motility_random& random)
+{
+    gpu_compute_motility(field, spacing, inputs, {}, results, random);
+}
 } // namespace
 
 TEST(TemporalChemotaxis, AdaptationExact)
@@ -247,6 +253,54 @@ TEST(TemporalChemotaxis, RedrawVelocityMatchesDirectionComponentwise)
         for (int axis = 0; axis < 3; ++axis)
             EXPECT_EQ(result.velocity[axis], real(speed) * result.bias_direction[axis]);
     }
+}
+
+TEST(TemporalChemotaxis, UniformPolarAngleRedrawDistribution)
+{
+    // The polar-uniform branch draws polar in [0, pi] and azimuth in
+    // [0, 2*pi), so z = cos(polar) has mean 0 and variance 1/2 (the
+    // arcsine law), unlike the uniform-sphere law whose z variance is
+    // 1/3. x and y each have variance 1/4 under both laws.
+    constexpr unsigned int cell_count = 8192;
+    constexpr double speed = 12.0;
+    const auto field = make_field(1.0);
+    std::vector<gpu_motility_input> inputs(cell_count);
+    for (unsigned int id = 0; id < cell_count; ++id)
+        inputs[id] = temporal_input(1.0, 2.0, 2.0, 0.0, speed, id);
+
+    auto random = motility_random(1e6);
+    random.distribution = direction_distribution::uniform_polar_angle;
+    std::vector<gpu_motility_output> results;
+    run_cells_distribution(field.get(), inputs, results, random);
+    ASSERT_EQ(results.size(), cell_count);
+
+    const double component_tolerance = sizeof(real) == sizeof(float) ? 1e-4 : 1e-9;
+    std::array<double, 3> mean{}, second_moment{};
+    for (const auto& result : results)
+    {
+        ASSERT_TRUE(result.redrawn);
+        double velocity_squared = 0.0;
+        double direction_squared = 0.0;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            velocity_squared += double(result.velocity[axis]) * result.velocity[axis];
+            direction_squared += double(result.bias_direction[axis]) * result.bias_direction[axis];
+            mean[axis] += double(result.bias_direction[axis]);
+            second_moment[axis] += double(result.bias_direction[axis]) * result.bias_direction[axis];
+        }
+        EXPECT_NEAR(std::sqrt(velocity_squared), speed, component_tolerance);
+        EXPECT_NEAR(std::sqrt(direction_squared), 1.0, component_tolerance);
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        mean[axis] /= double(cell_count);
+        second_moment[axis] /= double(cell_count);
+        EXPECT_NEAR(mean[axis], 0.0, 0.03);
+    }
+    // Var(z) = 1/2 for polar-uniform, 1/3 for uniform sphere.
+    EXPECT_NEAR(second_moment[2] - mean[2] * mean[2], 0.5, 0.03);
+    EXPECT_NEAR(second_moment[0] - mean[0] * mean[0], 0.25, 0.02);
+    EXPECT_NEAR(second_moment[1] - mean[1] * mean[1], 0.25, 0.02);
 }
 
 TEST(TemporalChemotaxis, DisabledTemporalModePreservesLegacyBehavior)
