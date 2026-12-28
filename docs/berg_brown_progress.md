@@ -473,3 +473,16 @@ then both remain documented gaps, not patched.
   (ratios 1 : 2.05 : 4.53 vs alpha 1 : 2 : 4), up-gradient
   in y throughout; the uniform control (alpha=2) stays at
   1.38 um/min. Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 09:10 UTC (persistence-time sweep)
+
+- Persistence time (mean run duration) varied at fixed
+  gradient 2 -> 0 (N=10648, 1.0 min): 0.00833 min (0.5 s)
+  gives drift 5.56 um/min (y=-5.52); 0.01667 min (1 s): 9.34
+  (y=-9.27); 0.03333 min (2 s): 15.89 (y=-15.60). Drift
+  increases with run duration, sublinearly (ratios
+  1 : 1.68 : 2.86 vs persistence 1 : 2 : 4). With this, the
+  temporal-model parameters (gradient strength, absolute
+  level, adaptation time, tumble response, persistence)
+  have each been characterized at matched N and horizon.
+  Placeholder-model characterization only.
