@@ -683,3 +683,13 @@ then both remain documented gaps, not patched.
   Drift follows the gradient generically; no axis-specific
   bug in the field or motility handling. Placeholder-model
   characterization only.
+
+## Progress update — 2026-12-28 10:40 UTC (check-gpu-memcheck coverage)
+
+- The `check-gpu-memcheck` target's tests
+  (`test_column_storage.py` and
+  `test_checkpoint.py::test_restart_without_snapshots`) pass
+  under Compute Sanitizer via the pytest `--memcheck` flag:
+  10 passed. Sanitizer coverage now includes the chemotaxis
+  kernel test, a full `project_gpu` smoke run, and the
+  Python storage/checkpoint paths.
