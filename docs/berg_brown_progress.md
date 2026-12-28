@@ -584,3 +584,14 @@ then both remain documented gaps, not patched.
   (9.34 um/min) arises from the residual fraction-adaptation
   offset across the domain. Placeholder-model
   characterization only.
+
+## Progress update — 2026-12-28 09:55 UTC (compute-sanitizer memcheck)
+
+- NVIDIA Compute Sanitizer (memcheck) run on the fixed
+  build: `test_temporal_chemotaxis_gpu` passes with
+  0 errors, and a full `project_gpu` smoke run of the
+  Berg & Brown example (125 cells, 0.05 min, snapshots)
+  completes with ERROR SUMMARY: 0 errors. The two resident
+  test binaries are host-side (no instrumented API calls)
+  and pass as before. The slot_column fix's kernel path is
+  memory-clean under sanitizer, beyond the functional tests.
