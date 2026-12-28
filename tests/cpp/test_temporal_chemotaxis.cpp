@@ -303,6 +303,45 @@ TEST(TemporalChemotaxis, UniformPolarAngleRedrawDistribution)
     EXPECT_NEAR(second_moment[1] - mean[1] * mean[1], 0.25, 0.02);
 }
 
+TEST(TemporalChemotaxis, RestrictTo2DRedrawStaysInPlane)
+{
+    // With restrict_to_2D set, redraws must stay in the xy-plane
+    // (z exactly 0) and the uniform_polar_angle branch must be
+    // skipped in favour of random_unit_direction(..., flat).
+    constexpr unsigned int cell_count = 1024;
+    constexpr double speed = 12.0;
+    const auto field = make_field(1.0);
+    std::vector<gpu_motility_input> inputs(cell_count);
+    for (unsigned int id = 0; id < cell_count; ++id)
+    {
+        inputs[id] = temporal_input(1.0, 2.0, 2.0, 0.0, speed, id);
+        inputs[id].draw.restrict_to_2D = true;
+    }
+
+    const double component_tolerance = sizeof(real) == sizeof(float) ? 1e-4 : 1e-9;
+    for (const auto distribution : {direction_distribution::uniform_sphere,
+                                     direction_distribution::uniform_polar_angle})
+    {
+        auto random = motility_random(1e6);
+        random.distribution = distribution;
+        std::vector<gpu_motility_output> results;
+        run_cells_distribution(field.get(), inputs, results, random);
+        ASSERT_EQ(results.size(), cell_count);
+        for (const auto& result : results)
+        {
+            ASSERT_TRUE(result.redrawn);
+            EXPECT_EQ(double(result.bias_direction[2]), 0.0);
+            EXPECT_EQ(double(result.velocity[2]), 0.0);
+            double direction_squared = 0.0;
+            for (int axis = 0; axis < 3; ++axis)
+                direction_squared += double(result.bias_direction[axis]) * result.bias_direction[axis];
+            EXPECT_NEAR(std::sqrt(direction_squared), 1.0, component_tolerance);
+            for (int axis = 0; axis < 3; ++axis)
+                EXPECT_EQ(result.velocity[axis], real(speed) * result.bias_direction[axis]);
+        }
+    }
+}
+
 TEST(TemporalChemotaxis, DisabledTemporalModePreservesLegacyBehavior)
 {
     constexpr unsigned int cell_count = 4096;
