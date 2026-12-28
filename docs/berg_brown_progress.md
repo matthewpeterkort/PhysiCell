@@ -568,3 +568,19 @@ then both remain documented gaps, not patched.
   boundary pinning). Up-gradient drift is a persistent
   process throughout the run, not an endpoint artifact.
   Placeholder-model characterization only.
+
+## Progress update — 2026-12-28 09:50 UTC (position-resolved tumble rate)
+
+- Fine-snapshot gradient run (0.001-min interval, 0.2 min,
+  N=10648): direction-change fraction binned by y-position
+  (proxy for local concentration) rises from 0.0558 in the
+  high-C bin (y -200..-100) to 0.0645 in the low-C bin
+  (y 100..200) during the first 0.02 min, then flattens
+  toward ~0.055-0.060 as adaptation catches up locally.
+  Cells in higher concentration tumble less and cells in
+  lower concentration tumble more — the temporal-sensing
+  mechanism, confirmed at position resolution. The overall
+  run is dominated by the adapted regime, so the net drift
+  (9.34 um/min) arises from the residual fraction-adaptation
+  offset across the domain. Placeholder-model
+  characterization only.
