@@ -176,7 +176,14 @@ peaks 3.64 at 10⁻³ M; the 10⁻² M decline is unmodeled);
 aspartate is flat at level 0 (structural: no signal in a
 uniform field) and a level term of 0.15 trades a paper-like
 1.07–1.13× response against worse Table 3 means. Drift
-(increment estimator, seed 42): serine 1.62 µm/s, aspartate
-0.98 µm/s, vs paper-derived ~2.0 and ~0.9 µm/s (derived
-assuming run-length bias proportional to cos θ, not direct
-measurements).
+(increment estimator, seeds 42/7/123): serine 1.584 ± 0.027
+µm/s, aspartate 0.970 ± 0.016 µm/s, vs paper-derived ~2.0
+and ~0.9 µm/s (derived assuming run-length bias proportional
+to cos θ, not direct measurements). All calibration probes
+used `turn_concentration: 0` (uniform redraws, measured turn
+angle ~90°, not the paper Table 1 value of 68 ± 36°). A
+single-variable test with `turn_concentration: 1.0` (sensing
+frozen) reproduces the paper turn angle (69.7 ± 36.8°) with no
+Table 3 cost, but lowers serine drift to 1.45 µm/s — the turn
+law cannot explain the drift gap; it lies in the cos θ
+derivation or the sensing law's inclination dependence.
