@@ -147,25 +147,36 @@ first evaluation), with paper-calibrated motility
 node-local research artifacts, not committed; results are
 summarized here.
 
-Targets are paper measurements unless marked derived. Hazard
-ratios use heading-change events per established cell-frame
-(completed-interval means are window-censored and were not
-used for calibration).
+Targets are paper measurements unless marked derived. Table 3
+comparisons use completed runs classified by net displacement
+(up-gradient = toward the high-concentration face), long
+1.0-min windows, CUDA. Earlier short-window hazard ratios
+(serine 1.576, aspartate 1.306) were window artifacts and are
+retracted; the hazard estimator is not a calibration target.
 
-| Candidate | level | rate | scale | Up/down ratio | Drift (0.1 min) |
+| Candidate | level | rate | scale | Up/down ratio (3 seeds) | Up / down means (s) |
 |---|---|---|---|---|---|
-| Serine (exponential profile, L=400 µm) | 1.2 | 5 | 0.025 | 1.576 (paper 1.56) | 47 µm/min |
-| Aspartate (exponential profile, L=400 µm) | 0 | 3 | 0.022 | 1.306 (paper 1.34) | 44 µm/min |
-| Serine (linear faces 2→0) | 1.2 | 5 | 0.002 | 1.586 (paper 1.56) | 126 µm/min (0.5 min) |
+| Serine (exponential profile, L=400 µm) | 1.05 | 3.5 | 0.030 | 1.516–1.528 (paper 1.56) | 2.10–2.13 / 1.39–1.40 (2.19 / 1.40) |
+| Aspartate (exponential profile, L=400 µm) | 0 | 3 | 0.035 | 1.347–1.353 (paper 1.34) | 1.17–1.18 / 0.87 (1.07 / 0.80) |
 
 The exponential profile (mean C ≈ 1.0, mean log-gradient
 2.5 mm⁻¹) is an assumed proxy for the capillary profile of
 Futrelle & Berg (1972, *Nature* 239:517, doi:10.1038/
-239517a0, eq. 4), whose full text is unavailable; linear
-faces at the paper mean gradient give ratios 1.33/1.19, so
-profile family (mouth-concentrated dC/dy), not mean gradient
-alone, sets the ratio. Homogeneous pre-adapted dose-response
-matches exp(β·f(C)) within ~10% measurement bias; the Fig. 5
-10⁻² M decline is unmodeled. Paper drift values (~2.0 and
-~0.9 µm/s) are derived assuming run-length bias proportional
-to cos θ, not direct measurements.
+239517a0, eq. 4), whose full text is unavailable. Calibrated
+ratios are profile-robust under the completed-run estimator
+(serine 1.49–1.53, aspartate 1.28–1.35 across exponential,
+erfc-diffusion, and finite-mouth-radius cylindrical profiles),
+while absolute means are profile-sensitive. Aspartate means
+are uniformly ~10% long: the proxy's absolute concentration
+scale vs `K = 1` (molarity mapping) is unresolved, not sensing
+or rectification (the paper's own expected down-gradient mean
+is 0.82 s). Homogeneous response with the calibrated sensing:
+serine rises monotonically to 2.37× at normalized C=8 (paper
+peaks 3.64 at 10⁻³ M; the 10⁻² M decline is unmodeled);
+aspartate is flat at level 0 (structural: no signal in a
+uniform field) and a level term of 0.15 trades a paper-like
+1.07–1.13× response against worse Table 3 means. Drift
+(increment estimator, seed 42): serine 1.62 µm/s, aspartate
+0.98 µm/s, vs paper-derived ~2.0 and ~0.9 µm/s (derived
+assuming run-length bias proportional to cos θ, not direct
+measurements).
