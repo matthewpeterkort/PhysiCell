@@ -200,9 +200,16 @@ to cos θ, not direct measurements). Drift is strongly
 domain-dependent: in a ±600 µm domain with sensing frozen,
 serine drift rises to 1.684 µm/s (seed 42; interior-only 1.889)
 and the inclination-implied drift is 1.98 µm/s, while the
-Table 3 ratio is preserved (1.538 vs 1.56). Boundary censoring
-therefore accounts for much of the ±300 µm drift shortfall;
-absolute Table 3 means, by contrast, match best in ±300 µm.
+Table 3 ratio is preserved (1.538 vs 1.56). Aspartate shows
+the same pattern (drift 0.835 → 1.079 µm/s in ±600 µm,
+interval 0.002, cadence-validated; inclination-implied 1.31
+µm/s) but its Table 3 means are domain-robust (cadence-
+corrected 1.045 / 0.794 s, ratio 1.314), because its level
+term is 0 — serine's mean shift in ±600 µm is its level
+term sampling a wider absolute-concentration range.
+Boundary censoring therefore accounts for much of the ±300 µm
+drift shortfall; absolute Table 3 means, by contrast, match
+best in ±300 µm for serine.
 The new serine pair trades drift for Table 3 and
 homogeneous-amplitude accuracy; the drift target is
 assumption-limited and not a fit target. See
