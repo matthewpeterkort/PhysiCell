@@ -191,14 +191,22 @@ level 0 in homogeneous media (structural: no signal in a
 uniform field) and non-rectification provably leaves the
 homogeneous response unchanged; a level term of 0.15 trades
 a paper-like 1.07–1.13× response against worse Table 3 means.
-Drift (increment estimator, seeds 42/7/123): serine
-1.190 ± 0.021 µm/s with the new pair (1.584 ± 0.027 with the
-previous rectified calibration), aspartate 0.830 ± 0.008 µm/s
+Drift (increment estimator, seeds 42/7/123, ±300 µm domain):
+serine 1.190 ± 0.021 µm/s with the new pair (1.584 ± 0.027 with
+the previous rectified calibration), aspartate 0.830 ± 0.008 µm/s
 with the non-rectified pair, vs paper-derived ~2.0 and
 ~0.9 µm/s (derived assuming run-length bias proportional
-to cos θ, not direct measurements). The new serine pair
-trades drift for Table 3 and homogeneous-amplitude accuracy;
-the drift target is assumption-limited and not a fit target. All calibration probes used
+to cos θ, not direct measurements). Drift is strongly
+domain-dependent: in a ±600 µm domain with sensing frozen,
+serine drift rises to 1.684 µm/s (seed 42; interior-only 1.889)
+and the inclination-implied drift is 1.98 µm/s, while the
+Table 3 ratio is preserved (1.538 vs 1.56). Boundary censoring
+therefore accounts for much of the ±300 µm drift shortfall;
+absolute Table 3 means, by contrast, match best in ±300 µm.
+The new serine pair trades drift for Table 3 and
+homogeneous-amplitude accuracy; the drift target is
+assumption-limited and not a fit target. See
+`research/big600_serine_finding.md`. All calibration probes used
 `turn_concentration: 0` (uniform redraws, measured turn angle
 ~90°, not the paper Table 1 value of 68 ± 36°). A
 single-variable test with `turn_concentration: 1.0` (sensing
