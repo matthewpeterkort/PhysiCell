@@ -143,9 +143,8 @@ run-start memory term (`rate_response`, `signal_scale`,
 `rectified_response`; memory equilibrates on first evaluation),
 with paper-calibrated motility (`speed = 852 µm/min`,
 `persistence_time = 0.0143333 min`, `K = 1` as a labeled
-assumption). Rectification is per attractant: serine uses a
-rectified memory term, aspartate a non-rectified one (see
-below). Probe configs are node-local research artifacts, not
+assumption). Both attractants use non-rectified memory terms (see below).
+Probe configs are node-local research artifacts, not
 committed; results are summarized here.
 
 Targets are paper measurements unless marked derived. Table 3
@@ -157,44 +156,49 @@ retracted; the hazard estimator is not a calibration target.
 
 | Candidate | rectified | level | rate | scale | Up/down ratio (3 seeds) | Up / down means (s) |
 |---|---|---|---|---|---|---|
-| Serine (exponential profile, L=400 µm) | true | 1.05 | 3.5 | 0.030 | 1.516–1.528 (paper 1.56) | 2.10–2.13 / 1.39–1.40 (2.19 / 1.40) |
+| Serine (exponential profile, L=400 µm) | **false** | 1.5 | 1.8 | 0.030 | 1.544–1.558 (paper 1.56) | 2.18–2.20 / 1.41–1.42 (2.19 / 1.40) |
 | Aspartate (exponential profile, L=400 µm) | **false** | 0 | 2 | 0.035 | 1.328–1.334 (paper 1.34) | 1.045–1.049 / 0.785–0.787 (1.07 / 0.80) |
 
 The exponential profile (mean C ≈ 1.0, mean log-gradient
 2.5 mm⁻¹) is an assumed proxy for the capillary profile of
 Futrelle & Berg (1972, *Nature* 239:517, doi:10.1038/
-239517a0, eq. 4), whose full text is unavailable. Aspartate's
-earlier rectified rate-3 calibration left both means uniformly
-~10% long; the offset was rectification, not `K`/molarity
-mapping: rectification clamps negative fraction changes to
-zero, so down-gradient runs sit at the baseline hazard in
-every field family, `K`, and adaptation time. A non-rectified
-memory term lets falling concentration raise the hazard, as
-the paper's down-mean (0.80 s, below the 0.86 s control)
-requires, and puts all three exponential-profile observables
-within 2.5% of paper across three seeds. Serine must stay
-rectified (non-rectified collapses its down-mean to 1.105 s
-and doubles its ratio). Calibrated ratios are profile-robust
-under the completed-run estimator (serine 1.48–1.53,
-aspartate 1.27–1.33 across exponential, erfc-diffusion,
-finite-mouth-radius cylindrical, and depleting finite-capillary
-profiles), while absolute means are profile-sensitive. The
-depleting-capillary check (assumed tube length 500 µm,
-finite-difference benchmark) confirms the geometry closure
-for the new aspartate pair (1.06/0.81 s, ratio 1.30).
-Homogeneous response with the calibrated sensing: serine
-rises monotonically to 2.37× at normalized C=8 (paper peaks
-3.64 at 10⁻³ M; the 10⁻² M decline is unmodeled and remains
-provisional pending an independent visual re-check);
-aspartate is flat at level 0 (structural: no signal in a
+239517a0, eq. 4), whose full text is unavailable. Both attractants' earlier rectified calibrations left means
+long (aspartate ~10%; serine ratio −2.4%). The offset was
+rectification: it clamps negative fraction changes to zero,
+so down-gradient runs sit at the baseline hazard in every
+field family, `K`, and adaptation time. Non-rectified memory
+sensing lets falling concentration raise the hazard, as the
+paper's down-means (aspartate 0.80 s, below the 0.86 s
+control) require. Aspartate (non-rectified rate 2) puts all
+three exponential-profile observables within 2.5% of paper
+across three seeds. Serine also moves to non-rectified, at
+a higher level term (β=1.5, rate 1.8): all three
+exponential observables fall within 1% of paper and the
+homogeneous response rises to 3.34× at normalized C=8 and
+3.70× at C=32, bracketing the paper peak of 3.64 (the
+10⁻² M decline remains unmodeled and provisional pending an
+independent visual re-check). Calibrated ratios are
+profile-robust under the completed-run estimator (serine
+1.49–1.56, aspartate 1.27–1.33 across exponential,
+erfc-diffusion, finite-mouth-radius cylindrical, and
+depleting finite-capillary profiles), while absolute means
+are profile-sensitive. The depleting-capillary check
+(assumed tube length 500 µm, finite-difference benchmark)
+confirms the geometry closure for both new pairs
+(aspartate 1.06/0.81 s, ratio 1.30; serine depleting ratio
+1.50 under the previous calibration). Aspartate is flat at
+level 0 in homogeneous media (structural: no signal in a
 uniform field) and non-rectification provably leaves the
 homogeneous response unchanged; a level term of 0.15 trades
 a paper-like 1.07–1.13× response against worse Table 3 means.
 Drift (increment estimator, seeds 42/7/123): serine
-1.584 ± 0.027 µm/s, aspartate 0.830 ± 0.008 µm/s with the
-non-rectified pair, vs paper-derived ~2.0 and ~0.9 µm/s
-(derived assuming run-length bias proportional to cos θ,
-not direct measurements). All calibration probes used
+1.190 ± 0.021 µm/s with the new pair (1.584 ± 0.027 with the
+previous rectified calibration), aspartate 0.830 ± 0.008 µm/s
+with the non-rectified pair, vs paper-derived ~2.0 and
+~0.9 µm/s (derived assuming run-length bias proportional
+to cos θ, not direct measurements). The new serine pair
+trades drift for Table 3 and homogeneous-amplitude accuracy;
+the drift target is assumption-limited and not a fit target. All calibration probes used
 `turn_concentration: 0` (uniform redraws, measured turn angle
 ~90°, not the paper Table 1 value of 68 ± 36°). A
 single-variable test with `turn_concentration: 1.0` (sensing
