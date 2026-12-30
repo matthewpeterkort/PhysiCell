@@ -109,6 +109,8 @@ table TemporalChemotaxis {
   rate_response:double = null;
   signal_scale:double = null;
   rectified_response:bool = null;
+  inhibition_response:double = null;
+  inhibition_half_saturation:double = null (units: "field concentration");
 }
 
 table Motility {

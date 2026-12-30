@@ -226,6 +226,8 @@ class Motility
 	double temporal_turn_concentration = 0.0;
 	double temporal_twiddle_time = 0.0;
 	double temporal_level_response = 0.0;
+	double temporal_inhibition_response = 0.0;
+	double temporal_inhibition_half_saturation = 0.0;
 	double temporal_rate_response = 0.0;
 	double temporal_signal_scale = 0.0;
 	bool temporal_rectified_response = false;

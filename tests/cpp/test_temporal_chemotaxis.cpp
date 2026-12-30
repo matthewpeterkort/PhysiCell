@@ -258,6 +258,54 @@ TEST(TemporalChemotaxis, LevelResponsePrimitive)
     EXPECT_EQ(temporal_chemotaxis_probability(real(0.0), real(1.0), real(2.0), real(0.0), real(2.0), real(1.0)), real(0.0));
 }
 
+TEST(TemporalChemotaxis, InhibitionResponsePrimitive)
+{
+    // Two-site inhibition: exponent = level_response * fraction -
+    // inhibition_response * inhibition_fraction (other terms zero).
+    const double tolerance = sizeof(real) == sizeof(float) ? 1e-6 : 1e-12;
+    // Level 1.5 * fraction 0.5 (= 0.75) - inhibition 1.0 * fraction 0.25
+    // (= 0.25) -> exponent 0.5, rate exp(-0.5).
+    EXPECT_NEAR(double(temporal_chemotaxis_probability(real(0.0), real(1.0), real(0.0), real(0.01), real(1.5), real(0.5),
+                                                         real(0.0), real(0.0), real(1.0), real(0.25))),
+                1.0 - std::exp(-std::exp(-0.5) * 0.01), tolerance);
+    // Disabled: inhibition_response = 0 reproduces the level-only law
+    // for any inhibition_fraction, and defaults equal explicit zeros.
+    EXPECT_EQ(temporal_chemotaxis_probability(real(0.0), real(1.0), real(0.0), real(0.01), real(1.5), real(0.5)),
+              temporal_chemotaxis_probability(real(0.0), real(1.0), real(0.0), real(0.01), real(1.5), real(0.5),
+                                              real(0.0), real(0.0), real(0.0), real(1.0)));
+    // Zero inhibition fraction: inhibition term vanishes.
+    EXPECT_EQ(temporal_chemotaxis_probability(real(0.0), real(1.0), real(0.0), real(0.01), real(1.5), real(0.5)),
+              temporal_chemotaxis_probability(real(0.0), real(1.0), real(0.0), real(0.01), real(1.5), real(0.5),
+                                              real(0.0), real(0.0), real(2.0), real(0.0)));
+}
+
+TEST(TemporalChemotaxis, InhibitionMakesLevelResponseNonMonotone)
+{
+    // Steady-state hazard in a uniform field (signal and memory zero):
+    // rate(C) = exp(-beta*C/(K1+C) + gamma*C/(K2+C)) / persistence.
+    // With beta = 1.5, K1 = 1, gamma = 2.0, K2 = 16 the exponent
+    // peaks near C ~ 4 and falls thereafter, so the hazard falls then
+    // rises: the run-length ratio is non-monotone in C.
+    const auto hazard = [](double concentration) {
+        const real fraction = temporal_chemotaxis_fraction(real(concentration), real(1.0));
+        const real inhibition_fraction = temporal_chemotaxis_fraction(real(concentration), real(16.0));
+        const real q = temporal_chemotaxis_probability(real(0.0), real(1.0), real(0.0), real(0.001), real(1.5),
+                                                       fraction, real(0.0), real(0.0), real(2.0), inhibition_fraction);
+        return -std::log(real(1.0) - q) / real(0.001); // rate = -ln(1-q)/dt
+    };
+    const double h0 = double(hazard(0.0));
+    const double h1 = double(hazard(1.0));
+    const double h4 = double(hazard(4.0));
+    const double h16 = double(hazard(16.0));
+    const double h128 = double(hazard(128.0));
+    EXPECT_LT(h1, h0); // response rises at low C: exponent up, hazard down
+    EXPECT_LT(h4, h1);
+    EXPECT_GT(h16, h4); // response falls at high C: exponent down, hazard up
+    EXPECT_GT(h128, h16);
+    // Saturates toward exp(-(beta - gamma)) = exp(0.5) as C -> infinity.
+    EXPECT_NEAR(double(hazard(1e9)), std::exp(0.5), 0.01);
+}
+
 TEST(TemporalChemotaxis, LevelResponseSuppressesRedrawAtZeroSignal)
 {
     // C = 1, K = 1 gives fraction 0.5; adaptation 0.5 makes signal 0,

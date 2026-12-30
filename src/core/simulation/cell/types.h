@@ -70,6 +70,8 @@ struct gpu_motility_input
     real turn_concentration = 0.0;
     real twiddle_time = 0.0;
     real level_response = 0.0;
+    real inhibition_response = 0.0;
+    real inhibition_half_saturation = 0.0;
     real rate_response = 0.0;
     real signal_scale = 0.0;
     bool rectified_response = false;

@@ -275,6 +275,8 @@ Motility::Motility()
 	temporal_turn_concentration = 0.0;
 	temporal_twiddle_time = 0.0;
 	temporal_level_response = 0.0;
+	temporal_inhibition_response = 0.0;
+	temporal_inhibition_half_saturation = 0.0;
 	temporal_rate_response = 0.0;
 	temporal_signal_scale = 0.0;
 	temporal_rectified_response = false;

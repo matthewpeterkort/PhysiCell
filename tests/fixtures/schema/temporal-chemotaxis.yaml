@@ -32,6 +32,8 @@ cell_profiles:
         turn_concentration: 1.25
         twiddle_time: 0.0023333
         level_response: 1.5
+        inhibition_response: 0.5
+        inhibition_half_saturation: 64
         rate_response: 3
         signal_scale: 0.01
         rectified_response: true

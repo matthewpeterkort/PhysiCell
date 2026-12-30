@@ -108,8 +108,22 @@ class TemporalChemotaxis(object):
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
+    # TemporalChemotaxis
+    def InhibitionResponse(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(28))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
+    # TemporalChemotaxis
+    def InhibitionHalfSaturation(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(30))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
+        return None
+
 def TemporalChemotaxisStart(builder):
-    builder.StartObject(12)
+    builder.StartObject(14)
 
 def Start(builder):
     TemporalChemotaxisStart(builder)
@@ -186,6 +200,18 @@ def TemporalChemotaxisAddRectifiedResponse(builder, rectifiedResponse):
 def AddRectifiedResponse(builder, rectifiedResponse):
     TemporalChemotaxisAddRectifiedResponse(builder, rectifiedResponse)
 
+def TemporalChemotaxisAddInhibitionResponse(builder, inhibitionResponse):
+    builder.PrependFloat64Slot(12, inhibitionResponse, None)
+
+def AddInhibitionResponse(builder, inhibitionResponse):
+    TemporalChemotaxisAddInhibitionResponse(builder, inhibitionResponse)
+
+def TemporalChemotaxisAddInhibitionHalfSaturation(builder, inhibitionHalfSaturation):
+    builder.PrependFloat64Slot(13, inhibitionHalfSaturation, None)
+
+def AddInhibitionHalfSaturation(builder, inhibitionHalfSaturation):
+    TemporalChemotaxisAddInhibitionHalfSaturation(builder, inhibitionHalfSaturation)
+
 def TemporalChemotaxisEnd(builder):
     return builder.EndObject()
 
@@ -214,6 +240,8 @@ class TemporalChemotaxisT(object):
         rateResponse = None,
         signalScale = None,
         rectifiedResponse = None,
+        inhibitionResponse = None,
+        inhibitionHalfSaturation = None,
     ):
         self.enabled = enabled  # type: Optional[bool]
         self.substrate = substrate  # type: Optional[str]
@@ -227,6 +255,8 @@ class TemporalChemotaxisT(object):
         self.rateResponse = rateResponse  # type: Optional[float]
         self.signalScale = signalScale  # type: Optional[float]
         self.rectifiedResponse = rectifiedResponse  # type: Optional[bool]
+        self.inhibitionResponse = inhibitionResponse  # type: Optional[float]
+        self.inhibitionHalfSaturation = inhibitionHalfSaturation  # type: Optional[float]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -261,6 +291,8 @@ class TemporalChemotaxisT(object):
         self.rateResponse = temporalChemotaxis.RateResponse()
         self.signalScale = temporalChemotaxis.SignalScale()
         self.rectifiedResponse = temporalChemotaxis.RectifiedResponse()
+        self.inhibitionResponse = temporalChemotaxis.InhibitionResponse()
+        self.inhibitionHalfSaturation = temporalChemotaxis.InhibitionHalfSaturation()
 
     # TemporalChemotaxisT
     def Pack(self, builder):
@@ -280,5 +312,7 @@ class TemporalChemotaxisT(object):
         TemporalChemotaxisAddRateResponse(builder, self.rateResponse)
         TemporalChemotaxisAddSignalScale(builder, self.signalScale)
         TemporalChemotaxisAddRectifiedResponse(builder, self.rectifiedResponse)
+        TemporalChemotaxisAddInhibitionResponse(builder, self.inhibitionResponse)
+        TemporalChemotaxisAddInhibitionHalfSaturation(builder, self.inhibitionHalfSaturation)
         temporalChemotaxis = TemporalChemotaxisEnd(builder)
         return temporalChemotaxis

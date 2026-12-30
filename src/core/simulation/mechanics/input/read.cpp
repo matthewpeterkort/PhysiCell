@@ -118,6 +118,14 @@ static void validate_temporal_motility(const Motility& motility, Motility_Bias b
         throw std::invalid_argument("temporal_chemotaxis.twiddle_time must be finite and nonnegative");
     if (!std::isfinite(motility.temporal_level_response) || motility.temporal_level_response < 0.0)
         throw std::invalid_argument("temporal_chemotaxis.level_response must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_inhibition_response) || motility.temporal_inhibition_response < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.inhibition_response must be finite and nonnegative");
+    if (motility.temporal_inhibition_response > 0.0 &&
+        (!std::isfinite(motility.temporal_inhibition_half_saturation) ||
+         !(motility.temporal_inhibition_half_saturation > motility.temporal_half_saturation)))
+        throw std::invalid_argument(
+            "temporal_chemotaxis.inhibition_half_saturation must be finite and greater than half_saturation "
+            "when inhibition_response > 0");
     if (!std::isfinite(motility.temporal_rate_response) || motility.temporal_rate_response < 0.0)
         throw std::invalid_argument("temporal_chemotaxis.rate_response must be finite and nonnegative");
     if (!std::isfinite(motility.temporal_signal_scale) || motility.temporal_signal_scale < 0.0)
@@ -294,6 +302,10 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
                 pMot->temporal_twiddle_time = *temporal->twiddle_time;
             if (temporal->level_response)
                 pMot->temporal_level_response = *temporal->level_response;
+            if (temporal->inhibition_response)
+                pMot->temporal_inhibition_response = *temporal->inhibition_response;
+            if (temporal->inhibition_half_saturation)
+                pMot->temporal_inhibition_half_saturation = *temporal->inhibition_half_saturation;
             if (temporal->rate_response)
                 pMot->temporal_rate_response = *temporal->rate_response;
             if (temporal->signal_scale)

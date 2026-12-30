@@ -197,6 +197,10 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		      !std::isfinite(motility.temporal_turn_concentration) || motility.temporal_turn_concentration < 0.0 ||
 		      !std::isfinite(motility.temporal_twiddle_time) || motility.temporal_twiddle_time < 0.0 ||
 		      !std::isfinite(motility.temporal_level_response) || motility.temporal_level_response < 0.0 ||
+		      !std::isfinite(motility.temporal_inhibition_response) || motility.temporal_inhibition_response < 0.0 ||
+		      (motility.temporal_inhibition_response > 0.0 &&
+		       (!std::isfinite(motility.temporal_inhibition_half_saturation) ||
+		        !(motility.temporal_inhibition_half_saturation > motility.temporal_half_saturation))) ||
 		      !std::isfinite(motility.temporal_rate_response) || motility.temporal_rate_response < 0.0 ||
 		      !std::isfinite(motility.temporal_signal_scale) || motility.temporal_signal_scale < 0.0 ||
 		      (motility.temporal_rate_response > 0.0 && !(motility.temporal_signal_scale > 0.0)) ||
@@ -244,6 +248,8 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		type.motility.turn_concentration = real(motility.temporal_turn_concentration);
 		type.motility.twiddle_time = real(motility.temporal_twiddle_time);
 		type.motility.level_response = real(motility.temporal_level_response);
+		type.motility.inhibition_response = real(motility.temporal_inhibition_response);
+		type.motility.inhibition_half_saturation = real(motility.temporal_inhibition_half_saturation);
 		type.motility.rate_response = real(motility.temporal_rate_response);
 		type.motility.signal_scale = real(motility.temporal_signal_scale);
 		type.motility.rectified_response = motility.temporal_rectified_response;

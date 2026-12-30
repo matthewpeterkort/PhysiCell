@@ -1721,6 +1721,8 @@ struct TemporalChemotaxisT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> rate_response = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> signal_scale = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> inhibition_response = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> inhibition_half_saturation = ::flatbuffers::nullopt;
 };
 
 struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1739,7 +1741,9 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
     VT_LEVEL_RESPONSE = 20,
     VT_RATE_RESPONSE = 22,
     VT_SIGNAL_SCALE = 24,
-    VT_RECTIFIED_RESPONSE = 26
+    VT_RECTIFIED_RESPONSE = 26,
+    VT_INHIBITION_RESPONSE = 28,
+    VT_INHIBITION_HALF_SATURATION = 30
   };
   ::flatbuffers::Optional<bool> enabled() const {
     return GetOptional<uint8_t, bool>(VT_ENABLED);
@@ -1777,6 +1781,12 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
   ::flatbuffers::Optional<bool> rectified_response() const {
     return GetOptional<uint8_t, bool>(VT_RECTIFIED_RESPONSE);
   }
+  ::flatbuffers::Optional<double> inhibition_response() const {
+    return GetOptional<double, double>(VT_INHIBITION_RESPONSE);
+  }
+  ::flatbuffers::Optional<double> inhibition_half_saturation() const {
+    return GetOptional<double, double>(VT_INHIBITION_HALF_SATURATION);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return enabled();
@@ -1791,6 +1801,8 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
     else if constexpr (Index == 9) return rate_response();
     else if constexpr (Index == 10) return signal_scale();
     else if constexpr (Index == 11) return rectified_response();
+    else if constexpr (Index == 12) return inhibition_response();
+    else if constexpr (Index == 13) return inhibition_half_saturation();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1809,6 +1821,8 @@ struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table
            VerifyField<double>(verifier, VT_RATE_RESPONSE, 8) &&
            VerifyField<double>(verifier, VT_SIGNAL_SCALE, 8) &&
            VerifyField<uint8_t>(verifier, VT_RECTIFIED_RESPONSE, 1) &&
+           VerifyField<double>(verifier, VT_INHIBITION_RESPONSE, 8) &&
+           VerifyField<double>(verifier, VT_INHIBITION_HALF_SATURATION, 8) &&
            verifier.EndTable();
   }
   TemporalChemotaxisT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1856,6 +1870,12 @@ struct TemporalChemotaxisBuilder {
   void add_rectified_response(bool rectified_response) {
     fbb_.AddElement<uint8_t>(TemporalChemotaxis::VT_RECTIFIED_RESPONSE, static_cast<uint8_t>(rectified_response));
   }
+  void add_inhibition_response(double inhibition_response) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_INHIBITION_RESPONSE, inhibition_response);
+  }
+  void add_inhibition_half_saturation(double inhibition_half_saturation) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_INHIBITION_HALF_SATURATION, inhibition_half_saturation);
+  }
   explicit TemporalChemotaxisBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1880,8 +1900,12 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(
     ::flatbuffers::Optional<double> level_response = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> rate_response = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> signal_scale = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_half_saturation = ::flatbuffers::nullopt) {
   TemporalChemotaxisBuilder builder_(_fbb);
+  if(inhibition_half_saturation) { builder_.add_inhibition_half_saturation(*inhibition_half_saturation); }
+  if(inhibition_response) { builder_.add_inhibition_response(*inhibition_response); }
   if(signal_scale) { builder_.add_signal_scale(*signal_scale); }
   if(rate_response) { builder_.add_rate_response(*rate_response); }
   if(level_response) { builder_.add_level_response(*level_response); }
@@ -1902,7 +1926,7 @@ struct TemporalChemotaxis::Traits {
   static auto constexpr Create = CreateTemporalChemotaxis;
   static constexpr auto name = "TemporalChemotaxis";
   static constexpr auto fully_qualified_name = "physicell_api.TemporalChemotaxis";
-  static constexpr size_t fields_number = 12;
+  static constexpr size_t fields_number = 14;
   static constexpr std::array<const char *, fields_number> field_names = {
     "enabled",
     "substrate",
@@ -1915,7 +1939,9 @@ struct TemporalChemotaxis::Traits {
     "level_response",
     "rate_response",
     "signal_scale",
-    "rectified_response"
+    "rectified_response",
+    "inhibition_response",
+    "inhibition_half_saturation"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -1934,7 +1960,9 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxisDirect(
     ::flatbuffers::Optional<double> level_response = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> rate_response = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> signal_scale = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_half_saturation = ::flatbuffers::nullopt) {
   auto substrate__ = substrate ? _fbb.CreateString(substrate) : 0;
   return physicell_api::CreateTemporalChemotaxis(
       _fbb,
@@ -1949,7 +1977,9 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxisDirect(
       level_response,
       rate_response,
       signal_scale,
-      rectified_response);
+      rectified_response,
+      inhibition_response,
+      inhibition_half_saturation);
 }
 
 ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4421,6 +4451,8 @@ inline void TemporalChemotaxis::UnPackTo(TemporalChemotaxisT *_o, const ::flatbu
   { auto _e = rate_response(); _o->rate_response = _e; }
   { auto _e = signal_scale(); _o->signal_scale = _e; }
   { auto _e = rectified_response(); _o->rectified_response = _e; }
+  { auto _e = inhibition_response(); _o->inhibition_response = _e; }
+  { auto _e = inhibition_half_saturation(); _o->inhibition_half_saturation = _e; }
 }
 
 inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4443,6 +4475,8 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> TemporalChemotaxis::Pack(::flat
   auto _rate_response = _o->rate_response;
   auto _signal_scale = _o->signal_scale;
   auto _rectified_response = _o->rectified_response;
+  auto _inhibition_response = _o->inhibition_response;
+  auto _inhibition_half_saturation = _o->inhibition_half_saturation;
   return physicell_api::CreateTemporalChemotaxis(
       _fbb,
       _enabled,
@@ -4456,7 +4490,9 @@ inline ::flatbuffers::Offset<TemporalChemotaxis> TemporalChemotaxis::Pack(::flat
       _level_response,
       _rate_response,
       _signal_scale,
-      _rectified_response);
+      _rectified_response,
+      _inhibition_response,
+      _inhibition_half_saturation);
 }
 
 inline MotilityT::MotilityT(const MotilityT &o)

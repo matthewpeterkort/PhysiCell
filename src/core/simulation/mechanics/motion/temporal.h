@@ -57,14 +57,19 @@ inline real temporal_chemotaxis_memory_signal(real fraction, real memory, real s
 PC_HOST_DEVICE
 inline real temporal_chemotaxis_probability(real signal, real persistence_time, real tumble_response, real dt,
                                              real level_response = real(0), real fraction = real(0),
-                                             real memory_signal = real(0), real rate_response = real(0))
+                                             real memory_signal = real(0), real rate_response = real(0),
+                                             real inhibition_response = real(0), real inhibition_fraction = real(0))
 {
     // Absolute-level term (level_response * fraction), EMA
-    // temporal term (tumble_response * signal) and run-start
-    // memory term (rate_response * memory_signal). With
-    // level_response and rate_response == 0 this is exactly the
-    // previous law.
-    real exponent = level_response * fraction + tumble_response * signal + rate_response * memory_signal;
+    // temporal term (tumble_response * signal), run-start
+    // memory term (rate_response * memory_signal) and a
+    // second, higher-threshold Hill inhibition term
+    // (-inhibition_response * inhibition_fraction) that can
+    // turn the level response down at high concentration.
+    // With level_response and rate_response == 0 (and
+    // inhibition_response == 0) this is exactly the previous law.
+    real exponent = level_response * fraction + tumble_response * signal + rate_response * memory_signal -
+                    inhibition_response * inhibition_fraction;
     if (exponent < real(-30))
         exponent = real(-30);
     else if (exponent > real(30))

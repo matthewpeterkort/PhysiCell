@@ -55,6 +55,10 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         const auto& draw = input.draw;
         const real concentration = field[input.substrate * nv + input.voxel];
         const real fraction = temporal_chemotaxis_fraction(concentration, input.half_saturation);
+        const real inhibition_fraction =
+            input.inhibition_response > real(0) && input.inhibition_half_saturation > real(0)
+                ? temporal_chemotaxis_fraction(concentration, input.inhibition_half_saturation)
+                : real(0);
         const real signal = temporal_chemotaxis_signal(concentration, input.half_saturation, input.adaptation);
         const real adaptation =
             temporal_chemotaxis_step(input.adaptation, fraction, input.adaptation_time, random.dt);
@@ -91,7 +95,7 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             // enter a twiddle instead of redrawing immediately.
             const real probability = temporal_chemotaxis_probability(
                 signal, draw.persistence_time, input.tumble_response, random.dt, input.level_response, fraction,
-                memory_signal, input.rate_response);
+                memory_signal, input.rate_response, input.inhibition_response, inhibition_fraction);
             if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
             {
                 output.redrawn = false;
@@ -111,7 +115,7 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         {
             const real probability = temporal_chemotaxis_probability(
                 signal, draw.persistence_time, input.tumble_response, random.dt, input.level_response, fraction,
-                memory_signal, input.rate_response);
+                memory_signal, input.rate_response, input.inhibition_response, inhibition_fraction);
             if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
             {
                 output.redrawn = false;
