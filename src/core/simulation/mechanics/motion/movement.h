@@ -73,6 +73,12 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         const auto uniform = [&](unsigned int index) {
             return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
         };
+        // The current run's persistence: the stored per-run draw when
+        // one exists, else the type base. A fresh draw is taken only
+        // when a new heading is assigned below, so a run keeps one
+        // persistence for its whole duration.
+        const real persistence =
+            input.run_persistence > real(0) ? input.run_persistence : draw.persistence_time;
         if (input.twiddle_time > real(0) && input.twiddle_remaining > real(0))
         {
             if (input.twiddle_remaining > random.dt)
@@ -80,6 +86,7 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
                 // Still twiddling: count down, hold heading, no motion.
                 output.twiddle_remaining = input.twiddle_remaining - random.dt;
                 output.redrawn = true;
+                output.persistence = persistence;
                 for (int axis = 0; axis < 3; ++axis)
                 {
                     output.bias_direction[axis] = input.bias_direction[axis];
@@ -94,16 +101,18 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             // Not twiddling: sample the tumble event; on an event
             // enter a twiddle instead of redrawing immediately.
             const real probability = temporal_chemotaxis_probability(
-                signal, draw.persistence_time, input.tumble_response, random.dt, input.level_response, fraction,
+                signal, persistence, input.tumble_response, random.dt, input.level_response, fraction,
                 memory_signal, input.rate_response, input.inhibition_response, inhibition_fraction);
             if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
             {
                 output.redrawn = false;
+                output.persistence = persistence;
                 return;
             }
             output.twiddle_remaining =
                 temporal_chemotaxis_twiddle_duration(uniform(5), input.twiddle_time);
             output.redrawn = true;
+            output.persistence = persistence;
             for (int axis = 0; axis < 3; ++axis)
             {
                 output.bias_direction[axis] = input.bias_direction[axis];
@@ -114,11 +123,12 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         else
         {
             const real probability = temporal_chemotaxis_probability(
-                signal, draw.persistence_time, input.tumble_response, random.dt, input.level_response, fraction,
+                signal, persistence, input.tumble_response, random.dt, input.level_response, fraction,
                 memory_signal, input.rate_response, input.inhibition_response, inhibition_fraction);
             if (!event_occurs(probability, random.seed, random.step, draw.cell_id, motility_purpose, 0))
             {
                 output.redrawn = false;
+                output.persistence = persistence;
                 return;
             }
         }
@@ -142,6 +152,12 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
         output.redrawn = true;
         output.memory = fraction; // new run starts here
+        // Draw the new run's persistence (mean-preserving lognormal
+        // when a spread is set; the base otherwise).
+        output.persistence = input.persistence_time_spread > real(0)
+            ? temporal_chemotaxis_persistence_draw(uniform(6), uniform(7), draw.persistence_time,
+                                                   input.persistence_time_spread)
+            : draw.persistence_time;
         for (int axis = 0; axis < 3; ++axis)
         {
             output.bias_direction[axis] = generated[axis];

@@ -78,6 +78,8 @@ struct gpu_motility_input
     real memory = 0.0; // fraction at last redraw (run-start memory)
     real twiddle_remaining = 0.0; // current per-cell twiddle time left; kernel writes next value
     real adaptation = 0.0;   // current per-cell p input; kernel writes next p
+    real persistence_time_spread = 0.0; // CV of the per-run lognormal persistence draw; 0 = base persistence
+    real run_persistence = 0.0; // stored per-run persistence for the current run; 0 = unset (use draw.persistence_time)
 };
 
 struct gpu_motility_output
@@ -88,6 +90,7 @@ struct gpu_motility_output
     real memory = 0.0; // next run-start memory (fraction at redraw)
     real adaptation = 0.0;
     real twiddle_remaining = 0.0;
+    real persistence = 0.0; // persistence for the run starting at the next heading redraw
 };
 
 struct gpu_motion_grid

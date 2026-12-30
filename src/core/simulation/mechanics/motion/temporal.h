@@ -39,6 +39,24 @@ inline real temporal_chemotaxis_twiddle_duration(real u, real twiddle_time)
     return -twiddle_time * log(real(1) - u);
 }
 
+// Per-run persistence draw: a mean-preserving lognormal with
+// coefficient of variation `spread` around the base persistence.
+// E[draw] = base, so the run-length mean is unchanged; the
+// mixture of exponentials over the draw gives the aggregate
+// survival a k < 1 shape. A non-positive spread (or a degenerate
+// uniform) returns the base exactly, so disabled behavior is
+// bit-identical. u1, u2 are independent uniforms in [0, 1).
+PC_HOST_DEVICE
+inline real temporal_chemotaxis_persistence_draw(real u1, real u2, real base, real spread)
+{
+    if (!(spread > real(0)) || !(u1 > real(0)) || !(u1 < real(1)) || !(u2 >= real(0)) || !(u2 < real(1)))
+        return base;
+    const real sigma = sqrt(log(real(1) + spread * spread));
+    constexpr real pi = 3.14159265358979323846;
+    const real z = sqrt(real(-2) * log(u1)) * cos(real(2) * pi * u2);
+    return base * exp(sigma * z - real(0.5) * sigma * sigma);
+}
+
 // Run-start memory signal: fraction change since the last
 // redraw, saturated to (-1, 1) by signal_scale. Rectified
 // clamps decreases to 0 (only increases suppress tumbling).

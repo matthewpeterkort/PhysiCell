@@ -247,6 +247,9 @@ inline prepared_columns prepared_columns::prepare_columns(
     static_assert(ColumnBinding<temporal_memory_binding, column_storage, cell_slot>);
     view.temporal_memory = temporal_memory_binding::bind(std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.motility.rate_response > real(0); }), columns, slots);
+    static_assert(ColumnBinding<temporal_persistence_binding, column_storage, cell_slot>);
+    view.temporal_persistence = temporal_persistence_binding::bind(std::any_of(initial.types.begin(), initial.types.end(),
+        [](const auto& type) { return type.motility.temporal && type.motility.persistence_time_spread > real(0); }), columns, slots);
     static_assert(ParameterBinding<environment_binding>);
     view.environment = environment_binding::bind(
         {initial.plate, initial.coating, p.execution.field.mesh.boundary(), p.execution.field.fibers.data()}, p.environment);

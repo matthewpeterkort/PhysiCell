@@ -101,6 +101,8 @@ static void validate_temporal_motility(const Motility& motility, Motility_Bias b
             "temporal_chemotaxis cannot be combined with a nonzero migration_bias");
     if (!std::isfinite(motility.persistence_time) || !(motility.persistence_time > 0.0))
         throw std::invalid_argument("temporal_chemotaxis requires a finite positive persistence_time");
+    if (!std::isfinite(motility.persistence_time_spread) || motility.persistence_time_spread < 0.0)
+        throw std::invalid_argument("persistence_time_spread must be finite and nonnegative");
     if (!std::isfinite(motility.migration_speed) || motility.migration_speed < 0.0)
         throw std::invalid_argument("temporal_chemotaxis requires a finite nonnegative speed");
     if (motility.temporal_substrate < 0 ||
@@ -241,6 +243,7 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
 		if (node->migration_bias) pMot->migration_bias = *node->migration_bias;
 
 		if (node->persistence_time) pMot->persistence_time = *node->persistence_time;
+		if (node->persistence_time_spread) pMot->persistence_time_spread = *node->persistence_time_spread;
 
         if (node->enabled) pMot->is_motile = *node->enabled;
         if (node->planar) pMot->restrict_to_2D = *node->planar;

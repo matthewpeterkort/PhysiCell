@@ -42,6 +42,7 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     view.temporal_adaptation.seed(slot, view.cycle.types[seed.state.type].motility);
     view.temporal_twiddle.seed(slot, view.cycle.types[seed.state.type].motility);
     view.temporal_memory.seed(slot, view.cycle.types[seed.state.type].motility);
+    view.temporal_persistence.seed(slot, view.cycle.types[seed.state.type].motility);
     view.internalized.seed(slot);
     view.intracellular.seed(slot, seed.state.type, seed.state.volume.total_volume);
     view.chemistry.seed(slot, seed.state.type, seed.state.phase, seed.state.volume.total_volume,

@@ -231,6 +231,7 @@ class Motility
 	double temporal_rate_response = 0.0;
 	double temporal_signal_scale = 0.0;
 	bool temporal_rectified_response = false;
+	double persistence_time_spread = 0.0; // CV of the per-run lognormal persistence draw
 
 	void sync_to_microenvironment( BioFVM::Microenvironment* pNew_Microenvironment );
 	

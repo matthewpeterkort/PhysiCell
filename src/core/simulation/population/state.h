@@ -63,6 +63,7 @@ struct resident_view
     resident_temporal_adaptation temporal_adaptation;
     resident_temporal_twiddle temporal_twiddle;
     resident_temporal_memory temporal_memory;
+    resident_temporal_persistence temporal_persistence;
     resident_plate_environment environment{};
     resident_plate_attachment plate{};
     resident_extrusion extrusion{};

@@ -606,6 +606,48 @@ TEST(TemporalChemotaxis, TwiddlePausesMotionUntilExpiry)
     EXPECT_NEAR(std::sqrt(speed), 12.0, 1e-4);
 }
 
+TEST(TemporalChemotaxis, PersistenceDrawDisabledIsBase)
+{
+    // A zero (or negative) spread, or a degenerate uniform, returns
+    // the base persistence exactly: disabled behavior is unchanged.
+    EXPECT_EQ(double(temporal_chemotaxis_persistence_draw(0.25, 0.75, 1.5, 0.0)), 1.5);
+    EXPECT_EQ(double(temporal_chemotaxis_persistence_draw(0.25, 0.75, 1.5, -0.5)), 1.5);
+    EXPECT_EQ(double(temporal_chemotaxis_persistence_draw(0.0, 0.5, 1.5, 0.5)), 1.5);
+    EXPECT_EQ(double(temporal_chemotaxis_persistence_draw(1.0, 0.5, 1.5, 0.5)), 1.5);
+    EXPECT_EQ(double(temporal_chemotaxis_persistence_draw(0.5, 1.0, 1.5, 0.5)), 1.5);
+}
+
+TEST(TemporalChemotaxis, PersistenceDrawIsMeanPreservingLognormal)
+{
+    // Sample the Box-Muller draw over a deterministic uniform grid:
+    // the sample mean must match the base (mean preservation) and the
+    // sample coefficient of variation must match the requested CV.
+    constexpr double base = 1.5;
+    constexpr double cv = 0.5;
+    double sum = 0.0;
+    double sumsq = 0.0;
+    std::size_t count = 0;
+    for (unsigned int i = 0; i < 200; ++i)
+    {
+        for (unsigned int j = 0; j < 200; ++j)
+        {
+            const double u1 = (i + 0.5) / 200.0;
+            const double u2 = (j + 0.5) / 200.0;
+            const double draw = double(temporal_chemotaxis_persistence_draw(real(u1), real(u2), real(base), real(cv)));
+            sum += draw;
+            sumsq += draw * draw;
+            ++count;
+        }
+    }
+    const double mean = sum / double(count);
+    const double variance = sumsq / double(count) - mean * mean;
+    const double sample_cv = std::sqrt(variance) / mean;
+    EXPECT_NEAR(mean, base, 0.02);
+    EXPECT_NEAR(sample_cv, cv, 0.02);
+    // Every draw is strictly positive (lognormal support).
+    EXPECT_GT(double(temporal_chemotaxis_persistence_draw(0.999, 0.25, real(base), real(cv))), 0.0);
+}
+
 TEST(TemporalChemotaxis, DisabledTemporalModePreservesLegacyBehavior)
 {
     constexpr unsigned int cell_count = 4096;

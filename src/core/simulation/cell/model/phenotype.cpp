@@ -280,6 +280,7 @@ Motility::Motility()
 	temporal_rate_response = 0.0;
 	temporal_signal_scale = 0.0;
 	temporal_rectified_response = false;
+	persistence_time_spread = 0.0;
 	
 	return;
 }

@@ -64,6 +64,7 @@ struct resident_snapshot
     metabolic_readout temporal_adaptation;
     metabolic_readout temporal_twiddle;
     metabolic_readout temporal_memory;
+    metabolic_readout temporal_persistence;
     attachment_snapshot plate;
     extrusion_snapshot extrusion;
     footprint_snapshot footprints;
