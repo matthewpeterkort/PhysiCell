@@ -123,6 +123,7 @@ table Motility {
   advanced_chemotaxis:AdvancedChemotaxis;
   temporal_chemotaxis:TemporalChemotaxis;
   persistence_time_spread:double = null;
+  persistence_time_spread_per_cell:bool = null;
 }
 
 table NamedValue {

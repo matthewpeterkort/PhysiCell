@@ -281,6 +281,7 @@ Motility::Motility()
 	temporal_signal_scale = 0.0;
 	temporal_rectified_response = false;
 	persistence_time_spread = 0.0;
+	persistence_time_spread_per_cell = false;
 	
 	return;
 }

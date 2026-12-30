@@ -606,6 +606,34 @@ TEST(TemporalChemotaxis, TwiddlePausesMotionUntilExpiry)
     EXPECT_NEAR(std::sqrt(speed), 12.0, 1e-4);
 }
 
+TEST(TemporalChemotaxis, PersistencePerCellKeepsSeededDrawOnRedraw)
+{
+    // At dt = 1e6 q = 1 and every cell redraws. With
+    // persistence_per_cell the stored seeded draw must be kept
+    // through the redraw; without it a fresh per-run draw is
+    // taken from draws 6/7 of the same random stream.
+    const auto field = make_field(1.0);
+    auto input = temporal_input(1.0, 2.0, 2.0, 0.5, 12.0, 42);
+    input.persistence_time_spread = 0.5;
+    input.run_persistence = 2.0;
+    input.persistence_per_cell = true;
+    std::vector<gpu_motility_output> per_cell;
+    run_cells(field.get(), {input}, per_cell, 1e6);
+    ASSERT_EQ(per_cell.size(), 1u);
+    EXPECT_TRUE(per_cell[0].redrawn);
+    EXPECT_EQ(double(per_cell[0].persistence), 2.0);
+
+    input.persistence_per_cell = false;
+    std::vector<gpu_motility_output> per_run;
+    run_cells(field.get(), {input}, per_run, 1e6);
+    ASSERT_EQ(per_run.size(), 1u);
+    EXPECT_TRUE(per_run[0].redrawn);
+    const real expected = temporal_chemotaxis_persistence_draw(
+        primitives::cell_random(seed, step, 42, 1, 6), primitives::cell_random(seed, step, 42, 1, 7), 1.0, 0.5);
+    EXPECT_EQ(per_run[0].persistence, expected);
+    EXPECT_NE(double(per_run[0].persistence), 2.0);
+}
+
 TEST(TemporalChemotaxis, PersistenceDrawDisabledIsBase)
 {
     // A zero (or negative) spread, or a degenerate uniform, returns

@@ -1995,6 +1995,7 @@ struct MotilityT : public ::flatbuffers::NativeTable {
   std::unique_ptr<physicell_api::AdvancedChemotaxisT> advanced_chemotaxis{};
   std::unique_ptr<physicell_api::TemporalChemotaxisT> temporal_chemotaxis{};
   ::flatbuffers::Optional<double> persistence_time_spread = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> persistence_time_spread_per_cell = ::flatbuffers::nullopt;
   MotilityT() = default;
   MotilityT(const MotilityT &o);
   MotilityT(MotilityT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2014,7 +2015,8 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CHEMOTAXIS = 14,
     VT_ADVANCED_CHEMOTAXIS = 16,
     VT_TEMPORAL_CHEMOTAXIS = 18,
-    VT_PERSISTENCE_TIME_SPREAD = 20
+    VT_PERSISTENCE_TIME_SPREAD = 20,
+    VT_PERSISTENCE_TIME_SPREAD_PER_CELL = 22
   };
   ::flatbuffers::Optional<double> speed() const {
     return GetOptional<double, double>(VT_SPEED);
@@ -2043,6 +2045,9 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> persistence_time_spread() const {
     return GetOptional<double, double>(VT_PERSISTENCE_TIME_SPREAD);
   }
+  ::flatbuffers::Optional<bool> persistence_time_spread_per_cell() const {
+    return GetOptional<uint8_t, bool>(VT_PERSISTENCE_TIME_SPREAD_PER_CELL);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return speed();
@@ -2054,6 +2059,7 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 6) return advanced_chemotaxis();
     else if constexpr (Index == 7) return temporal_chemotaxis();
     else if constexpr (Index == 8) return persistence_time_spread();
+    else if constexpr (Index == 9) return persistence_time_spread_per_cell();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -2071,6 +2077,7 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_TEMPORAL_CHEMOTAXIS) &&
            verifier.VerifyTable(temporal_chemotaxis()) &&
            VerifyField<double>(verifier, VT_PERSISTENCE_TIME_SPREAD, 8) &&
+           VerifyField<uint8_t>(verifier, VT_PERSISTENCE_TIME_SPREAD_PER_CELL, 1) &&
            verifier.EndTable();
   }
   MotilityT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2109,6 +2116,9 @@ struct MotilityBuilder {
   void add_persistence_time_spread(double persistence_time_spread) {
     fbb_.AddElement<double>(Motility::VT_PERSISTENCE_TIME_SPREAD, persistence_time_spread);
   }
+  void add_persistence_time_spread_per_cell(bool persistence_time_spread_per_cell) {
+    fbb_.AddElement<uint8_t>(Motility::VT_PERSISTENCE_TIME_SPREAD_PER_CELL, static_cast<uint8_t>(persistence_time_spread_per_cell));
+  }
   explicit MotilityBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2130,7 +2140,8 @@ inline ::flatbuffers::Offset<Motility> CreateMotility(
     ::flatbuffers::Offset<physicell_api::Chemotaxis> chemotaxis = 0,
     ::flatbuffers::Offset<physicell_api::AdvancedChemotaxis> advanced_chemotaxis = 0,
     ::flatbuffers::Offset<physicell_api::TemporalChemotaxis> temporal_chemotaxis = 0,
-    ::flatbuffers::Optional<double> persistence_time_spread = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> persistence_time_spread = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> persistence_time_spread_per_cell = ::flatbuffers::nullopt) {
   MotilityBuilder builder_(_fbb);
   if(persistence_time_spread) { builder_.add_persistence_time_spread(*persistence_time_spread); }
   if(migration_bias) { builder_.add_migration_bias(*migration_bias); }
@@ -2139,6 +2150,7 @@ inline ::flatbuffers::Offset<Motility> CreateMotility(
   builder_.add_temporal_chemotaxis(temporal_chemotaxis);
   builder_.add_advanced_chemotaxis(advanced_chemotaxis);
   builder_.add_chemotaxis(chemotaxis);
+  if(persistence_time_spread_per_cell) { builder_.add_persistence_time_spread_per_cell(*persistence_time_spread_per_cell); }
   if(planar) { builder_.add_planar(*planar); }
   if(enabled) { builder_.add_enabled(*enabled); }
   return builder_.Finish();
@@ -2149,7 +2161,7 @@ struct Motility::Traits {
   static auto constexpr Create = CreateMotility;
   static constexpr auto name = "Motility";
   static constexpr auto fully_qualified_name = "physicell_api.Motility";
-  static constexpr size_t fields_number = 9;
+  static constexpr size_t fields_number = 10;
   static constexpr std::array<const char *, fields_number> field_names = {
     "speed",
     "persistence_time",
@@ -2159,7 +2171,8 @@ struct Motility::Traits {
     "chemotaxis",
     "advanced_chemotaxis",
     "temporal_chemotaxis",
-    "persistence_time_spread"
+    "persistence_time_spread",
+    "persistence_time_spread_per_cell"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -4517,7 +4530,8 @@ inline MotilityT::MotilityT(const MotilityT &o)
         chemotaxis((o.chemotaxis) ? new physicell_api::ChemotaxisT(*o.chemotaxis) : nullptr),
         advanced_chemotaxis((o.advanced_chemotaxis) ? new physicell_api::AdvancedChemotaxisT(*o.advanced_chemotaxis) : nullptr),
         temporal_chemotaxis((o.temporal_chemotaxis) ? new physicell_api::TemporalChemotaxisT(*o.temporal_chemotaxis) : nullptr),
-        persistence_time_spread(o.persistence_time_spread) {
+        persistence_time_spread(o.persistence_time_spread),
+        persistence_time_spread_per_cell(o.persistence_time_spread_per_cell) {
 }
 
 inline MotilityT &MotilityT::operator=(MotilityT o) FLATBUFFERS_NOEXCEPT {
@@ -4530,6 +4544,7 @@ inline MotilityT &MotilityT::operator=(MotilityT o) FLATBUFFERS_NOEXCEPT {
   std::swap(advanced_chemotaxis, o.advanced_chemotaxis);
   std::swap(temporal_chemotaxis, o.temporal_chemotaxis);
   std::swap(persistence_time_spread, o.persistence_time_spread);
+  std::swap(persistence_time_spread_per_cell, o.persistence_time_spread_per_cell);
   return *this;
 }
 
@@ -4551,6 +4566,7 @@ inline void Motility::UnPackTo(MotilityT *_o, const ::flatbuffers::resolver_func
   { auto _e = advanced_chemotaxis(); if (_e) { if(_o->advanced_chemotaxis) { _e->UnPackTo(_o->advanced_chemotaxis.get(), _resolver); } else { _o->advanced_chemotaxis = std::unique_ptr<physicell_api::AdvancedChemotaxisT>(_e->UnPack(_resolver)); } } else if (_o->advanced_chemotaxis) { _o->advanced_chemotaxis.reset(); } }
   { auto _e = temporal_chemotaxis(); if (_e) { if(_o->temporal_chemotaxis) { _e->UnPackTo(_o->temporal_chemotaxis.get(), _resolver); } else { _o->temporal_chemotaxis = std::unique_ptr<physicell_api::TemporalChemotaxisT>(_e->UnPack(_resolver)); } } else if (_o->temporal_chemotaxis) { _o->temporal_chemotaxis.reset(); } }
   { auto _e = persistence_time_spread(); _o->persistence_time_spread = _e; }
+  { auto _e = persistence_time_spread_per_cell(); _o->persistence_time_spread_per_cell = _e; }
 }
 
 inline ::flatbuffers::Offset<Motility> CreateMotility(::flatbuffers::FlatBufferBuilder &_fbb, const MotilityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4570,6 +4586,7 @@ inline ::flatbuffers::Offset<Motility> Motility::Pack(::flatbuffers::FlatBufferB
   auto _advanced_chemotaxis = _o->advanced_chemotaxis ? physicell_api::CreateAdvancedChemotaxis(_fbb, _o->advanced_chemotaxis.get(), _rehasher) : 0;
   auto _temporal_chemotaxis = _o->temporal_chemotaxis ? physicell_api::CreateTemporalChemotaxis(_fbb, _o->temporal_chemotaxis.get(), _rehasher) : 0;
   auto _persistence_time_spread = _o->persistence_time_spread;
+  auto _persistence_time_spread_per_cell = _o->persistence_time_spread_per_cell;
   return physicell_api::CreateMotility(
       _fbb,
       _speed,
@@ -4580,7 +4597,8 @@ inline ::flatbuffers::Offset<Motility> Motility::Pack(::flatbuffers::FlatBufferB
       _chemotaxis,
       _advanced_chemotaxis,
       _temporal_chemotaxis,
-      _persistence_time_spread);
+      _persistence_time_spread,
+      _persistence_time_spread_per_cell);
 }
 
 inline NamedValueT *NamedValue::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

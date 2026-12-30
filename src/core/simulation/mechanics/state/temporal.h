@@ -3,6 +3,10 @@
 #include "simulation/population/metabolic_snapshot.h"
 
 #include "simulation/contracts/slot_column.h"
+#include "simulation/mechanics/motion/temporal.h"
+#include "simulation/primitives/stochastic/draw.h"
+
+#include <cstdint>
 
 namespace BioFVM
 {
@@ -88,13 +92,30 @@ class resident_temporal_persistence final : public slot_column<real>
     {
         if (enabled()) write(slot) = persistence;
     }
-    PC_HOST_DEVICE void seed(cell_slot slot, const gpu_motility_input&) const
+    // Per-cell heterogeneity draws the persistence once here (step 0
+    // of the cell's random stream, purpose 1, draws 6/7, matching the
+    // per-run redraw indices); per-run mode seeds unset (0) and
+    // falls back to the base persistence until the first redraw.
+    PC_HOST_DEVICE void seed(cell_slot slot, const gpu_motility_input& motility, unsigned int runtime_seed,
+                             gpu_cell_id cell_id) const
     {
-        if (enabled()) write(slot) = real(0); // unset: fall back to the base persistence
+        if (!enabled())
+            return;
+        if (motility.persistence_per_cell && motility.persistence_time_spread > real(0))
+        {
+            constexpr unsigned int motility_purpose = 1;
+            write(slot) = temporal_chemotaxis_persistence_draw(
+                primitives::cell_random(runtime_seed, std::uint64_t(0), cell_id, motility_purpose, 6),
+                primitives::cell_random(runtime_seed, std::uint64_t(0), cell_id, motility_purpose, 7),
+                motility.draw.persistence_time, motility.persistence_time_spread);
+        }
+        else
+            write(slot) = real(0);
     }
-    PC_HOST_DEVICE void change_type(cell_slot slot, const gpu_motility_input& motility) const
+    PC_HOST_DEVICE void change_type(cell_slot slot, const gpu_motility_input& motility, unsigned int runtime_seed,
+                                   gpu_cell_id cell_id) const
     {
-        seed(slot, motility);
+        seed(slot, motility, runtime_seed, cell_id);
     }
     PC_HOST_DEVICE void inherit(cell_slot parent, cell_slot daughter) const { relocate(parent, daughter); }
 

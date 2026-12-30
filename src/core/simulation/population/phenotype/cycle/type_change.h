@@ -20,7 +20,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     view.temporal_adaptation.change_type(slot, type.motility);
     view.temporal_twiddle.change_type(slot, type.motility);
     view.temporal_memory.change_type(slot, type.motility);
-    view.temporal_persistence.change_type(slot, type.motility);
+    view.temporal_persistence.change_type(slot, type.motility, view.runtime.seed, cell.id);
     view.cycle.change_type(slot, cell, type);
     view.volume.change_type(slot, type.transform_target_nuclear);
     view.cell_damage.change_type(slot, type.damage);

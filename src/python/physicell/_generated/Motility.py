@@ -99,8 +99,15 @@ class Motility(object):
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
+    # Motility
+    def PersistenceTimeSpreadPerCell(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(22))
+        if o != 0:
+            return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
+        return None
+
 def MotilityStart(builder):
-    builder.StartObject(9)
+    builder.StartObject(10)
 
 def Start(builder):
     MotilityStart(builder)
@@ -159,6 +166,12 @@ def MotilityAddPersistenceTimeSpread(builder, persistenceTimeSpread):
 def AddPersistenceTimeSpread(builder, persistenceTimeSpread):
     MotilityAddPersistenceTimeSpread(builder, persistenceTimeSpread)
 
+def MotilityAddPersistenceTimeSpreadPerCell(builder, persistenceTimeSpreadPerCell):
+    builder.PrependBoolSlot(9, persistenceTimeSpreadPerCell, None)
+
+def AddPersistenceTimeSpreadPerCell(builder, persistenceTimeSpreadPerCell):
+    MotilityAddPersistenceTimeSpreadPerCell(builder, persistenceTimeSpreadPerCell)
+
 def MotilityEnd(builder):
     return builder.EndObject()
 
@@ -187,6 +200,7 @@ class MotilityT(object):
         advancedChemotaxis = None,
         temporalChemotaxis = None,
         persistenceTimeSpread = None,
+        persistenceTimeSpreadPerCell = None,
     ):
         self.speed = speed  # type: Optional[float]
         self.persistenceTime = persistenceTime  # type: Optional[float]
@@ -197,6 +211,7 @@ class MotilityT(object):
         self.advancedChemotaxis = advancedChemotaxis  # type: Optional[physicell._generated.AdvancedChemotaxis.AdvancedChemotaxisT]
         self.temporalChemotaxis = temporalChemotaxis  # type: Optional[physicell._generated.TemporalChemotaxis.TemporalChemotaxisT]
         self.persistenceTimeSpread = persistenceTimeSpread  # type: Optional[float]
+        self.persistenceTimeSpreadPerCell = persistenceTimeSpreadPerCell  # type: Optional[bool]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -231,6 +246,7 @@ class MotilityT(object):
         if motility.TemporalChemotaxis() is not None:
             self.temporalChemotaxis = physicell._generated.TemporalChemotaxis.TemporalChemotaxisT.InitFromObj(motility.TemporalChemotaxis())
         self.persistenceTimeSpread = motility.PersistenceTimeSpread()
+        self.persistenceTimeSpreadPerCell = motility.PersistenceTimeSpreadPerCell()
 
     # MotilityT
     def Pack(self, builder):
@@ -253,5 +269,6 @@ class MotilityT(object):
         if self.temporalChemotaxis is not None:
             MotilityAddTemporalChemotaxis(builder, temporalChemotaxis)
         MotilityAddPersistenceTimeSpread(builder, self.persistenceTimeSpread)
+        MotilityAddPersistenceTimeSpreadPerCell(builder, self.persistenceTimeSpreadPerCell)
         motility = MotilityEnd(builder)
         return motility

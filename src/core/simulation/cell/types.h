@@ -79,6 +79,7 @@ struct gpu_motility_input
     real twiddle_remaining = 0.0; // current per-cell twiddle time left; kernel writes next value
     real adaptation = 0.0;   // current per-cell p input; kernel writes next p
     real persistence_time_spread = 0.0; // CV of the per-run lognormal persistence draw; 0 = base persistence
+    bool persistence_per_cell = false; // draw the persistence once per cell (at seeding) instead of per run
     real run_persistence = 0.0; // stored per-run persistence for the current run; 0 = unset (use draw.persistence_time)
 };
 

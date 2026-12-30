@@ -153,11 +153,14 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
         output.redrawn = true;
         output.memory = fraction; // new run starts here
         // Draw the new run's persistence (mean-preserving lognormal
-        // when a spread is set; the base otherwise).
-        output.persistence = input.persistence_time_spread > real(0)
-            ? temporal_chemotaxis_persistence_draw(uniform(6), uniform(7), draw.persistence_time,
-                                                   input.persistence_time_spread)
-            : draw.persistence_time;
+        // when a spread is set; the base otherwise). Per-cell
+        // heterogeneity keeps the seeded draw for every run.
+        output.persistence = input.persistence_per_cell
+            ? persistence
+            : input.persistence_time_spread > real(0)
+                  ? temporal_chemotaxis_persistence_draw(uniform(6), uniform(7), draw.persistence_time,
+                                                           input.persistence_time_spread)
+                  : draw.persistence_time;
         for (int axis = 0; axis < 3; ++axis)
         {
             output.bias_direction[axis] = generated[axis];

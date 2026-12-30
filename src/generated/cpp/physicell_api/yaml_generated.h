@@ -154,6 +154,7 @@ void visit(MotilityT& object, Reader& read)
     read(keys[6], object.advanced_chemotaxis);
     read(keys[7], object.temporal_chemotaxis);
     read(keys[8], object.persistence_time_spread);
+    read(keys[9], object.persistence_time_spread_per_cell);
 }
 
 template<class Reader>

@@ -232,6 +232,7 @@ class Motility
 	double temporal_signal_scale = 0.0;
 	bool temporal_rectified_response = false;
 	double persistence_time_spread = 0.0; // CV of the per-run lognormal persistence draw
+	bool persistence_time_spread_per_cell = false; // draw once per cell instead of per run
 
 	void sync_to_microenvironment( BioFVM::Microenvironment* pNew_Microenvironment );
 	
