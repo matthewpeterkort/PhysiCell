@@ -418,14 +418,18 @@ assert any(p.get("text", "").strip() == "ARC_MODEL_OK" for p in data.get("result
     exit
   fi
 
-  goal_params=$(python3 - "$manager" "$project" "$title" "$source" "$revision" "$backup_at" <<'PY'
+  goal_params=$(python3 - "$manager" "$project" "$title" "$source" "$revision" "$backup_at" "$ARC_RESUME_JOB" <<'PY'
 import json, sys, time
-key, project, title, source, revision, stop_at = sys.argv[1:]
+key, project, title, source, revision, stop_at, resume_job = sys.argv[1:]
+next_step = (
+    "Resume from the checkout and refs/reproduction/evidence. Use archived results to choose the next unresolved experiment."
+    if resume_job else "Start the first research task now."
+)
 message = (
     f"Reproduce {title} ({source}) in PhysiCell, starting from {revision}. "
     "Read /sandbox/.openclaw/research/study-guide.md and follow its manager workflow. "
     f"Stop scheduling experiments before UNIX time {stop_at} for the Slurm backup. "
-    "Start the first research task now."
+    f"{next_step}"
 )
 print(json.dumps(dict(sessionKey=key, message=message, idempotencyKey=project + "-goal",
                       intent=dict(kind="session-goal-start", version=1, issuedAtMs=int(time.time()*1000)))))
