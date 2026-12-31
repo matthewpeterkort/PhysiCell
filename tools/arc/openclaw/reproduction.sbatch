@@ -1,0 +1,389 @@
+#!/usr/bin/env bash
+#SBATCH --account=compbioellrott
+#SBATCH --partition=gpu
+#SBATCH --qos=normal
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --gres=gpu:a40:1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=64G
+#SBATCH --time=2-00:00:00
+#SBATCH --signal=B:USR1@600
+set -euo pipefail
+umask 077
+
+if [[ $1 == --gateway ]]; then
+  base=$2
+  owner=$3
+  shift 3
+  [[ "$owner" =~ ^[1-9][0-9]+$ ]]
+  mount --bind "$base/cdi" /etc/cdi
+  mount --bind "$base/runlock" /run/lock
+  export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent DISABLE_HC_SYSTEMD=true
+  worker=
+  "$@" system service --time=0 "unix://$base/podman.sock" > "$base/logs/podman.log" 2>&1 &
+  podman_pid=$!
+  shutdown_gateway() {
+    if [[ -n "$worker" ]]; then kill "$worker" 2>/dev/null || true; fi
+    kill "$podman_pid" 2>/dev/null || true
+    if [[ -n "$worker" ]]; then wait "$worker" 2>/dev/null || true; fi
+    wait "$podman_pid" 2>/dev/null || true
+  }
+  trap shutdown_gateway EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+  for ((i=0; i<100; i++)); do
+    [[ -S "$base/podman.sock" ]] && break
+    sleep .1
+  done
+  test -S "$base/podman.sock"
+  # Killing the outer Podman unshare launcher can leave the inner shell alive.
+  # Bind both services to the lifetime of the batch shell across namespaces.
+  while [[ -d /proc/$owner && ! -e "$base/gateway.stop" ]] && kill -0 "$podman_pid" 2>/dev/null; do
+    "$base/bin/openshell-gateway" --config "$base/gateway.toml" --db-url "sqlite:$base/gateway.db?mode=rwc" &
+    worker=$!
+    while kill -0 "$worker" 2>/dev/null; do
+      [[ -d /proc/$owner && ! -e "$base/gateway.stop" ]] || exit 0
+      kill -0 "$podman_pid" 2>/dev/null || exit 1
+      sleep 2
+    done
+    if wait "$worker"; then
+      echo 'OpenShell gateway exited'
+    else
+      echo "OpenShell gateway exited with status $?"
+    fi
+    worker=
+    sleep 5
+  done
+  exit 1
+fi
+
+input=$1
+base="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
+mkdir -m 700 "$base"
+mkdir -p "$base"/{bin,run,runlock,logs,podtmp}
+printf 'Job %s bootstrap log on %s at %s/logs/bootstrap.log\n' "$SLURM_JOB_ID" "$(hostname -s)" "$base"
+mapfile -t request < <(python3 - "$input/request.json" "${SLURM_ARRAY_TASK_ID:-0}" <<'PY'
+import json, sys
+request = json.load(open(sys.argv[1]))
+paper = request["papers"][int(sys.argv[2])] if "papers" in request else request
+print(paper["project"], paper["title"], paper["source"], paper["ref"],
+      request["mode"], paper["browser_port"], request.get("controller","legacy"), request.get("resume_job",""),
+      request.get("muse_root",""), request.get("sif",""), sep="\n")
+PY
+)
+project=${request[0]}
+title=${request[1]}
+source=${request[2]}
+ref=${request[3]}
+mode=${request[4]}
+browser_port=${request[5]}
+export ARC_STUDY_MODE=${request[6]}
+export ARC_RESUME_JOB=${request[7]:-}
+root="${request[8]:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
+sif="${request[9]:-/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif}"
+runtime="$root/runtime"
+assets="$runtime/reproduction-v1"
+allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
+exec 3>&1
+if [[ "$mode" == smoke ]]; then
+  exec > >(tee -a "$base/logs/bootstrap.log") 2>&1
+else
+  exec >> "$base/logs/bootstrap.log" 2>&1
+fi
+trap 'printf "Bootstrap failed at line %s (exit %s). See the node-local log.\n" "$LINENO" "$?" >&3' ERR
+printf 'Slurm scheduled end: %s\n' "$allocation_end" >&3
+export ARC_OPENCLAW_BASE="$base" ARC_OPENCLAW_SANDBOX="repro-$SLURM_JOB_ID"
+export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data" XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
+export OPENSHELL_TELEMETRY_ENABLED=false CONTAINERS_CONF="$base/containers.conf"
+export TMPDIR="$base/podtmp"
+cp "$input"/*.{py,md} "$base/"
+printf '%s\n' "$ARC_OPENCLAW_SANDBOX" > "$base/sandbox.name"
+printf '%s\n' "$browser_port" > "$base/browser.local-port"
+
+printf 'Checking runtime bundle and Slurm GPU identity\n'
+(cd "$assets" && sha256sum --check SHA256SUMS)
+install -m 700 "$assets/openshell" "$assets/openshell-gateway" "$assets/podman" "$base/bin/"
+gpu=$(python3 "$base/configure-reproduction.py" gpu)
+host_cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
+nvidia-ctk cdi generate --format json --device-name-strategy uuid 2> "$base/logs/cdi.log" \
+  | python3 "$base/configure-reproduction.py" node "$base" "$gpu"
+ctl=("$base/bin/openshell" -g arc)
+engine=("$base/bin/podman" --tmpdir "$base/podtmp" --root "$base/graph" --runroot "$base/runroot" --storage-driver vfs --cgroup-manager cgroupfs)
+podman=("$base/bin/podman" --remote --url "unix://$base/podman.sock")
+gateway_url="https://127.0.0.1:$(< "$base/gateway.port")"
+model_port=$(< "$base/model.port")
+export OPENSHELL_LOCAL_TLS_DIR="$base/tls"
+"$base/bin/openshell-gateway" generate-certs --output-dir "$base/tls" --server-san 127.0.0.1 > "$base/logs/certs.log" 2>&1
+mtls="$XDG_CONFIG_HOME/openshell/gateways/arc/mtls"
+mkdir -p "$mtls"
+install -m 600 "$base/tls/ca.crt" "$mtls/ca.crt"
+install -m 600 "$base/tls/client/tls.crt" "$mtls/tls.crt"
+install -m 600 "$base/tls/client/tls.key" "$mtls/tls.key"
+
+gateway_pid= model_pid= controller_pid=
+repository_ready=false
+model_worker() {
+  local child=
+  trap 'if [[ -n "$child" ]]; then kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; fi; exit 0' TERM INT
+  while true; do
+    "${model_command[@]}" &
+    child=$!
+    if wait "$child"; then echo 'Model process exited'; else echo "Model process exited with status $?"; fi
+    child=
+    sleep 10
+  done
+}
+cleanup() {
+  if [[ "$mode" == smoke && -S "$base/podman.sock" ]]; then
+    timeout 30 "${ctl[@]}" sandbox delete "$ARC_OPENCLAW_SANDBOX" </dev/null || true
+    timeout 60 "${podman[@]}" system prune --all --volumes --force || true
+  fi
+  : > "$base/gateway.stop" || true
+  for pid in "$controller_pid" "$model_pid" "$gateway_pid"; do
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+  done
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+backup_at_deadline() {
+  trap '' USR1
+  if [[ "$mode" != research || "$repository_ready" != true ]]; then
+    echo 'Backup signal arrived before the research checkout was ready' >&3
+    exit 1
+  fi
+  touch "$base/visible-work-loop.stop"
+  if [[ -n "$controller_pid" ]]; then
+    kill "$controller_pid" 2>/dev/null || true
+  fi
+  printf 'Slurm backup window started for job %s\n' "$SLURM_JOB_ID" >&3
+  bash "$input/pack-repo-backup.sh" --from-openshell "$project" >&3
+  exit 0
+}
+if [[ "$mode" == research ]]; then
+  trap backup_at_deadline USR1
+else
+  trap '' USR1
+fi
+
+"${engine[@]}" unshare unshare --mount --propagation private \
+  bash "$input/reproduction.sbatch" --gateway "$base" "$$" "${engine[@]}" > "$base/logs/gateway.log" 2>&1 &
+gateway_pid=$!
+wait_ready() {
+  local attempts=$1
+  shift
+  for ((i=0; i<attempts; i++)); do
+    if "$@"; then return 0; fi
+    sleep 2
+  done
+  printf 'Timed out waiting for %s\n' "$1" >&2
+  return 1
+}
+wait_ready 40 curl --silent --output /dev/null --max-time 2 --cacert "$base/tls/ca.crt" \
+  --cert "$base/tls/client/tls.crt" --key "$base/tls/client/tls.key" "$gateway_url/"
+"${ctl[@]}" gateway add --local --name arc "$gateway_url"
+gateway_ready() { "${ctl[@]}" sandbox list -o json >/dev/null 2>&1; }
+wait_ready 30 gateway_ready
+"${ctl[@]}" provider profile import --global --file "$base/model-provider.json"
+ARC_MUSE_API_KEY=$(< "$base/model-api.key") "${ctl[@]}" provider create --name arc-muse --type arc-muse \
+  --global-profile --credential ARC_MUSE_API_KEY
+
+printf 'Loading pinned PhysiCell image and checkout\n'
+image=localhost/arc-physicell-openclaw:2
+"${podman[@]}" load --input "$assets/physicell-image.tar.gz"
+[[ $("${podman[@]}" image inspect "$image" --format '{{.Id}}') == "$(< "$assets/image.id")" ]]
+checkout="$base/checkout"
+git init -q "$checkout"
+git -C "$checkout" remote add origin https://github.com/matthewpeterkort/PhysiCell.git
+if [[ -n "$ARC_RESUME_JOB" ]]; then
+  [[ "$ARC_RESUME_JOB" =~ ^[0-9]+$ && "$ARC_STUDY_MODE" == structured ]]
+  previous="$HOME/.local/share/arc-reproduction/backups/$project-$ARC_RESUME_JOB.tar.gz"
+  mkdir "$base/restore"
+  for file in HEAD branch repository.bundle staged.patch unstaged.patch; do
+    tar -xOzf "$previous" "$file" > "$base/restore/$file"
+  done
+  revision=$(< "$base/restore/HEAD")
+  [[ "$revision" == "$ref" && "$(< "$base/restore/branch")" == "refs/heads/repro/$project" ]]
+  git -C "$checkout" bundle verify "$base/restore/repository.bundle"
+  git -C "$checkout" fetch --no-tags "$base/restore/repository.bundle" \
+    "refs/heads/repro/$project" 'refs/reproduction/*:refs/reproduction/*' 'refs/remotes/origin/main:refs/remotes/origin/main'
+  [[ "$(git -C "$checkout" rev-parse 'FETCH_HEAD^{commit}')" == "$revision" ]]
+  git -C "$checkout" rev-parse --verify 'refs/reproduction/evidence^{commit}'
+else
+  GIT_TERMINAL_PROMPT=0 git -C "$checkout" fetch --no-tags origin "$ref" refs/heads/main:refs/remotes/origin/main
+  revision=$(git -C "$checkout" rev-parse 'FETCH_HEAD^{commit}')
+fi
+git -C "$checkout" update-ref refs/reproduction/base "$revision"
+git -C "$checkout" checkout -b "repro/$project" "$revision"
+if [[ -n "$ARC_RESUME_JOB" ]]; then
+  if [[ -s "$base/restore/staged.patch" ]]; then git -C "$checkout" apply --index "$base/restore/staged.patch"; fi
+  if [[ -s "$base/restore/unstaged.patch" ]]; then git -C "$checkout" apply "$base/restore/unstaged.patch"; fi
+fi
+read -r kokkos_tag kokkos_revision gtest_tag gtest_revision < <(
+  python3 "$base/configure-reproduction.py" dependency-pins "$checkout")
+GIT_TERMINAL_PROMPT=0 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$kokkos_tag" \
+  https://github.com/kokkos/kokkos.git "$checkout/build/kokkos-src"
+[[ $(git -C "$checkout/build/kokkos-src" rev-parse HEAD) == "$kokkos_revision" ]]
+GIT_TERMINAL_PROMPT=0 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$gtest_tag" \
+  https://github.com/google/googletest.git "$checkout/build/googletest-src"
+[[ $(git -C "$checkout/build/googletest-src" rev-parse HEAD) == "$gtest_revision" ]]
+
+server=$(find "$runtime/llama-b13527-bin-ubuntu-cuda-13.5-x64" -type f -name llama-server -print -quit)
+cudart=$(find "$runtime/cudart-llama-b13527-bin-ubuntu-cuda-13.5-x64" -type f -name 'libcudart.so.13*' -print -quit)
+weights="$root/models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+draft="$root/models/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+if [[ ! -x "$server" || ! -r "$cudart" || ! -r "$sif" || ! -r "$weights" || ! -r "$draft" ]]; then
+  echo 'The staged llama.cpp runtime, CUDA libraries, or Muse/DFlash weights are missing' >&2
+  exit 1
+fi
+export APPTAINERENV_CUDA_VISIBLE_DEVICES="$gpu"
+export APPTAINERENV_LD_LIBRARY_PATH="$(dirname "$server"):$(dirname "$cudart"):$runtime/compat:/.singularity.d/libs"
+model_command=(/opt/apptainer/current/bin/apptainer exec --nv --bind "$root:$root:ro" --bind "$base:$base:ro"
+  "$sif" "$server" -m "$weights" -md "$draft" --alias muse --host 127.0.0.1 --port "$model_port"
+  --api-key-file "$base/model-api.key" --ctx-size 1048576 --parallel 2 --kv-unified --kv-unified-per-slot 500000
+  -ctk q4_0 -ctv q4_0 --fit off --n-gpu-layers 999 -ngld 999 -fa on --jinja
+  --spec-type draft-dflash2 --spec-draft-n-max 15 --threads "$SLURM_CPUS_PER_TASK")
+model_worker >> "$base/logs/model.log" 2>&1 &
+model_pid=$!
+
+driver=$(python3 -c 'import json,sys; print(json.dumps({"podman":{"cdi_devices":["nvidia.com/gpu="+sys.argv[1]]}}))' "$gpu")
+printf 'Creating OpenShell sandbox %s at %s\n' "$ARC_OPENCLAW_SANDBOX" "$revision"
+"${ctl[@]}" sandbox create --name "$ARC_OPENCLAW_SANDBOX" --from "$image" --provider arc-muse \
+  --policy "$base/policy.json" --driver-config-json "$driver" --gpu 1 --no-tty --detach --no-auto-providers --restart-policy always \
+  --env HOME=/sandbox --env OPENCLAW_STATE_DIR=/sandbox/.openclaw \
+  --env OPENCLAW_CONFIG_PATH=/sandbox/.openclaw/openclaw.json \
+  --env "ARC_ALLOCATION_END=$allocation_end" \
+  --env TMPDIR=/tmp --env SQLITE_TMPDIR=/tmp \
+  --env CCACHE_DIR=/sandbox/.cache/ccache --env CCACHE_BASEDIR=/sandbox/workspace \
+  --env CCACHE_MAXSIZE=12G --env 'PHYSICELL_CPP=ccache g++' --env 'NVCC=ccache nvcc' \
+  --env "CMAKE_BUILD_PARALLEL_LEVEL=$SLURM_CPUS_PER_TASK" \
+  --env "MAKEFLAGS=-j$SLURM_CPUS_PER_TASK" -- \
+  bash -c 'until test -s "$OPENCLAW_CONFIG_PATH"; do sleep 1; done; exec taskset -c "$1" openclaw gateway run --bind loopback' -- "$host_cpus"
+box=("${ctl[@]}" sandbox exec --name "$ARC_OPENCLAW_SANDBOX" --no-login-shell --no-tty)
+tar -C "$checkout" -czf "$base/workspace.tar.gz" .
+"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$base/workspace.tar.gz" /sandbox/workspace.tar.gz
+"${box[@]}" --workdir /sandbox -- bash -ec '
+    mkdir -p /sandbox/workspace
+    tar --no-same-owner -xzf /sandbox/workspace.tar.gz -C /sandbox/workspace
+    rm /sandbox/workspace.tar.gz'
+rm -rf "$checkout" "$base/workspace.tar.gz"
+box+=(--workdir /sandbox/workspace -- taskset -c "$host_cpus")
+repository_ready=true
+if [[ "$ARC_STUDY_MODE" == structured ]]; then
+  cp "$input/arc-research/paper_sources.py" "$base/"
+  bash "$input/install-paper-tools.sh" "$base/paper-runtime" > "$base/logs/paper-runtime.log"
+  tar -C "$base" -czf "$base/paper-runtime.tgz" paper-runtime
+  "${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$base/paper-runtime.tgz" /sandbox/paper-runtime.tgz
+  "${box[@]}" bash -ec 'mkdir -p "$OPENCLAW_STATE_DIR"; tar --no-same-owner -xzf /sandbox/paper-runtime.tgz -C "$OPENCLAW_STATE_DIR"; rm /sandbox/paper-runtime.tgz'
+  "${box[@]}" /usr/bin/python3.12 -I -c 'import sys; sys.path.insert(0,"/sandbox/.openclaw/paper-runtime"); import pypdfium2, PIL, tesserocr; assert "eng" in tesserocr.get_languages("/sandbox/.openclaw/paper-runtime/tessdata")[1]'
+fi
+"${box[@]}" bash -ec 'install -d "$OPENCLAW_STATE_DIR/skills/public-research"; cat > "$OPENCLAW_STATE_DIR/skills/public-research/SKILL.md"' \
+  < "$base/public-research-skill.md"
+tar -C "$input" -cf - arc-research | "${box[@]}" bash -ec 'tar --no-same-owner -xf - -C "$OPENCLAW_STATE_DIR"'
+"${box[@]}" env ARC_STUDY_MODE="$ARC_STUDY_MODE" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" < "$base/configure-reproduction.py"
+wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
+openclaw_ready() { "${box[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
+wait_ready 60 openclaw_ready
+"${box[@]}" openclaw gateway call sessions.list --json >/dev/null
+"${box[@]}" openclaw plugins inspect arc-research --runtime --json | python3 -c '
+import json, os, sys
+info = json.load(sys.stdin)
+if os.environ.get("ARC_STUDY_MODE") == "structured":
+    expected = {"cite_source","propose_test","submit_artifact","interpret_result","report_dependency"}
+    registered = {name for t in info["tools"] for name in t.get("names", [])}
+    if expected - registered:
+        raise SystemExit("Missing study tools " + str(sorted(expected - registered)))
+if (info["plugin"]["status"] != "loaded"
+        or not any(h.get("name") == "before_tool_call" for h in info["typedHooks"])
+        or not any("paper_search" in t.get("names", []) for t in info["tools"])):
+    raise SystemExit("The ARC research plugin must provide the rollback guard and paper_search")'
+
+printf 'Verifying in-sandbox CPU affinity, toolchain, CUDA kernel, and read-only research\n'
+"${box[@]}" bash -euo pipefail -s -- "$host_cpus" "$gpu" <<'SANDBOX_CHECK'
+cpus=$(/usr/bin/python3.12 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
+printf 'CPU affinity: %s (Slurm: %s)\n' "$cpus" "$1"
+[[ "$cpus" == "$1" ]]
+if ! device=$(nvidia-smi --query-gpu=uuid,name --format=csv,noheader 2>&1); then
+  printf 'Direct CUDA device query failed: %s\n' "$device" >&2
+  exit 1
+fi
+printf 'Direct CUDA device: %s (Slurm: %s)\n' "$device" "$2"
+[[ "$device" == "$2, NVIDIA A40" ]]
+nvidia-smi --query-gpu=memory.used,memory.free --format=csv
+for tool in nvcc compute-sanitizer cuda-gdb ccache; do command -v "$tool"; done
+pin=$(< third_party/flatbuffers/VERSION)
+compiler=$(flatc --version)
+printf 'FlatBuffers compiler: %s (repository: %s)\n' "$compiler" "$pin"
+[[ "$compiler" == "flatc version $pin" ]]
+/opt/physicell-venv/bin/python -c 'import flatbuffers,sys; assert flatbuffers.__version__ == sys.argv[1]' "$pin"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cat > "$scratch/smoke.cu" <<'CUDA'
+#include <cuda_runtime.h>
+__global__ void verify(int* result) { *result = 86; }
+int main() {
+    int* result = nullptr;
+    int host = 0;
+    if (cudaMalloc(&result, 32 * 1024 * 1024) != cudaSuccess) return 1;
+    verify<<<1, 1>>>(result);
+    if (cudaMemcpy(&host, result, sizeof(host), cudaMemcpyDeviceToHost) != cudaSuccess) return 2;
+    return cudaFree(result) == cudaSuccess && host == 86 ? 0 : 3;
+}
+CUDA
+nvcc -arch=sm_86 "$scratch/smoke.cu" -o "$scratch/smoke"
+"$scratch/smoke"
+echo 'CUDA allocation and kernel passed'
+if curl -fsS --retry 2 --max-time 15 'https://api.crossref.org/works?rows=0' \
+  | /usr/bin/python3.12 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "ok"'; then
+  echo 'Read-only Crossref lookup passed'
+else
+  echo 'Crossref unavailable. Check the public web fallback.'
+  curl -fsS --max-time 20 'https://r.jina.ai/https://www.bing.com/search?q=scientific+papers' \
+    | /usr/bin/python3.12 -c 'import sys; assert "](https://" in sys.stdin.read()'
+fi
+SANDBOX_CHECK
+
+# Build and exercise the selected revision in the same image the agent uses.
+# Keep the smoke receipt separate from the paper's benchmark catalog.
+engine_probe=/sandbox/.openclaw/engine-check
+tar -C "$input" -cf - build-physicell-cuda.py run-verified-cuda.py benchmark_scoring.py |
+    "${box[@]}" bash -ec 'mkdir -p "$1" && tar -xf - -C "$1"' -- "$engine_probe"
+if timeout 1200 "${box[@]}" /usr/bin/python3.12 "$engine_probe/run-verified-cuda.py" \
+    --record-dir "$engine_probe/baseline" --work-id engine-check --check-engine --timeout 90 -- \
+    examples/cell_collision/model.yaml --run-dir "$engine_probe/baseline/output"; then
+  echo 'PhysiCell check-kokkos and example passed on the assigned A40'
+elif [[ "$mode" == smoke ]]; then
+  echo 'The selected PhysiCell revision failed its CUDA example' >&2
+  exit 1
+else
+  export ARC_ENGINE_STARTUP_FAILURE=1
+  echo 'Queuing diagnosis of the failed PhysiCell CUDA baseline'
+fi
+
+initialize=(python3 "$base/visible-work-loop.py" --init "$project" --title "$title" --source "$source" --revision "$revision" --gpu-uuid "$gpu")
+if [[ "$mode" == smoke ]]; then
+  "${initialize[@]}" --smoke
+  exit
+fi
+
+printf 'Running research for %s on %s\n' "$project" "$gpu"
+services_alive() {
+  if ! kill -0 "$gateway_pid" || ! kill -0 "$model_pid"; then
+    echo 'A runtime supervisor exited. See the job-local gateway and model logs.' >&2
+    exit 1
+  fi
+}
+while [[ ! -e "$base/visible-work-loop.stop" ]]; do
+  services_alive
+  "${initialize[@]}" >> "$base/logs/controller.log" 2>&1 &
+  controller_pid=$!
+  while kill -0 "$controller_pid" 2>/dev/null; do
+    services_alive
+    sleep 10
+  done
+  wait "$controller_pid" || echo "Controller exited with status $?; restarting"
+  controller_pid=
+  sleep 5
+done

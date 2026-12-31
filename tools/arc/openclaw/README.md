@@ -1,0 +1,105 @@
+# OpenClaw paper reproduction on OHSU ARC
+
+Use this executor to reproduce figures and experiments with PhysiCell. It runs a
+native OpenClaw manager and researcher inside an OpenShell job. The manager picks
+a result and keeps the researcher working toward it. The researcher can extend
+the simulator, calibrate model inputs, and verify runs on the assigned GPU.
+
+Both agents use the local Muse Glimmer server with separate 500K context windows.
+The manager uses High reasoning and the researcher uses the maximum supported
+effort. The controller delivers the completed research turn and verified
+results to the manager before sending the next assignment. It checks run
+receipts, guards benchmark credit, and backs up the repository at the allocation
+deadline.
+
+## Prerequisites
+
+Use an ARC account with access to the GPU partition and one NVIDIA A40. The
+launcher defaults to eight CPUs, 64 GiB of RAM, and two days. It assumes the
+existing `compbioellrott` Slurm account unless `SBATCH_ACCOUNT` is set on ARC.
+
+Stage the runtime on ARC before launching. The default root is
+`/home/groups/EllrottLab/$USER/arc-muse-openclaw` using the ARC username.
+Set `ARC_REPRODUCTION_MUSE_ROOT` to use another absolute path on ARC.
+The directory contains the following files.
+
+```text
+models/
+  Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+  dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+runtime/
+  llama-b13527-bin-ubuntu-cuda-13.5-x64/
+  cudart-llama-b13527-bin-ubuntu-cuda-13.5-x64/
+  reproduction-v1/
+    SHA256SUMS
+    openshell
+    openshell-gateway
+    podman
+    image.id
+    physicell-image.tar.gz
+```
+
+The OpenShell bundle contains the pinned CUDA toolchain image with OpenClaw,
+the FlatBuffers compiler and Python runtime, and CUDA debugging tools. See the
+[image recipe](physicell-image.md) for the FlatBuffers layer. Set
+`ARC_REPRODUCTION_SIF` to an absolute path to the Ubuntu 24.04 Apptainer image
+if it is stored outside the default
+`/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif`.
+
+## Launch a study
+
+Run the following commands from the PhysiCell checkout root. Set
+`ARC_SSH_TARGET` if your local and ARC usernames differ. The final argument
+selects the engine version and defaults to `refs/heads/main`.
+
+```bash
+export ARC_SSH_TARGET=YOUR_USERNAME@arc.ohsu.edu
+bash tools/arc/openclaw/launch-arc-reproduction.sh --dry-run \
+  paper-slug 'Paper title' '10.xxxx/your-doi' refs/heads/main
+```
+
+Remove `--dry-run` to submit the job. Add `--smoke` for a short startup check
+that builds the selected revision and runs the CUDA example before checking
+a Muse reply. For multiple papers use `--manifest PAPERS.json --parallel N`,
+with each entry carrying `project`, `title`, `source` and optionally `ref`.
+
+Connect with the returned job ID. The browser script opens the researcher
+chat through a local SSH tunnel. Select **Research manager** in the same
+Control UI to follow decisions. Work continues on ARC when the browser closes.
+
+```bash
+bash tools/arc/openclaw/openclaw-arc-browser.sh --job JOB_ID
+bash tools/arc/openclaw/openclaw-arc-browser.sh --job JOB_ID --status
+```
+
+The checkout, session history, build cache, and raw results are node-local.
+OpenShell exposes the allocated GPU directly and allows read-only public
+literature retrieval. Publisher restrictions can still prevent access to
+primary evidence. The [study guide](study-guide.md) explains what qualifies
+as a reproduction.
+
+## Resume from a saved repository
+
+Before the Slurm deadline the job saves the Git bundle, tracked patches, and
+recorded evidence to
+`~/.local/share/arc-reproduction/backups/PROJECT-JOB.tar.gz` on ARC. To resume,
+pass the previous job ID, the same project and paper, and the exact commit from
+the archive's `HEAD` entry.
+
+```bash
+bash tools/arc/openclaw/launch-arc-reproduction.sh --resume JOB_ID --days 2 \
+  paper-slug 'Paper title' '10.xxxx/your-doi' SAVED_COMMIT
+```
+
+The new allocation starts fresh chats and restores compatible measurements from
+the verified Git evidence. The backup carries no transcript, model file,
+compiler cache, or raw simulation snapshots.
+
+## Check the executor
+
+The offline suite runs with Python 3.12, PyYAML, Node 24, Bash, Git, and Make.
+Use a development host with those tools.
+
+```bash
+bash tools/arc/openclaw/check-study.sh
+```

@@ -1,0 +1,8 @@
+ARG BASE_IMAGE=localhost/arc-physicell-openclaw:1
+FROM ${BASE_IMAGE}
+
+COPY --chmod=0755 flatc /usr/local/bin/flatc
+COPY --chmod=0644 VERSION /usr/local/share/physicell-flatbuffers-version
+
+RUN test "$(flatc --version)" = "flatc version $(cat /usr/local/share/physicell-flatbuffers-version)" \
+    && /opt/physicell-venv/bin/python -c 'from pathlib import Path; import flatbuffers; assert flatbuffers.__version__ == Path("/usr/local/share/physicell-flatbuffers-version").read_text().strip()'
