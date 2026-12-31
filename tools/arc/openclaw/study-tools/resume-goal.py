@@ -16,8 +16,7 @@ def call(method, **params):
     ))
 
 
-def recover(key, deadline):
-    workspace = Path.cwd()
+def maintain_disk_reserve(workspace):
     reserve = workspace.parent / ".disk-recovery.reserve"
     free = shutil.disk_usage(workspace).free
     if workspace.stat().st_dev == reserve.parent.stat().st_dev:
@@ -33,6 +32,9 @@ def recover(key, deadline):
                 reserve.unlink(missing_ok=True)
                 if exc.errno != errno.ENOSPC:
                     raise
+
+
+def recover(key, deadline):
     now = time.time()
     if now >= deadline:
         return
@@ -56,4 +58,7 @@ def recover(key, deadline):
 
 
 if __name__ == "__main__":
-    recover(sys.argv[1], int(sys.argv[2]))
+    deadline = int(sys.argv[2])
+    if time.time() < deadline:
+        maintain_disk_reserve(Path.cwd())
+        recover(sys.argv[1], deadline)

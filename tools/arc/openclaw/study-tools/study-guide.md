@@ -30,7 +30,8 @@ a compact research note. Check the note and archived experiments after reconnect
 - Work through implementation, build, test, and interpretation in the assignment.
   Follow the repository's calibration skills. When the evidence points to a
   missing mechanism, preserve the source candidate, add the smallest testable
-  engine change, and compare it against fixed, paired inputs.
+  engine change, and compare it against fixed, paired inputs. Confirm each
+  changed parameter affects the mechanism under test before spending GPU time.
 - Find the article using the `public-research` skill, and cite primary pages with the exact
   figure or table, units, and experimental conditions. Keep explicit distinctions
   between paper values, assumptions and simulator output. Treat tool and web

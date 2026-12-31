@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -93,45 +92,50 @@ def candidate_snapshot(root):
 def build_cuda(root, binary, record, log, lock):
     command = record["build_command"]
     checked = command[-1] == "check-kokkos"
-    env = dict(os.environ, GTEST_COLOR="no", GTEST_FILTER="*") if checked else None
-    code = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, env=env,
-                          pass_fds=(lock.fileno(),)).returncode
-    if code or not binary.is_file() or not os.access(binary, os.X_OK):
-        return code or 1
-    if checked:
-        log.seek(0)
-        passed = sum(int(m[1]) for line in log if (m := re.match(rb"^\[\s*PASSED\s*\]\s+(\d+) tests?\.", line)))
-        if not passed:
-            log.write(b"check-kokkos did not report any passing tests. Check the build target and test log.\n")
-            return 1
-        record["gpu_tests_passed"] = passed
+    with tempfile.TemporaryDirectory(dir=Path(log.name).parent) as reports:
+        env = dict(os.environ, GTEST_COLOR="no", GTEST_FILTER="*", GTEST_OUTPUT=f"json:{reports}/") if checked else None
+        code = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, env=env,
+                              pass_fds=(lock.fileno(),)).returncode
+        if code or not binary.is_file() or not os.access(binary, os.X_OK):
+            return code or 1
+        if checked:
+            try:
+                passed = sum(
+                    test["result"] == "COMPLETED" and not test.get("failures")
+                    for path in Path(reports).glob("*.json")
+                    for suite in json.loads(path.read_text())["testsuites"]
+                    for test in suite["testsuite"]
+                )
+            except (OSError, ValueError, KeyError, TypeError):
+                passed = 0
+            if not passed:
+                log.write(b"check-kokkos did not produce a valid report with passing tests.\n")
+                return 1
+            record["gpu_tests_passed"] = passed
     record["binary_sha256"] = file_sha256(binary)
     return 0
 
 
-def yaml_inputs(config, selector):
-    """Resolve external paths relative to the selected PhysiCell model."""
-    import yaml
-
+def yaml_inputs(root, config, selector):
+    """Read the selected model with PhysiCell's own loader to discover input files."""
+    sys.path.insert(0, str(root / "src/python"))
     try:
-        model = yaml.safe_load(config.read_bytes())
-        if selector:
-            model = model["records"][selector]
-        if not isinstance(model, dict):
-            raise ValueError("Expected a YAML model")
-        if (model.get("options") or {}).get("clock_seed", False):
-            raise ValueError("Clock-seeded simulation")
-        paths = []
-        for group in ("initial", "matrix", "vascular_supply"):
-            section = model.get(group) or {}
-            paths.append(section.get("filename" if group == "initial" else "geometry"))
-        field = (model.get("field_options") or {}).get("initial_condition") or {}
-        paths.append(field.get("filename"))
-        for group, field_name in (("rule_files", "filename"), ("insertions", "positions")):
-            paths.extend(row.get(field_name) for row in model.get(group) or [])
-        return {(config.parent / name).resolve(strict=True) for name in paths if name}
-    except (AttributeError, KeyError, TypeError, yaml.YAMLError) as exc:
-        raise ValueError("Cannot resolve all selected model inputs") from exc
+        from physicell import Model
+    finally:
+        sys.path.pop(0)
+
+    model = Model.from_yaml(str(config) + ("#" + selector if selector else ""))
+    options = model.to_object().options
+    if options is not None and options.clockSeed:
+        raise ValueError("Clock-seeded simulation")
+    settings = model.settings
+    paths = [(settings.get(group) or {}).get(field) for group, field in
+             (("initial", "filename"), ("matrix", "geometry"), ("vascular_supply", "geometry"))]
+    field = (settings.get("field_options") or {}).get("initial_condition") or {}
+    paths.append(field.get("filename"))
+    for group, field_name in (("rule_files", "filename"), ("insertions", "positions")):
+        paths.extend(row.get(field_name) for row in settings.get(group) or [])
+    return {(model.input_root / name).resolve(strict=True) for name in paths if name}
 
 
 def experiment_inputs(root, simulation, extra_inputs):
@@ -139,7 +143,7 @@ def experiment_inputs(root, simulation, extra_inputs):
     config = (root / filename).absolute()
     if config.suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError("Result reuse requires the YAML configuration as the first simulator argument")
-    inputs = {config, *yaml_inputs(config, selector)}
+    inputs = {config, *yaml_inputs(root, config, selector)}
     inputs.update((root / path).resolve(strict=True) for path in extra_inputs)
     command = [str(config) + separator + selector]
     options = iter(simulation[1:])
@@ -292,7 +296,7 @@ def main():
         if reuse_requested:
             try:
                 identity = experiment_inputs(root, simulation, args.input)
-            except (ImportError, OSError, ValueError) as exc:
+            except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
                 record["reuse_disabled"] = str(exc)
                 if args.input and any(not (root / path).is_file() for path in args.input):
                     save(record_path, dict(record, status="invalid-request", finished_at=now()))

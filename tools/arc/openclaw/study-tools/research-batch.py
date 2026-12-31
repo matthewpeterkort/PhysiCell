@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 
+import decision_evidence as evidence
 from research_ids import LABEL_HELP, valid_label
 
 
@@ -73,21 +74,6 @@ def check_contrast(request):
         return
     import yaml
 
-    def effective(node, disabled):
-        if isinstance(node, list):
-            return [effective(v, disabled) for v in node]
-        if not isinstance(node, dict):
-            return node
-        model = {}
-        for key, value in node.items():
-            if (key == "temporal_chemotaxis" and isinstance(value, dict)
-                    and value.get("tumble_response") == 0 and "adaptation_time" in value):
-                # In the motility law, only this coefficient multiplies the adapted signal.
-                disabled.add("adaptation_time (tumble_response is zero)")
-                value = {k: v for k, v in value.items() if k != "adaptation_time"}
-            model[key] = effective(value, disabled)
-        return model
-
     seen = {}
     for index, selected in enumerate(paths):
         name, _, record = selected.partition("#")
@@ -97,22 +83,17 @@ def check_contrast(request):
             model = raw["records"][record] if record else raw
             if not isinstance(model, dict):
                 raise ValueError("Expected a YAML model")
-            disabled = set()
-            applied = effective(model, disabled)
             # Identical relative paths can refer to different external fields.
-            signature = (path.parent, json.dumps(applied, sort_keys=True, default=str))
+            signature = (path.parent, json.dumps(model, sort_keys=True, default=str))
         except (KeyError, TypeError, RecursionError, yaml.YAMLError) as exc:
             raise ValueError(f"Cannot check selected model {path.name}: {str(exc)[:120]}") from exc
         if signature in seen:
-            previous, prior, inactive = seen[signature]
             options = model.get("options")
-            clock_seed = isinstance(options, dict) and options.get("clock_seed") is True
-            if prior == model and (clock_seed or request.get("fresh_reason")):
+            if (isinstance(options, dict) and options.get("clock_seed") is True) or request.get("fresh_reason"):
                 continue
-            reason = "identical inputs" if prior == model else "only inactive " + ", ".join(sorted(disabled | inactive))
-            raise ValueError(f"Inputs {previous + 1} and {index + 1} cannot distinguish this hypothesis: "
-                             f"{reason}. Change the comparison or specify an intentional invariance_reason.")
-        seen[signature] = (index, model, disabled)
+            raise ValueError(f"Inputs {seen[signature] + 1} and {index + 1} are identical. "
+                             "Change the inputs or provide an invariance_reason.")
+        seen[signature] = index
 
 
 def retained_attempt(value):
@@ -216,7 +197,6 @@ def run(request, directory, lock, log=None):
                 result.update(status="inconsistent-build", detail="The executable changed between runs")
                 break
             binary = attempt["binary_sha256"]
-            publish(directory / "progress.json", result)
         else:
             result["status"] = "completed"
             if request.get("records"):
@@ -233,8 +213,7 @@ def run(request, directory, lock, log=None):
 
 def verify_result(receipt):
     relative = str(receipt.relative_to(RESEARCH))
-    ledger = runpy.run_path(str(RESEARCH / "decision_evidence.py"))
-    fact = ledger["batch_fact"](relative, archive=True)
+    fact = evidence.archive_receipt(relative)
     result = dict(json.loads(receipt.read_text()), path=relative, fact=fact)
     plan = json.loads((receipt.parent / "request.json").read_text())
     if plan.get("release_snapshots") and result["status"] == "completed":
@@ -272,9 +251,8 @@ def submit(request):
                 or any(not isinstance(target[key], str) or not target[key].strip()
                        for key in required - {"value"})):
             raise ValueError("Target needs value, unit, source path, locator, SHA-256 and an analyzer")
-        ledger = runpy.run_path(str(RESEARCH / "decision_evidence.py"))
-        _, source = ledger["source_path"](target["source"])
-        if ledger["sha"](ledger["read_artifact"](source)) != target["sha256"]:
+        _, source = evidence.source_path(target["source"])
+        if evidence.sha(evidence.read_artifact(source)) != target["sha256"]:
             raise ValueError("Target SHA-256 does not match the cited source")
     if "release_snapshots" in request and (type(request["release_snapshots"]) is not bool
             or request["release_snapshots"] and (not configs or not request.get("analyzer"))):
@@ -333,17 +311,16 @@ def release_outputs(request):
     result = json.loads(manifest.read_text())
     if result.get("status") != "completed" or result["work_id"] != request["id"]:
         raise ValueError("Only the owner of a completed batch can release snapshots")
-    evidence = RESEARCH / request["analysis"]
-    if (evidence.resolve() != evidence or evidence.parent not in (RESEARCH, manifest.parent)
-            or evidence.name in ("handoff.json", "overnight-handoff.md")
-            or evidence.suffix not in (".md", ".json", ".csv", ".tsv", ".txt")
-            or not evidence.stat().st_size):
+    analysis = RESEARCH / request["analysis"]
+    if (analysis.resolve() != analysis or analysis.parent not in (RESEARCH, manifest.parent)
+            or analysis.name in ("handoff.json", "overnight-handoff.md")
+            or analysis.suffix not in (".md", ".json", ".csv", ".tsv", ".txt")
+            or not analysis.stat().st_size):
         raise ValueError("Keep a compact analysis file directly in research/")
     runner = runpy.run_path(str(RUNNER))
-    if runner["file_sha256"](evidence) != request["sha256"]:
+    if runner["file_sha256"](analysis) != request["sha256"]:
         raise ValueError("Analysis changed during verification")
-    ledger = runpy.run_path(str(Path(__file__).with_name("decision_evidence.py")))
-    ledger["verify_release"](request)
+    evidence.verify_release(request)
     released = {}
     with (WORKSPACE / "build/.verified-cuda.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -399,6 +376,9 @@ def release_outputs(request):
 
 
 if __name__ == "__main__":
+    python = Path("/opt/physicell-venv/bin/python")
+    if sys.prefix != str(python.parent.parent) and python.is_file():
+        os.execv(python, [str(python), *sys.argv])
     try:
         if sys.argv[1] == "--release":
             reply = release_outputs(json.loads(sys.argv[2]))

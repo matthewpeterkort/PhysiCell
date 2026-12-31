@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Store cited decision files in the repository bundle without changing HEAD or the index."""
+"""Archive verified experiment receipts without changing HEAD or the index."""
 from decimal import Decimal
 import hashlib
 import json
@@ -7,20 +7,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 
-from research_ids import LABEL_HELP, valid_label
+from research_ids import valid_label
 
 
 REF = "refs/reproduction/evidence"
 RESEARCH = Path(__file__).resolve().parent
 WORKSPACE = Path.cwd().resolve()
 LIMIT = 4 * 1024 * 1024
-FIELDS = ("id", "benchmark", "decision", "criterion", "status", "verdict", "action_taken",
-          "next_action", "score_before", "score_after", "metric_state", "batch_receipt", "artifacts",
-          "kind", "baseline_source", "baseline_binary", "engine_trial", "engine_result", "panel_change",
-          "reference", "comparison", "requires", "resolved_gap", "baseline_point", "basis",
-          "dependency", "dependency_kind", "reason", "result_kind", "provisional_result")
 
 
 def git(*args, data=None):
@@ -85,25 +79,6 @@ def entry_key(work_id, manifest):
     return f"{prefix}-{sha(manifest)}"
 
 
-def checked_manifest(item):
-    work_id = item["id"]
-    artifacts = item["artifacts"]
-    if not valid_label(work_id):
-        raise ValueError(LABEL_HELP + " for the decision ID")
-    limit = 19 if item.get("status") == "observed" else 4
-    if not isinstance(artifacts, dict) or not 1 <= len(artifacts) <= limit:
-        raise ValueError(f"Expected one to {limit} cited files")
-    record = {k: item[k] for k in FIELDS if k in item}
-    record["artifacts"] = {}
-    for name, digest in artifacts.items():
-        path, _ = source_path(name)
-        if not re.fullmatch("[0-9a-f]{64}", digest) or str(path) in record["artifacts"]:
-            raise ValueError(f"Invalid or duplicate evidence digest for {path}")
-        record["artifacts"][str(path)] = digest
-    manifest = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode()
-    return entry_key(work_id, manifest), manifest, record["artifacts"]
-
-
 def verify_entry(commit, key):
     if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}-[a-f0-9]{64}", key):
         raise ValueError("Missing or invalid Git evidence entry")
@@ -127,66 +102,35 @@ def verify_release(request):
         raise ValueError("Git evidence must match this decision, completed batch and analysis")
 
 
-def evidence_names(commit, key, item):
-    """Bind a finding to its stated author, never to another study that cited it."""
-    if item.get("status") != "decide":
-        return {}
-    bindings = {}
-    for path, digest in item["artifacts"].items():
-        name = Path(path)
-        if name.parent != Path("research") or name.suffix != ".md":
-            continue
-        data = git("show", f"{commit}:{key}/{path}")
-        if sha(data) != digest:
-            raise ValueError(f"Changed evidence for {key}")
-        owners = re.findall(r"^Assignment\s+`([^`\n]+)`", data[:4096].decode(errors="replace"), re.M)
-        if owners != [item["id"]]:
-            continue
-        for ref in (name.name, name.stem, name.stem.removesuffix("_finding")):
-            if valid_label(ref) and ref != item["id"]:
-                bindings[ref] = {"entry": key, "digest": digest}
-    return bindings
-
-
-def record(item, recovery=None):
-    key, manifest, artifacts = checked_manifest(item)
+def archive_batch(item):
+    manifest = (json.dumps(item, sort_keys=True, indent=2) + "\n").encode()
+    key = entry_key(item["id"], manifest)
     head = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
-    if item.get("provisional_result"):
-        observation = verify_entry(head, item["provisional_result"]["observation"])
-        if (observation.get("status") != "observed" or observation.get("result_kind") != "completed"
-                or any(observation.get(k) != item.get(k) for k in ("id", "benchmark", "batch_receipt"))):
-            raise ValueError("The archived observation does not match this experiment")
     previous = git("ls-tree", "-z", head) if head else b""
-    if b"\t" + key.encode() + b"\0" not in previous:
-        files = {"decision.json": manifest}
-        for name, expected in artifacts.items():
-            path, target = source_path(name)
-            # A migration may supply the exact historical bytes of an edited file.
-            if recovery and (recovery / expected).is_file():
-                target = recovery / expected
-            data = read_artifact(target)
-            if sha(data) != expected:
-                raise ValueError(f"File changed after verification: {name}. Recheck the evidence.")
-            cursor = files
-            for component in path.parts[:-1]:
-                cursor = cursor.setdefault(component, {})
-            cursor[path.name] = data
-        entry = b"040000 tree " + tree(files) + b"\t" + key.encode() + b"\0"
-        root = git("mktree", "-z", data=previous + entry).strip().decode()
-        parents = ["-p", head] if head else []
-        commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
-        saved = verify_entry(commit, key)
-        # Compare and swap the ref. A concurrent writer must never lose a decision.
-        git("update-ref", REF, commit, head or "0" * len(commit))
-        head = commit
-    else:
-        saved = verify_entry(head, key)
-    mark_reviewed(head, item)
-    return {"status": "recorded", "ref": REF, "entry": key, "commit": head, "files": len(artifacts),
-            "names": evidence_names(head, key, saved)}
+    if b"\t" + key.encode() + b"\0" in previous:
+        verify_entry(head, key)
+        return key
+
+    files = {"decision.json": manifest}
+    for name, expected in item["artifacts"].items():
+        path, target = source_path(name)
+        data = read_artifact(target)
+        if sha(data) != expected:
+            raise ValueError(f"File changed after verification: {name}")
+        cursor = files
+        for component in path.parts[:-1]:
+            cursor = cursor.setdefault(component, {})
+        cursor[path.name] = data
+    entry = b"040000 tree " + tree(files) + b"\t" + key.encode() + b"\0"
+    root = git("mktree", "-z", data=previous + entry).strip().decode()
+    parents = ["-p", head] if head else []
+    commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
+    verify_entry(commit, key)
+    git("update-ref", REF, commit, head or "0" * len(commit))
+    return key
 
 
-def batch_fact(path, *, archive=False):
+def archive_receipt(path):
     """Verify the actual attempts, independently of the agent's interpretation."""
     if not re.fullmatch(r"batches/batch-[a-f0-9]{24}/result\.json", path):
         raise ValueError("Invalid batch receipt path")
@@ -263,48 +207,9 @@ def batch_fact(path, *, archive=False):
         comparison = dict(target=target, values=values,
                           within_tolerance=all(abs(Decimal(str(v)) - center) <= margin for v in values))
         summary["comparison"] = comparison
-    if archive:
-        item = dict(id=owner, benchmark=request["benchmark"], status="observed",
-                    result_kind=status, batch_receipt=path, artifacts=artifacts)
-        if comparison is not None:
-            item["comparison"] = comparison
-        stored = record(item)
-        summary["evidence_entry"] = stored["entry"]
+    item = dict(id=owner, benchmark=request["benchmark"], status="observed",
+                result_kind=status, batch_receipt=path, artifacts=artifacts)
+    if comparison is not None:
+        item["comparison"] = comparison
+    summary["evidence_entry"] = archive_batch(item)
     return summary
-
-
-def mark_reviewed(head, item):
-    trial = item.get("engine_trial") or {}
-    candidate = trial.get("candidate_commit")
-    if (candidate and item.get("comparison") and item["comparison"].get("run") == trial.get("run")
-            and re.fullmatch("[0-9a-f]{40}", candidate)):
-        tree_id = git("rev-parse", candidate + "^{tree}").strip().decode()
-        ref = "refs/reproduction/candidates/" + tree_id
-        if git("for-each-ref", "--format=%(objectname)", ref).strip().decode() == candidate:
-            reviewed = "refs/reproduction/reviewed/" + candidate
-            if not git("for-each-ref", "--format=%(objectname)", reviewed):
-                git("update-ref", reviewed, head, "0" * len(head))
-
-
-def verify(reconcile=False):
-    head = git("rev-parse", "--verify", REF).strip().decode()
-    keys = git("ls-tree", "--name-only", head).decode().splitlines()
-    count = 0
-    for key in keys:
-        item = verify_entry(head, key)
-        if reconcile:
-            mark_reviewed(head, item)
-        count += len(item["artifacts"])
-    return {"ref": REF, "commit": head, "entries": len(keys), "files": count}
-
-
-if __name__ == "__main__":
-    try:
-        if sys.argv[1:] in (["--verify"], ["--reconcile-reviews"]):
-            print(json.dumps(verify(reconcile=sys.argv[1] == "--reconcile-reviews")))
-        else:
-            print(json.dumps(record(json.loads("".join(sys.argv[1:])))))
-    except (ValueError, TypeError, OSError, KeyError, subprocess.SubprocessError) as exc:
-        if sys.argv[1:] in (["--verify"], ["--reconcile-reviews"]):
-            sys.exit(f"Evidence verification failed: {exc}")
-        print(json.dumps({"status": "error", "detail": str(exc)[:250]}))

@@ -6,7 +6,6 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
-from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import Mock, patch
@@ -67,8 +66,13 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
                                      sha256=hashlib.sha256(source.read_bytes()).hexdigest())
             request.pop("configs")
             record = failed["attempts"][0]["record"]
-            fixed = submit(dict(request, records=["research/" + record], batch="retry"))
+            retry = dict(request, records=["research/" + record], batch="retry")
+            fixed = submit(retry)
             self.assertEqual(fixed["status"], "completed")
+            archived = subprocess.check_output(["git", "rev-parse", "refs/reproduction/evidence"], cwd=root)
+            self.assertEqual(submit(retry), fixed)
+            self.assertEqual(subprocess.check_output(
+                ["git", "rev-parse", "refs/reproduction/evidence"], cwd=root), archived)
             self.assertTrue(fixed["fact"]["comparison"]["within_tolerance"])
             evidence = research / fixed["attempts"][0]["analysis"]["path"]
             self.assertEqual(json.loads(evidence.read_text())["id"], Path(record).parent.name)
@@ -86,7 +90,6 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
         history = dict(sessionId="original", inFlightRun=dict(runId="compact"))
         call = Mock(side_effect=[listing, listing, history, listing, dict(sessionId="original"), {}])
         with patch.dict(recover.__globals__, call=call), \
-                patch("shutil.disk_usage", return_value=SimpleNamespace(free=128 * 1024**2)), \
                 patch("time.time", return_value=1000):
             recover(manager["key"], 2000)
             self.assertEqual(call.call_count, 1)
@@ -157,7 +160,13 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
             self.assertNotEqual(build()[0], 0)
             driver.write_text("print('no tests ran')\n")
             self.assertNotEqual(build()[0], 0)
-            driver.write_text("print('[  PASSED  ] 18 tests.')\n")
+            driver.write_text("""
+import json, os
+from pathlib import Path
+tests = [{"result": "COMPLETED"} for i in range(18)] + [{"result": "SKIPPED"}]
+path = Path(os.environ["GTEST_OUTPUT"].removeprefix("json:"))
+(path / "suite.json").write_text(json.dumps({"testsuites": [{"testsuite": tests}]}))
+""")
             code, receipt = build()
             self.assertEqual((code, receipt["gpu_tests_passed"]), (0, 18))
             self.assertIn("binary_sha256", receipt)
