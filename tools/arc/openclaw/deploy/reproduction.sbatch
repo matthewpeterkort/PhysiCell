@@ -206,7 +206,7 @@ printf 'Loading pinned PhysiCell image and checkout\n'
 image=localhost/arc-physicell-openclaw:3
 "${podman[@]}" load --input "$assets/physicell-image.tar.gz"
 [[ $("${podman[@]}" image inspect "$image" --format '{{.Id}}') == "$(< "$assets/image.id")" ]]
-checkout="$base/checkout"
+checkout="$base/workspace"
 git init -q "$checkout"
 git -C "$checkout" remote add origin https://github.com/matthewpeterkort/PhysiCell.git
 if [[ -n "$ARC_RESUME_JOB" ]]; then
@@ -273,23 +273,17 @@ printf 'Creating OpenShell sandbox %s at %s\n' "$ARC_OPENCLAW_SANDBOX" "$revisio
   --env "MAKEFLAGS=-j$SLURM_CPUS_PER_TASK" -- \
   bash -c 'until test -s "$OPENCLAW_CONFIG_PATH"; do sleep 1; done; exec taskset -c "$1" openclaw gateway run --bind loopback' -- "$host_cpus"
 box=("${ctl[@]}" sandbox exec --name "$ARC_OPENCLAW_SANDBOX" --no-login-shell --no-tty)
-tar -C "$checkout" -czf "$base/workspace.tar.gz" .
-"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$base/workspace.tar.gz" /sandbox/workspace.tar.gz
-"${box[@]}" --workdir /sandbox -- bash -ec '
-    mkdir -p /sandbox/workspace
-    tar --no-same-owner -xzf /sandbox/workspace.tar.gz -C /sandbox/workspace
-    rm /sandbox/workspace.tar.gz'
-rm -rf "$checkout" "$base/workspace.tar.gz"
+"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$checkout" /sandbox
 box+=(--workdir /sandbox/workspace -- taskset -c "$host_cpus")
+[[ "$("${box[@]}" git rev-parse HEAD)" == "$revision" ]]
+rm -rf "$checkout"
 repository_ready=true
 bash "$input/deploy/install-paper-tools.sh" "$base/paper-runtime" > "$base/logs/paper-runtime.log"
-tar -C "$base" -czf "$base/paper-runtime.tgz" paper-runtime
-"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$base/paper-runtime.tgz" /sandbox/paper-runtime.tgz
-"${box[@]}" bash -ec 'mkdir -p "$OPENCLAW_STATE_DIR"; tar --no-same-owner -xzf /sandbox/paper-runtime.tgz -C "$OPENCLAW_STATE_DIR"; rm /sandbox/paper-runtime.tgz'
+"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$base/paper-runtime" /sandbox/.openclaw
 "${box[@]}" /usr/bin/python3.12 -I -c 'import sys; sys.path.insert(0,"/sandbox/.openclaw/paper-runtime"); import pypdfium2, PIL, tesserocr; assert "eng" in tesserocr.get_languages("/sandbox/.openclaw/paper-runtime/tessdata")[1]'
-"${box[@]}" bash -ec 'install -d "$OPENCLAW_STATE_DIR/skills/public-research"; cat > "$OPENCLAW_STATE_DIR/skills/public-research/SKILL.md"' \
-  < "$input/research/public-research-skill.md"
-tar -C "$input" -cf - research | "${box[@]}" bash -ec 'tar --no-same-owner -xf - -C "$OPENCLAW_STATE_DIR"'
+"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$input/research" /sandbox/.openclaw
+"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
+  "$input/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
 "${box[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" < "$input/deploy/configure-reproduction.py"
 wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
 openclaw_ready() { "${box[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
