@@ -201,17 +201,16 @@ def openclaw_config(model_port, browser_port):
                     "auth": {"mode": "token", "token": secrets.token_urlsafe(32)},
                     "controlUi": {"allowedOrigins": [f"http://127.0.0.1:{browser_port}"]}},
         "models": {"mode": "merge", "providers": {"muse-main": provider}},
-        "agents": {**(STUDY_AGENTS if os.environ.get("ARC_STUDY_MODE")=="structured" else {}),
+        "agents": {**STUDY_AGENTS,
                    "defaults": {"workspace": "/sandbox/workspace", "model": {"primary": "muse-main/muse"},
                                 "maxConcurrent": 2, "thinkingDefault": "xhigh",
                                 "subagents": {"maxConcurrent": 1, "maxChildrenPerAgent": 1,
                                               "model": "muse-main/muse"},
                                 "compaction": {"keepRecentTokens": 12000, "timeoutSeconds": request_timeout}}},
-        "plugins": {"load": {"paths": [str(root / "arc-research")]},
+        "plugins": {"load": {"paths": [str(root / "plugin")]},
                     "allow": ["arc-research", "skill-workshop"]},
-        "tools": {"profile": "full", "alsoAllow": ["paper_search"] + (
-                      ["cite_source", "propose_test", "submit_artifact", "interpret_result", "report_dependency"]
-                      if os.environ.get("ARC_STUDY_MODE") == "structured" else []),
+        "tools": {"profile": "full", "alsoAllow": ["paper_search", "cite_source", "propose_test",
+                                "submit_artifact", "interpret_result", "report_dependency"],
                   "web": {"search": {"enabled": False}, "fetch": {"enabled": True}}},
     })
 

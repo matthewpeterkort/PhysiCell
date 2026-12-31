@@ -46,7 +46,7 @@ export async function search({ query, scope = "papers" }) {
   if (typeof query !== "string" || !query.trim() || query.length > 320 || !["papers", "web", "fulltext"].includes(scope)) {
     throw new Error("Supply a public query up to 320 characters and scope papers, web or fulltext.");
   }
-  const script = fileURLToPath(new URL("./paper_sources.py", import.meta.url));
+  const script = fileURLToPath(new URL("../research/paper_sources.py", import.meta.url));
   const {stdout} = await run("/usr/bin/python3.12", ["-I", script, scope, query.trim()], {timeout: scope === "fulltext" ? 150000 : 60000});
   const result = JSON.parse(stdout);
   if (result.error) throw new Error(result.error);

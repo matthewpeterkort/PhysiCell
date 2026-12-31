@@ -1,6 +1,6 @@
 # Build the PhysiCell OpenShell image
 
-The preparation job builds [Containerfile.physicell](Containerfile.physicell)
+The preparation job builds [Containerfile.physicell](deploy/Containerfile.physicell)
 on an ARC CPU node using rootless Podman and private temporary storage. The
 recipe starts from NVIDIA CUDA 13.0.2 on Ubuntu 24.04. It installs the compiler,
 debugging tools, ccache, OpenClaw, and the Python environment used by the
@@ -10,7 +10,7 @@ checkout and installs the corresponding Python runtime.
 Run the job from the root of the checkout.
 
 ```bash
-sbatch tools/arc/openclaw/prepare-runtime.sbatch
+tools/arc/openclaw/arc-openclaw prepare
 ```
 
 The job verifies the compiler version and tool paths in a network-disabled

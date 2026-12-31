@@ -2,22 +2,6 @@
 set -euo pipefail
 umask 077
 
-# An interactive allocation has no sbatch signal trap. Bound the existing
-# controller's lifetime to the same backup window without a second scheduler.
-if [[ $1 == --supervise ]]; then
-    : "${ARC_OPENCLAW_BASE:?}" "${ARC_OPENCLAW_SANDBOX:?}" "${SLURM_JOB_ID:?}" "${SLURM_JOB_END_TIME:?}"
-    [[ "$2" =~ ^[a-z0-9][a-z0-9-]{0,31}$ && "$SLURM_JOB_END_TIME" =~ ^[0-9]+$ ]]
-    seconds=$((SLURM_JOB_END_TIME - $(date +%s) - 600))
-    if (( seconds > 0 )); then
-        code=0
-        timeout --foreground --kill-after=15 "$seconds" python3 -u "$ARC_OPENCLAW_BASE/visible-work-loop.py" || code=$?
-        # A manual stop or release of the controller must not start a backup.
-        [[ $code == 124 ]] || exit "$code"
-    fi
-    touch "$ARC_OPENCLAW_BASE/visible-work-loop.stop"
-    set -- --from-openshell "$2"
-fi
-
 if [[ $1 == --from-openshell ]]; then
     : "${ARC_OPENCLAW_BASE:?}" "${ARC_OPENCLAW_SANDBOX:?}" "${SLURM_JOB_ID:?}"
     [[ "$2" =~ ^[a-z0-9][a-z0-9-]{0,31}$ && "$SLURM_JOB_ID" =~ ^[0-9]+$ ]]

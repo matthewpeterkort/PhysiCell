@@ -22,12 +22,12 @@ from study_protocol import (
     reserve_regression, select,
     summary, validate_reduction, validate_reply,
 )
-from study_control import accept, dispatch_next, recover_sources, reopen_control, step_job
-from study_manager import capture_turn, decision, final_text, review_input
+from workflow import accept, dispatch_next, recover_sources, reopen_control, step_job
+from manager import capture_turn, decision, final_text, review_input
 import paper_sources
 from study_worker import materialize
 
-RECIPE=Path(__file__).resolve().parent
+RECIPE=Path(__file__).resolve().parents[1]
 PROJECT=dict(id="sample",source="10.1000/example",title="Synthetic example")
 TARGET=dict(claim="curve", observable="mean", unit="s", target=10, method="table", source_hash="a"*64, origin="publication",
             locator="Table 1", uncertainty="reported", use="validation", role="paper", provisional=False,
@@ -412,7 +412,7 @@ class StudyTests(unittest.TestCase):
                          __openclaw=dict(runId="a"),content="commentary")]),"a"),"")
 
     def test_manager_can_bypass_a_missing_source_only_for_new_diagnostics(self):
-        from study_manager import basis
+        from manager import basis
         state=fresh()
         state["inventory"]["duration"].update(provisional=True,use="calibration")
         complete(state,[6,7])
@@ -433,7 +433,7 @@ class StudyTests(unittest.TestCase):
         self.assertIsNone(review_input(state))
 
     def test_manager_alternative_reaches_the_worker_before_another_hypothesis(self):
-        from study_manager import basis
+        from manager import basis
         study=new_study(PROJECT)
         freeze(study,dict(duration=dict(TARGET,provisional=True,use="calibration"),
                           other=dict(TARGET,claim="other",provisional=True,use="calibration")),PROJECT["source"])
@@ -750,7 +750,7 @@ class IntegrationTests(unittest.TestCase):
         self.enterContext(chdir(self.workspace))
         for file in ("study_worker.py","study_protocol.py","decision_evidence.py",
                      "research_ids.py","run-verified-cuda.py","research-batch.py"):
-            shutil.copyfile(RECIPE/file,self.root/file)
+            shutil.copyfile(RECIPE/"research"/file,self.root/file)
         subprocess.run(["git","init","-q"],check=True)
         subprocess.run(["git","-c","user.name=Test","-c","user.email=test@example.com","commit","-qm",
                         "fixture","--allow-empty"],check=True)
@@ -852,7 +852,7 @@ class IntegrationTests(unittest.TestCase):
 
     def test_large_study_payload_crosses_relay_without_large_exec_request(self):
         with patch.dict(os.environ, ARC_OPENCLAW_BASE=str(self.workspace)):
-            sandbox=runpy.run_path(str(RECIPE/"visible-work-loop.py"))["sandbox"]
+            sandbox=runpy.run_path(str(RECIPE/"controller/gateway_loop.py"))["sandbox"]
         payload=["x"*23000, "μ"*12000, "quotes' and spaces"]
         invoke=subprocess.check_output
         def relay(cmd,**kwargs):
@@ -866,7 +866,7 @@ class IntegrationTests(unittest.TestCase):
     def test_structured_bootstrap_and_resume_share_one_session(self):
         self.enterContext(patch.dict(os.environ, ARC_OPENCLAW_BASE=str(self.workspace),
                                      ARC_OPENCLAW_SANDBOX="fixture",ARC_STUDY_MODE="structured"))
-        init=runpy.run_path(str(RECIPE/"visible-work-loop.py"))["initialize"]
+        init=runpy.run_path(str(RECIPE/"controller/gateway_loop.py"))["initialize"]
         env=init.__globals__
         calls=[]
         def gateway(method,params):
@@ -928,18 +928,18 @@ assert.match((await pending).content[0].text,/Continue now.*implementation/);
 writeFileSync('current-work.json',JSON.stringify({previous:'stale',action:'e'.repeat(24)}));
 assert.match((await continuation('.',brief)).content[0].text,/without resubmitting/);
 """
-        subprocess.run(["node","--input-type=module","-e",node,(RECIPE/"arc-research/study.mjs").as_uri()],check=True)
+        subprocess.run(["node","--input-type=module","-e",node,(RECIPE/"plugin/study.mjs").as_uri()],check=True)
 
     def test_launcher_never_submits_during_dry_run(self):
-        launch=RECIPE/"launch-arc-reproduction.sh"
+        launch=RECIPE/"arc-openclaw"
         for opts in (["--structured"],[]):
-            result=json.loads(subprocess.check_output(["bash",launch,*opts,"--dry-run","trial",
+            result=json.loads(subprocess.check_output(["bash",launch,"launch",*opts,"--dry-run","trial",
                                                        "Test paper","10.1000/test"],text=True))
             self.assertEqual(result.get("controller","legacy"),"structured")
 
     def test_resume_requires_one_pinned_study(self):
-        launch=RECIPE/"launch-arc-reproduction.sh"
-        command=["bash",launch,"--dry-run","--resume","123","--days","2"]
+        launch=RECIPE/"arc-openclaw"
+        command=["bash",launch,"launch","--dry-run","--resume","123","--days","2"]
         paper=["trial","Test paper","10.1000/test"]
         request=json.loads(subprocess.check_output([*command,*paper,"a"*40]))
         self.assertEqual(request["resume_job"],"123")

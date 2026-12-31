@@ -16,7 +16,7 @@ from experiment_store import ExperimentStore
 
 BASE = Path(os.environ["ARC_OPENCLAW_BASE"])
 SANDBOX = os.environ.get("ARC_OPENCLAW_SANDBOX", "pr76-live")
-RECIPES = Path(__file__).resolve().parent
+RESEARCH = Path(__file__).resolve().parents[1] / "research"
 STATE = BASE / "visible-work-state.json"
 STORE = ExperimentStore(BASE)
 STATUS = BASE / "research-status.json"
@@ -346,7 +346,7 @@ def step(state):
         report("running" if row.get("hasActiveRun") else "session-unavailable")
         return
     if "manager_session" in state:
-        from study_manager import capture_turn
+        from manager import capture_turn
         if capture_turn(state,history,call):
             save(state)
     if any(waiting_for_command(session_row) for session_row in rows
@@ -484,7 +484,7 @@ def submit(state):
 
 
 def study_step(state, event, row, inline=False):
-    from study_control import dispatch_next
+    from workflow import dispatch_next
     # Structured studies never import worker-authored scores or legacy plans.
     event = {k:v for k,v in event.items() if k not in ("benchmarks", "panels", "references", "targets", "queue")}
     # Drain immediately runnable transitions. Recheck the gateway before another poll.
@@ -507,12 +507,12 @@ def initialize(args):
         if state.get("project") != project:
             raise ValueError("Controller directory is assigned to a different reproduction")
         return state
-    files = {"reproduction-goal.md": (RECIPES / "study-guide.md").read_text()}
+    files = {"reproduction-goal.md": (RESEARCH / "study-guide.md").read_text()}
     for name in ("study_protocol.py", "study_worker.py", "study-guide.md", "paper_sources.py",
                  "study_resume.py", "overnight-handoff.md", "build-physicell-cuda.py",
                  "decision_evidence.py", "research_ids.py", "research-batch.py",
                  "run-verified-cuda.py"):
-        files["research/" + name] = (RECIPES / name).read_text()
+        files["research/" + name] = (RESEARCH / name).read_text()
     # OpenShell limits each argument to 32 KiB, including multi-byte source text.
     payload = json.dumps([project, files], ensure_ascii=True)
     sandbox("/usr/bin/python3.12", "-c", INITIALIZE_SANDBOX,
@@ -576,7 +576,7 @@ def main(args):
             verify_smoke(state)
             return
         if "study" in state and "manager_session" not in state:
-            from study_manager import ensure_session
+            from manager import ensure_session
             ensure_session(state,call)
             state["study"].pop("manager",None)
             save(state)

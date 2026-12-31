@@ -179,7 +179,7 @@ def recover_sources(study, sandbox, now):
         return False
     project = {k:study["project"][k] for k in ("title","source")}
     try:
-        code = Path(__file__).with_name("paper_sources.py").read_text()
+        code = (Path(__file__).resolve().parents[1] / "research" / "paper_sources.py").read_text()
         result = sandbox("/usr/bin/python3.12","-I","-c",code,"recover",json.dumps(project),timeout=150)
         if "receipt" not in result:
             raise ValueError(result.get("error","missing source response"))
@@ -210,7 +210,7 @@ def recover_sources(study, sandbox, now):
 
 def manager_alternative(study):
     """Keep a missing source on record while investigating a different explanation."""
-    from study_manager import advice_current, alternate_id
+    from manager import advice_current, alternate_id
     memo=study.get("manager")
     if not memo or not advice_current(study):
         return None
@@ -270,7 +270,7 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
 
     def persist(phase):
         if study.get("manager"):
-            from study_manager import advice_current
+            from manager import advice_current
             if not advice_current(study):
                 study.pop("manager")
         state["study"]=study
@@ -418,7 +418,7 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
         finish_inline("Report the result and remaining uncertainty to the manager. End this turn.")
         return
     if gateway is not None and publish is None:
-        from study_manager import review_turn
+        from manager import review_turn
         if remaining is not None and remaining<60:
             report("draining",event)
             return

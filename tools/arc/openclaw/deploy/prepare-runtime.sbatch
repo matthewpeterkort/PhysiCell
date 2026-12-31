@@ -9,7 +9,7 @@ set -euo pipefail
 umask 077
 
 repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
-recipe="$repo/tools/arc/openclaw"
+recipe="$repo/tools/arc/openclaw/deploy"
 root="${ARC_REPRODUCTION_MUSE_ROOT:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
 runtime="$root/runtime"
 assets="$runtime/reproduction-v1"

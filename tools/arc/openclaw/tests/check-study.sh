@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Offline only. All integration fixtures and fake executables use temporary directories.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 unset ARC_OPENCLAW_BASE ARC_OPENCLAW_SANDBOX ARC_STUDY_MODE ARC_ENGINE_STARTUP_FAILURE SLURM_JOB_END_TIME
 export PYTHONDONTWRITEBYTECODE=1
-for entry in launch-arc-reproduction.sh openclaw-arc-browser.sh reproduction.sbatch pack-repo-backup.sh prepare-runtime.sbatch; do
+export PYTHONPATH="$PWD/controller:$PWD/research${PYTHONPATH:+:$PYTHONPATH}"
+for entry in arc-openclaw deploy/*.sh deploy/*.sbatch; do
   bash -n "$entry"
 done
-node --check arc-research/index.mjs
-node --check arc-research/study.mjs
-python3 test-visible-work-loop.py
-python3 test-study.py
+node --check plugin/index.mjs
+node --check plugin/study.mjs
+python3 tests/test-executor.py
+python3 tests/test-study.py

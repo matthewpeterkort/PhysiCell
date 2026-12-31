@@ -30,8 +30,7 @@ if [[ -n $resume && ( ! $resume =~ ^[0-9]+$ || -n $manifest || $mode != research
   echo 'Resume requires one paper, its saved Git revision and a numeric job ID.' >&2
   exit 2
 fi
-root=$(cd "$(dirname "$0")" && pwd)
-recipe="$root"
+root=$(cd "$(dirname "$0")/.." && pwd)
 arc=${ARC_SSH_TARGET:-$(id -un)@arc.ohsu.edu}
 connection=(ssh)
 if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then
@@ -103,12 +102,8 @@ if [[ "$dry_run" == true ]]; then
   python3 -m json.tool "$stage/request.json"
   exit 0
 fi
-cp "$recipe"/{reproduction.sbatch,pack-repo-backup.sh,configure-reproduction.py,visible-work-loop.py,experiment_store.py,overnight-handoff.md,build-physicell-cuda.py,decision_evidence.py,research_ids.py,research-batch.py,run-verified-cuda.py,public-research-skill.md} "$stage/"
-mkdir "$stage/arc-research"
-cp "$recipe/arc-research"/{index.mjs,study.mjs,openclaw.plugin.json,package.json} "$stage/arc-research/"
-cp "$recipe/paper_sources.py" "$stage/arc-research/"
-cp "$recipe"/{study_protocol.py,study_worker.py,study_control.py,study_manager.py,study_resume.py,study-guide.md,install-paper-tools.sh} "$stage/"
-(cd "$stage" && COPYFILE_DISABLE=1 tar --format=pax --no-xattrs -czf payload.tgz request.json *.sbatch *.sh *.py *.md arc-research)
+COPYFILE_DISABLE=1 tar --format=pax --no-xattrs --exclude=__pycache__ -czf "$stage/payload.tgz" \
+  -C "$stage" request.json -C "$root" deploy controller research plugin
 job=$("${connection[@]}" "$arc" '
   set -eu
   umask 077
@@ -122,10 +117,10 @@ job=$("${connection[@]}" "$arc" '
   assets="${muse_root:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}/runtime/reproduction-v1"
   test -s "$assets/SHA256SUMS" || {
     echo "No prepared ARC runtime at $assets." >&2
-    echo "From the PhysiCell checkout on ARC, run sbatch tools/arc/openclaw/prepare-runtime.sbatch." >&2
+    echo "From the PhysiCell checkout on ARC, run tools/arc/openclaw/arc-openclaw prepare." >&2
     exit 1
   }
-  read -r project count parallel duration < <(python3 "$input/configure-reproduction.py" submission "$input/request.json")
+  read -r project count parallel duration < <(python3 "$input/deploy/configure-reproduction.py" submission "$input/request.json")
   resume=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(\"resume_job\",\"\"))" "$input/request.json")
   if [[ -n "$resume" ]]; then
     test -s "$backups/$project-$resume.tar.gz" || { echo "No backup for $project-$resume" >&2; exit 1; }
@@ -136,7 +131,7 @@ job=$("${connection[@]}" "$arc" '
     args+=(--array="0-$((count-1))%$parallel")
   fi
   sbatch --parsable --job-name="repro-$project" --chdir="$input" \
-    --output="$input/slurm-%j.log" "${args[@]}" "$input/reproduction.sbatch" "$input"
+    --output="$input/slurm-%j.log" "${args[@]}" "$input/deploy/reproduction.sbatch" "$input"
 ' < "$stage/payload.tgz")
 job=${job%%;*}
 [[ "$job" =~ ^[0-9]+$ ]] || { echo "Unexpected ARC submission response: $job" >&2; exit 1; }
@@ -148,7 +143,7 @@ for index, paper in enumerate(papers):
     job = sys.argv[2] if len(papers) == 1 else f"{sys.argv[2]}_{index}"
     print(job, paper["project"], "browser port", paper["browser_port"])
 PY
-  printf 'Use bash %q --job JOB_ID --status for each entry.\n' "$root/openclaw-arc-browser.sh"
+  printf 'Use bash %q status --job JOB_ID for each entry.\n' "$root/arc-openclaw"
   exit 0
 fi
 project=$1
@@ -157,5 +152,5 @@ if [[ "$mode" == research ]]; then
   printf 'Repository backup on ARC: ~/.local/share/arc-reproduction/backups/%s-%s.tar.gz\n' "$project" "$job"
   printf 'Connect when ready with:\n  '
   if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then printf 'ARC_SSH_ADDRESS=%q ' "$ARC_SSH_ADDRESS"; fi
-  printf 'bash %q --job %q\n' "$root/openclaw-arc-browser.sh" "$job"
+  printf 'bash %q attach --job %q\n' "$root/arc-openclaw" "$job"
 fi

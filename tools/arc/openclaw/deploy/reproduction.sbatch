@@ -68,7 +68,7 @@ import json, sys
 request = json.load(open(sys.argv[1]))
 paper = request["papers"][int(sys.argv[2])] if "papers" in request else request
 print(paper["project"], paper["title"], paper["source"], paper["ref"],
-      request["mode"], paper["browser_port"], request.get("controller","legacy"), request.get("resume_job",""),
+      request["mode"], paper["browser_port"], request.get("resume_job",""),
       request.get("muse_root",""), request.get("sif",""), sep="\n")
 PY
 )
@@ -78,12 +78,11 @@ source=${request[2]}
 ref=${request[3]}
 mode=${request[4]}
 browser_port=${request[5]}
-export ARC_STUDY_MODE=${request[6]}
-export ARC_RESUME_JOB=${request[7]:-}
-root="${request[8]:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
+export ARC_RESUME_JOB=${request[6]:-}
+root="${request[7]:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
 runtime="$root/runtime"
-sif="${request[9]:-$runtime/ubuntu-24.04.sif}"
-if [[ -z ${request[9]:-} && ! -s "$sif" ]]; then
+sif="${request[8]:-$runtime/ubuntu-24.04.sif}"
+if [[ -z ${request[8]:-} && ! -s "$sif" ]]; then
   sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
 fi
 assets="$runtime/reproduction-v1"
@@ -100,17 +99,18 @@ export ARC_OPENCLAW_BASE="$base" ARC_OPENCLAW_SANDBOX="repro-$SLURM_JOB_ID"
 export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data" XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
 export OPENSHELL_TELEMETRY_ENABLED=false CONTAINERS_CONF="$base/containers.conf"
 export TMPDIR="$base/podtmp"
-cp "$input"/*.{py,md} "$base/"
+cp -R "$input/controller" "$input/research" "$base/"
+export PYTHONPATH="$base/research"
 printf '%s\n' "$ARC_OPENCLAW_SANDBOX" > "$base/sandbox.name"
 printf '%s\n' "$browser_port" > "$base/browser.local-port"
 
 printf 'Checking runtime bundle and Slurm GPU identity\n'
 (cd "$assets" && sha256sum --check SHA256SUMS)
 install -m 700 "$assets/openshell" "$assets/openshell-gateway" "$assets/podman" "$base/bin/"
-gpu=$(python3 "$base/configure-reproduction.py" gpu)
+gpu=$(python3 "$input/deploy/configure-reproduction.py" gpu)
 host_cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
 nvidia-ctk cdi generate --format json --device-name-strategy uuid 2> "$base/logs/cdi.log" \
-  | python3 "$base/configure-reproduction.py" node "$base" "$gpu"
+  | python3 "$input/deploy/configure-reproduction.py" node "$base" "$gpu"
 ctl=("$base/bin/openshell" -g arc)
 engine=("$base/bin/podman" --tmpdir "$base/podtmp" --root "$base/graph" --runroot "$base/runroot" --storage-driver vfs --cgroup-manager cgroupfs)
 podman=("$base/bin/podman" --remote --url "unix://$base/podman.sock")
@@ -162,7 +162,7 @@ backup_at_deadline() {
     kill "$controller_pid" 2>/dev/null || true
   fi
   printf 'Slurm backup window started for job %s\n' "$SLURM_JOB_ID" >&3
-  bash "$input/pack-repo-backup.sh" --from-openshell "$project" >&3
+  bash "$input/deploy/pack-repo-backup.sh" --from-openshell "$project" >&3
   exit 0
 }
 if [[ "$mode" == research ]]; then
@@ -172,7 +172,7 @@ else
 fi
 
 "${engine[@]}" unshare unshare --mount --propagation private \
-  bash "$input/reproduction.sbatch" --gateway "$base" "$$" "${engine[@]}" > "$base/logs/gateway.log" 2>&1 &
+  bash "$input/deploy/reproduction.sbatch" --gateway "$base" "$$" "${engine[@]}" > "$base/logs/gateway.log" 2>&1 &
 gateway_pid=$!
 wait_ready() {
   local attempts=$1
@@ -201,7 +201,7 @@ checkout="$base/checkout"
 git init -q "$checkout"
 git -C "$checkout" remote add origin https://github.com/matthewpeterkort/PhysiCell.git
 if [[ -n "$ARC_RESUME_JOB" ]]; then
-  [[ "$ARC_RESUME_JOB" =~ ^[0-9]+$ && "$ARC_STUDY_MODE" == structured ]]
+  [[ "$ARC_RESUME_JOB" =~ ^[0-9]+$ ]]
   previous="$HOME/.local/share/arc-reproduction/backups/$project-$ARC_RESUME_JOB.tar.gz"
   mkdir "$base/restore"
   for file in HEAD branch repository.bundle staged.patch unstaged.patch; do
@@ -225,7 +225,7 @@ if [[ -n "$ARC_RESUME_JOB" ]]; then
   if [[ -s "$base/restore/unstaged.patch" ]]; then git -C "$checkout" apply "$base/restore/unstaged.patch"; fi
 fi
 read -r kokkos_tag kokkos_revision gtest_tag gtest_revision < <(
-  python3 "$base/configure-reproduction.py" dependency-pins "$checkout")
+  python3 "$input/deploy/configure-reproduction.py" dependency-pins "$checkout")
 GIT_TERMINAL_PROMPT=0 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$kokkos_tag" \
   https://github.com/kokkos/kokkos.git "$checkout/build/kokkos-src"
 [[ $(git -C "$checkout/build/kokkos-src" rev-parse HEAD) == "$kokkos_revision" ]]
@@ -274,18 +274,15 @@ tar -C "$checkout" -czf "$base/workspace.tar.gz" .
 rm -rf "$checkout" "$base/workspace.tar.gz"
 box+=(--workdir /sandbox/workspace -- taskset -c "$host_cpus")
 repository_ready=true
-if [[ "$ARC_STUDY_MODE" == structured ]]; then
-  cp "$input/arc-research/paper_sources.py" "$base/"
-  bash "$input/install-paper-tools.sh" "$base/paper-runtime" > "$base/logs/paper-runtime.log"
-  tar -C "$base" -czf "$base/paper-runtime.tgz" paper-runtime
-  "${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$base/paper-runtime.tgz" /sandbox/paper-runtime.tgz
-  "${box[@]}" bash -ec 'mkdir -p "$OPENCLAW_STATE_DIR"; tar --no-same-owner -xzf /sandbox/paper-runtime.tgz -C "$OPENCLAW_STATE_DIR"; rm /sandbox/paper-runtime.tgz'
-  "${box[@]}" /usr/bin/python3.12 -I -c 'import sys; sys.path.insert(0,"/sandbox/.openclaw/paper-runtime"); import pypdfium2, PIL, tesserocr; assert "eng" in tesserocr.get_languages("/sandbox/.openclaw/paper-runtime/tessdata")[1]'
-fi
+bash "$input/deploy/install-paper-tools.sh" "$base/paper-runtime" > "$base/logs/paper-runtime.log"
+tar -C "$base" -czf "$base/paper-runtime.tgz" paper-runtime
+"${ctl[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$base/paper-runtime.tgz" /sandbox/paper-runtime.tgz
+"${box[@]}" bash -ec 'mkdir -p "$OPENCLAW_STATE_DIR"; tar --no-same-owner -xzf /sandbox/paper-runtime.tgz -C "$OPENCLAW_STATE_DIR"; rm /sandbox/paper-runtime.tgz'
+"${box[@]}" /usr/bin/python3.12 -I -c 'import sys; sys.path.insert(0,"/sandbox/.openclaw/paper-runtime"); import pypdfium2, PIL, tesserocr; assert "eng" in tesserocr.get_languages("/sandbox/.openclaw/paper-runtime/tessdata")[1]'
 "${box[@]}" bash -ec 'install -d "$OPENCLAW_STATE_DIR/skills/public-research"; cat > "$OPENCLAW_STATE_DIR/skills/public-research/SKILL.md"' \
-  < "$base/public-research-skill.md"
-tar -C "$input" -cf - arc-research | "${box[@]}" bash -ec 'tar --no-same-owner -xf - -C "$OPENCLAW_STATE_DIR"'
-"${box[@]}" env ARC_STUDY_MODE="$ARC_STUDY_MODE" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" < "$base/configure-reproduction.py"
+  < "$base/research/public-research-skill.md"
+tar -C "$input" -cf - plugin | "${box[@]}" bash -ec 'tar --no-same-owner -xf - -C "$OPENCLAW_STATE_DIR"'
+"${box[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" < "$input/deploy/configure-reproduction.py"
 wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
 openclaw_ready() { "${box[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
 wait_ready 60 openclaw_ready
@@ -293,11 +290,10 @@ wait_ready 60 openclaw_ready
 "${box[@]}" openclaw plugins inspect arc-research --runtime --json | python3 -c '
 import json, os, sys
 info = json.load(sys.stdin)
-if os.environ.get("ARC_STUDY_MODE") == "structured":
-    expected = {"cite_source","propose_test","submit_artifact","interpret_result","report_dependency"}
-    registered = {name for t in info["tools"] for name in t.get("names", [])}
-    if expected - registered:
-        raise SystemExit("Missing study tools " + str(sorted(expected - registered)))
+expected = {"cite_source","propose_test","submit_artifact","interpret_result","report_dependency"}
+registered = {name for t in info["tools"] for name in t.get("names", [])}
+if expected - registered:
+    raise SystemExit("Missing study tools " + str(sorted(expected - registered)))
 if (info["plugin"]["status"] != "loaded"
         or not any(h.get("name") == "before_tool_call" for h in info["typedHooks"])
         or not any("paper_search" in t.get("names", []) for t in info["tools"])):
@@ -351,7 +347,7 @@ SANDBOX_CHECK
 # Build and exercise the selected revision in the same image the agent uses.
 # Keep the smoke receipt separate from the paper's benchmark catalog.
 engine_probe=/sandbox/.openclaw/engine-check
-tar -C "$input" -cf - build-physicell-cuda.py run-verified-cuda.py |
+tar -C "$base/research" -cf - build-physicell-cuda.py run-verified-cuda.py |
     "${box[@]}" bash -ec 'mkdir -p "$1" && tar -xf - -C "$1"' -- "$engine_probe"
 if timeout 1200 "${box[@]}" /usr/bin/python3.12 "$engine_probe/run-verified-cuda.py" \
     --record-dir "$engine_probe/baseline" --work-id engine-check --check-engine --timeout 90 -- \
@@ -365,7 +361,7 @@ else
   echo 'Queuing diagnosis of the failed PhysiCell CUDA baseline'
 fi
 
-initialize=(python3 "$base/visible-work-loop.py" --init "$project" --title "$title" --source "$source" --revision "$revision" --gpu-uuid "$gpu")
+initialize=(python3 "$base/controller/gateway_loop.py" --init "$project" --title "$title" --source "$source" --revision "$revision" --gpu-uuid "$gpu")
 if [[ "$mode" == smoke ]]; then
   "${initialize[@]}" --smoke
   exit

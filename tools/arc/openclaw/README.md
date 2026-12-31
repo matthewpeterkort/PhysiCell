@@ -12,6 +12,23 @@ results to the manager before sending the next assignment. It checks run
 receipts, guards benchmark credit, and backs up the repository at the allocation
 deadline.
 
+## How the executor fits together
+
+| Directory | Owner and responsibility |
+| --- | --- |
+| `deploy/` | Slurm, pinned runtime assets, container image, sandbox policy, browser tunnel, and repository backup. |
+| `controller/` | OpenClaw session transport, manager handoffs, experiment scheduling, and durable state. |
+| `research/` | Study rules shared by the host and sandbox, source retrieval, experiment validation, CUDA runs, and evidence recovery. |
+| `plugin/` | OpenClaw tool registration and the bridge to the controller’s current assignment. |
+| `tests/` | Offline verification of launch, handoffs, receipts, backup, and reuse. |
+
+Use `arc-openclaw` for all operator actions. `launch` sends the four runtime
+directories and the job request to ARC. The GPU job starts llama.cpp and the
+OpenShell gateway. OpenClaw owns both agent sessions. Their tool calls pass
+through the plugin to the controller, which validates evidence and dispatches
+CUDA batches in the sandbox. At the deadline, Slurm triggers a repository
+backup to ARC storage.
+
 ## Prerequisites
 
 Use an ARC account with access to the GPU partition and one NVIDIA A40. The
@@ -23,7 +40,7 @@ downloads the pinned OpenShell and Podman releases, stages Muse and llama.cpp,
 and builds the PhysiCell sandbox image.
 
 ```bash
-sbatch tools/arc/openclaw/prepare-runtime.sbatch
+tools/arc/openclaw/arc-openclaw prepare
 ```
 
 Wait for the preparation job to finish before launching a study. ARC must
@@ -70,7 +87,7 @@ selects the engine version and defaults to `refs/heads/main`.
 
 ```bash
 export ARC_SSH_TARGET=YOUR_USERNAME@arc.ohsu.edu
-bash tools/arc/openclaw/launch-arc-reproduction.sh --dry-run \
+tools/arc/openclaw/arc-openclaw launch --dry-run \
   paper-slug 'Paper title' '10.xxxx/your-doi' refs/heads/main
 ```
 
@@ -84,14 +101,14 @@ chat through a local SSH tunnel. Select **Research manager** in the same
 Control UI to follow decisions. Work continues on ARC when the browser closes.
 
 ```bash
-bash tools/arc/openclaw/openclaw-arc-browser.sh --job JOB_ID
-bash tools/arc/openclaw/openclaw-arc-browser.sh --job JOB_ID --status
+tools/arc/openclaw/arc-openclaw attach --job JOB_ID
+tools/arc/openclaw/arc-openclaw status --job JOB_ID
 ```
 
 The checkout, session history, build cache, and raw results are node-local.
 OpenShell exposes the allocated GPU directly and allows read-only public
 literature retrieval. Publisher restrictions can still prevent access to
-primary evidence. The [study guide](study-guide.md) explains what qualifies
+primary evidence. The [study guide](research/study-guide.md) explains what qualifies
 as a reproduction.
 
 ## Resume from a saved repository
@@ -103,7 +120,7 @@ pass the previous job ID, the same project and paper, and the exact commit from
 the archive's `HEAD` entry.
 
 ```bash
-bash tools/arc/openclaw/launch-arc-reproduction.sh --resume JOB_ID --days 2 \
+tools/arc/openclaw/arc-openclaw launch --resume JOB_ID --days 2 \
   paper-slug 'Paper title' '10.xxxx/your-doi' SAVED_COMMIT
 ```
 
@@ -117,5 +134,5 @@ The offline suite runs with Python 3.12, PyYAML, Node 24, Bash, Git, and Make.
 Use a development host with those tools.
 
 ```bash
-bash tools/arc/openclaw/check-study.sh
+tools/arc/openclaw/arc-openclaw check
 ```

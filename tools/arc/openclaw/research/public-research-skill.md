@@ -12,5 +12,5 @@ Metadata, search snippets, notes, OCR and title-only matches can guide diagnosti
 If the gateway tool fails, the same public search is available inside the sandbox.
 
 ```sh
-/usr/bin/python3.12 -I /sandbox/.openclaw/arc-research/paper_sources.py papers 'PUBLIC DOI OR TITLE'
+/usr/bin/python3.12 -I /sandbox/.openclaw/research/paper_sources.py papers 'PUBLIC DOI OR TITLE'
 ```

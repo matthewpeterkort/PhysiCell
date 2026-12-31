@@ -13,12 +13,12 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).with_name("visible-work-loop.py")
+EXECUTOR = Path(__file__).resolve().parents[1]
 
 
 def install_helper(directory, name):
     for filename in ("research_ids.py", name):
-        (directory / filename).write_bytes(SCRIPT.with_name(filename).read_bytes())
+        (directory / filename).write_bytes((EXECUTOR / "research" / filename).read_bytes())
     return directory / name
 
 class ExecutorTests(TestCase):
@@ -55,7 +55,7 @@ class ExecutorTests(TestCase):
         self.assertEqual(initial, (git("rev-parse", "HEAD"), git("write-tree"), git("status", "--porcelain")))
         note.unlink()
         backup = top / "repo.tar.gz"
-        subprocess.run(["bash", str(SCRIPT.with_name("pack-repo-backup.sh")), str(backup)],
+        subprocess.run(["bash", str((EXECUTOR / "deploy" / "pack-repo-backup.sh")), str(backup)],
                        check=True, cwd=repo, capture_output=True)
         with tarfile.open(backup) as archive:
             bundle = top / "repository.bundle"
@@ -109,7 +109,7 @@ class ExecutorTests(TestCase):
         self.assertEqual(subprocess.check_output(["git", "ls-files"], cwd=repo), b"")
 
     def test_arc_plugin_uses_the_verified_review_before_allowing_a_scoped_rollback(self):
-        plugin = SCRIPT.parent / "arc-research"
+        plugin = EXECUTOR / "plugin"
         manifest = json.loads((plugin / "openclaw.plugin.json").read_text())
         self.assertIn("paper_search", manifest["contracts"]["tools"])
         test = """
@@ -144,7 +144,7 @@ await assert.rejects(search.execute("test",{query:"x",scope:"unsafe"}),/public q
                            cwd=td, check=True, timeout=20)
 
     def test_candidate_survives_revert_without_staging_research_or_moving_head(self):
-        snapshot = runpy.run_path(str(SCRIPT.with_name("run-verified-cuda.py")))["candidate_snapshot"]
+        snapshot = runpy.run_path(str((EXECUTOR / "research" / "run-verified-cuda.py")))["candidate_snapshot"]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             git = lambda *args: subprocess.check_output(["git", *args], cwd=root)
@@ -176,8 +176,29 @@ await assert.rejects(search.execute("test",{query:"x",scope:"unsafe"}),/public q
                              [b"src/core/movement.h", b"src/core/new.h"])
             self.assertIn(candidate.encode(), git("for-each-ref", "--format=%(objectname)",
                                                    "refs/reproduction/candidates"))
+    def test_launch_ships_only_runtime_directories(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            ssh = root / "ssh"
+            ssh.write_text('#!/bin/sh\ncat > "$CAPTURE"\nprintf "123\\n"\n')
+            ssh.chmod(0o700)
+            capture = root / "request.tar.gz"
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", CAPTURE=str(capture),
+                       ARC_SSH_TARGET="test@example.invalid")
+            env.pop("ARC_SSH_ADDRESS", None)
+            subprocess.run(["bash", str(EXECUTOR / "arc-openclaw"), "launch", "trial",
+                            "Example study", "10.1000/test"], env=env, check=True, capture_output=True)
+            with tarfile.open(capture) as archive:
+                files = set(archive.getnames())
+                self.assertEqual({name.split("/")[0] for name in files},
+                                 {"controller", "deploy", "plugin", "request.json", "research"})
+                self.assertIn("controller/gateway_loop.py", files)
+                self.assertIn("deploy/reproduction.sbatch", files)
+                self.assertIn("plugin/openclaw.plugin.json", files)
+                self.assertIn("research/study_protocol.py", files)
+
     def test_muse_output_budget_leaves_room_for_long_summaries(self):
-        configure = runpy.run_path(str(SCRIPT.with_name("configure-reproduction.py")))["openclaw_config"]
+        configure = runpy.run_path(str((EXECUTOR / "deploy" / "configure-reproduction.py")))["openclaw_config"]
         with TemporaryDirectory() as directory:
             with patch.dict(configure.__globals__, Path=lambda _: Path(directory)):
                 configure(18081, 18789)
@@ -190,7 +211,7 @@ await assert.rejects(search.execute("test",{query:"x",scope:"unsafe"}),/public q
             self.assertIn("paper_search", config["tools"]["alsoAllow"])
 
     def test_fresh_checkout_supplies_both_pinned_native_dependencies(self):
-        configure = runpy.run_path(str(SCRIPT.with_name("configure-reproduction.py")))
+        configure = runpy.run_path(str((EXECUTOR / "deploy" / "configure-reproduction.py")))
         with TemporaryDirectory() as directory:
             checkout = Path(directory)
             dependencies = [
@@ -214,7 +235,7 @@ await assert.rejects(search.execute("test",{query:"x",scope:"unsafe"}),/public q
             repo = Path(directory).resolve()
             research = repo / "research-inputs"
             research.mkdir()
-            runner = runpy.run_path(str(SCRIPT.with_name("research-batch.py")))
+            runner = runpy.run_path(str((EXECUTOR / "research" / "research-batch.py")))
             path = runner["model_path"]
             with patch.dict(path.__globals__, WORKSPACE=repo, RESEARCH=research), chdir(repo):
                 name = "proto_serine_nonrect_r1.8_beta1.5_inhib_g0.5_K2_64_s42_long.yaml"
@@ -297,7 +318,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
             metadata = output / "run.json"
             metadata.write_text("{}")
             receipt = record / "result.json"
-            runner = runpy.run_path(str(SCRIPT.with_name("run-verified-cuda.py")))
+            runner = runpy.run_path(str((EXECUTOR / "research" / "run-verified-cuda.py")))
             inventory = runner["output_inventory"](output)
             receipt.write_text(json.dumps(dict(work_id="review", output_dir=str(output),
                                                status="passed", output_inventory=inventory)))
@@ -307,7 +328,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
             summary.write_text('{"measurement":0.5}')
             request = dict(id="review", receipt=str(result.relative_to(research)), analysis=summary.name,
                            sha256=hashlib.sha256(summary.read_bytes()).hexdigest())
-            release = runpy.run_path(str(SCRIPT.with_name("research-batch.py")))["release_outputs"]
+            release = runpy.run_path(str((EXECUTOR / "research" / "research-batch.py")))["release_outputs"]
             with patch.dict(release.__globals__, WORKSPACE=workspace, RESEARCH=research), chdir(workspace):
                 with self.assertRaisesRegex(ValueError, "Git evidence"):
                     release(request)
@@ -341,7 +362,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
                 self.assertTrue(all(p.exists() for p in (receipt, metadata, summary)))
 
     def test_engine_build_cannot_reuse_old_passing_tests_after_a_failed_rebuild(self):
-        runner = runpy.run_path(str(SCRIPT.with_name("run-verified-cuda.py")))
+        runner = runpy.run_path(str((EXECUTOR / "research" / "run-verified-cuda.py")))
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "build").mkdir()
@@ -379,7 +400,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             runner = root / "run-verified-cuda.py"
-            runner.write_bytes(SCRIPT.with_name(runner.name).read_bytes())
+            runner.write_bytes((EXECUTOR / "research" / runner.name).read_bytes())
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
                             "commit", "-qm", "fixture", "--allow-empty"], cwd=root, check=True)
