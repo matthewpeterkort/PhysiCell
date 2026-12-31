@@ -12,7 +12,7 @@ repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
 recipe="$repo/tools/arc/openclaw/deploy"
 root="${ARC_REPRODUCTION_MUSE_ROOT:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
 runtime="$root/runtime"
-assets="$runtime/reproduction-v4"
+assets="$runtime/reproduction-v5"
 sif="${ARC_REPRODUCTION_SIF:-$runtime/ubuntu-24.04.sif}"
 [[ $(uname -sm) == "Linux x86_64" && "$root" == /* && "$sif" == /* ]]
 mkdir -p "$root"/{downloads,models} "$runtime" "$(dirname "$sif")"
@@ -66,7 +66,7 @@ if [[ -d "$assets" ]]; then
     exit 0
 fi
 
-bundle=$(mktemp -d "$runtime/.reproduction-v4.XXXXXXXX")
+bundle=$(mktemp -d "$runtime/.reproduction-v5.XXXXXXXX")
 install_binary() {
     local url=$1 sha=$2 exe=$3 release_dir=${1%/*} archive member
     archive="$root/downloads/${release_dir##*/}-${url##*/}"
@@ -76,11 +76,22 @@ install_binary() {
     tar -xOzf "$archive" "$member" > "$bundle/$exe"
     chmod 700 "$bundle/$exe"
 }
-release=https://github.com/ai-openshell/openshell/releases/download/v0.1.10
+release=https://github.com/ai-openshell/openshell/releases/download/v0.1.15
 install_binary "$release/openshell-x86_64-unknown-linux-musl.tar.gz" \
-    2467a09d839bb9af43bf1d649d72e77e596578cbd8e567b6e55a0c504c222f5f openshell
-install_binary "$release/openshell-gateway-x86_64-unknown-linux-gnu.tar.gz" \
-    2d609a3fa586aacdd29834f66379bb6ec565549a6dc572285115d2c129d078ac openshell-gateway
+    b1b12974b9f3b63b369208f69277717999321179cb1332fdff98ee7abec6efd7 openshell
+package="$root/downloads/v0.1.15-openshell_amd64.deb"
+fetch https://github.com/ai-openshell/packages/releases/download/v0.1.15/openshell_amd64.deb \
+    "$package" fbb4cdb058e35a6026fd0277ced6c82fa48e805f949cf7ca3d305f2131341a90
+ar p "$package" data.tar.xz | tar -xJf - -C "$scratch" ./usr/bin/openshelld ./usr/lib/openshell/openshell-sandbox
+install -m 700 "$scratch/usr/bin/openshelld" "$scratch/usr/lib/openshell/openshell-sandbox" "$bundle/"
+# The packaged daemon includes Podman support and needs Ubuntu's newer glibc and libstdc++.
+libs="$bundle/openshell-libs"
+mkdir "$libs"
+/opt/apptainer/current/bin/apptainer exec "$sif" tar -chf - -C /usr/lib/x86_64-linux-gnu \
+    ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libgcc_s.so.1 libstdc++.so.6 | tar -xf - -C "$libs"
+"$libs/ld-linux-x86-64.so.2" --library-path "$libs" "$bundle/openshelld" --version
+install_binary https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-x86_64.tar.gz \
+    ce84f2447fb7a8679e58bc54a20dc2b01b37b5802e12c57eece772a6f14bf3f0 patchelf
 install_binary https://github.com/mgoltzsche/podman-static/releases/download/v5.8.2/podman-linux-amd64.tar.gz \
     228b9adf1ba3585d1d72f0a4bb9a669de5ea806d13884b2c43b5e65601a1a580 podman
 
@@ -119,7 +130,7 @@ if [[ ! -f "$runtime/compat/libgomp.so.1" ]]; then
 fi
 "${podman[@]}" image inspect "$image" --format '{{.Id}}' > "$bundle/image.id"
 "${podman[@]}" save --format docker-archive "$image" | gzip -1 > "$bundle/physicell-image.tar.gz"
-(cd "$bundle" && sha256sum openshell openshell-gateway podman image.id physicell-image.tar.gz > SHA256SUMS)
+(cd "$bundle" && sha256sum openshell openshelld openshell-sandbox openshell-libs/* patchelf podman image.id physicell-image.tar.gz > SHA256SUMS)
 mv -T -- "$bundle" "$assets"
 bundle=
 printf 'Prepared %s\n' "$runtime"

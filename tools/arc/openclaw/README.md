@@ -59,8 +59,7 @@ tools/arc/openclaw/arc-openclaw prepare
 Wait for the preparation job to finish before launching a study. ARC must
 provide rootless user namespaces, Podman host helpers, Apptainer, and the
 NVIDIA Container Toolkit on GPU nodes. The preparation job needs access to
-GitHub, Hugging Face, public package registries, and Docker Hub. The study job pulls the pinned
-OpenShell supervisor and sandbox images from Quay.
+GitHub, Hugging Face, public package registries, and Docker Hub.
 
 The default root is
 `/home/groups/EllrottLab/$USER/arc-muse-openclaw` using the ARC username.
@@ -76,17 +75,22 @@ runtime/
   compat/libgomp.so.1
   llama-b13527-bin-ubuntu-cuda-13.5-x64/
   cudart-llama-b13527-bin-ubuntu-cuda-13.5-x64/
-  reproduction-v4/
+  reproduction-v5/
     SHA256SUMS
     openshell
-    openshell-gateway
+    openshelld
+    openshell-sandbox
+    openshell-libs/
+    patchelf
     podman
     image.id
     physicell-image.tar.gz
 ```
 
-The OpenShell bundle contains the pinned CUDA toolchain image with OpenClaw,
-the FlatBuffers compiler and Python runtime, GNU Make 4.4.1, and CUDA debugging tools. See the
+The bundle extracts OpenShell 0.1.15's Podman-enabled daemon and sandbox
+executable into user storage and uses libraries from the Ubuntu runtime image.
+It also contains the pinned CUDA toolchain image with OpenClaw, the FlatBuffers
+compiler and Python runtime, GNU Make 4.4.1, and CUDA debugging tools. See the
 [image recipe](physicell-image.md) for the FlatBuffers layer. Set
 `ARC_REPRODUCTION_SIF` to an absolute path to the Ubuntu 24.04 Apptainer image
 if it is stored outside `runtime/ubuntu-24.04.sif` under the runtime root.

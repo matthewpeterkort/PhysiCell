@@ -67,7 +67,7 @@ if [[ $1 == --openshell-host-services ]]; then
   # Killing the outer Podman unshare launcher can leave the inner shell alive.
   # Bind both services to the lifetime of the batch shell across namespaces.
   while [[ -d /proc/$batch_pid && ! -e "$job_dir/gateway.stop" ]] && kill -0 "$podman_pid" 2>/dev/null; do
-    "$job_dir/bin/openshell-gateway" --config "$job_dir/gateway.toml" --db-url "sqlite:$job_dir/gateway.db?mode=rwc" &
+    "$job_dir/bin/openshelld" --config "$job_dir/gateway.toml" --db-url "sqlite:$job_dir/gateway.db?mode=rwc" &
     gateway_child_pid=$!
     while kill -0 "$gateway_child_pid" 2>/dev/null; do
       [[ -d /proc/$batch_pid && ! -e "$job_dir/gateway.stop" ]] || exit 0
@@ -112,7 +112,7 @@ sif="${request[8]:-$runtime/ubuntu-24.04.sif}"
 if [[ -z ${request[8]:-} && ! -s "$sif" ]]; then
   sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
 fi
-assets="$runtime/reproduction-v4"
+assets="$runtime/reproduction-v5"
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
 exec 3>&1
@@ -194,7 +194,11 @@ PY
 configure_openshell_host() {
   printf 'Checking runtime bundle and Slurm GPU identity\n'
   (cd "$assets" && sha256sum --check SHA256SUMS)
-  install -m 700 "$assets/openshell" "$assets/openshell-gateway" "$assets/podman" "$job_dir/bin/"
+  install -m 700 "$assets/openshell" "$assets/openshelld" "$assets/openshell-sandbox" "$assets/podman" "$job_dir/bin/"
+  cp -R "$assets/openshell-libs" "$job_dir/bin/"
+  # The daemon re-executes itself for its supervisor, so use a native ELF interpreter.
+  "$assets/patchelf" --set-interpreter "$job_dir/bin/openshell-libs/ld-linux-x86-64.so.2" \
+    --set-rpath '$ORIGIN/openshell-libs' "$job_dir/bin/openshelld"
   gpu=$(python3 "$submission_dir/deploy/openshell-job-config.py" gpu)
   host_cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
   nvidia-ctk cdi generate --format json --device-name-strategy uuid 2> "$job_dir/logs/cdi.log" \
@@ -205,7 +209,7 @@ configure_openshell_host() {
   gateway_url="https://127.0.0.1:$(< "$job_dir/gateway.port")"
   model_port=$(< "$job_dir/model.port")
   export OPENSHELL_LOCAL_TLS_DIR="$job_dir/tls"
-  "$job_dir/bin/openshell-gateway" generate-certs --output-dir "$job_dir/tls" --server-san 127.0.0.1 > "$job_dir/logs/certs.log" 2>&1
+  "$job_dir/bin/openshelld" generate-certs --output-dir "$job_dir/tls" --server-san 127.0.0.1 > "$job_dir/logs/certs.log" 2>&1
   mtls="$XDG_CONFIG_HOME/openshell/gateways/arc/mtls"
   mkdir -p "$mtls"
   install -m 600 "$job_dir/tls/ca.crt" "$mtls/ca.crt"
