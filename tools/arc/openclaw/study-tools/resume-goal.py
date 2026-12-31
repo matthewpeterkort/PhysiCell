@@ -60,5 +60,7 @@ def recover(key, deadline):
 if __name__ == "__main__":
     deadline = int(sys.argv[2])
     if time.time() < deadline:
-        maintain_disk_reserve(Path.cwd())
-        recover(sys.argv[1], deadline)
+        if sys.argv[1] == "--disk-reserve":
+            maintain_disk_reserve(Path.cwd())
+        else:
+            recover(sys.argv[1], deadline)

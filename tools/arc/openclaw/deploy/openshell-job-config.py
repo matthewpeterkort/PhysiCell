@@ -12,6 +12,10 @@ import sys
 from uuid import UUID
 
 
+SEARCH_HOST = "searxng.world"
+SEARCH_PLUGIN = "/usr/local/lib/node_modules/@openclaw/searxng-plugin"
+
+
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -80,7 +84,7 @@ cgroups="disabled"
 cgroupns="host"
 ''')
     public_hosts = (
-        "api.crossref.org", "doi.org", "r.jina.ai", "duckduckgo.com", "html.duckduckgo.com",
+        "api.crossref.org", "doi.org", "r.jina.ai",
         "www.google.com", "github.com", "raw.githubusercontent.com", "api.github.com", "www.nature.com",
         "pubmed.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov", "arxiv.org",
         "www.ebi.ac.uk", "api.openalex.org", "api.semanticscholar.org", "europepmc.org",
@@ -102,7 +106,14 @@ cgroupns="host"
                               "read_write": ["/sandbox", "/tmp", *gpu_nodes, *(f"/dev/{name}" for name in common_devices)]},
         "landlock": {"compatibility": "hard_requirement"},
         "process": {"run_as_user": "1500", "run_as_group": "1500"},
-        "network_policies": {"public_read_only": public_policy},
+        "network_policies": {
+            "public_read_only": public_policy,
+            "public_web_search": {
+                "name": "public_web_search", "binaries": [{"path": executables[0]}],
+                "endpoints": [dict(host=SEARCH_HOST, port=443, protocol="rest", access="read-only",
+                                   enforcement="enforce")],
+            },
+        },
     })
     write_json(base / "model-provider.json", {
         "id": "arc-muse", "display_name": "ARC local Muse", "category": "inference", "inference_capable": True,
@@ -200,8 +211,13 @@ def write_openclaw_config(model_port, browser_port):
                                               "model": "muse-main/muse"},
                                 "compaction": {"enabled": True, "keepRecentTokens": 12000,
                                                "timeoutSeconds": request_timeout}}},
+        "plugins": {"load": {"paths": [SEARCH_PLUGIN]},
+                    "entries": {"searxng": {"enabled": True, "config": {
+                        "webSearch": {"baseUrl": f"https://{SEARCH_HOST}"}}}}},
         "tools": {"profile": "full", "alsoAllow": ["sessions_spawn", "sessions_yield", "sessions_send"],
-                  "web": {"search": {"enabled": False}, "fetch": {"enabled": True}}},
+                  "web": {"search": {"enabled": True, "provider": "searxng"},
+                          "fetch": {"enabled": True, "ssrfPolicy": {
+                              "allowedHostnames": ["api.crossref.org", "r.jina.ai"]}}}},
     })
 
 

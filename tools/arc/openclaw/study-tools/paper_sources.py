@@ -1,16 +1,14 @@
 """Public read-only retrieval. Execute inside OpenShell, including PDF parsing."""
 import hashlib
-import html
 import json
 import math
 import os
-from html.parser import HTMLParser
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
-from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 import xml.etree.ElementTree as ET
 
 ROOT = Path("/sandbox/.openclaw/research")
@@ -19,12 +17,10 @@ EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/"
 CROSS = "https://api.crossref.org/works"
 ALEX = "https://api.openalex.org/works"
 S2 = "https://api.semanticscholar.org/graph/v1/paper/"
-JINA = "https://r.jina.ai/https://www.bing.com/search?"
 PUBLISHERS = set("""www.nature.com pmc.ncbi.nlm.nih.gov arxiv.org www.biorxiv.org
 www.medrxiv.org journals.plos.org link.springer.com www.science.org www.pnas.org
 elifesciences.org europepmc.org www.ebi.ac.uk""".split())
-HOSTS = PUBLISHERS | {"api.crossref.org","api.openalex.org","api.semanticscholar.org","r.jina.ai",
-                     "html.duckduckgo.com"}
+HOSTS = PUBLISHERS | {"api.crossref.org", "api.openalex.org", "api.semanticscholar.org"}
 ERRORS = (ValueError,TypeError,KeyError,IndexError,AttributeError,OSError,subprocess.SubprocessError,ET.ParseError)
 
 
@@ -101,60 +97,8 @@ def metadata(provider, query):
         yield r["title"],r["externalIds"]["DOI"],r.get("url"),[(r.get("openAccessPdf") or {}).get("url")]
 
 
-class DuckResults(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.results=[]
-        self.link=None
-
-    def handle_starttag(self,tag,attrs):
-        props=dict(attrs)
-        if tag=="a" and "result__a" in (props.get("class") or "").split():
-            self.link=props.get("href") or ""
-            self.title=[]
-
-    def handle_data(self,data):
-        if self.link:
-            self.title.append(data)
-
-    def handle_endtag(self,tag):
-        if tag=="a" and self.link:
-            parsed=urlsplit(self.link)
-            url=parse_qs(parsed.query).get("uddg",[self.link])[0]
-            if url.startswith("https://") and len(url)<=2048:
-                self.results.append(("".join(self.title),"",url,[]))
-            self.link=None
-
-
-def duck_results(query):
-    data=get("https://html.duckduckgo.com/html/?"+urlencode({"q":query}))[0].decode(errors="replace")
-    if "challenge-form" in data or "anomaly-modal" in data:
-        raise ValueError("search challenge")
-    parser=DuckResults()
-    parser.feed(data)
-    return parser.results
-
-
-def web_results(query):
-    data = get(JINA+urlencode({"q":query}))[0].decode(errors="replace")
-    if re.search("verify you are human|unusual traffic|captcha",data,re.I):
-        raise ValueError("search challenge")
-    for title, url in re.findall(r"\[([^\]\n]{4,300})\]\((https://[^)\s]+)\)",data):
-        if urlsplit(url).hostname in ("bing.com","www.bing.com") and "/ck/" in url:
-            import base64
-            link = parse_qs(urlsplit(url).query).get("u",[""])[0]
-            if not link.startswith("a1"):
-                continue
-            try:
-                url = base64.urlsafe_b64decode(link[2:]+"===").decode()
-            except ValueError:
-                continue
-        if url.startswith("https://") and len(url)<=2048 and relevant(query,title)>=0.5:
-            yield re.sub(r"\*+", "", html.unescape(title)), "", url, []
-
-
-def search(query, scope="papers"):
-    if scope not in ("papers","web") or not isinstance(query,str) or not 0<len(query.strip())<=320:
+def search(query):
+    if not isinstance(query, str) or not 0 < len(query.strip()) <= 320:
         raise ValueError("Expected a public query up to 320 characters")
     query=query.strip()
     embedded=re.search(r"\b10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+",query)
@@ -167,23 +111,15 @@ def search(query, scope="papers"):
     routes=["Crossref","EuropePMC","OpenAlex"]
     if key:
         routes.append("SemanticScholar")
-    if scope=="web" and not key:
-        routes[:0]=["Bing","DuckDuckGo"]
     for provider in routes:
         hits=0
         try:
-            if provider=="Bing":
-                results=web_results(query)
-            elif provider=="DuckDuckGo":
-                results=duck_results(query)
-            else:
-                results=metadata(provider,query)
-            for title,identifier,url,links in results:
+            for title, identifier, url, links in metadata(provider, query):
                 identifier=doi(identifier)
                 if not title or (key and key!=identifier):
                     continue
                 score=1 if key else relevant(query,title)
-                if not key and identifier and provider != "Bing":
+                if not key and identifier:
                     terms=words(query)-{"download","abstract","paper","research"}
                     matches=terms & words(title)
                     if len(matches)>=1 and identifier.split("/")[-1] in terms:
@@ -336,8 +272,10 @@ if __name__=="__main__":
             answer=recover(json.loads(query))
         elif mode=="fulltext":
             answer=fetch_article(query)
+        elif mode == "papers":
+            answer = search(query)
         else:
-            answer=search(query,mode)
+            raise ValueError("Use papers, recover or fulltext. Use OpenClaw web_search for general search.")
         print(json.dumps(answer,ensure_ascii=True))
     except Exception as exc:
         print(json.dumps(dict(error=str(exc)[:180])))

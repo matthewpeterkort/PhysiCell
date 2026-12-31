@@ -12,7 +12,7 @@ repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
 recipe="$repo/tools/arc/openclaw/deploy"
 root="${ARC_REPRODUCTION_MUSE_ROOT:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
 runtime="$root/runtime"
-assets="$runtime/reproduction-v2"
+assets="$runtime/reproduction-v3"
 sif="${ARC_REPRODUCTION_SIF:-$runtime/ubuntu-24.04.sif}"
 [[ $(uname -sm) == "Linux x86_64" && "$root" == /* && "$sif" == /* ]]
 mkdir -p "$root"/{downloads,models} "$runtime" "$(dirname "$sif")"
@@ -66,7 +66,7 @@ if [[ -d "$assets" ]]; then
     exit 0
 fi
 
-bundle=$(mktemp -d "$runtime/.reproduction-v2.XXXXXXXX")
+bundle=$(mktemp -d "$runtime/.reproduction-v3.XXXXXXXX")
 install_binary() {
     local url=$1 sha=$2 exe=$3 archive member
     archive="$root/downloads/${url##*/}"
@@ -99,12 +99,13 @@ install -m 755 "$compiler" "$context/flatc"
 cp "$repo/third_party/flatbuffers/VERSION" "$context/"
 podman=("$bundle/podman" --root "$scratch/store" --runroot "$scratch/run" \
     --tmpdir "$scratch/podtmp" --storage-driver vfs --cgroup-manager cgroupfs)
-image=localhost/arc-physicell-openclaw:3
+image=localhost/arc-physicell-openclaw:4
 "${podman[@]}" build --layers=false --tag "$image" --file "$recipe/Containerfile.physicell" "$context"
 "${podman[@]}" run --rm --network none --cgroups disabled --entrypoint bash "$image" -ec '
     pin=$(cat /usr/local/share/physicell-flatbuffers-version)
     [[ $(flatc --version) == "flatc version $pin" ]]
     openclaw --version | grep -F "2026.12.21"
+    npm list --global --depth=0 @openclaw/searxng-plugin | grep -F "@openclaw/searxng-plugin@2026.12.21"
     make --version | grep -F "GNU Make 4.4.1"
     nvcc --version
     command -v cuda-gdb compute-sanitizer ccache

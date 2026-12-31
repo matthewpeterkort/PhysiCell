@@ -28,18 +28,17 @@ class ExecutorTests(TestCase):
             batch = install_helper(research, "research-batch.py")
             install_helper(research, "decision_evidence.py")
             subprocess.run(["git", "init", "-q", root], check=True)
-            (research / "run-verified-cuda.py").write_text("""
-import json, pathlib, sys
-root = pathlib.Path.cwd()
-record = pathlib.Path(sys.argv[sys.argv.index('--record-dir')+1])
-output = pathlib.Path(sys.argv[sys.argv.index('--run-dir')+1])
-record.mkdir()
-output.mkdir(parents=True)
-with (root / 'launches').open('a') as log:
-    log.write('run\\n')
-result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.index('--work-id')+1],
-              output_dir=str(output), binary_sha256='example')
-(record / 'result.json').write_text(json.dumps(result))
+            cuda = install_helper(research, "verified_cuda.py")
+            with cuda.open("a") as stream:
+                stream.write("""
+def run_cuda(root, selected, record, output, *, work_id, **kwargs):
+    record.mkdir()
+    output.mkdir(parents=True)
+    (output / "output0001.bin").write_bytes(b"snapshot")
+    with (root / "launches").open("a") as log:
+        log.write("run\\n")
+    save(record / "result.json", dict(status="passed", simulation_exit=0, work_id=work_id,
+         output_dir=str(output), binary_sha256="example", output_inventory=output_inventory(output)))
 """)
             (research / "input.yaml").write_text("options: {seed: 7}")
             script = research / "measure.py"
@@ -78,6 +77,20 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
             self.assertEqual(json.loads(evidence.read_text())["id"], Path(record).parent.name)
             self.assertEqual((root / "launches").read_text(), "run\n")
 
+            cleanup = dict(retry, batch="cleanup", configs=["research/input.yaml"], release_snapshots=True)
+            cleanup.pop("records")
+            finished = submit(cleanup)
+            output = Path(finished["attempts"][0]["output_dir"])
+            entry = finished["fact"]["evidence_entry"]
+            analysis = finished["attempts"][0]["analysis"]["path"]
+            self.assertEqual(finished["cleanup"]["bytes"], len(b"snapshot"))
+            self.assertFalse((output / "output0001.bin").exists())
+            saved = subprocess.check_output(
+                ["git", "show", f"refs/reproduction/evidence:{entry}/research/{analysis}"], cwd=root)
+            self.assertEqual(json.loads(saved)["value"], 10.5)
+            self.assertEqual(submit(cleanup), finished)
+            self.assertEqual((root / "launches").read_text(), "run\nrun\n")
+
     def test_idle_recovery_waits_for_compaction_and_the_researcher(self):
         workspace = Path(self.enterContext(TemporaryDirectory())) / "workspace"
         workspace.mkdir()
@@ -103,7 +116,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
         self.assertEqual(call.call_args.kwargs["sessionId"], "original")
 
     def test_candidate_survives_revert_without_staging_research_or_moving_head(self):
-        snapshot = runpy.run_path(str((EXECUTOR / "study-tools" / "run-verified-cuda.py")))["candidate_snapshot"]
+        snapshot = runpy.run_path(str((EXECUTOR / "study-tools" / "verified_cuda.py")))["candidate_snapshot"]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             git = lambda *args: subprocess.check_output(["git", *args], cwd=root)
@@ -137,7 +150,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
                                                    "refs/reproduction/candidates"))
 
     def test_engine_build_cannot_reuse_old_passing_tests_after_a_failed_rebuild(self):
-        runner = runpy.run_path(str((EXECUTOR / "study-tools" / "run-verified-cuda.py")))
+        runner = runpy.run_path(str((EXECUTOR / "study-tools" / "verified_cuda.py")))
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "build").mkdir()
@@ -154,7 +167,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
             def build():
                 record = dict(build_command=command)
                 with (root / "build.log").open("w+b") as log, (root / "lock").open("w") as lock:
-                    code = runner["build_cuda"](root, project, record, log, lock)
+                    code = runner["build_cuda"](root, project, record, log, (lock.fileno(),))
                 return code, record
 
             self.assertNotEqual(build()[0], 0)

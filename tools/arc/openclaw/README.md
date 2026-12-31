@@ -35,10 +35,12 @@ The source directory `study-tools/` is deployed as `/sandbox/.openclaw/research`
 to preserve evidence and receipt paths. The [study guide](study-tools/study-guide.md)
 tells the agents when to call the [experiment runner](study-tools/research-batch.py) and
 [paper lookup](study-tools/paper_sources.py). The runner calls the
-[CUDA build and simulation verifier](study-tools/run-verified-cuda.py) and writes
+[CUDA build and simulation verifier](study-tools/verified_cuda.py) and writes
 receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
-OpenClaw schedules a [recovery check](study-tools/resume-goal.py) every five
-minutes to resume an active goal that has gone idle.
+OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
+every five minutes. OpenClaw sends public keyword searches to `searxng.world` through
+its pinned SearXNG plugin. The local paper tool handles DOI matching and PDF/OCR
+evidence.
 
 ## Prerequisites
 
@@ -74,7 +76,7 @@ runtime/
   compat/libgomp.so.1
   llama-b13527-bin-ubuntu-cuda-13.5-x64/
   cudart-llama-b13527-bin-ubuntu-cuda-13.5-x64/
-  reproduction-v2/
+  reproduction-v3/
     SHA256SUMS
     openshell
     openshell-gateway

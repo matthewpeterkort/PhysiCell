@@ -112,7 +112,7 @@ sif="${request[8]:-$runtime/ubuntu-24.04.sif}"
 if [[ -z ${request[8]:-} && ! -s "$sif" ]]; then
   sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
 fi
-assets="$runtime/reproduction-v2"
+assets="$runtime/reproduction-v3"
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
 exec 3>&1
@@ -230,7 +230,7 @@ start_openshell_gateway() {
 stage_physicell_inputs() {
   local previous file kokkos_tag kokkos_revision gtest_tag gtest_revision
   printf 'Staging the PhysiCell image, checkout, and build dependencies\n'
-  image=localhost/arc-physicell-openclaw:3
+  image=localhost/arc-physicell-openclaw:4
   "${podman_remote[@]}" load --input "$assets/physicell-image.tar.gz"
   [[ $("${podman_remote[@]}" image inspect "$image" --format '{{.Id}}') == "$(< "$assets/image.id")" ]]
   checkout="$job_dir/workspace"
@@ -364,9 +364,9 @@ if curl -fsS --retry 2 --max-time 15 'https://api.crossref.org/works?rows=0' \
   | /usr/bin/python3.12 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "ok"'; then
   echo 'Read-only Crossref lookup passed'
 else
-  echo 'Crossref unavailable. Check the public web fallback.'
-  curl -fsS --max-time 20 'https://r.jina.ai/https://www.bing.com/search?q=scientific+papers' \
-    | /usr/bin/python3.12 -c 'import sys; assert "](https://" in sys.stdin.read()'
+  echo 'Crossref unavailable. Checking OpenClaw web search.'
+  timeout 25 openclaw infer web search --query 'PhysiCell simulation' --limit 3 --json \
+    | /usr/bin/python3.12 -c 'import json,sys; result=json.load(sys.stdin); assert result["ok"] and result["outputs"][0]["result"]["results"]'
 fi
 SANDBOX_CHECK
 }
@@ -375,9 +375,17 @@ verify_physicell_build() {
   # Build and exercise the selected revision in the same image the agent uses.
   # Keep the smoke receipt separate from the paper's benchmark catalog.
   local engine_probe=/sandbox/.openclaw/engine-check
-  if timeout 1200 "${sandbox_exec[@]}" /usr/bin/python3.12 /sandbox/.openclaw/research/run-verified-cuda.py \
-      --record-dir "$engine_probe/baseline" --work-id engine-check --check-engine --timeout 90 -- \
-      examples/cell_collision/model.yaml --run-dir "$engine_probe/baseline/output"; then
+  if timeout 1200 "${sandbox_exec[@]}" env PYTHONPATH=/sandbox/.openclaw/research \
+      /opt/physicell-venv/bin/python - "$engine_probe/baseline" <<'PY'
+from pathlib import Path
+import sys
+from verified_cuda import run_cuda
+
+record = Path(sys.argv[1])
+sys.exit(run_cuda(Path.cwd(), "examples/cell_collision/model.yaml", record, record / "output",
+                  work_id="engine-check", check_engine=True, timeout=90))
+PY
+  then
     echo 'PhysiCell check-kokkos and example passed on the assigned A40'
   elif [[ "$mode" == smoke ]]; then
     echo 'The selected PhysiCell revision failed its CUDA example' >&2
@@ -388,7 +396,7 @@ verify_physicell_build() {
 }
 
 start_openclaw_study() {
-  local session_params goal_params recovery_argv
+  local session_params goal_params action name argv
   manager="agent:manager:$project"
   session_params=$(python3 - "$manager" "$title" "$project" <<'PY'
 import json, sys
@@ -421,11 +429,15 @@ PY
   )
   "${sandbox_exec[@]}" openclaw gateway call chat.send --json --params "$goal_params" > "$job_dir/native-goal.json"
   python3 -c 'import json,sys; assert json.load(sys.stdin).get("runId"), "Goal start did not return a run ID"' < "$job_dir/native-goal.json"
-  recovery_argv=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' \
-    /usr/bin/python3.12 /sandbox/.openclaw/research/resume-goal.py "$manager" "$backup_at")
-  "${sandbox_exec[@]}" openclaw automations add --name "Recover idle research goal" --every 5m \
-    --command-argv "$recovery_argv" --command-cwd /sandbox/workspace \
-    --timeout-seconds 75 --no-deliver --json >/dev/null
+  for action in "$manager" --disk-reserve; do
+    name="Recover idle research goal"
+    [[ "$action" != --disk-reserve ]] || name="Maintain workspace disk reserve"
+    argv=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' \
+      /usr/bin/python3.12 /sandbox/.openclaw/research/resume-goal.py "$action" "$backup_at")
+    "${sandbox_exec[@]}" openclaw automations add --name "$name" --every 5m \
+      --command-argv "$argv" --command-cwd /sandbox/workspace \
+      --timeout-seconds 75 --no-deliver --json >/dev/null
+  done
   printf '%s\n' "$manager" > "$job_dir/native-session.key"
   printf 'Running native OpenClaw research for %s on %s\n' "$project" "$gpu" >&3
 }

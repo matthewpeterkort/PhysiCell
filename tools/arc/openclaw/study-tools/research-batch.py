@@ -8,27 +8,18 @@ import math
 import os
 from pathlib import Path
 import re
-import runpy
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 import decision_evidence as evidence
+from verified_cuda import file_sha256, output_inventory, run_cuda, save
 from research_ids import LABEL_HELP, valid_label
 
 
 RESEARCH = Path(__file__).resolve().parent
-WORKSPACE = Path.cwd()
-RUNNER = RESEARCH / "run-verified-cuda.py"
-
-
-def publish(path, value):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
-        json.dump(value, stream, indent=2)
-        stream.write("\n")
-    os.replace(stream.name, path)
+WORKSPACE = Path.cwd().resolve()
 
 
 def input_path(value, suffixes):
@@ -115,10 +106,9 @@ def retained_attempt(value):
 
 def analyze(directory, attempts, script, lock):
     """Run one independent, single-threaded reduction per input on the assigned CPUs."""
-    script_hash = hashlib.sha256(script.read_bytes()).hexdigest()
+    script_hash = file_sha256(script)
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
                MKL_NUM_THREADS="1", NUMEXPR_NUM_THREADS="1")
-    python = Path("/opt/physicell-venv/bin/python")
 
     def reduce_attempt(pair):
         index, attempt = pair
@@ -126,7 +116,7 @@ def analyze(directory, attempts, script, lock):
         summary = directory / f"{name}.json"
         errors = directory / f"{name}.log"
         label = Path(attempt["record"]).parent.name
-        args = [str(python) if python.exists() else sys.executable, str(script), attempt["output_dir"], label]
+        args = [sys.executable, str(script), attempt["output_dir"], label]
         started = time.monotonic()
         with errors.open("wb") as log, summary.open("wb") as output:
             try:
@@ -146,10 +136,10 @@ def analyze(directory, attempts, script, lock):
 
     with ThreadPoolExecutor(max_workers=min(len(attempts), len(os.sched_getaffinity(0)))) as pool:
         valid = list(pool.map(reduce_attempt, enumerate(attempts, 1)))
-    return all(valid) and hashlib.sha256(script.read_bytes()).hexdigest() == script_hash
+    return all(valid) and file_sha256(script) == script_hash
 
 
-def run(request, directory, lock, log=None):
+def run(request, directory, lock):
     # A matching request always owns the same attempt directories. Recover a
     # completed prefix after a restart, never replay an ambiguous partial run.
     identity = directory.name
@@ -167,19 +157,14 @@ def run(request, directory, lock, log=None):
                 if deadline and time.time() >= int(deadline):
                     result.update(status="allocation-ending")
                     break
-                args = [sys.executable, str(RUNNER), "--workspace", str(WORKSPACE), "--work-id", request["id"],
-                        "--metric", request["benchmark"], "--record-dir", str(record)]
-                if request.get("check_engine"):
-                    args.append("--check-engine")
-                if request.get("regression_reason"):
-                    args.extend(["--regression-reason", request["regression_reason"]])
-                if request.get("fresh_reason"):
-                    args.extend(["--fresh-reason", request["fresh_reason"]])
-                args.extend(["--", model_path(config), "--run-dir", str(WORKSPACE / "build/runs" / name)])
-                subprocess.run(args, cwd=WORKSPACE, pass_fds=(lock,), check=False,
-                               stdout=log, stderr=subprocess.STDOUT if log else None)
+                run_cuda(WORKSPACE, model_path(config), record, WORKSPACE / "build/runs" / name,
+                         work_id=request["id"], benchmark=request["benchmark"],
+                         check_engine=request.get("check_engine", False) and binary is None,
+                         required_binary=binary,
+                         regression_reason=request.get("regression_reason"),
+                         fresh_reason=request.get("fresh_reason"), batch_lock=lock)
             if not path.is_file():
-                result.update(status="interrupted", detail=f"Inspect {name} and the batch log before retrying")
+                result.update(status="interrupted", detail=f"Inspect {name}/ and its run logs before retrying")
                 break
             attempt = json.loads(path.read_text())
             if attempt.get("work_id") != request["id"]:
@@ -205,10 +190,10 @@ def run(request, directory, lock, log=None):
                 script = input_path(request["analyzer"], (".py",))
                 if not analyze(directory, result["attempts"], script, lock):
                     result.update(status="analysis-failed", detail="Inspect analysis logs and retry with records")
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as exc:
         result.update(status="failed", detail=str(exc)[:300])
     result["finished_at"] = time.time()
-    publish(receipt, result)
+    save(receipt, result)
 
 
 def verify_result(receipt):
@@ -294,9 +279,8 @@ def submit(request):
             if estimate * 1024**3 > available:
                 return {"status": "needs-space", "required_bytes": math.ceil(estimate * 1024**3),
                         "available_bytes": available}
-            publish(manifest, request)
-        with (directory / "batch.log").open("ab") as log:
-            run(request, directory, lock.fileno(), log)
+            save(manifest, request)
+        run(request, directory, lock.fileno())
         return verify_result(receipt)
 
 
@@ -317,8 +301,7 @@ def release_outputs(request):
             or analysis.suffix not in (".md", ".json", ".csv", ".tsv", ".txt")
             or not analysis.stat().st_size):
         raise ValueError("Keep a compact analysis file directly in research/")
-    runner = runpy.run_path(str(RUNNER))
-    if runner["file_sha256"](analysis) != request["sha256"]:
+    if file_sha256(analysis) != request["sha256"]:
         raise ValueError("Analysis changed during verification")
     evidence.verify_release(request)
     released = {}
@@ -352,14 +335,14 @@ def release_outputs(request):
                     raise ValueError("A previous reduction owns this cleanup")
                 snapshots = prior["snapshots"]
             else:
-                if runner["output_inventory"](output) != data["output_inventory"]:
+                if output_inventory(output) != data["output_inventory"]:
                     raise ValueError(f"Changed output for {name}")
                 snapshots = {}
                 for path in output.iterdir():
                     if pattern.fullmatch(path.name):
                         stat = path.stat()
                         snapshots[path.name] = [stat.st_size, stat.st_mtime_ns]
-                publish(pending, {"request": request, "snapshots": snapshots})
+                save(pending, {"request": request, "snapshots": snapshots})
             for filename, expected in snapshots.items():
                 path = output / filename
                 if not pattern.fullmatch(filename) or path.is_symlink():
@@ -370,7 +353,7 @@ def release_outputs(request):
                         raise ValueError(f"Snapshot changed during cleanup in {name}")
                     path.unlink()
             released[name] = sum(item[0] for item in snapshots.values())
-            publish(marker, dict(request, bytes=released[name], released_at=time.time()))
+            save(marker, dict(request, bytes=released[name], released_at=time.time()))
             pending.unlink()
     return {"status": "released", "bytes": sum(released.values()), "runs": len(released)}
 

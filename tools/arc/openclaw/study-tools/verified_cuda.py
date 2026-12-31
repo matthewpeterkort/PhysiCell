@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Build and run PhysiCell with a fail-closed build and a run record."""
-import argparse
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -22,9 +21,14 @@ ENGINE_SUFFIXES = {".cpp", ".cc", ".c", ".cu", ".h", ".hpp", ".cuh", ".inl", ".f
 
 def save(path, record):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
-        json.dump(record, output, indent=2)
-        output.write("\n")
-    os.replace(output.name, path)
+        pending = Path(output.name)
+        try:
+            json.dump(record, output, indent=2)
+            output.write("\n")
+            output.close()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
 
 
 def now():
@@ -89,13 +93,13 @@ def candidate_snapshot(root):
         return commit
 
 
-def build_cuda(root, binary, record, log, lock):
+def build_cuda(root, binary, record, log, locks):
     command = record["build_command"]
     checked = command[-1] == "check-kokkos"
     with tempfile.TemporaryDirectory(dir=Path(log.name).parent) as reports:
         env = dict(os.environ, GTEST_COLOR="no", GTEST_FILTER="*", GTEST_OUTPUT=f"json:{reports}/") if checked else None
         code = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, env=env,
-                              pass_fds=(lock.fileno(),)).returncode
+                              pass_fds=locks).returncode
         if code or not binary.is_file() or not os.access(binary, os.X_OK):
             return code or 1
         if checked:
@@ -138,34 +142,11 @@ def yaml_inputs(root, config, selector):
     return {(model.input_root / name).resolve(strict=True) for name in paths if name}
 
 
-def experiment_inputs(root, simulation, extra_inputs):
-    filename, separator, selector = simulation[0].partition("#")
+def experiment_inputs(root, selected):
+    filename, _, selector = selected.partition("#")
     config = (root / filename).absolute()
-    if config.suffix.lower() not in {".yaml", ".yml"}:
-        raise ValueError("Result reuse requires the YAML configuration as the first simulator argument")
     inputs = {config, *yaml_inputs(root, config, selector)}
-    inputs.update((root / path).resolve(strict=True) for path in extra_inputs)
-    command = [str(config) + separator + selector]
-    options = iter(simulation[1:])
-    seen = set()
-    for option in options:
-        if option in seen:
-            raise ValueError(f"Repeated option {option}")
-        seen.add(option)
-        if option == "--validate":
-            command.append(option)
-            continue
-        value = next(options, None)
-        if not option.startswith("--") or not value or value.startswith("--"):
-            raise ValueError(f"Expected a simulator option and value, got {option!r}")
-        if option == "--run-dir":
-            continue
-        if option == "--checkpoint":
-            raise ValueError("A fresh checkpoint was requested")
-        if option == "--resume":
-            inputs.add((root / value).resolve(strict=True))
-        command.extend((option, value))
-    return {"arguments": command, "files": {str(path): file_sha256(path) for path in sorted(inputs)}}
+    return {"arguments": [str(config) + ("#" + selector if selector else "")], "files": {str(path): file_sha256(path) for path in sorted(inputs)}}
 
 
 def output_inventory(directory):
@@ -207,48 +188,20 @@ def experiment_key(identity, config):
                        selector=filename.partition("#")[2], arguments=args))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", type=Path, default=Path("/sandbox/workspace"))
-    parser.add_argument("--check-engine", action="store_true", help="Require the checkout's check-kokkos suite")
-    parser.add_argument("--record-dir", type=Path, help="New directory for this run")
-    parser.add_argument("--work-id", help="Controller assignment that owns this attempt")
-    parser.add_argument("--metric", action="append",
-                        help="Catalog metric addressed by this run, repeat for related metrics")
-    parser.add_argument("--regression-reason", help="Explain why a closed metric needs a rerun")
-    parser.add_argument("--timeout", type=int, default=1200)
-    parser.add_argument("--expected-output-gib", type=int,
-                        help="Optional output estimate in GiB for the run record")
-    reuse = parser.add_mutually_exclusive_group()
-    reuse.add_argument("--reuse-result", action="store_true",
-                       help="Reuse deterministic results (automatic with --work-id)")
-    reuse.add_argument("--fresh-reason", type=str.strip,
-                       help="Explain why this attempt requires new outputs")
-    parser.add_argument("--input", action="append", type=Path, default=[],
-                        help="Additional input read by the simulation, repeat for each file")
-    parser.add_argument("simulation", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
-    simulation = args.simulation[1:] if args.simulation[:1] == ["--"] else args.simulation
-    if not args.record_dir or not simulation or args.timeout <= 0 or (
-        args.expected_output_gib is not None and args.expected_output_gib <= 0
-    ):
-        parser.error("provide --record-dir, simulation arguments after --, and positive estimates")
-    root = args.workspace.resolve()
-    record_dir = args.record_dir.resolve()
+def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, check_engine=False,
+             fresh_reason=None, regression_reason=None, timeout=1200, batch_lock=None, required_binary=None):
     record_path = record_dir / "result.json"
-    if args.fresh_reason == "":
-        parser.error("--fresh-reason requires an explanation")
-    reuse_requested = bool(args.reuse_result or args.work_id or args.input or args.fresh_reason)
     queued_at = time.monotonic()
 
     (root / "build").mkdir(exist_ok=True)
     with (root / "build" / ".verified-cuda.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        locks = (lock.fileno(),) if batch_lock is None else (lock.fileno(), batch_lock)
         record_dir.mkdir(parents=True, exist_ok=False)
-        record = {"started_at": now(), "metrics": args.metric or [], "work_id": args.work_id,
+        record = {"started_at": now(), "metrics": [benchmark] if benchmark else [], "work_id": work_id,
                   "queue_seconds": round(time.monotonic() - queued_at, 3),
-                  "fresh_reason": args.fresh_reason,
-                  "regression_reason": args.regression_reason}
+                  "fresh_reason": fresh_reason,
+                  "regression_reason": regression_reason}
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=root)
         binary = root / "project_gpu"
@@ -256,11 +209,11 @@ def main():
             "revision": revision,
             "engine_source": engine_source(root),
             "tracked_diff_sha256": hashlib.sha256(diff).hexdigest(),
-            "build_command": ["make", *BUILD[:-1], "check-kokkos" if args.check_engine else BUILD[-1]],
-            "simulation_command": [str(binary), *simulation],
-            "expected_output_gib": args.expected_output_gib,
+            "build_command": ["make", *BUILD[:-1], "check-kokkos" if check_engine else BUILD[-1]],
+            "simulation_command": [str(binary), selected, "--run-dir", str(output)],
+            "output_dir": str(output),
         })
-        if args.check_engine:
+        if check_engine:
             try:
                 record["candidate_commit"] = candidate_snapshot(root)
                 if engine_source(root) != record["engine_source"]:
@@ -271,36 +224,31 @@ def main():
         save(record_dir / "attempt.json", record)
         build_start = time.monotonic()
         with (record_dir / "build.log").open("w+b") as log:
-            code = build_cuda(root, binary, record, log, lock)
+            code = build_cuda(root, binary, record, log, locks)
         record["build_seconds"] = round(time.monotonic() - build_start, 3)
         record["build_exit"] = code
         if code:
             record.update(status="build-failed", finished_at=now())
             save(record_path, record)
-            print(f"Build failed; see {record_dir / 'build.log'}", file=sys.stderr)
-            return code or 1
+            return code
 
-        if args.check_engine and engine_source(root) != record["engine_source"]:
+        if required_binary is not None and record["binary_sha256"] != required_binary:
+            save(record_path, dict(record, status="inconsistent-build", finished_at=now()))
+            return 1
+        if engine_source(root) != record["engine_source"]:
             save(record_path, dict(record, status="inputs-changed", detail="Engine changed during build",
                                    finished_at=now()))
             return 1
 
-        config = root / simulation[0].partition("#")[0]
-        if config.suffix.lower() in {".yaml", ".yml"} and config.is_file():
+        config = root / selected.partition("#")[0]
+        if config.is_file():
             shutil.copyfile(config, record_dir / config.name)
             record["config_copy"] = config.name
-        if "--run-dir" in simulation[:-1]:
-            record["output_dir"] = str((root / simulation[simulation.index("--run-dir") + 1]).resolve())
-        index = None
-        identity = None
-        if reuse_requested:
-            try:
-                identity = experiment_inputs(root, simulation, args.input)
-            except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
-                record["reuse_disabled"] = str(exc)
-                if args.input and any(not (root / path).is_file() for path in args.input):
-                    save(record_path, dict(record, status="invalid-request", finished_at=now()))
-                    parser.error(str(exc))
+        index = identity = None
+        try:
+            identity = experiment_inputs(root, selected)
+        except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            record["reuse_disabled"] = str(exc)
         if identity:
             identity.update(binary_sha256=record["binary_sha256"],
                             cuda_visible_devices=os.environ.get("CUDA_VISIBLE_DEVICES"))
@@ -309,7 +257,7 @@ def main():
             index = root / "build" / ".verified-cuda-results" / f"{experiment_id}.json"
             index.parent.mkdir(exist_ok=True)
             existing = None
-            if not args.fresh_reason and not args.regression_reason:
+            if not fresh_reason and not regression_reason:
                 existing = reusable_result(index, experiment_id)
                 if existing is None:
                     old_id = digest(identity)
@@ -319,16 +267,13 @@ def main():
                 record.update(status="reused", reused_result=str(original), output_dir=output_dir,
                               finished_at=now())
                 save(record_path, record)
-                print(f"Reusing {original}. Read original output at {output_dir}. Receipt in {record_path}",
-                      flush=True)
                 return 0
-        print(f"Build succeeded. Running {binary}; results in {record_dir}", flush=True)
         simulation_start = time.monotonic()
         with (record_dir / "simulation.log").open("wb") as log:
             try:
                 code = subprocess.run(record["simulation_command"], cwd=root, stdout=log,
-                                      stderr=subprocess.STDOUT, timeout=args.timeout,
-                                      check=False, pass_fds=(lock.fileno(),)).returncode
+                                      stderr=subprocess.STDOUT, timeout=timeout,
+                                      check=False, pass_fds=locks).returncode
             except subprocess.TimeoutExpired:
                 code = 124
         record.update(simulation_seconds=round(time.monotonic() - simulation_start, 3),
@@ -348,14 +293,6 @@ def main():
                 save(record_path, dict(record, status="inputs-changed", detail=str(exc)))
                 return 1
         save(record_path, record)
-        if code == 0 and index is not None and (record.get("output_inventory") or "output_dir" not in record):
+        if code == 0 and index is not None and record.get("output_inventory"):
             save(index, {"result": str(record_path)})
-        print(f"Simulation exit {code}; see {record_path}", flush=True)
         return code
-
-
-if __name__ == "__main__":
-    venv = Path("/opt/physicell-venv")
-    if sys.prefix != str(venv) and (venv / "bin/python").is_file():
-        os.execv(venv / "bin/python", [str(venv / "bin/python"), *sys.argv])
-    sys.exit(main())

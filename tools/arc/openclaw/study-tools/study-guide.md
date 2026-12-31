@@ -53,6 +53,8 @@ a compact research note. Check the note and archived experiments after reconnect
 
 Required fields are `id`, `batch`, `benchmark`, `output_gib`, and one to
 eight `configs` (YAML paths). Set `check_engine` for a candidate engine build.
+The batch checks the first build with GoogleTest and requires the same binary
+for the remaining configurations.
 Use `analyzer` for a Python script that accepts the output directory and run ID
 as arguments and emits JSON. Set `release_snapshots` to true when the analyzer
 captures all needed evidence and no follow-up needs the trajectories. The command

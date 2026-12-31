@@ -23,7 +23,7 @@ COPY node/ /usr/local/
 COPY --chmod=0755 flatc /usr/local/bin/flatc
 COPY --chmod=0644 VERSION /usr/local/share/physicell-flatbuffers-version
 
-RUN npm install --global openclaw@2026.12.21 \
+RUN npm install --global openclaw@2026.12.21 @openclaw/searxng-plugin@2026.12.21 \
     && python3 -m venv /opt/physicell-venv \
     && /opt/physicell-venv/bin/pip install --no-cache-dir \
        "flatbuffers==$(cat /usr/local/share/physicell-flatbuffers-version)" \
