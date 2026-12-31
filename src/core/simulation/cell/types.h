@@ -171,6 +171,11 @@ struct gpu_division_output
     real displacement[3];
 };
 
+struct division_offsets
+{
+    real parent{real(-0.5)}, daughter{1};
+};
+
 struct gpu_cycle_link
 {
     real rate;
@@ -211,7 +216,7 @@ enum class gpu_rule_input : unsigned char
 {
     substrate, pressure, damage, dead, contact, internalized, gradient, volume, custom_scalar,
     time, attacking, damage_delivered, total_attack_time, apoptotic, necrotic, constant_zero, metabolic_flux,
-    hypoxia_memory, intracellular, atp_flux, extracellular_ph, biomass_flux
+    hypoxia_memory, intracellular, atp_flux, extracellular_ph, biomass_flux, sheet_area, sheet_local_area, sheet_free_edge_fraction
 };
 
 struct gpu_rule_signal

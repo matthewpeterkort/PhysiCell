@@ -30,12 +30,9 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
     ++p.clocks.mechanics_epoch;
     const auto contacts = p.history.begin(p.execution.work_rows);
     const auto compact = !p.view.spatial.members;
-    const auto& masks = p.keys.mechanics_index.masks;
-    if (masks.data())
-        fill_bytes(masks.data(), 0, masks.capacity() * sizeof(*masks.data()));
     const pack_mechanics_row pack{blocks, p.view, p.spatial.implicit_mechanics_bins ? nullptr : p.spatial.pairs.data(),
-        p.spatial.voxel_reach.data(), contacts, compact ? p.keys.moved_slots : nullptr,
-        p.keys.partitions.active(p.execution.work_rows) ? nullptr : p.keys.mechanics_index.slots.front(), masks.data()};
+        p.spatial.voxel_reach.data(), contacts,
+        compact ? p.keys.begin_index(p.keys.mechanics_index, p.execution.work_rows) : bin_key_writer{}};
     field.devices.dispatch(p.execution.cell_scope, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
         resident_pack_mechanics(space, first, count, pack, p.spatial.block_reach.data());
     });

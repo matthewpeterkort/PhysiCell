@@ -168,14 +168,14 @@ class resident_kinematics
 
     template<class Well>
     KOKKOS_FUNCTION void separate(gpu_cell_location& parent, gpu_cell_location& daughter,
-                                  const gpu_division_output& split, const Well& well) const
+                                  const gpu_division_output& split, division_offsets offsets, const Well& well) const
     {
         const auto original = parent;
         daughter = original;
         for (int axis = 0; axis < 3; ++axis)
         {
-            move_coordinate(daughter.position[axis], split.displacement[axis]);
-            move_coordinate(parent.position[axis], -real(0.5) * split.displacement[axis]);
+            move_coordinate(daughter.position[axis], offsets.daughter * split.displacement[axis]);
+            move_coordinate(parent.position[axis], offsets.parent * split.displacement[axis]);
         }
         if (!well.grid) return;
         if (!well.permits_move(coordinates, original.position, daughter.position)) daughter = original;

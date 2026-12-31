@@ -204,6 +204,7 @@ void checkpoint_columns(Archive& archive, Checkpoint_Columns& stream, gpu_reside
     v.plate.checkpoint(stream, count);
     v.extrusion.checkpoint(stream, count);
     v.footprints.checkpoint(stream, count);
+    v.fiber_turnover.checkpoint(stream, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     v.metabolism.checkpoint(stream, count);

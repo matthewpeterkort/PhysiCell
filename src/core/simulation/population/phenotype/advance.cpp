@@ -15,6 +15,7 @@ void advance_phenotype(gpu_resident_cells& p, real phenotype_dt, real time)
     const auto blocks = resident_blocks(p.execution.work_rows);
     p.keys.reset();
     ++p.clocks.phenotype_epoch;
+    if (p.sheet.law.reads_shape) sample_sheet_signals(p);
     update_phenotype_rows(p, phenotype_dt, time);
     release_removed_cell_metabolites(p);
     const auto select_events = [&](unsigned int mask) {

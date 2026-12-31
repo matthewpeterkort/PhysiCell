@@ -108,14 +108,14 @@ table Rule {
 }
 
 table Signal {
-  kind:string (mandatory, allowed: "substrate,internalized,gradient,contact,custom,metabolic_uptake,metabolic_consumption,metabolic_release,intracellular_concentration,pressure,volume,damage,dead,contact_live,contact_dead,contact_apoptotic,contact_necrotic,contact_other_dead,contact_basement_membrane,time,attacking,damage_delivered,total_attack_time,apoptotic,necrotic,hypoxia_memory,atp_oxidative,atp_glycolytic,atp_total,extracellular_ph,biomass_production");
+  kind:string (mandatory, allowed: "substrate,internalized,gradient,contact,custom,metabolic_uptake,metabolic_consumption,metabolic_release,intracellular_concentration,pressure,volume,damage,dead,contact_live,contact_dead,contact_apoptotic,contact_necrotic,contact_other_dead,contact_basement_membrane,time,attacking,damage_delivered,total_attack_time,apoptotic,necrotic,hypoxia_memory,atp_oxidative,atp_glycolytic,atp_total,extracellular_ph,biomass_production,sheet_area_um2,sheet_local_area_um2,sheet_free_edge_fraction");
   substrate:string (reference: "substrates", selector_targets: "substrate,internalized,gradient,metabolic_uptake,metabolic_consumption,metabolic_release,intracellular_concentration");
   cell:string (reference: "cells", selector_targets: "contact");
   custom:string (reference: "custom_data", selector_targets: "custom");
 }
 
 table Behavior {
-  kind:string (mandatory, allowed: "secretion,secretion_target,uptake,export_rate,chemotaxis,attack,transformation,adhesion_affinity,live_phagocytosis,fusion,asymmetric_division,immunogenicity,custom,cycle_exit,cycle_entry,apoptosis,necrosis,migration_speed,migration_bias,persistence_time,movable,damage_rate,damage_repair_rate,adhesion,spring_elasticity,adhesion_distance,repulsion,basement_adhesion,basement_repulsion,apoptotic_phagocytosis,necrotic_phagocytosis,other_dead_phagocytosis,attachment_rate,detachment_rate,max_attachments,attack_damage,attack_duration,volume");
+  kind:string (mandatory, allowed: "secretion,secretion_target,uptake,export_rate,chemotaxis,attack,transformation,adhesion_affinity,live_phagocytosis,fusion,asymmetric_division,immunogenicity,custom,cycle_exit,cycle_entry,apoptosis,necrosis,migration_speed,migration_speed_fraction,migration_bias,persistence_time,contractile_strain,cortical_tension_pn,active_area_tension_pn_per_um,fiber_alignment_fraction,movable,damage_rate,damage_repair_rate,adhesion,spring_elasticity,adhesion_distance,repulsion,basement_adhesion,basement_repulsion,apoptotic_phagocytosis,necrotic_phagocytosis,other_dead_phagocytosis,attachment_rate,detachment_rate,max_attachments,attack_damage,attack_duration,volume");
   substrate:string (reference: "substrates", selector_targets: "secretion,secretion_target,uptake,export_rate,chemotaxis");
   cell:string (reference: "cells", selector_targets: "attack,transformation,adhesion_affinity,live_phagocytosis,fusion,asymmetric_division,immunogenicity");
   custom:string (reference: "custom_data", selector_targets: "custom");

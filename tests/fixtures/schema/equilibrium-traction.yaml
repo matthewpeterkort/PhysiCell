@@ -96,7 +96,7 @@ cells:
       relaxation_min: '1'
       minimum_height_um: '5'
       maximum_height_um: '5'
-      division: split
+      division: bisect
       detachment: round
       traction:
         cell_modulus_kpa: '5'
@@ -104,9 +104,51 @@ cells:
         ligand_half_per_um2: '100'
         relaxation_min: '2'
         initial_equilibrium: 'true'
+        turnover:
+          assembly_per_min: 0.005
+          disassembly_per_min: 0.015
+          resting_fraction: 0.1
+          initially_assembled: true
 plate_surface:
   stiffness_kpa: '6'
   ligand_sites_per_um2: '100'
+finite_voronoi:
+  radius_um: 10
+  preferred_height_um: 5
+  area_modulus_pn_per_um3: 1
+  perimeter_modulus_pn_per_um: 0
+  preferred_shape_index: 3.8
+  drag_pn_min_per_um: 200
+  alignment_per_min: 0
+  edge_propulsion_fraction: 0.5
+  basal_fibers:
+    half_area_um2: 200
+    area_hill: 2
+    basal_fraction: 1
+    polar_fraction: 0.5
+    aligned_fraction: 1
+    edge_band_um: 2.5
+    edge_force_limit_pn_per_um: 3
+    shape_guidance:
+      half_area_um2: 200
+      area_hill: 8
+      edge_weight: 2
+    traction_sites:
+      isotropic_pairs: 4
+      reach_fraction: 1
+  crowding_tension:
+    maximum_pn_per_um: 25
+    half_area_um2: 200
+    area_hill: 2
+  neighbor_alignment:
+    radius_um: 15
+    rate_per_min: 0.02
+  edge_alignment_per_min: 0.05
+  velocity_alignment_per_min: 0.1
+  nuclear_repulsion_pn: 1000
+  free_edge_tension:
+    tension_pn: 40
+    junction_force_limit_pn: 160
 parameters:
   sample_count: {integer: 0, units: cells}
   control: {flag: false}

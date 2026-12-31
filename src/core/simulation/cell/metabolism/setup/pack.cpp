@@ -39,6 +39,11 @@ static double concentration_scale(const std::string& units, const std::string& n
     throw std::invalid_argument("Metabolic substrate " + name + " requires units of mM or uM");
 }
 
+static double millimolar_per_field_unit(const BioFVM::Microenvironment& field, unsigned int substrate)
+{
+    return 1e3 / concentration_scale(field.density_units[substrate], field.density_names[substrate]);
+}
+
 static real positive_value(double value, const std::string& name)
 {
     if (!(value > 0 && value <= BioFVM::largest_real) || !std::isnormal(real(value)))
@@ -162,8 +167,9 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
             if (factor != 1 && !cell.phenotype.hypoxia.threshold)
                 throw std::invalid_argument("Hypoxic uptake requires a hypoxia response for " +
                                             cell.name + " and " + name);
+            const auto scale = cell.phenotype.metabolism.has_membrane(s) ? millimolar_per_field_unit(field, s) : 1.;
             const auto packed = BioFVM::michaelis_menten{positive_value(it->second.max_rate, name),
-                positive_value(it->second.half_saturation, name), positive_value(it->second.max_rate * factor, name)};
+                positive_value(it->second.half_saturation * scale, name), positive_value(it->second.max_rate * factor, name)};
             program.kinetics[static_cast<std::size_t>(uptake_column[s]) * types + type] = packed;
             if (consumption_column[s] != BioFVM::no_metabolic_column)
                 program.kinetics[static_cast<std::size_t>(consumption_column[s]) * types + type] = packed;
@@ -180,9 +186,11 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
                 throw std::invalid_argument("A carrier requires single-voxel membrane exchange");
             const bool storage_only = exchange.transport_only || (cell.phenotype.metabolism.oxidation &&
                 cell.phenotype.metabolism.oxidation->substrate == exchange.substrate);
+            const auto inward = exchange.kin * millimolar_per_field_unit(field, exchange.substrate);
             auto& packed = program.membrane[static_cast<std::size_t>(type) * substrates_count + exchange.substrate];
             packed = {
-                real(exchange.kin), real(exchange.kout), real(exchange.initial_concentration),
+                exchange.kin ? positive_value(inward, field.density_names[exchange.substrate]) : real(0),
+                real(exchange.kout), real(exchange.initial_concentration),
                 real(exchange.lysis_release_fraction), real(exchange.ingestion_transfer_fraction),
                 storage_only};
             auto& table = program.membrane_carriers;
@@ -303,7 +311,8 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         oxidation[type] = {true, producer.source, pathway.oxygen, producer.product,
             consumption, program.column_index(metabolic_direction::release, producer.product),
             real(pathway.oxygen_per_substrate), real(producer.yield),
-            real(uptake->second.max_rate), real(uptake->second.half_saturation),
+            real(uptake->second.max_rate),
+            program.kinetics[static_cast<std::size_t>(consumption) * types + type].half_saturation,
             field_per_fmol(field, settings, pathway.oxygen),
             field_per_fmol(field, settings, producer.product)};
         has_oxidation = true;

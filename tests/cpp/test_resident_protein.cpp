@@ -203,7 +203,7 @@ TEST(ResidentKinematics, PlacementDefaultsDrawsMotionAndRestart)
     EXPECT_EQ(state.previous_velocity[1], 6);
     EXPECT_EQ(state.previous_velocity[2], 0);
     gpu_cell_location parent{}, daughter{};
-    k.separate(parent, daughter, {{2, 0, 0}}, well_boundary{});
+    k.separate(parent, daughter, {{2, 0, 0}}, division_offsets{}, well_boundary{});
     EXPECT_EQ(local_um(parent.position[0]), -1);
     EXPECT_EQ(local_um(daughter.position[0]), 2);
     k.merge(parent, daughter, 2, 1, 3, well_boundary{});

@@ -31,8 +31,8 @@ static gpu_division_output compute_division_displacement(const gpu_division_inpu
                            cell_random(seed, step, input.id, 11, 1), is_planar(dimension), result.displacement);
     const auto& orientation = input.orientation;
     const auto& draw = result.displacement;
-    const auto projection = input.polarity * (draw[0] * orientation[0] + draw[1] * orientation[1] +
-                                               draw[2] * orientation[2]);
+    const auto projection = is_planar(dimension) ? real(0) :
+        input.polarity * (draw[0] * orientation[0] + draw[1] * orientation[1] + draw[2] * orientation[2]);
     for (int axis = 0; axis < active_axes(dimension); ++axis)
         result.displacement[axis] = (draw[axis] - projection * orientation[axis]) * input.radius;
     return result;

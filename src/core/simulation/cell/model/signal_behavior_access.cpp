@@ -183,7 +183,12 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
     case Behavior_Kind::cycle_exit:
         return target < phenotype.cycle.model().phases.size() ? phenotype.cycle.data.exit_rate(target) : 0.0;
     case Behavior_Kind::migration_bias: return phenotype.motility.migration_bias;
+    case Behavior_Kind::migration_speed_fraction: return 1.0;
     case Behavior_Kind::persistence_time: return phenotype.motility.persistence_time;
+    case Behavior_Kind::contractile_strain: return phenotype.plate.spreading.contractile_strain;
+    case Behavior_Kind::cortical_tension:
+    case Behavior_Kind::active_area_tension:
+    case Behavior_Kind::fiber_alignment_fraction: return 0.0;
     case Behavior_Kind::chemotaxis: return phenotype.motility.chemotactic_sensitivities[target];
     case Behavior_Kind::adhesion: return phenotype.mechanics.cell_cell_adhesion_strength;
     case Behavior_Kind::spring_elasticity: return phenotype.mechanics.attachment_elastic_constant;

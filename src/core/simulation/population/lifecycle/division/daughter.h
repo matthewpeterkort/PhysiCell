@@ -37,7 +37,9 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     view.rates.copy(slot, daughter_slot);
     view.plate.divide(slot, daughter_slot, view.environment.types, parent.type);
     view.extrusion.inherit(slot, daughter_slot);
-    view.footprints.divide(slot, daughter_slot, parent, view.environment.types, view.plate.attached(slot));
+    const auto offsets = view.footprints.divide(slot, daughter_slot, parent, view.environment.types,
+                                                view.plate.attached(slot));
+    view.fiber_turnover.divide(slot, daughter_slot, view.environment.types, parent.type, view.plate.attached(slot));
     view.intracellular.divide(slot, daughter_slot);
     view.chemistry.divide(slot, daughter_slot, parent.type, view.runtime.seed, daughter_id);
     view.lineage.divide(slot, daughter_slot, parent.id, daughter_id);
@@ -89,7 +91,7 @@ KOKKOS_INLINE_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     view.kinematics.birth(daughter_slot, daughter.kinematics, view.runtime.seed, epoch, daughter.id, is_planar(dimension));
     auto& parent_location = view.kinematics.location(slot);
     auto& daughter_location = view.kinematics.location(daughter_slot);
-    view.kinematics.separate(parent_location, daughter_location, split, view.environment.well);
+    view.kinematics.separate(parent_location, daughter_location, split, offsets, view.environment.well);
     resident_rebin(view, daughter_location, daughter, grids);
     resident_rebin(view, parent_location, parent, grids);
     view.spatial.append_to_bin(daughter_slot, daughter_location.mechanics_voxel);

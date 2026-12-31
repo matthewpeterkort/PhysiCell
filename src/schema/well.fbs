@@ -12,7 +12,7 @@ table CellSpreading {
   relaxation_min:double = null;
   minimum_height_um:double = null;
   maximum_height_um:double = null;
-  division:string (allowed: "round,split", preserve_empty);
+  division:string (allowed: "round,split,bisect", preserve_empty);
   detachment:string (allowed: "round,relax", preserve_empty);
   traction:BasalTraction;
 }
@@ -24,6 +24,14 @@ table BasalTraction {
   relaxation_min:double = null;
   initial_pn:double = null (choice_group: "initial_traction", units: "pN");
   initial_equilibrium:bool = null (choice_group: "initial_traction");
+  turnover:FiberTurnover;
+}
+
+table FiberTurnover {
+  assembly_per_min:double = null (mandatory, units: "1/min");
+  disassembly_per_min:double = null (mandatory, units: "1/min");
+  resting_fraction:double = null (mandatory, units: "dimensionless");
+  initially_assembled:bool = null (mandatory);
 }
 
 table PlateAttachment {

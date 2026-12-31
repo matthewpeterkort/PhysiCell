@@ -35,6 +35,7 @@ class device_group
     };
 
     std::vector<participant> devices;
+    [[no_unique_address]] page_mappings mappings;
     std::size_t page_bytes = 0;
     std::size_t mapped_per_device = 0;
     std::size_t peak_mapped = 0;

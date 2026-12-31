@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/coordinates.h"
+#include "simulation/mechanics/plate/fiber_turnover.h"
 #include "simulation/mechanics/plate/footprint.h"
 #include "simulation/mechanics/plate/parameters.h"
 
@@ -44,7 +45,11 @@ PC_HOST_DEVICE inline cell_footprint seed_cell_footprint(const spreading_paramet
 {
     auto result = cell_footprint::seed(p, volume, radius, attached, measured_area);
     if (p.initial_traction == initial_traction_mode::equilibrium && attached)
-        result.traction = p.traction_pN_per_um2 * result.area * coated_fraction(coating, frame, position, result.radius());
+    {
+        const auto fibers = basal_fiber_state::seed(p.turnover, attached);
+        result.traction = p.traction_pN_per_um2 * fibers.fraction(p.turnover) * result.area *
+                          coated_fraction(coating, frame, position, result.radius());
+    }
     if (measured_traction >= 0) result.traction = measured_traction;
     return result;
 }
@@ -52,10 +57,13 @@ PC_HOST_DEVICE inline cell_footprint seed_cell_footprint(const spreading_paramet
 // A fraction of the contact disk presents the original ligand density.
 // Existing bonds keep their off-rate. The contact geometry at the opening
 // of each diffusion step sets the on-rate and traction target for that step.
-PC_HOST_DEVICE inline plate_parameters local_plate(plate_parameters p, real fraction)
+PC_HOST_DEVICE inline plate_parameters local_plate(plate_parameters p, real fraction, real strain)
 {
+    auto& spread = p.spreading;
+    if (strain != spread.contractile_strain)
+        spread.traction_pN_per_um2 = spread.traction_modulus_pN_per_um2 * strain;
     p.attachment_per_min *= fraction;
-    p.spreading.traction_pN_per_um2 *= fraction;
+    spread.traction_pN_per_um2 *= fraction;
     return p;
 }
 }

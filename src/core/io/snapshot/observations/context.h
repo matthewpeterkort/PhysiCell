@@ -55,6 +55,8 @@ struct Snapshot_Schema
     std::size_t death_count{};
     bool imported = snapshot.imports_share_type_defaults();
     bool projected = imported || !snapshot.projection.profile_indices.empty();
+    bool regulated_strain = snapshot.rule_state.tracks({BioFVM::resident_behavior::contractile_strain, 0});
+    bool speed_fraction = snapshot.rule_state.tracks({BioFVM::resident_behavior::migration_speed_fraction, 0});
     Custom_Layout layout{custom, snapshot};
     bool concentrations = snapshot.intracellular.configured(fields.size(),
         snapshot.projection.profile_indices.empty() ? snapshot.size() : snapshot.records.cells.size(), snapshot.metabolism.columns);

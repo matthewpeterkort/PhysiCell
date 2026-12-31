@@ -760,6 +760,28 @@ void visit(FiniteVoronoiT& object, Reader& read)
     read(keys[9], object.basal_fibers);
     read(keys[10], object.area_tension_pn_per_um);
     read(keys[11], object.anchorage);
+    read(keys[12], object.crowding_tension);
+    read(keys[13], object.neighbor_alignment);
+    read(keys[14], object.edge_alignment_per_min);
+    read(keys[15], object.velocity_alignment_per_min);
+    read(keys[16], object.nuclear_repulsion_pn);
+    read(keys[17], object.free_edge_tension);
+}
+
+template<class Reader>
+void visit(FreeEdgeTensionT& object, Reader& read)
+{
+    constexpr auto& keys = FreeEdgeTension::Traits::field_names;
+    read(keys[0], object.tension_pn);
+    read(keys[1], object.junction_force_limit_pn);
+}
+
+template<class Reader>
+void visit(NeighborAlignmentT& object, Reader& read)
+{
+    constexpr auto& keys = NeighborAlignment::Traits::field_names;
+    read(keys[0], object.radius_um);
+    read(keys[1], object.rate_per_min);
 }
 
 template<class Reader>
@@ -773,6 +795,15 @@ void visit(SheetAnchorageT& object, Reader& read)
 }
 
 template<class Reader>
+void visit(CrowdingTensionT& object, Reader& read)
+{
+    constexpr auto& keys = CrowdingTension::Traits::field_names;
+    read(keys[0], object.half_area_um2);
+    read(keys[1], object.area_hill);
+    read(keys[2], object.maximum_pn_per_um);
+}
+
+template<class Reader>
 void visit(BasalFibersT& object, Reader& read)
 {
     constexpr auto& keys = BasalFibers::Traits::field_names;
@@ -781,6 +812,27 @@ void visit(BasalFibersT& object, Reader& read)
     read(keys[2], object.basal_fraction);
     read(keys[3], object.polar_fraction);
     read(keys[4], object.aligned_fraction);
+    read(keys[5], object.edge_band_um);
+    read(keys[6], object.edge_force_limit_pn_per_um);
+    read(keys[7], object.shape_guidance);
+    read(keys[8], object.traction_sites);
+}
+
+template<class Reader>
+void visit(FiberShapeGuidanceT& object, Reader& read)
+{
+    constexpr auto& keys = FiberShapeGuidance::Traits::field_names;
+    read(keys[0], object.half_area_um2);
+    read(keys[1], object.area_hill);
+    read(keys[2], object.edge_weight);
+}
+
+template<class Reader>
+void visit(TractionSitesT& object, Reader& read)
+{
+    constexpr auto& keys = TractionSites::Traits::field_names;
+    read(keys[0], object.isotropic_pairs);
+    read(keys[1], object.reach_fraction);
 }
 
 template<class Reader>
@@ -1389,6 +1441,17 @@ void visit(BasalTractionT& object, Reader& read)
     read(keys[3], object.relaxation_min);
     read(keys[4], object.initial_pn);
     read(keys[5], object.initial_equilibrium);
+    read(keys[6], object.turnover);
+}
+
+template<class Reader>
+void visit(FiberTurnoverT& object, Reader& read)
+{
+    constexpr auto& keys = FiberTurnover::Traits::field_names;
+    read(keys[0], object.assembly_per_min);
+    read(keys[1], object.disassembly_per_min);
+    read(keys[2], object.resting_fraction);
+    read(keys[3], object.initially_assembled);
 }
 
 template<class Reader>

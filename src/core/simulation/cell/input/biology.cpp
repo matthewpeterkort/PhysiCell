@@ -87,11 +87,12 @@ BioFVM::spreading_parameters read_spreading(const physicell_api::CellSpreadingT&
     p.maximum_height = positive(required(node.maximum_height_um, "maximum_height_um"), "maximum_height_um");
     const std::string_view division = required(node.division, "division");
     const std::string_view detachment = required(node.detachment, "detachment");
-    p.round_on_division = division == "round";
+    if (division == "round") p.division = BioFVM::footprint_division::round;
+    else if (division == "bisect") p.division = BioFVM::footprint_division::bisect;
+    else if (division != "split") throw std::invalid_argument("Invalid spreading division policy");
     p.round_on_release = detachment == "round";
-    if (p.minimum_height > p.maximum_height || (!p.round_on_division && division != "split") ||
-        (!p.round_on_release && detachment != "relax"))
-        throw std::invalid_argument("Invalid spreading height, division or detachment policy");
+    if (p.minimum_height > p.maximum_height || (!p.round_on_release && detachment != "relax"))
+        throw std::invalid_argument("Invalid spreading height or detachment policy");
     if (const auto& traction = node.traction)
     {
         const auto nonnegative = [](std::optional<double> input, const char* key) {
@@ -101,6 +102,19 @@ BioFVM::spreading_parameters read_spreading(const physicell_api::CellSpreadingT&
         p.cell_modulus_kPa = positive(required(traction->cell_modulus_kpa, "cell_modulus_kpa"), "cell_modulus_kpa");
         p.ligand_half_per_um2 = positive(required(traction->ligand_half_per_um2, "ligand_half_per_um2"), "ligand_half_per_um2");
         p.contractile_strain = nonnegative(traction->contractile_strain, "contractile_strain");
+        if (const auto& turnover = traction->turnover)
+        {
+            auto& rates = p.turnover;
+            rates.assembly_per_min = nonnegative(turnover->assembly_per_min, "assembly_per_min");
+            rates.disassembly_per_min = nonnegative(turnover->disassembly_per_min, "disassembly_per_min");
+            const auto total = rates.assembly_per_min + rates.disassembly_per_min;
+            if (!std::isfinite(total) || total == 0)
+                throw std::invalid_argument("Fiber turnover requires a positive finite sum of rates");
+            if (required(turnover->resting_fraction, "resting_fraction") > 1)
+                throw std::invalid_argument("resting_fraction must be between 0 and 1");
+            rates.resting_fraction = nonnegative(turnover->resting_fraction, "resting_fraction");
+            rates.initially_assembled = required(turnover->initially_assembled, "initially_assembled");
+        }
         const bool equilibrium = traction->initial_equilibrium.value_or(false);
         if (equilibrium == traction->initial_pn.has_value())
             throw std::invalid_argument("Traction requires exactly one of initial_pn or initial_equilibrium: true");

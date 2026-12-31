@@ -13,6 +13,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     cell.type = index;
     view.extrusion.change_type(slot, view.environment.types, index);
     view.footprints.adjust(slot, cell, view.environment.types, view.plate.attached(slot));
+    view.fiber_turnover.change_type(slot, view.environment.types, index, view.plate.attached(slot));
     view.metabolism.change_type(slot);
     view.atp_rates.change_type(slot);
     view.biosynthesis.change_type(slot);

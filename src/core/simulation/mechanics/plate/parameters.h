@@ -18,6 +18,13 @@ struct plate_surface
 };
 
 enum class initial_traction_mode : unsigned char { specified, equilibrium };
+enum class footprint_division : unsigned char { split, round, bisect };
+
+struct fiber_turnover_parameters
+{
+    real assembly_per_min{}, disassembly_per_min{}, resting_fraction{1};
+    bool initially_assembled{};
+};
 
 struct spreading_parameters
 {
@@ -25,7 +32,10 @@ struct spreading_parameters
     real cell_modulus_kPa{}, contractile_strain{}, ligand_half_per_um2{}, traction_min{}, initial_force{};
     initial_traction_mode initial_traction{initial_traction_mode::specified};
     real traction_pN_per_um2{};
-    bool round_on_division{}, round_on_release{};
+    footprint_division division{footprint_division::split};
+    bool round_on_release{};
+    real traction_modulus_pN_per_um2{};
+    fiber_turnover_parameters turnover{};
 };
 
 struct extrusion_parameters

@@ -31,7 +31,8 @@ static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells&
         view.volume.stage(device, first);
         resident_phenotype(space, rows,
             0, view, p.execution.field.concentrations.data(), p.execution.field.p.nv, dt, p.clocks.phenotype_epoch, first, rows,
-            p.execution.field.p.nx, p.execution.field.p.ny, p.execution.field.p.nz, p.execution.spacing, time);
+            p.execution.field.p.nx, p.execution.field.p.ny, p.execution.field.p.nz, p.execution.spacing, time,
+            p.sheet.rule_signals());
         Kokkos::deep_copy(space, source, staging);
         ++submitted;
         first += rows;
@@ -60,7 +61,7 @@ static void update_phenotype_rows(gpu_resident_cells& p, real dt, real time)
                    {
                        resident_phenotype(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
                                           field.concentrations.data(), field.p.nv, dt, p.clocks.phenotype_epoch, 0, prefix,
-                                          field.p.nx, field.p.ny, field.p.nz, p.execution.spacing, time);
+                                          field.p.nx, field.p.ny, field.p.nz, p.execution.spacing, time, p.sheet.rule_signals());
                    });
     if (prefix == active)
         return;

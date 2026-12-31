@@ -1,0 +1,2061 @@
+# MDCK II islands on patterned collagen. Select a record with the # suffix.
+# Before running, place the generated cell table for that record in cells/
+# beside this file (e.g. cells/low_01.csv). Git ignores these local inputs.
+# ./project_gpu examples/epithelial_mechanics/mdck_islands/islands.yaml#low_01 --snapshots on --run-dir output/low_01
+# Saraswathibhatla, Galles & Notbohm (2020), doi.org/10.1038/s41597-020-0540-5.
+# Derived from the images and masks at doi.org/10.6084/m9.figshare.c.4945206.
+#
+# The CSVs estimate initial positions and volumes from the opening images. CytoD 02
+# and 06 use phase-derived outlines. The coating is a nominal 1 mm disk. Heading
+# and fiber state are sampled. The bundled type represents stronger contractility.
+# Initial forces use the first bead image and the unloaded reference. In the
+# density series, the tension and RMS traction set the strong-cell fraction and
+# strain. In the CN03 series, local traction also guides where strong cells start.
+# The 1% serum CN03 experiments and 2% serum experiments have different kinetics.
+# Cell mechanics and rate constants are estimates calibrated against the study.
+# Treatment and vehicle use the same response law within each experiment.
+#
+# Sample density records at simulation minutes 0 through 170. Treatment records
+# start at experimental minute -50. Dose or vehicle enters at simulation minute 50.
+# Use minutes 0, 10, 20, 30 and 40 for the baseline. Include 50 as the sixth frame.
+# After the imaging gap, compare every 10 min from 110 to 270 for CytoD or from
+# 170 to 460 for CN03. Vehicle controls are CytoD 01 to 03 and CN03 01 to 04.
+# Doses of 0.05 uM CytoD and 2 ug/mL CN03 follow doi.org/10.1103/PhysRevX.10.011016.
+# The latter is 1.695e-5 mM for 118 kDa (cytoskeleton.com/product/rho-activator-ii).
+
+records:
+  # Low density
+  low_01:
+    domain: &domain
+      x:
+        - -300
+        - 1700
+      y:
+        - -300
+        - 1700
+      spacing: 40
+      thickness: 20
+    overall: &density_overall
+      max_time: 170
+      dt_diffusion: 0.1
+      dt_phenotype: 1
+    options: &options
+      automated_spring_adhesions: false
+      seed: 17
+    save: &save
+      full_data:
+        enabled: true
+        interval: 10
+    track_lineage: true
+    substrates: &density_substrates
+      inert: {}
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 625.8519032925649
+        center_y_um: 666.9825978099249
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 21.717082483202084
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: &density_basal_fibers
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 0.55
+        polar_fraction: 0.38
+        aligned_fraction: 1
+        edge_band_um: 1.45
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance:
+          half_area_um2: 200
+          area_hill: 8
+          edge_weight: 2
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: &density_anchorage
+        half_area_um2: 250
+        area_hill: 12
+        crowded_drag_ratio: 6.5
+        edge_drag_ratio: 24
+      crowding_tension: &density_crowding_tension
+        maximum_pn_per_um: 230
+        half_area_um2: 250
+        area_hill: 12
+      neighbor_alignment:
+        radius_um: 22.84219285141623
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 4.1604383443304425
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.0037786611970270422
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.10552541169564186
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: &density_rules
+      - cell: epithelial
+        signal: volume
+        response: increases
+        behavior: cycle_entry
+        limit: 0.0008350098081612023
+        half_max: 850.0
+        hill: 4.0
+        apply_to_dead: false
+      - cell: bundled
+        signal: volume
+        response: increases
+        behavior: cycle_entry
+        limit: 0.0008350098081612023
+        half_max: 850.0
+        hill: 4.0
+        apply_to_dead: false
+    initial:
+      filename: cells/low_01.csv
+
+  low_02:
+    domain: *domain
+    overall: *density_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *density_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 652.9562742192794
+        center_y_um: 698.2910797050556
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 21.443445112649457
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: *density_basal_fibers
+      anchorage: *density_anchorage
+      crowding_tension: *density_crowding_tension
+      neighbor_alignment:
+        radius_um: 22.018116214612363
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 3.9671665401055694
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.004656048069185256
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.1300279024121136
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: *density_rules
+    initial:
+      filename: cells/low_02.csv
+
+  low_03:
+    domain: *domain
+    overall: *density_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *density_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 631.7987414366248
+        center_y_um: 658.6095513112297
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 23.513140469434756
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: *density_basal_fibers
+      anchorage: *density_anchorage
+      crowding_tension: *density_crowding_tension
+      neighbor_alignment:
+        radius_um: 22.71739926250162
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 4.058303883501581
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.004898669110811079
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.13680349936791739
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: *density_rules
+    initial:
+      filename: cells/low_03.csv
+
+  low_04:
+    domain: *domain
+    overall: *density_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *density_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 659.1348918642618
+        center_y_um: 699.8868207993804
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 19.61514562347305
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: *density_basal_fibers
+      anchorage: *density_anchorage
+      crowding_tension: *density_crowding_tension
+      neighbor_alignment:
+        radius_um: 22.383378938311495
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 3.8883820993123934
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.005737361377141904
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.1602253787256496
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: *density_rules
+    initial:
+      filename: cells/low_04.csv
+
+  # High density
+  high_01:
+    domain: *domain
+    overall: *density_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *density_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 606.723020141931
+        center_y_um: 669.9575928289795
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 16.857381601519425
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: *density_basal_fibers
+      anchorage: *density_anchorage
+      crowding_tension: *density_crowding_tension
+      neighbor_alignment:
+        radius_um: 16.187401429606933
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 3.761197534598379
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.005032144716416831
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.1405310281138007
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: *density_rules
+    initial:
+      filename: cells/high_01.csv
+
+  high_02:
+    domain: *domain
+    overall: *density_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *density_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 615.2977087563822
+        center_y_um: 639.3896397785917
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 15.805458002447349
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: *density_basal_fibers
+      anchorage: *density_anchorage
+      crowding_tension: *density_crowding_tension
+      neighbor_alignment:
+        radius_um: 15.805978028883604
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 4.614636629468862
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.006867509933086053
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.1917866607313165
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: *density_rules
+    initial:
+      filename: cells/high_02.csv
+
+  high_03:
+    domain: *domain
+    overall: *density_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *density_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 599.9911539591596
+        center_y_um: 684.5240219382015
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 16.840164791843005
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: *density_basal_fibers
+      anchorage: *density_anchorage
+      crowding_tension: *density_crowding_tension
+      neighbor_alignment:
+        radius_um: 16.32782003617695
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 3.677756263343423
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.0033226783459864924
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.09279133060891612
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: *density_rules
+    initial:
+      filename: cells/high_03.csv
+
+  high_04:
+    domain: *domain
+    overall: *density_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *density_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 595.4712946127917
+        center_y_um: 672.345325595075
+        radius_um: 500.0
+    finite_voronoi:
+      radius_um: 15.393652052953568
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 47000
+      area_tension_pn_per_um: 110
+      basal_fibers: *density_basal_fibers
+      anchorage: *density_anchorage
+      crowding_tension: *density_crowding_tension
+      neighbor_alignment:
+        radius_um: 17.025622692376672
+        rate_per_min: 0.006666666666666667
+    cell_profiles:
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 3.7727383895369044
+          persistence_time: 90
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.005413110575382116
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.15117013466850457
+            ligand_half_per_um2: 10
+            relaxation_min: 2
+            initial_equilibrium: true
+    rules: *density_rules
+    initial:
+      filename: cells/high_04.csv
+
+  # Cytochalasin D vehicle
+  cytod_01:
+    domain: *domain
+    overall: &cytod_overall
+      max_time: 270
+      dt_diffusion: 0.1
+      dt_phenotype: 1
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: &cytod_substrates
+      cytochalasin_d:
+        units: uM
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 690.0112977505521
+        center_y_um: 639.6740697482708
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 18.24982420109359
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 5696.211279468296
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 87341.90628518054
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 0.55
+        polar_fraction: 0.1864798139019056
+        aligned_fraction: 1
+        edge_band_um: 1.2268408809335896
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: &cytod_shape_guidance
+          half_area_um2: 200
+          area_hill: 8
+          edge_weight: 0.5
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: &cytod_anchorage
+        half_area_um2: 250
+        area_hill: 12
+        crowded_drag_ratio: 6.5
+        edge_drag_ratio: 16
+      crowding_tension: &cytod_crowding_tension
+        maximum_pn_per_um: 251.6
+        half_area_um2: 250
+        area_hill: 12
+    cell_profiles: &cytod_cell_profiles
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 3.8
+          persistence_time: 50
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.010555566089504153
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.24981506411826496
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+    rules: &cytod_rules
+      - cell: epithelial
+        signal: volume
+        response: increases
+        behavior: cycle_entry
+        limit: 0.0008350098081612023
+        half_max: 850.0
+        hill: 4.0
+        apply_to_dead: false
+      - cell: bundled
+        signal: volume
+        response: increases
+        behavior: cycle_entry
+        limit: 0.0008350098081612023
+        half_max: 850.0
+        hill: 4.0
+        apply_to_dead: false
+      - cell: epithelial
+        signal:
+          substrate: cytochalasin_d
+        response: decreases
+        behavior: contractile_strain
+        limit: 0.0
+        half_max: 0.01849315068493151
+        hill: 1.0
+        apply_to_dead: false
+      - cell: bundled
+        signal:
+          substrate: cytochalasin_d
+        response: decreases
+        behavior: contractile_strain
+        limit: 0.0
+        half_max: 0.01849315068493151
+        hill: 1.0
+        apply_to_dead: false
+    initial:
+      filename: cells/cytod_01.csv
+    medium_schedule: &cytod_vehicle
+      - time: 50
+        fraction: 1
+        concentration: 0.0
+        substrate: cytochalasin_d
+
+  cytod_02:
+    domain: *domain
+    overall: *cytod_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cytod_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 616.1775000802172
+        center_y_um: 632.8007720840693
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 20.07352671214916
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4045.799061735253
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 62035.585613273885
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 0.55
+        polar_fraction: 0.49562271090383847
+        aligned_fraction: 1
+        edge_band_um: 3.260675729630516
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cytod_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cytod_anchorage
+      crowding_tension: *cytod_crowding_tension
+    cell_profiles: *cytod_cell_profiles
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.003971569414989766
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.09399380948809113
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+    rules: *cytod_rules
+    initial:
+      filename: cells/cytod_02.csv
+    medium_schedule: *cytod_vehicle
+
+  cytod_03:
+    domain: *domain
+    overall: *cytod_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cytod_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 673.1826122277865
+        center_y_um: 677.735942673947
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 18.30165109259967
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4244.634264530855
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 65084.39205613977
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 0.55
+        polar_fraction: 0.43213542202439775
+        aligned_fraction: 1
+        edge_band_um: 2.8429961975289326
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cytod_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cytod_anchorage
+      crowding_tension: *cytod_crowding_tension
+    cell_profiles: *cytod_cell_profiles
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.0045550535773687785
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.10780293466439442
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+    rules: *cytod_rules
+    initial:
+      filename: cells/cytod_03.csv
+    medium_schedule: *cytod_vehicle
+
+  # Cytochalasin D
+  cytod_04:
+    domain: *domain
+    overall: *cytod_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cytod_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 659.0968988738988
+        center_y_um: 633.0115445722362
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 18.8580661402889
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 5672.627287496208
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 86980.28507494184
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 0.55
+        polar_fraction: 0.18870349354065752
+        aligned_fraction: 1
+        edge_band_um: 1.2414703522411679
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cytod_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cytod_anchorage
+      crowding_tension: *cytod_crowding_tension
+    cell_profiles: *cytod_cell_profiles
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.010431179428990774
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.24687124648611497
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+    rules: *cytod_rules
+    initial:
+      filename: cells/cytod_04.csv
+    medium_schedule: &cytod_treatment
+      - time: 50
+        fraction: 1
+        concentration: 0.05
+        substrate: cytochalasin_d
+
+  cytod_05:
+    domain: *domain
+    overall: *cytod_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cytod_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 614.5924751210869
+        center_y_um: 659.064844093046
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 19.03954893853702
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 5229.847413641768
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 80190.99367584045
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 0.55
+        polar_fraction: 0.23802548550134064
+        aligned_fraction: 1
+        edge_band_um: 1.5659571414561884
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cytod_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cytod_anchorage
+      crowding_tension: *cytod_crowding_tension
+    cell_profiles: *cytod_cell_profiles
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.008269702699499013
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.19571629722147665
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+    rules: *cytod_rules
+    initial:
+      filename: cells/cytod_05.csv
+    medium_schedule: *cytod_treatment
+
+  cytod_06:
+    domain: *domain
+    overall: *cytod_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cytod_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 612.2976669990039
+        center_y_um: 599.428649052842
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 18.08077717254148
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 5297.127737509963
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 81222.6253084861
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 0.55
+        polar_fraction: 0.22948919226833006
+        aligned_fraction: 1
+        edge_band_um: 1.509797317554803
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cytod_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cytod_anchorage
+      crowding_tension: *cytod_crowding_tension
+    cell_profiles: *cytod_cell_profiles
+    cells:
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.008577310245174639
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.20299634246913312
+            ligand_half_per_um2: 10
+            relaxation_min: 60
+            initial_equilibrium: true
+    rules: *cytod_rules
+    initial:
+      filename: cells/cytod_06.csv
+    medium_schedule: *cytod_treatment
+
+  # CN03 vehicle
+  cn03_01:
+    domain: *domain
+    overall: &cn03_overall
+      max_time: 460
+      dt_diffusion: 0.1
+      dt_phenotype: 1
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: &cn03_substrates
+      cn03:
+        units: mM
+        decay_rate: 0.0019
+        diffusion_coefficient: 1000.0
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 653.9843577693374
+        center_y_um: 707.5464172740421
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 17.64011069974246
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.24188509999067692
+        aligned_fraction: 1
+        edge_band_um: 1.591349342043927
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: &cn03_shape_guidance
+          half_area_um2: 200
+          area_hill: 8
+          edge_weight: 0.85
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: &cn03_anchorage
+        half_area_um2: 250
+        area_hill: 12
+        crowded_drag_ratio: 6.5
+        edge_drag_ratio: 16
+      crowding_tension: &cn03_crowding_tension
+        maximum_pn_per_um: 251.6
+        half_area_um2: 250
+        area_hill: 12
+    cell_profiles: &cn03_cell_profiles
+      mdck_shared:
+        cycle:
+          model: live
+          transitions:
+            - start: 0
+              end: 0
+              fixed_duration: false
+              rate: 0
+        death:
+          - model: apoptosis
+            rate: 0
+          - model: necrosis
+            rate: 0
+        volume:
+          total: 1000
+          nuclear: 200
+          fluid_fraction: 0.75
+          fluid_change_rate: 0
+          nuclear_biomass_change_rate: 0
+          cytoplasmic_biomass_change_rate: 0
+        mechanics:
+          cell_cell_adhesion_strength: 0
+          cell_cell_repulsion_strength: 10
+          relative_maximum_adhesion_distance: 1.25
+        motility:
+          speed: 2.25
+          persistence_time: 50
+          migration_bias: 0
+          enabled: true
+          planar: true
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release
+        metabolism:
+          uptake: []
+          membrane:
+            cn03:
+              kin: 0.1
+              kout: 0.1
+              transport_only: true
+              initial_concentration: 0.0
+    cells: &cn03_cells
+      epithelial:
+        id: 0
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.0045584
+            ligand_half_per_um2: 10
+            relaxation_min: 70
+            initial_equilibrium: true
+      bundled:
+        id: 1
+        profile: mdck_shared
+        spreading:
+          initial_area_um2: 200
+          target_area_um2: 200
+          relaxation_min: 1.5
+          minimum_height_um: 5
+          maximum_height_um: 5
+          division: split
+          detachment: round
+          traction:
+            cell_modulus_kpa: 18
+            contractile_strain: 0.10788213333333332
+            ligand_half_per_um2: 10
+            relaxation_min: 70
+            initial_equilibrium: true
+    rules: &cn03_rules
+      - cell: epithelial
+        signal: volume
+        response: increases
+        behavior: cycle_entry
+        limit: 0.00041750490408060115
+        half_max: 850.0
+        hill: 4.0
+        apply_to_dead: false
+      - cell: bundled
+        signal: volume
+        response: increases
+        behavior: cycle_entry
+        limit: 0.00041750490408060115
+        half_max: 850.0
+        hill: 4.0
+        apply_to_dead: false
+      - cell: epithelial
+        signal:
+          intracellular_concentration: cn03
+        response: increases
+        behavior: contractile_strain
+        limit: 0.0336
+        half_max: 1.0169491525423728e-05
+        hill: 4
+        apply_to_dead: false
+      - cell: bundled
+        signal:
+          intracellular_concentration: cn03
+        response: increases
+        behavior: contractile_strain
+        limit: 0.768
+        half_max: 1.0169491525423728e-05
+        hill: 4
+        apply_to_dead: false
+    initial:
+      filename: cells/cn03_01.csv
+    medium_schedule: &cn03_vehicle
+      - time: 50
+        fraction: 1
+        concentration: 0.0
+        substrate: cn03
+
+  cn03_02:
+    domain: *domain
+    overall: *cn03_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cn03_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 664.7880158183897
+        center_y_um: 594.7323133005997
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 18.029494018708235
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.29413210340371065
+        aligned_fraction: 1
+        edge_band_um: 1.9350796276559912
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cn03_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cn03_anchorage
+      crowding_tension: *cn03_crowding_tension
+    cell_profiles: *cn03_cell_profiles
+    cells: *cn03_cells
+    rules: *cn03_rules
+    initial:
+      filename: cells/cn03_02.csv
+    medium_schedule: *cn03_vehicle
+
+  cn03_03:
+    domain: *domain
+    overall: *cn03_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cn03_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 708.1269892000539
+        center_y_um: 700.4474053442503
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 22.22591315540602
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.3943037004453776
+        aligned_fraction: 1
+        edge_band_um: 2.5941032924038
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cn03_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cn03_anchorage
+      crowding_tension: *cn03_crowding_tension
+    cell_profiles: *cn03_cell_profiles
+    cells: *cn03_cells
+    rules: *cn03_rules
+    initial:
+      filename: cells/cn03_03.csv
+    medium_schedule: *cn03_vehicle
+
+  cn03_04:
+    domain: *domain
+    overall: *cn03_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cn03_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 631.1230609195694
+        center_y_um: 658.676351103635
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 17.67413047429665
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.132646185405951
+        aligned_fraction: 1
+        edge_band_um: 0.8726722724075723
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cn03_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cn03_anchorage
+      crowding_tension: *cn03_crowding_tension
+    cell_profiles: *cn03_cell_profiles
+    cells: *cn03_cells
+    rules: *cn03_rules
+    initial:
+      filename: cells/cn03_04.csv
+    medium_schedule: *cn03_vehicle
+
+  # CN03
+  cn03_05:
+    domain: *domain
+    overall: *cn03_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cn03_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 682.9535392053332
+        center_y_um: 641.2637130339713
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 17.480282643236563
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.36795995446376883
+        aligned_fraction: 1
+        edge_band_um: 2.420789174103742
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cn03_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cn03_anchorage
+      crowding_tension: *cn03_crowding_tension
+    cell_profiles: *cn03_cell_profiles
+    cells: *cn03_cells
+    rules: *cn03_rules
+    initial:
+      filename: cells/cn03_05.csv
+    medium_schedule: &cn03_treatment
+      - time: 50
+        fraction: 1
+        concentration: 1.694915254237288e-05
+        substrate: cn03
+
+  cn03_06:
+    domain: *domain
+    overall: *cn03_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cn03_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 648.6893182396373
+        center_y_um: 578.405614261113
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 17.50278274476003
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.31923667024898117
+        aligned_fraction: 1
+        edge_band_um: 2.100241251638034
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cn03_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cn03_anchorage
+      crowding_tension: *cn03_crowding_tension
+    cell_profiles: *cn03_cell_profiles
+    cells: *cn03_cells
+    rules: *cn03_rules
+    initial:
+      filename: cells/cn03_06.csv
+    medium_schedule: *cn03_treatment
+
+  cn03_07:
+    domain: *domain
+    overall: *cn03_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cn03_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 682.477594092324
+        center_y_um: 651.5511085927119
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 18.378835530482935
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.41631681857330677
+        aligned_fraction: 1
+        edge_band_um: 2.7389264379822813
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cn03_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cn03_anchorage
+      crowding_tension: *cn03_crowding_tension
+    cell_profiles: *cn03_cell_profiles
+    cells: *cn03_cells
+    rules: *cn03_rules
+    initial:
+      filename: cells/cn03_07.csv
+    medium_schedule: *cn03_treatment
+
+  cn03_08:
+    domain: *domain
+    overall: *cn03_overall
+    options: *options
+    save: *save
+    track_lineage: true
+    substrates: *cn03_substrates
+    plate_surface:
+      stiffness_kpa: 6
+      ligand_sites_per_um2: 100
+      coating_disk:
+        exterior_fraction: 0
+        center_x_um: 655.2103200556677
+        center_y_um: 643.1419242166274
+        radius_um: 500
+    finite_voronoi:
+      radius_um: 20.162543589078428
+      preferred_height_um: 4.75
+      area_modulus_pn_per_um3: 2.466666666666667
+      perimeter_modulus_pn_per_um: 740
+      preferred_shape_index: 3.8
+      drag_pn_min_per_um: 4440
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0.9
+      normal_drag_pn_min_per_um: 68080
+      area_tension_pn_per_um: 251.6
+      basal_fibers:
+        half_area_um2: 300
+        area_hill: 2
+        basal_fraction: 1
+        polar_fraction: 0.49556635307357383
+        aligned_fraction: 1
+        edge_band_um: 3.260304954431407
+        edge_force_limit_pn_per_um: 1000
+        shape_guidance: *cn03_shape_guidance
+        traction_sites:
+          isotropic_pairs: 4
+          reach_fraction: 1
+      anchorage: *cn03_anchorage
+      crowding_tension: *cn03_crowding_tension
+    cell_profiles: *cn03_cell_profiles
+    cells: *cn03_cells
+    rules: *cn03_rules
+    initial:
+      filename: cells/cn03_08.csv
+    medium_schedule: *cn03_treatment

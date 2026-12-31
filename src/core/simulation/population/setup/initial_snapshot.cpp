@@ -27,6 +27,9 @@ static void project_initial_plate(resident_snapshot& snapshot, const Population_
     snapshot.extrusion.rows.assign(needs.extrusion ? snapshot.size() : 0, {});
     snapshot.plate.rows.resize(needs.attachment ? snapshot.size() : 0);
     snapshot.footprints.rows.resize(needs.spreading ? snapshot.size() : 0);
+    auto& fibers = snapshot.fiber_turnover;
+    fibers.tracked = needs.turnover;
+    fibers.rows.resize(needs.turnover ? snapshot.size() : 0);
     auto next = initial.measurements.begin();
     for (std::size_t row = 0; row < snapshot.plate.rows.size(); ++row)
     {
@@ -38,6 +41,8 @@ static void project_initial_plate(resident_snapshot& snapshot, const Population_
         while (next != initial.measurements.end() && next->row == row)
             measured.assign(*next++);
         pose.measure(measured.gap, measured.attached);
+        if (needs.turnover)
+            fibers.rows[row] = basal_fiber_state::seed(parameters.spreading.turnover, pose.attached);
         if (needs.spreading)
             snapshot.footprints.rows[row] = seed_cell_footprint(parameters.spreading, cell.phenotype.total,
                 cell.volume.radius, pose.attached, measured.area, initial.coating, snapshot.records.frame,
@@ -173,7 +178,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         for (std::size_t row = 0; row < snapshot.size(); ++row)
             snapshot.hypoxia.values.push_back(initial.types[snapshot.cell(row).type].hypoxia.initial);
 
-    if (!initial.initial_rates.empty())
+    if (!initial.rule_program.rates.bindings.empty())
     {
         snapshot.rule_state.layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
         snapshot.rule_state.width = initial.rule_program.rate_width;

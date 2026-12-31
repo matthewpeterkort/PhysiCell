@@ -36,6 +36,7 @@ class column_storage
     };
 
     device_group& devices;
+    [[no_unique_address]] page_mappings mappings;
     std::vector<device_buffer<std::byte>> fixed;
     std::vector<std::unique_ptr<void, unpin>> pinned;
     std::vector<region> ranges;
@@ -91,7 +92,7 @@ class column_storage
             column.segments.push_back(length);
             try
             {
-                map_device_pages(address, length, devices.ordinal(rank));
+                mappings.map(address, length, devices.ordinal(rank));
             }
             catch (...)
             {
@@ -112,7 +113,7 @@ class column_storage
             const auto start = column.mapped - length;
             if (start < keep)
                 break;
-            unmap_pages(column.base + start, length);
+            mappings.unmap(column.base + start, length);
             column.segments.pop_back();
             column.mapped = start;
             reclaimed += length;
@@ -150,7 +151,7 @@ public:
             auto address = column.base;
             for (const auto length : column.segments)
             {
-                discard_pages(address, length);
+                mappings.discard(address, length);
                 address += length;
             }
             if (column.base)

@@ -24,6 +24,7 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
 {
     auto& cell = view.cells.seed(slot, seed.state, id);
     view.plate.seed(slot, view.environment.types, cell.type);
+    view.fiber_turnover.seed(slot, view.environment.types, cell.type, view.plate.attached(slot));
     view.extrusion.seed(slot);
     resident_seed_columns(view, slot, seed, source, profiles);
     return cell;
@@ -184,6 +185,7 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                 measured.assign(value);
             }
             view.plate.measure(slot, measured.gap, measured.attached);
+            view.fiber_turnover.measure(slot, view.environment.types, cell.type, view.plate.attached(slot));
             view.footprints.measure(slot, cell, view.plate, view.environment, view.kinematics.frame(),
                                     view.kinematics.location(slot).position, measured.area, measured.traction);
             if (!chemistry.profiles())

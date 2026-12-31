@@ -401,6 +401,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     p.view.buffer.capture(snapshot.buffer, count, download_bytes);
     p.view.biosynthesis.capture(snapshot.biosynthesis, count, download_bytes);
     p.view.footprints.capture(snapshot.footprints, count, p.view.environment.coating, download_bytes);
+    p.view.fiber_turnover.capture(snapshot.fiber_turnover, count, download_bytes);
     p.view.extrusion.capture(snapshot.extrusion, count, download_bytes);
     p.view.plate.capture(snapshot.plate, count, download_bytes);
     p.view.hypoxia.capture(snapshot.hypoxia, count, download_bytes);

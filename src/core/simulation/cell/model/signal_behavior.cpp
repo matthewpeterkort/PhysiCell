@@ -303,6 +303,9 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
         std::pair{"total ATP production", Signal_Kind::atp_total},
         std::pair{"extracellular pH", Signal_Kind::extracellular_ph},
         std::pair{"biomass production", Signal_Kind::biomass_production},
+        std::pair{"sheet area", Signal_Kind::sheet_area},
+        std::pair{"sheet local area", Signal_Kind::sheet_local_area},
+        std::pair{"sheet free edge fraction", Signal_Kind::sheet_free_edge_fraction},
     };
     for (const auto& [name, kind] : cell_signals)
         add_signal(name, kind);
@@ -638,6 +641,21 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	map_name = "damage repair rate";
 	behavior_to_int[map_name ] = map_index;
     describe(Behavior_Kind::damage_repair_rate, Initial_Override::stored_per_cell);
+
+    behavior_to_int["contractile strain"] = ++map_index;
+    describe(Behavior_Kind::contractile_strain);
+
+    behavior_to_int["migration speed fraction"] = ++map_index;
+    describe(Behavior_Kind::migration_speed_fraction);
+
+    behavior_to_int["cortical tension"] = ++map_index;
+    describe(Behavior_Kind::cortical_tension);
+
+    behavior_to_int["fiber alignment fraction"] = ++map_index;
+    describe(Behavior_Kind::fiber_alignment_fraction);
+
+    behavior_to_int["active area tension"] = ++map_index;
+    describe(Behavior_Kind::active_area_tension);
 
 	/* add new behaviors above this line */
 

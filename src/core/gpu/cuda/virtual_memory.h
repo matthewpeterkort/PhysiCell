@@ -30,7 +30,14 @@ inline CUmemAllocationProp device_memory_properties(int ordinal)
 }
 
 // Once mapped, the virtual address owns the reference to the physical pages.
-inline void map_device_pages(CUdeviceptr address, std::size_t bytes, int ordinal)
+struct page_mappings
+{
+    static void map(device_address address, std::size_t bytes, int ordinal);
+    static void unmap(device_address address, std::size_t bytes);
+    static void discard(device_address address, std::size_t bytes) noexcept;
+};
+
+inline void page_mappings::map(device_address address, std::size_t bytes, int ordinal)
 {
     const auto prop = device_memory_properties(ordinal);
     CUmemGenericAllocationHandle allocation{};
@@ -66,11 +73,11 @@ inline void release_pages(CUdeviceptr address, std::size_t bytes)
     (void)cuMemAddressFree(address, bytes);
 }
 
-inline void unmap_pages(CUdeviceptr address, std::size_t bytes)
+inline void page_mappings::unmap(device_address address, std::size_t bytes)
 {
     check_driver(cuMemUnmap(address, bytes), "release unused cell pages");
 }
-inline void discard_pages(CUdeviceptr address, std::size_t bytes) noexcept
+inline void page_mappings::discard(device_address address, std::size_t bytes) noexcept
 {
     (void)cuMemUnmap(address, bytes);
 }

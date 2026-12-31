@@ -27,6 +27,7 @@ KOKKOS_INLINE_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.plate.relocate(tail, slot);
     view.extrusion.relocate(tail, slot);
     view.footprints.relocate(tail, slot);
+    view.fiber_turnover.relocate(tail, slot);
     view.intracellular.relocate(tail, slot);
     view.chemistry.relocate(tail, slot);
     view.lineage.relocate(tail, slot);

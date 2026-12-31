@@ -219,6 +219,8 @@ std::string native_selector(const physicell_api::SignalT& row)
         {"metabolic_release", "metabolic release of @"},
         {"intracellular_concentration", "intracellular concentration of @"},
         {"pressure", "pressure"}, {"volume", "volume"}, {"damage", "damage"}, {"dead", "dead"},
+        {"sheet_area_um2", "sheet area"}, {"sheet_local_area_um2", "sheet local area"},
+        {"sheet_free_edge_fraction", "sheet free edge fraction"},
         {"contact_live", "contact with live cell"}, {"contact_dead", "contact with dead cell"},
         {"contact_apoptotic", "contact with apoptotic cell"}, {"contact_necrotic", "contact with necrotic cell"},
         {"contact_other_dead", "contact with other dead cell"},

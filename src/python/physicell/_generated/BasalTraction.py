@@ -66,8 +66,19 @@ class BasalTraction(object):
             return bool(self._tab.Get(flatbuffers.number_types.BoolFlags, o + self._tab.Pos))
         return None
 
+    # BasalTraction
+    def Turnover(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
+        if o != 0:
+            x = self._tab.Indirect(o + self._tab.Pos)
+            from physicell._generated.FiberTurnover import FiberTurnover
+            obj = FiberTurnover()
+            obj.Init(self._tab.Bytes, x)
+            return obj
+        return None
+
 def BasalTractionStart(builder):
-    builder.StartObject(6)
+    builder.StartObject(7)
 
 def Start(builder):
     BasalTractionStart(builder)
@@ -108,12 +119,19 @@ def BasalTractionAddInitialEquilibrium(builder, initialEquilibrium):
 def AddInitialEquilibrium(builder, initialEquilibrium):
     BasalTractionAddInitialEquilibrium(builder, initialEquilibrium)
 
+def BasalTractionAddTurnover(builder, turnover):
+    builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(turnover), 0)
+
+def AddTurnover(builder, turnover):
+    BasalTractionAddTurnover(builder, turnover)
+
 def BasalTractionEnd(builder):
     return builder.EndObject()
 
 def End(builder):
     return BasalTractionEnd(builder)
 
+import physicell._generated.FiberTurnover
 try:
     from typing import Optional
 except:
@@ -130,6 +148,7 @@ class BasalTractionT(object):
         relaxationMin = None,
         initialPn = None,
         initialEquilibrium = None,
+        turnover = None,
     ):
         self.cellModulusKpa = cellModulusKpa  # type: Optional[float]
         self.contractileStrain = contractileStrain  # type: Optional[float]
@@ -137,6 +156,7 @@ class BasalTractionT(object):
         self.relaxationMin = relaxationMin  # type: Optional[float]
         self.initialPn = initialPn  # type: Optional[float]
         self.initialEquilibrium = initialEquilibrium  # type: Optional[bool]
+        self.turnover = turnover  # type: Optional[physicell._generated.FiberTurnover.FiberTurnoverT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -165,9 +185,13 @@ class BasalTractionT(object):
         self.relaxationMin = basalTraction.RelaxationMin()
         self.initialPn = basalTraction.InitialPn()
         self.initialEquilibrium = basalTraction.InitialEquilibrium()
+        if basalTraction.Turnover() is not None:
+            self.turnover = physicell._generated.FiberTurnover.FiberTurnoverT.InitFromObj(basalTraction.Turnover())
 
     # BasalTractionT
     def Pack(self, builder):
+        if self.turnover is not None:
+            turnover = self.turnover.Pack(builder)
         BasalTractionStart(builder)
         BasalTractionAddCellModulusKpa(builder, self.cellModulusKpa)
         BasalTractionAddContractileStrain(builder, self.contractileStrain)
@@ -175,5 +199,7 @@ class BasalTractionT(object):
         BasalTractionAddRelaxationMin(builder, self.relaxationMin)
         BasalTractionAddInitialPn(builder, self.initialPn)
         BasalTractionAddInitialEquilibrium(builder, self.initialEquilibrium)
+        if self.turnover is not None:
+            BasalTractionAddTurnover(builder, turnover)
         basalTraction = BasalTractionEnd(builder)
         return basalTraction

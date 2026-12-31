@@ -18,8 +18,6 @@ static_assert(std::is_same_v<ExecutionSpace, Kokkos::SYCL>);
 using DeviceSpace = ExecutionSpace::memory_space;
 using RowRange = Kokkos::RangePolicy<ExecutionSpace, Kokkos::IndexType<std::size_t>>;
 
-void initialize_execution();
-
 template<class Space, class Byte>
 auto byte_view(Byte* data, std::size_t bytes)
 {

@@ -2,6 +2,7 @@
 
 #include "simulation/mechanics/plate/parameters.h"
 #include "simulation/mechanics/motion/directions.h"
+#include "simulation/primitives/stochastic/two_state.h"
 
 namespace BioFVM
 {
@@ -65,9 +66,8 @@ struct plate_attachment
     PC_HOST_DEVICE real transition(const plate_parameters& p, real dt)
     {
         dt = time_on_floor(p, dt);
-        const auto total = p.attachment_per_min + p.detachment_per_min;
-        const auto rate = attached ? p.detachment_per_min : p.attachment_per_min;
-        return rate > 0 ? real(-expm1(-total * dt) * (rate / total)) : 0;
+        return attached ? primitives::switch_probability(p.detachment_per_min, p.attachment_per_min, dt)
+                        : primitives::switch_probability(p.attachment_per_min, p.detachment_per_min, dt);
     }
 
     PC_HOST_DEVICE void advance(const plate_parameters& p, real dt, unsigned int seed,

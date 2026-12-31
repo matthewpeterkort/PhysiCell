@@ -3,6 +3,8 @@
 #include "simulation/mechanics/voronoi/anchorage.h"
 #include "simulation/mechanics/voronoi/basal_fibers.h"
 #include "simulation/mechanics/voronoi/balance.h"
+#include "simulation/mechanics/voronoi/fiber_axis.h"
+#include "simulation/mechanics/voronoi/nuclear_contact.h"
 #include "simulation/motion_grid.h"
 
 #include <algorithm>
@@ -63,6 +65,7 @@ struct captured_sheet
     }
 
     real volume(std::size_t i) const { return cells.cell(i).phenotype.total; }
+    const auto& position(std::size_t i) const { return cells.records.locations[i].position; }
 
     template<class Visit>
     bool each(std::size_t i, Visit visit) const
@@ -203,29 +206,66 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_
     sheet.tracked = law.enabled();
     sheet.basal_fibers = law.basal_fibers.half_area_um2 > 0;
     sheet.anchorage = law.anchorage.half_area_um2 > 0;
+    sheet.local_area = sheet.anchorage || law.reads_local_area;
+    sheet.shape_guidance = law.basal_fibers.shape_guidance.half_area_um2 > 0;
     sheet.rows.clear();
+    sheet.nuclear_pN.tracked = law.nuclear_repulsion_pN > 0;
+    sheet.nuclear_pN.rows.clear();
+    sheet.sites.reset(law.basal_fibers.traction_sites, size());
     if (!sheet.tracked) return;
     const captured_sheet captured(*this, 2 * law.radius_um);
+    const auto tension = [&](std::size_t row) {
+        const auto value = [&](resident_behavior behavior) {
+            return real(rule_state.resolve(row, cell(row).type, {behavior, 0}, 0));
+        };
+        return voronoi::active_tension{
+            law.regulated_cortex ? value(resident_behavior::cortical_tension) : real(0),
+            law.regulated_area_tension ? value(resident_behavior::active_area_tension) : real(0)};
+    };
     sheet.rows.resize(size());
     std::vector<voronoi::shape> shapes(size());
+    std::vector<real> radii(sheet.nuclear_pN.tracked ? size() : 0);
+    sheet.nuclear_pN.rows.resize(radii.size());
+    std::vector<voronoi::nematic_order> order(sheet.shape_guidance ? size() : 0);
     for (std::size_t i = 0; i < size(); ++i)
     {
         if (!captured.included(i)) continue;
         shapes[i] = voronoi::measure(captured, i, law.radius_um);
+        if (!radii.empty())
+            radii[i] = voronoi::nuclear_radius(cell(i).phenotype.nuclear, law.radius_um);
         if (!(shapes[i].area > 0 && std::isfinite(shapes[i].area)))
             throw std::invalid_argument("finite_voronoi needs distinct centers and finite cell areas");
+        if (sheet.shape_guidance)
+            order[i] = voronoi::boundary_order(captured, i, law.radius_um, shapes[i].perimeter);
     }
     for (std::size_t i = 0; i < size(); ++i)
         if (captured.included(i))
         {
             const auto load = footprints.tracked && cell(i).death < 0 ? footprints.rows[i].traction : real(0);
-            const auto budget = voronoi::basal_force_budget::recruit(shapes[i], load, law);
-            sheet.rows[i] = {shapes[i], voronoi::elastic_force(captured, i, shapes, law),
-                             voronoi::edge_propulsion(shapes[i], budget.recruited_pN, law)};
+            const auto footprint_area = footprints.tracked ? footprints.rows[i].area : real(0);
+            const auto budget = voronoi::basal_force_budget::recruit(shapes[i], load, footprint_area, law);
+            sheet.rows[i] = {shapes[i], voronoi::elastic_force(captured, i, shapes, law, tension),
+                             budget.edge_drive_pN};
+            if (!radii.empty())
+                sheet.nuclear_pN.rows[i] = voronoi::nuclear_force(captured, i, radii.data(), law.nuclear_repulsion_pN);
             if (sheet.basal_fibers)
             {
                 const auto* direction = cell(i).kinematics.motility;
-                sheet.rows[i].fibers = budget.allocate({direction[0], direction[1]}, law);
+                const voronoi::vector heading{direction[0], direction[1]};
+                const auto alignment = rule_state.resolve(i, cell(i).type, {resident_behavior::fiber_alignment_fraction, 0}, 0);
+                sheet.rows[i].fibers = budget.allocate(heading, law, real(alignment));
+                if (sheet.shape_guidance && sheet.rows[i].fibers.aligned_pN > 0)
+                    sheet.rows[i].fiber_axis = voronoi::paired_fiber_axis(captured, i, law, heading, shapes, order);
+                if (sheet.sites.width())
+                {
+                    const auto& coating = footprints.coating;
+                    const auto& position = records.locations[i].position;
+                    const voronoi::traction_support support{records.frame.world(position[0], 0) - coating.center_x_um,
+                                                           records.frame.world(position[1], 1) - coating.center_y_um,
+                                                           coating};
+                    sheet.sites.measure(captured, i, law.radius_um, support,
+                                        sheet.shape_guidance ? sheet.rows[i].fiber_axis : heading, sheet.rows[i].fibers);
+                }
             }
             if (sheet.anchorage)
             {
@@ -233,6 +273,8 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_
                 sheet.rows[i].local_area_um2 = contact.mean_area_um2;
                 sheet.rows[i].drag_pN_min_per_um = real(law.drag_pN_min_per_um * contact.drag_ratio);
             }
+            else if (sheet.local_area)
+                sheet.rows[i].local_area_um2 = voronoi::local_area(captured, i, shapes, law.radius_um);
         }
 
     if (!sheet.basal_fibers) return;
@@ -251,9 +293,10 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_
         gpu_pair_result pair{};
         visit_pairs<false, true, true>(pair_geometry, static_cast<cell_slot>(i), pair, nullptr);
         const auto& observation = sheet.rows[i];
+        const auto internal = radii.empty() ? observation.elastic_pN : observation.elastic_pN + sheet.nuclear_pN.rows[i];
         const voronoi::vector passive{
-            observation.elastic_pN.x + law.drag_pN_min_per_um * pair.velocity[0],
-            observation.elastic_pN.y + law.drag_pN_min_per_um * pair.velocity[1]};
+            internal.x + law.drag_pN_min_per_um * pair.velocity[0],
+            internal.y + law.drag_pN_min_per_um * pair.velocity[1]};
         const auto active = observation.propulsion_pN + observation.fibers.crawl_pN;
         if (law.normal_drag_pN_min_per_um == 0)
         {
@@ -266,7 +309,7 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law, const gpu_
         row.drive = {(passive.x + active.x) / law.drag_pN_min_per_um,
                      (passive.y + active.y) / law.drag_pN_min_per_um};
         row.begin = links.size();
-        voronoi::visit_edges<true>(captured, i, law.radius_um, [&](std::size_t j, const voronoi::edge& face) {
+        voronoi::visit_edges<voronoi::face_frame::shared>(captured, i, law.radius_um, [&](std::size_t j, const voronoi::edge& face) {
             links.push_back(voronoi::dissipative_link::across(static_cast<cell_slot>(j), face, link_scale));
             return true;
         });

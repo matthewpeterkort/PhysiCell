@@ -25,13 +25,33 @@ struct FiniteVoronoi;
 struct FiniteVoronoiBuilder;
 struct FiniteVoronoiT;
 
+struct FreeEdgeTension;
+struct FreeEdgeTensionBuilder;
+struct FreeEdgeTensionT;
+
+struct NeighborAlignment;
+struct NeighborAlignmentBuilder;
+struct NeighborAlignmentT;
+
 struct SheetAnchorage;
 struct SheetAnchorageBuilder;
 struct SheetAnchorageT;
 
+struct CrowdingTension;
+struct CrowdingTensionBuilder;
+struct CrowdingTensionT;
+
 struct BasalFibers;
 struct BasalFibersBuilder;
 struct BasalFibersT;
+
+struct FiberShapeGuidance;
+struct FiberShapeGuidanceBuilder;
+struct FiberShapeGuidanceT;
+
+struct TractionSites;
+struct TractionSitesBuilder;
+struct TractionSitesT;
 
 struct Model;
 struct ModelBuilder;
@@ -51,6 +71,12 @@ struct FiniteVoronoiT : public ::flatbuffers::NativeTable {
   std::unique_ptr<physicell_api::BasalFibersT> basal_fibers{};
   ::flatbuffers::Optional<double> area_tension_pn_per_um = ::flatbuffers::nullopt;
   std::unique_ptr<physicell_api::SheetAnchorageT> anchorage{};
+  std::unique_ptr<physicell_api::CrowdingTensionT> crowding_tension{};
+  std::unique_ptr<physicell_api::NeighborAlignmentT> neighbor_alignment{};
+  ::flatbuffers::Optional<double> edge_alignment_per_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> velocity_alignment_per_min = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> nuclear_repulsion_pn = ::flatbuffers::nullopt;
+  std::unique_ptr<physicell_api::FreeEdgeTensionT> free_edge_tension{};
   FiniteVoronoiT() = default;
   FiniteVoronoiT(const FiniteVoronoiT &o);
   FiniteVoronoiT(FiniteVoronoiT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -73,7 +99,13 @@ struct FiniteVoronoi FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_NORMAL_DRAG_PN_MIN_PER_UM = 20,
     VT_BASAL_FIBERS = 22,
     VT_AREA_TENSION_PN_PER_UM = 24,
-    VT_ANCHORAGE = 26
+    VT_ANCHORAGE = 26,
+    VT_CROWDING_TENSION = 28,
+    VT_NEIGHBOR_ALIGNMENT = 30,
+    VT_EDGE_ALIGNMENT_PER_MIN = 32,
+    VT_VELOCITY_ALIGNMENT_PER_MIN = 34,
+    VT_NUCLEAR_REPULSION_PN = 36,
+    VT_FREE_EDGE_TENSION = 38
   };
   ::flatbuffers::Optional<double> radius_um() const {
     return GetOptional<double, double>(VT_RADIUS_UM);
@@ -111,6 +143,24 @@ struct FiniteVoronoi FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::SheetAnchorage *anchorage() const {
     return GetPointer<const physicell_api::SheetAnchorage *>(VT_ANCHORAGE);
   }
+  const physicell_api::CrowdingTension *crowding_tension() const {
+    return GetPointer<const physicell_api::CrowdingTension *>(VT_CROWDING_TENSION);
+  }
+  const physicell_api::NeighborAlignment *neighbor_alignment() const {
+    return GetPointer<const physicell_api::NeighborAlignment *>(VT_NEIGHBOR_ALIGNMENT);
+  }
+  ::flatbuffers::Optional<double> edge_alignment_per_min() const {
+    return GetOptional<double, double>(VT_EDGE_ALIGNMENT_PER_MIN);
+  }
+  ::flatbuffers::Optional<double> velocity_alignment_per_min() const {
+    return GetOptional<double, double>(VT_VELOCITY_ALIGNMENT_PER_MIN);
+  }
+  ::flatbuffers::Optional<double> nuclear_repulsion_pn() const {
+    return GetOptional<double, double>(VT_NUCLEAR_REPULSION_PN);
+  }
+  const physicell_api::FreeEdgeTension *free_edge_tension() const {
+    return GetPointer<const physicell_api::FreeEdgeTension *>(VT_FREE_EDGE_TENSION);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return radius_um();
@@ -125,6 +175,12 @@ struct FiniteVoronoi FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 9) return basal_fibers();
     else if constexpr (Index == 10) return area_tension_pn_per_um();
     else if constexpr (Index == 11) return anchorage();
+    else if constexpr (Index == 12) return crowding_tension();
+    else if constexpr (Index == 13) return neighbor_alignment();
+    else if constexpr (Index == 14) return edge_alignment_per_min();
+    else if constexpr (Index == 15) return velocity_alignment_per_min();
+    else if constexpr (Index == 16) return nuclear_repulsion_pn();
+    else if constexpr (Index == 17) return free_edge_tension();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -144,6 +200,15 @@ struct FiniteVoronoi FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<double>(verifier, VT_AREA_TENSION_PN_PER_UM, 8) &&
            VerifyOffset(verifier, VT_ANCHORAGE) &&
            verifier.VerifyTable(anchorage()) &&
+           VerifyOffset(verifier, VT_CROWDING_TENSION) &&
+           verifier.VerifyTable(crowding_tension()) &&
+           VerifyOffset(verifier, VT_NEIGHBOR_ALIGNMENT) &&
+           verifier.VerifyTable(neighbor_alignment()) &&
+           VerifyField<double>(verifier, VT_EDGE_ALIGNMENT_PER_MIN, 8) &&
+           VerifyField<double>(verifier, VT_VELOCITY_ALIGNMENT_PER_MIN, 8) &&
+           VerifyField<double>(verifier, VT_NUCLEAR_REPULSION_PN, 8) &&
+           VerifyOffset(verifier, VT_FREE_EDGE_TENSION) &&
+           verifier.VerifyTable(free_edge_tension()) &&
            verifier.EndTable();
   }
   FiniteVoronoiT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -191,6 +256,24 @@ struct FiniteVoronoiBuilder {
   void add_anchorage(::flatbuffers::Offset<physicell_api::SheetAnchorage> anchorage) {
     fbb_.AddOffset(FiniteVoronoi::VT_ANCHORAGE, anchorage);
   }
+  void add_crowding_tension(::flatbuffers::Offset<physicell_api::CrowdingTension> crowding_tension) {
+    fbb_.AddOffset(FiniteVoronoi::VT_CROWDING_TENSION, crowding_tension);
+  }
+  void add_neighbor_alignment(::flatbuffers::Offset<physicell_api::NeighborAlignment> neighbor_alignment) {
+    fbb_.AddOffset(FiniteVoronoi::VT_NEIGHBOR_ALIGNMENT, neighbor_alignment);
+  }
+  void add_edge_alignment_per_min(double edge_alignment_per_min) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_EDGE_ALIGNMENT_PER_MIN, edge_alignment_per_min);
+  }
+  void add_velocity_alignment_per_min(double velocity_alignment_per_min) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_VELOCITY_ALIGNMENT_PER_MIN, velocity_alignment_per_min);
+  }
+  void add_nuclear_repulsion_pn(double nuclear_repulsion_pn) {
+    fbb_.AddElement<double>(FiniteVoronoi::VT_NUCLEAR_REPULSION_PN, nuclear_repulsion_pn);
+  }
+  void add_free_edge_tension(::flatbuffers::Offset<physicell_api::FreeEdgeTension> free_edge_tension) {
+    fbb_.AddOffset(FiniteVoronoi::VT_FREE_EDGE_TENSION, free_edge_tension);
+  }
   explicit FiniteVoronoiBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -215,8 +298,17 @@ inline ::flatbuffers::Offset<FiniteVoronoi> CreateFiniteVoronoi(
     ::flatbuffers::Optional<double> normal_drag_pn_min_per_um = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<physicell_api::BasalFibers> basal_fibers = 0,
     ::flatbuffers::Optional<double> area_tension_pn_per_um = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<physicell_api::SheetAnchorage> anchorage = 0) {
+    ::flatbuffers::Offset<physicell_api::SheetAnchorage> anchorage = 0,
+    ::flatbuffers::Offset<physicell_api::CrowdingTension> crowding_tension = 0,
+    ::flatbuffers::Offset<physicell_api::NeighborAlignment> neighbor_alignment = 0,
+    ::flatbuffers::Optional<double> edge_alignment_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> velocity_alignment_per_min = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> nuclear_repulsion_pn = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::FreeEdgeTension> free_edge_tension = 0) {
   FiniteVoronoiBuilder builder_(_fbb);
+  if(nuclear_repulsion_pn) { builder_.add_nuclear_repulsion_pn(*nuclear_repulsion_pn); }
+  if(velocity_alignment_per_min) { builder_.add_velocity_alignment_per_min(*velocity_alignment_per_min); }
+  if(edge_alignment_per_min) { builder_.add_edge_alignment_per_min(*edge_alignment_per_min); }
   if(area_tension_pn_per_um) { builder_.add_area_tension_pn_per_um(*area_tension_pn_per_um); }
   if(normal_drag_pn_min_per_um) { builder_.add_normal_drag_pn_min_per_um(*normal_drag_pn_min_per_um); }
   if(edge_propulsion_fraction) { builder_.add_edge_propulsion_fraction(*edge_propulsion_fraction); }
@@ -227,6 +319,9 @@ inline ::flatbuffers::Offset<FiniteVoronoi> CreateFiniteVoronoi(
   if(area_modulus_pn_per_um3) { builder_.add_area_modulus_pn_per_um3(*area_modulus_pn_per_um3); }
   if(preferred_height_um) { builder_.add_preferred_height_um(*preferred_height_um); }
   if(radius_um) { builder_.add_radius_um(*radius_um); }
+  builder_.add_free_edge_tension(free_edge_tension);
+  builder_.add_neighbor_alignment(neighbor_alignment);
+  builder_.add_crowding_tension(crowding_tension);
   builder_.add_anchorage(anchorage);
   builder_.add_basal_fibers(basal_fibers);
   return builder_.Finish();
@@ -237,7 +332,7 @@ struct FiniteVoronoi::Traits {
   static auto constexpr Create = CreateFiniteVoronoi;
   static constexpr auto name = "FiniteVoronoi";
   static constexpr auto fully_qualified_name = "physicell_api.FiniteVoronoi";
-  static constexpr size_t fields_number = 12;
+  static constexpr size_t fields_number = 18;
   static constexpr std::array<const char *, fields_number> field_names = {
     "radius_um",
     "preferred_height_um",
@@ -250,13 +345,189 @@ struct FiniteVoronoi::Traits {
     "normal_drag_pn_min_per_um",
     "basal_fibers",
     "area_tension_pn_per_um",
-    "anchorage"
+    "anchorage",
+    "crowding_tension",
+    "neighbor_alignment",
+    "edge_alignment_per_min",
+    "velocity_alignment_per_min",
+    "nuclear_repulsion_pn",
+    "free_edge_tension"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
 ::flatbuffers::Offset<FiniteVoronoi> CreateFiniteVoronoi(::flatbuffers::FlatBufferBuilder &_fbb, const FiniteVoronoiT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct FreeEdgeTensionT : public ::flatbuffers::NativeTable {
+  typedef FreeEdgeTension TableType;
+  ::flatbuffers::Optional<double> tension_pn = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> junction_force_limit_pn = ::flatbuffers::nullopt;
+};
+
+struct FreeEdgeTension FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef FreeEdgeTensionT NativeTableType;
+  typedef FreeEdgeTensionBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_TENSION_PN = 4,
+    VT_JUNCTION_FORCE_LIMIT_PN = 6
+  };
+  ::flatbuffers::Optional<double> tension_pn() const {
+    return GetOptional<double, double>(VT_TENSION_PN);
+  }
+  ::flatbuffers::Optional<double> junction_force_limit_pn() const {
+    return GetOptional<double, double>(VT_JUNCTION_FORCE_LIMIT_PN);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return tension_pn();
+    else if constexpr (Index == 1) return junction_force_limit_pn();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<double>(verifier, VT_TENSION_PN, 8) &&
+           VerifyField<double>(verifier, VT_JUNCTION_FORCE_LIMIT_PN, 8) &&
+           verifier.EndTable();
+  }
+  FreeEdgeTensionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(FreeEdgeTensionT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<FreeEdgeTension> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const FreeEdgeTensionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct FreeEdgeTensionBuilder {
+  typedef FreeEdgeTension Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_tension_pn(double tension_pn) {
+    fbb_.AddElement<double>(FreeEdgeTension::VT_TENSION_PN, tension_pn);
+  }
+  void add_junction_force_limit_pn(double junction_force_limit_pn) {
+    fbb_.AddElement<double>(FreeEdgeTension::VT_JUNCTION_FORCE_LIMIT_PN, junction_force_limit_pn);
+  }
+  explicit FreeEdgeTensionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<FreeEdgeTension> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<FreeEdgeTension>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<FreeEdgeTension> CreateFreeEdgeTension(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> tension_pn = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> junction_force_limit_pn = ::flatbuffers::nullopt) {
+  FreeEdgeTensionBuilder builder_(_fbb);
+  if(junction_force_limit_pn) { builder_.add_junction_force_limit_pn(*junction_force_limit_pn); }
+  if(tension_pn) { builder_.add_tension_pn(*tension_pn); }
+  return builder_.Finish();
+}
+
+struct FreeEdgeTension::Traits {
+  using type = FreeEdgeTension;
+  static auto constexpr Create = CreateFreeEdgeTension;
+  static constexpr auto name = "FreeEdgeTension";
+  static constexpr auto fully_qualified_name = "physicell_api.FreeEdgeTension";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "tension_pn",
+    "junction_force_limit_pn"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<FreeEdgeTension> CreateFreeEdgeTension(::flatbuffers::FlatBufferBuilder &_fbb, const FreeEdgeTensionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct NeighborAlignmentT : public ::flatbuffers::NativeTable {
+  typedef NeighborAlignment TableType;
+  ::flatbuffers::Optional<double> radius_um = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> rate_per_min = ::flatbuffers::nullopt;
+};
+
+struct NeighborAlignment FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef NeighborAlignmentT NativeTableType;
+  typedef NeighborAlignmentBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_RADIUS_UM = 4,
+    VT_RATE_PER_MIN = 6
+  };
+  ::flatbuffers::Optional<double> radius_um() const {
+    return GetOptional<double, double>(VT_RADIUS_UM);
+  }
+  ::flatbuffers::Optional<double> rate_per_min() const {
+    return GetOptional<double, double>(VT_RATE_PER_MIN);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return radius_um();
+    else if constexpr (Index == 1) return rate_per_min();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<double>(verifier, VT_RADIUS_UM, 8) &&
+           VerifyField<double>(verifier, VT_RATE_PER_MIN, 8) &&
+           verifier.EndTable();
+  }
+  NeighborAlignmentT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(NeighborAlignmentT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<NeighborAlignment> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NeighborAlignmentT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct NeighborAlignmentBuilder {
+  typedef NeighborAlignment Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_radius_um(double radius_um) {
+    fbb_.AddElement<double>(NeighborAlignment::VT_RADIUS_UM, radius_um);
+  }
+  void add_rate_per_min(double rate_per_min) {
+    fbb_.AddElement<double>(NeighborAlignment::VT_RATE_PER_MIN, rate_per_min);
+  }
+  explicit NeighborAlignmentBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<NeighborAlignment> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<NeighborAlignment>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<NeighborAlignment> CreateNeighborAlignment(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> radius_um = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> rate_per_min = ::flatbuffers::nullopt) {
+  NeighborAlignmentBuilder builder_(_fbb);
+  if(rate_per_min) { builder_.add_rate_per_min(*rate_per_min); }
+  if(radius_um) { builder_.add_radius_um(*radius_um); }
+  return builder_.Finish();
+}
+
+struct NeighborAlignment::Traits {
+  using type = NeighborAlignment;
+  static auto constexpr Create = CreateNeighborAlignment;
+  static constexpr auto name = "NeighborAlignment";
+  static constexpr auto fully_qualified_name = "physicell_api.NeighborAlignment";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "radius_um",
+    "rate_per_min"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<NeighborAlignment> CreateNeighborAlignment(::flatbuffers::FlatBufferBuilder &_fbb, const NeighborAlignmentT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct SheetAnchorageT : public ::flatbuffers::NativeTable {
   typedef SheetAnchorage TableType;
@@ -369,6 +640,104 @@ struct SheetAnchorage::Traits {
 
 ::flatbuffers::Offset<SheetAnchorage> CreateSheetAnchorage(::flatbuffers::FlatBufferBuilder &_fbb, const SheetAnchorageT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct CrowdingTensionT : public ::flatbuffers::NativeTable {
+  typedef CrowdingTension TableType;
+  ::flatbuffers::Optional<double> half_area_um2 = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> area_hill = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> maximum_pn_per_um = ::flatbuffers::nullopt;
+};
+
+struct CrowdingTension FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CrowdingTensionT NativeTableType;
+  typedef CrowdingTensionBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_HALF_AREA_UM2 = 4,
+    VT_AREA_HILL = 6,
+    VT_MAXIMUM_PN_PER_UM = 8
+  };
+  ::flatbuffers::Optional<double> half_area_um2() const {
+    return GetOptional<double, double>(VT_HALF_AREA_UM2);
+  }
+  ::flatbuffers::Optional<double> area_hill() const {
+    return GetOptional<double, double>(VT_AREA_HILL);
+  }
+  ::flatbuffers::Optional<double> maximum_pn_per_um() const {
+    return GetOptional<double, double>(VT_MAXIMUM_PN_PER_UM);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return half_area_um2();
+    else if constexpr (Index == 1) return area_hill();
+    else if constexpr (Index == 2) return maximum_pn_per_um();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<double>(verifier, VT_HALF_AREA_UM2, 8) &&
+           VerifyField<double>(verifier, VT_AREA_HILL, 8) &&
+           VerifyField<double>(verifier, VT_MAXIMUM_PN_PER_UM, 8) &&
+           verifier.EndTable();
+  }
+  CrowdingTensionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(CrowdingTensionT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<CrowdingTension> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CrowdingTensionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct CrowdingTensionBuilder {
+  typedef CrowdingTension Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_half_area_um2(double half_area_um2) {
+    fbb_.AddElement<double>(CrowdingTension::VT_HALF_AREA_UM2, half_area_um2);
+  }
+  void add_area_hill(double area_hill) {
+    fbb_.AddElement<double>(CrowdingTension::VT_AREA_HILL, area_hill);
+  }
+  void add_maximum_pn_per_um(double maximum_pn_per_um) {
+    fbb_.AddElement<double>(CrowdingTension::VT_MAXIMUM_PN_PER_UM, maximum_pn_per_um);
+  }
+  explicit CrowdingTensionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<CrowdingTension> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<CrowdingTension>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<CrowdingTension> CreateCrowdingTension(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> half_area_um2 = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> area_hill = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> maximum_pn_per_um = ::flatbuffers::nullopt) {
+  CrowdingTensionBuilder builder_(_fbb);
+  if(maximum_pn_per_um) { builder_.add_maximum_pn_per_um(*maximum_pn_per_um); }
+  if(area_hill) { builder_.add_area_hill(*area_hill); }
+  if(half_area_um2) { builder_.add_half_area_um2(*half_area_um2); }
+  return builder_.Finish();
+}
+
+struct CrowdingTension::Traits {
+  using type = CrowdingTension;
+  static auto constexpr Create = CreateCrowdingTension;
+  static constexpr auto name = "CrowdingTension";
+  static constexpr auto fully_qualified_name = "physicell_api.CrowdingTension";
+  static constexpr size_t fields_number = 3;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "half_area_um2",
+    "area_hill",
+    "maximum_pn_per_um"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<CrowdingTension> CreateCrowdingTension(::flatbuffers::FlatBufferBuilder &_fbb, const CrowdingTensionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct BasalFibersT : public ::flatbuffers::NativeTable {
   typedef BasalFibers TableType;
   ::flatbuffers::Optional<double> half_area_um2 = ::flatbuffers::nullopt;
@@ -376,6 +745,14 @@ struct BasalFibersT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> basal_fraction = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> polar_fraction = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> aligned_fraction = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> edge_band_um = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> edge_force_limit_pn_per_um = ::flatbuffers::nullopt;
+  std::unique_ptr<physicell_api::FiberShapeGuidanceT> shape_guidance{};
+  std::unique_ptr<physicell_api::TractionSitesT> traction_sites{};
+  BasalFibersT() = default;
+  BasalFibersT(const BasalFibersT &o);
+  BasalFibersT(BasalFibersT&&) FLATBUFFERS_NOEXCEPT = default;
+  BasalFibersT &operator=(BasalFibersT o) FLATBUFFERS_NOEXCEPT;
 };
 
 struct BasalFibers FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -387,7 +764,11 @@ struct BasalFibers FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_AREA_HILL = 6,
     VT_BASAL_FRACTION = 8,
     VT_POLAR_FRACTION = 10,
-    VT_ALIGNED_FRACTION = 12
+    VT_ALIGNED_FRACTION = 12,
+    VT_EDGE_BAND_UM = 14,
+    VT_EDGE_FORCE_LIMIT_PN_PER_UM = 16,
+    VT_SHAPE_GUIDANCE = 18,
+    VT_TRACTION_SITES = 20
   };
   ::flatbuffers::Optional<double> half_area_um2() const {
     return GetOptional<double, double>(VT_HALF_AREA_UM2);
@@ -404,6 +785,18 @@ struct BasalFibers FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> aligned_fraction() const {
     return GetOptional<double, double>(VT_ALIGNED_FRACTION);
   }
+  ::flatbuffers::Optional<double> edge_band_um() const {
+    return GetOptional<double, double>(VT_EDGE_BAND_UM);
+  }
+  ::flatbuffers::Optional<double> edge_force_limit_pn_per_um() const {
+    return GetOptional<double, double>(VT_EDGE_FORCE_LIMIT_PN_PER_UM);
+  }
+  const physicell_api::FiberShapeGuidance *shape_guidance() const {
+    return GetPointer<const physicell_api::FiberShapeGuidance *>(VT_SHAPE_GUIDANCE);
+  }
+  const physicell_api::TractionSites *traction_sites() const {
+    return GetPointer<const physicell_api::TractionSites *>(VT_TRACTION_SITES);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return half_area_um2();
@@ -411,6 +804,10 @@ struct BasalFibers FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 2) return basal_fraction();
     else if constexpr (Index == 3) return polar_fraction();
     else if constexpr (Index == 4) return aligned_fraction();
+    else if constexpr (Index == 5) return edge_band_um();
+    else if constexpr (Index == 6) return edge_force_limit_pn_per_um();
+    else if constexpr (Index == 7) return shape_guidance();
+    else if constexpr (Index == 8) return traction_sites();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -421,6 +818,12 @@ struct BasalFibers FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<double>(verifier, VT_BASAL_FRACTION, 8) &&
            VerifyField<double>(verifier, VT_POLAR_FRACTION, 8) &&
            VerifyField<double>(verifier, VT_ALIGNED_FRACTION, 8) &&
+           VerifyField<double>(verifier, VT_EDGE_BAND_UM, 8) &&
+           VerifyField<double>(verifier, VT_EDGE_FORCE_LIMIT_PN_PER_UM, 8) &&
+           VerifyOffset(verifier, VT_SHAPE_GUIDANCE) &&
+           verifier.VerifyTable(shape_guidance()) &&
+           VerifyOffset(verifier, VT_TRACTION_SITES) &&
+           verifier.VerifyTable(traction_sites()) &&
            verifier.EndTable();
   }
   BasalFibersT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -447,6 +850,18 @@ struct BasalFibersBuilder {
   void add_aligned_fraction(double aligned_fraction) {
     fbb_.AddElement<double>(BasalFibers::VT_ALIGNED_FRACTION, aligned_fraction);
   }
+  void add_edge_band_um(double edge_band_um) {
+    fbb_.AddElement<double>(BasalFibers::VT_EDGE_BAND_UM, edge_band_um);
+  }
+  void add_edge_force_limit_pn_per_um(double edge_force_limit_pn_per_um) {
+    fbb_.AddElement<double>(BasalFibers::VT_EDGE_FORCE_LIMIT_PN_PER_UM, edge_force_limit_pn_per_um);
+  }
+  void add_shape_guidance(::flatbuffers::Offset<physicell_api::FiberShapeGuidance> shape_guidance) {
+    fbb_.AddOffset(BasalFibers::VT_SHAPE_GUIDANCE, shape_guidance);
+  }
+  void add_traction_sites(::flatbuffers::Offset<physicell_api::TractionSites> traction_sites) {
+    fbb_.AddOffset(BasalFibers::VT_TRACTION_SITES, traction_sites);
+  }
   explicit BasalFibersBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -464,13 +879,21 @@ inline ::flatbuffers::Offset<BasalFibers> CreateBasalFibers(
     ::flatbuffers::Optional<double> area_hill = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> basal_fraction = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> polar_fraction = ::flatbuffers::nullopt,
-    ::flatbuffers::Optional<double> aligned_fraction = ::flatbuffers::nullopt) {
+    ::flatbuffers::Optional<double> aligned_fraction = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> edge_band_um = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> edge_force_limit_pn_per_um = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<physicell_api::FiberShapeGuidance> shape_guidance = 0,
+    ::flatbuffers::Offset<physicell_api::TractionSites> traction_sites = 0) {
   BasalFibersBuilder builder_(_fbb);
+  if(edge_force_limit_pn_per_um) { builder_.add_edge_force_limit_pn_per_um(*edge_force_limit_pn_per_um); }
+  if(edge_band_um) { builder_.add_edge_band_um(*edge_band_um); }
   if(aligned_fraction) { builder_.add_aligned_fraction(*aligned_fraction); }
   if(polar_fraction) { builder_.add_polar_fraction(*polar_fraction); }
   if(basal_fraction) { builder_.add_basal_fraction(*basal_fraction); }
   if(area_hill) { builder_.add_area_hill(*area_hill); }
   if(half_area_um2) { builder_.add_half_area_um2(*half_area_um2); }
+  builder_.add_traction_sites(traction_sites);
+  builder_.add_shape_guidance(shape_guidance);
   return builder_.Finish();
 }
 
@@ -479,19 +902,206 @@ struct BasalFibers::Traits {
   static auto constexpr Create = CreateBasalFibers;
   static constexpr auto name = "BasalFibers";
   static constexpr auto fully_qualified_name = "physicell_api.BasalFibers";
-  static constexpr size_t fields_number = 5;
+  static constexpr size_t fields_number = 9;
   static constexpr std::array<const char *, fields_number> field_names = {
     "half_area_um2",
     "area_hill",
     "basal_fraction",
     "polar_fraction",
-    "aligned_fraction"
+    "aligned_fraction",
+    "edge_band_um",
+    "edge_force_limit_pn_per_um",
+    "shape_guidance",
+    "traction_sites"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
 ::flatbuffers::Offset<BasalFibers> CreateBasalFibers(::flatbuffers::FlatBufferBuilder &_fbb, const BasalFibersT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct FiberShapeGuidanceT : public ::flatbuffers::NativeTable {
+  typedef FiberShapeGuidance TableType;
+  ::flatbuffers::Optional<double> half_area_um2 = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> area_hill = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> edge_weight = ::flatbuffers::nullopt;
+};
+
+struct FiberShapeGuidance FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef FiberShapeGuidanceT NativeTableType;
+  typedef FiberShapeGuidanceBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_HALF_AREA_UM2 = 4,
+    VT_AREA_HILL = 6,
+    VT_EDGE_WEIGHT = 8
+  };
+  ::flatbuffers::Optional<double> half_area_um2() const {
+    return GetOptional<double, double>(VT_HALF_AREA_UM2);
+  }
+  ::flatbuffers::Optional<double> area_hill() const {
+    return GetOptional<double, double>(VT_AREA_HILL);
+  }
+  ::flatbuffers::Optional<double> edge_weight() const {
+    return GetOptional<double, double>(VT_EDGE_WEIGHT);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return half_area_um2();
+    else if constexpr (Index == 1) return area_hill();
+    else if constexpr (Index == 2) return edge_weight();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<double>(verifier, VT_HALF_AREA_UM2, 8) &&
+           VerifyField<double>(verifier, VT_AREA_HILL, 8) &&
+           VerifyField<double>(verifier, VT_EDGE_WEIGHT, 8) &&
+           verifier.EndTable();
+  }
+  FiberShapeGuidanceT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(FiberShapeGuidanceT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<FiberShapeGuidance> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const FiberShapeGuidanceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct FiberShapeGuidanceBuilder {
+  typedef FiberShapeGuidance Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_half_area_um2(double half_area_um2) {
+    fbb_.AddElement<double>(FiberShapeGuidance::VT_HALF_AREA_UM2, half_area_um2);
+  }
+  void add_area_hill(double area_hill) {
+    fbb_.AddElement<double>(FiberShapeGuidance::VT_AREA_HILL, area_hill);
+  }
+  void add_edge_weight(double edge_weight) {
+    fbb_.AddElement<double>(FiberShapeGuidance::VT_EDGE_WEIGHT, edge_weight);
+  }
+  explicit FiberShapeGuidanceBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<FiberShapeGuidance> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<FiberShapeGuidance>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<FiberShapeGuidance> CreateFiberShapeGuidance(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<double> half_area_um2 = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> area_hill = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> edge_weight = ::flatbuffers::nullopt) {
+  FiberShapeGuidanceBuilder builder_(_fbb);
+  if(edge_weight) { builder_.add_edge_weight(*edge_weight); }
+  if(area_hill) { builder_.add_area_hill(*area_hill); }
+  if(half_area_um2) { builder_.add_half_area_um2(*half_area_um2); }
+  return builder_.Finish();
+}
+
+struct FiberShapeGuidance::Traits {
+  using type = FiberShapeGuidance;
+  static auto constexpr Create = CreateFiberShapeGuidance;
+  static constexpr auto name = "FiberShapeGuidance";
+  static constexpr auto fully_qualified_name = "physicell_api.FiberShapeGuidance";
+  static constexpr size_t fields_number = 3;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "half_area_um2",
+    "area_hill",
+    "edge_weight"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<FiberShapeGuidance> CreateFiberShapeGuidance(::flatbuffers::FlatBufferBuilder &_fbb, const FiberShapeGuidanceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct TractionSitesT : public ::flatbuffers::NativeTable {
+  typedef TractionSites TableType;
+  ::flatbuffers::Optional<uint32_t> isotropic_pairs = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> reach_fraction = ::flatbuffers::nullopt;
+};
+
+struct TractionSites FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TractionSitesT NativeTableType;
+  typedef TractionSitesBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ISOTROPIC_PAIRS = 4,
+    VT_REACH_FRACTION = 6
+  };
+  ::flatbuffers::Optional<uint32_t> isotropic_pairs() const {
+    return GetOptional<uint32_t, uint32_t>(VT_ISOTROPIC_PAIRS);
+  }
+  ::flatbuffers::Optional<double> reach_fraction() const {
+    return GetOptional<double, double>(VT_REACH_FRACTION);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return isotropic_pairs();
+    else if constexpr (Index == 1) return reach_fraction();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint32_t>(verifier, VT_ISOTROPIC_PAIRS, 4) &&
+           VerifyField<double>(verifier, VT_REACH_FRACTION, 8) &&
+           verifier.EndTable();
+  }
+  TractionSitesT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(TractionSitesT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<TractionSites> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TractionSitesT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct TractionSitesBuilder {
+  typedef TractionSites Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_isotropic_pairs(uint32_t isotropic_pairs) {
+    fbb_.AddElement<uint32_t>(TractionSites::VT_ISOTROPIC_PAIRS, isotropic_pairs);
+  }
+  void add_reach_fraction(double reach_fraction) {
+    fbb_.AddElement<double>(TractionSites::VT_REACH_FRACTION, reach_fraction);
+  }
+  explicit TractionSitesBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TractionSites> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TractionSites>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TractionSites> CreateTractionSites(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<uint32_t> isotropic_pairs = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> reach_fraction = ::flatbuffers::nullopt) {
+  TractionSitesBuilder builder_(_fbb);
+  if(reach_fraction) { builder_.add_reach_fraction(*reach_fraction); }
+  if(isotropic_pairs) { builder_.add_isotropic_pairs(*isotropic_pairs); }
+  return builder_.Finish();
+}
+
+struct TractionSites::Traits {
+  using type = TractionSites;
+  static auto constexpr Create = CreateTractionSites;
+  static constexpr auto name = "TractionSites";
+  static constexpr auto fully_qualified_name = "physicell_api.TractionSites";
+  static constexpr size_t fields_number = 2;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "isotropic_pairs",
+    "reach_fraction"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+::flatbuffers::Offset<TractionSites> CreateTractionSites(::flatbuffers::FlatBufferBuilder &_fbb, const TractionSitesT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct ModelT : public ::flatbuffers::NativeTable {
   typedef Model TableType;
@@ -1020,7 +1630,13 @@ inline FiniteVoronoiT::FiniteVoronoiT(const FiniteVoronoiT &o)
         normal_drag_pn_min_per_um(o.normal_drag_pn_min_per_um),
         basal_fibers((o.basal_fibers) ? new physicell_api::BasalFibersT(*o.basal_fibers) : nullptr),
         area_tension_pn_per_um(o.area_tension_pn_per_um),
-        anchorage((o.anchorage) ? new physicell_api::SheetAnchorageT(*o.anchorage) : nullptr) {
+        anchorage((o.anchorage) ? new physicell_api::SheetAnchorageT(*o.anchorage) : nullptr),
+        crowding_tension((o.crowding_tension) ? new physicell_api::CrowdingTensionT(*o.crowding_tension) : nullptr),
+        neighbor_alignment((o.neighbor_alignment) ? new physicell_api::NeighborAlignmentT(*o.neighbor_alignment) : nullptr),
+        edge_alignment_per_min(o.edge_alignment_per_min),
+        velocity_alignment_per_min(o.velocity_alignment_per_min),
+        nuclear_repulsion_pn(o.nuclear_repulsion_pn),
+        free_edge_tension((o.free_edge_tension) ? new physicell_api::FreeEdgeTensionT(*o.free_edge_tension) : nullptr) {
 }
 
 inline FiniteVoronoiT &FiniteVoronoiT::operator=(FiniteVoronoiT o) FLATBUFFERS_NOEXCEPT {
@@ -1036,6 +1652,12 @@ inline FiniteVoronoiT &FiniteVoronoiT::operator=(FiniteVoronoiT o) FLATBUFFERS_N
   std::swap(basal_fibers, o.basal_fibers);
   std::swap(area_tension_pn_per_um, o.area_tension_pn_per_um);
   std::swap(anchorage, o.anchorage);
+  std::swap(crowding_tension, o.crowding_tension);
+  std::swap(neighbor_alignment, o.neighbor_alignment);
+  std::swap(edge_alignment_per_min, o.edge_alignment_per_min);
+  std::swap(velocity_alignment_per_min, o.velocity_alignment_per_min);
+  std::swap(nuclear_repulsion_pn, o.nuclear_repulsion_pn);
+  std::swap(free_edge_tension, o.free_edge_tension);
   return *this;
 }
 
@@ -1060,6 +1682,12 @@ inline void FiniteVoronoi::UnPackTo(FiniteVoronoiT *_o, const ::flatbuffers::res
   { auto _e = basal_fibers(); if (_e) { if(_o->basal_fibers) { _e->UnPackTo(_o->basal_fibers.get(), _resolver); } else { _o->basal_fibers = std::unique_ptr<physicell_api::BasalFibersT>(_e->UnPack(_resolver)); } } else if (_o->basal_fibers) { _o->basal_fibers.reset(); } }
   { auto _e = area_tension_pn_per_um(); _o->area_tension_pn_per_um = _e; }
   { auto _e = anchorage(); if (_e) { if(_o->anchorage) { _e->UnPackTo(_o->anchorage.get(), _resolver); } else { _o->anchorage = std::unique_ptr<physicell_api::SheetAnchorageT>(_e->UnPack(_resolver)); } } else if (_o->anchorage) { _o->anchorage.reset(); } }
+  { auto _e = crowding_tension(); if (_e) { if(_o->crowding_tension) { _e->UnPackTo(_o->crowding_tension.get(), _resolver); } else { _o->crowding_tension = std::unique_ptr<physicell_api::CrowdingTensionT>(_e->UnPack(_resolver)); } } else if (_o->crowding_tension) { _o->crowding_tension.reset(); } }
+  { auto _e = neighbor_alignment(); if (_e) { if(_o->neighbor_alignment) { _e->UnPackTo(_o->neighbor_alignment.get(), _resolver); } else { _o->neighbor_alignment = std::unique_ptr<physicell_api::NeighborAlignmentT>(_e->UnPack(_resolver)); } } else if (_o->neighbor_alignment) { _o->neighbor_alignment.reset(); } }
+  { auto _e = edge_alignment_per_min(); _o->edge_alignment_per_min = _e; }
+  { auto _e = velocity_alignment_per_min(); _o->velocity_alignment_per_min = _e; }
+  { auto _e = nuclear_repulsion_pn(); _o->nuclear_repulsion_pn = _e; }
+  { auto _e = free_edge_tension(); if (_e) { if(_o->free_edge_tension) { _e->UnPackTo(_o->free_edge_tension.get(), _resolver); } else { _o->free_edge_tension = std::unique_ptr<physicell_api::FreeEdgeTensionT>(_e->UnPack(_resolver)); } } else if (_o->free_edge_tension) { _o->free_edge_tension.reset(); } }
 }
 
 inline ::flatbuffers::Offset<FiniteVoronoi> CreateFiniteVoronoi(::flatbuffers::FlatBufferBuilder &_fbb, const FiniteVoronoiT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -1082,6 +1710,12 @@ inline ::flatbuffers::Offset<FiniteVoronoi> FiniteVoronoi::Pack(::flatbuffers::F
   auto _basal_fibers = _o->basal_fibers ? physicell_api::CreateBasalFibers(_fbb, _o->basal_fibers.get(), _rehasher) : 0;
   auto _area_tension_pn_per_um = _o->area_tension_pn_per_um;
   auto _anchorage = _o->anchorage ? physicell_api::CreateSheetAnchorage(_fbb, _o->anchorage.get(), _rehasher) : 0;
+  auto _crowding_tension = _o->crowding_tension ? physicell_api::CreateCrowdingTension(_fbb, _o->crowding_tension.get(), _rehasher) : 0;
+  auto _neighbor_alignment = _o->neighbor_alignment ? physicell_api::CreateNeighborAlignment(_fbb, _o->neighbor_alignment.get(), _rehasher) : 0;
+  auto _edge_alignment_per_min = _o->edge_alignment_per_min;
+  auto _velocity_alignment_per_min = _o->velocity_alignment_per_min;
+  auto _nuclear_repulsion_pn = _o->nuclear_repulsion_pn;
+  auto _free_edge_tension = _o->free_edge_tension ? physicell_api::CreateFreeEdgeTension(_fbb, _o->free_edge_tension.get(), _rehasher) : 0;
   return physicell_api::CreateFiniteVoronoi(
       _fbb,
       _radius_um,
@@ -1095,7 +1729,71 @@ inline ::flatbuffers::Offset<FiniteVoronoi> FiniteVoronoi::Pack(::flatbuffers::F
       _normal_drag_pn_min_per_um,
       _basal_fibers,
       _area_tension_pn_per_um,
-      _anchorage);
+      _anchorage,
+      _crowding_tension,
+      _neighbor_alignment,
+      _edge_alignment_per_min,
+      _velocity_alignment_per_min,
+      _nuclear_repulsion_pn,
+      _free_edge_tension);
+}
+
+inline FreeEdgeTensionT *FreeEdgeTension::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<FreeEdgeTensionT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void FreeEdgeTension::UnPackTo(FreeEdgeTensionT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = tension_pn(); _o->tension_pn = _e; }
+  { auto _e = junction_force_limit_pn(); _o->junction_force_limit_pn = _e; }
+}
+
+inline ::flatbuffers::Offset<FreeEdgeTension> CreateFreeEdgeTension(::flatbuffers::FlatBufferBuilder &_fbb, const FreeEdgeTensionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return FreeEdgeTension::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<FreeEdgeTension> FreeEdgeTension::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const FreeEdgeTensionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FreeEdgeTensionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _tension_pn = _o->tension_pn;
+  auto _junction_force_limit_pn = _o->junction_force_limit_pn;
+  return physicell_api::CreateFreeEdgeTension(
+      _fbb,
+      _tension_pn,
+      _junction_force_limit_pn);
+}
+
+inline NeighborAlignmentT *NeighborAlignment::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<NeighborAlignmentT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void NeighborAlignment::UnPackTo(NeighborAlignmentT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = radius_um(); _o->radius_um = _e; }
+  { auto _e = rate_per_min(); _o->rate_per_min = _e; }
+}
+
+inline ::flatbuffers::Offset<NeighborAlignment> CreateNeighborAlignment(::flatbuffers::FlatBufferBuilder &_fbb, const NeighborAlignmentT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return NeighborAlignment::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<NeighborAlignment> NeighborAlignment::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NeighborAlignmentT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const NeighborAlignmentT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _radius_um = _o->radius_um;
+  auto _rate_per_min = _o->rate_per_min;
+  return physicell_api::CreateNeighborAlignment(
+      _fbb,
+      _radius_um,
+      _rate_per_min);
 }
 
 inline SheetAnchorageT *SheetAnchorage::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -1133,6 +1831,63 @@ inline ::flatbuffers::Offset<SheetAnchorage> SheetAnchorage::Pack(::flatbuffers:
       _edge_drag_ratio);
 }
 
+inline CrowdingTensionT *CrowdingTension::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<CrowdingTensionT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void CrowdingTension::UnPackTo(CrowdingTensionT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = half_area_um2(); _o->half_area_um2 = _e; }
+  { auto _e = area_hill(); _o->area_hill = _e; }
+  { auto _e = maximum_pn_per_um(); _o->maximum_pn_per_um = _e; }
+}
+
+inline ::flatbuffers::Offset<CrowdingTension> CreateCrowdingTension(::flatbuffers::FlatBufferBuilder &_fbb, const CrowdingTensionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CrowdingTension::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<CrowdingTension> CrowdingTension::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CrowdingTensionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CrowdingTensionT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _half_area_um2 = _o->half_area_um2;
+  auto _area_hill = _o->area_hill;
+  auto _maximum_pn_per_um = _o->maximum_pn_per_um;
+  return physicell_api::CreateCrowdingTension(
+      _fbb,
+      _half_area_um2,
+      _area_hill,
+      _maximum_pn_per_um);
+}
+
+inline BasalFibersT::BasalFibersT(const BasalFibersT &o)
+      : half_area_um2(o.half_area_um2),
+        area_hill(o.area_hill),
+        basal_fraction(o.basal_fraction),
+        polar_fraction(o.polar_fraction),
+        aligned_fraction(o.aligned_fraction),
+        edge_band_um(o.edge_band_um),
+        edge_force_limit_pn_per_um(o.edge_force_limit_pn_per_um),
+        shape_guidance((o.shape_guidance) ? new physicell_api::FiberShapeGuidanceT(*o.shape_guidance) : nullptr),
+        traction_sites((o.traction_sites) ? new physicell_api::TractionSitesT(*o.traction_sites) : nullptr) {
+}
+
+inline BasalFibersT &BasalFibersT::operator=(BasalFibersT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(half_area_um2, o.half_area_um2);
+  std::swap(area_hill, o.area_hill);
+  std::swap(basal_fraction, o.basal_fraction);
+  std::swap(polar_fraction, o.polar_fraction);
+  std::swap(aligned_fraction, o.aligned_fraction);
+  std::swap(edge_band_um, o.edge_band_um);
+  std::swap(edge_force_limit_pn_per_um, o.edge_force_limit_pn_per_um);
+  std::swap(shape_guidance, o.shape_guidance);
+  std::swap(traction_sites, o.traction_sites);
+  return *this;
+}
+
 inline BasalFibersT *BasalFibers::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::make_unique<BasalFibersT>();
   UnPackTo(_o.get(), _resolver);
@@ -1147,6 +1902,10 @@ inline void BasalFibers::UnPackTo(BasalFibersT *_o, const ::flatbuffers::resolve
   { auto _e = basal_fraction(); _o->basal_fraction = _e; }
   { auto _e = polar_fraction(); _o->polar_fraction = _e; }
   { auto _e = aligned_fraction(); _o->aligned_fraction = _e; }
+  { auto _e = edge_band_um(); _o->edge_band_um = _e; }
+  { auto _e = edge_force_limit_pn_per_um(); _o->edge_force_limit_pn_per_um = _e; }
+  { auto _e = shape_guidance(); if (_e) { if(_o->shape_guidance) { _e->UnPackTo(_o->shape_guidance.get(), _resolver); } else { _o->shape_guidance = std::unique_ptr<physicell_api::FiberShapeGuidanceT>(_e->UnPack(_resolver)); } } else if (_o->shape_guidance) { _o->shape_guidance.reset(); } }
+  { auto _e = traction_sites(); if (_e) { if(_o->traction_sites) { _e->UnPackTo(_o->traction_sites.get(), _resolver); } else { _o->traction_sites = std::unique_ptr<physicell_api::TractionSitesT>(_e->UnPack(_resolver)); } } else if (_o->traction_sites) { _o->traction_sites.reset(); } }
 }
 
 inline ::flatbuffers::Offset<BasalFibers> CreateBasalFibers(::flatbuffers::FlatBufferBuilder &_fbb, const BasalFibersT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -1162,13 +1921,82 @@ inline ::flatbuffers::Offset<BasalFibers> BasalFibers::Pack(::flatbuffers::FlatB
   auto _basal_fraction = _o->basal_fraction;
   auto _polar_fraction = _o->polar_fraction;
   auto _aligned_fraction = _o->aligned_fraction;
+  auto _edge_band_um = _o->edge_band_um;
+  auto _edge_force_limit_pn_per_um = _o->edge_force_limit_pn_per_um;
+  auto _shape_guidance = _o->shape_guidance ? physicell_api::CreateFiberShapeGuidance(_fbb, _o->shape_guidance.get(), _rehasher) : 0;
+  auto _traction_sites = _o->traction_sites ? physicell_api::CreateTractionSites(_fbb, _o->traction_sites.get(), _rehasher) : 0;
   return physicell_api::CreateBasalFibers(
       _fbb,
       _half_area_um2,
       _area_hill,
       _basal_fraction,
       _polar_fraction,
-      _aligned_fraction);
+      _aligned_fraction,
+      _edge_band_um,
+      _edge_force_limit_pn_per_um,
+      _shape_guidance,
+      _traction_sites);
+}
+
+inline FiberShapeGuidanceT *FiberShapeGuidance::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<FiberShapeGuidanceT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void FiberShapeGuidance::UnPackTo(FiberShapeGuidanceT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = half_area_um2(); _o->half_area_um2 = _e; }
+  { auto _e = area_hill(); _o->area_hill = _e; }
+  { auto _e = edge_weight(); _o->edge_weight = _e; }
+}
+
+inline ::flatbuffers::Offset<FiberShapeGuidance> CreateFiberShapeGuidance(::flatbuffers::FlatBufferBuilder &_fbb, const FiberShapeGuidanceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return FiberShapeGuidance::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<FiberShapeGuidance> FiberShapeGuidance::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const FiberShapeGuidanceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const FiberShapeGuidanceT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _half_area_um2 = _o->half_area_um2;
+  auto _area_hill = _o->area_hill;
+  auto _edge_weight = _o->edge_weight;
+  return physicell_api::CreateFiberShapeGuidance(
+      _fbb,
+      _half_area_um2,
+      _area_hill,
+      _edge_weight);
+}
+
+inline TractionSitesT *TractionSites::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<TractionSitesT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void TractionSites::UnPackTo(TractionSitesT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = isotropic_pairs(); _o->isotropic_pairs = _e; }
+  { auto _e = reach_fraction(); _o->reach_fraction = _e; }
+}
+
+inline ::flatbuffers::Offset<TractionSites> CreateTractionSites(::flatbuffers::FlatBufferBuilder &_fbb, const TractionSitesT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return TractionSites::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<TractionSites> TractionSites::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TractionSitesT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const TractionSitesT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _isotropic_pairs = _o->isotropic_pairs;
+  auto _reach_fraction = _o->reach_fraction;
+  return physicell_api::CreateTractionSites(
+      _fbb,
+      _isotropic_pairs,
+      _reach_fraction);
 }
 
 inline ModelT::ModelT(const ModelT &o)
