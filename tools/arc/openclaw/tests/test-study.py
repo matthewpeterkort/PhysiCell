@@ -805,6 +805,20 @@ class IntegrationTests(unittest.TestCase):
         self.assertFalse(list((self.workspace/"build/runs").glob("*/output1.json")))
         self.assertTrue(runpy.run_path(str(self.root/"decision_evidence.py"))["verify"]()["entries"]>=5)
 
+    def test_native_compaction_prevents_a_second_research_turn(self):
+        with patch.dict(os.environ, ARC_OPENCLAW_BASE=str(self.workspace)):
+            step=runpy.run_path(str(RECIPE/"controller/gateway_loop.py"))["step"]
+        phases=[]
+        state=dict(session_id="original", run_id="active", study={})
+        def gateway(method, params):
+            self.assertEqual(method,"chat.history")
+            return dict(sessionId="original", inputReceipts=[dict(runId="active",state="consumed")],
+                        inFlightRun=dict(runId="active",events=[dict(stream="compaction",data=dict(phase="start"))]))
+        step.__globals__.update(call=gateway,report=lambda phase,**kw:phases.append(phase),
+                                study_step=lambda *a,**kw:self.fail("Advanced while OpenClaw was compacting"))
+        step(state)
+        self.assertEqual(phases,["compacting"])
+
     def test_large_study_payload_crosses_relay_without_large_exec_request(self):
         with patch.dict(os.environ, ARC_OPENCLAW_BASE=str(self.workspace)):
             sandbox=runpy.run_path(str(RECIPE/"controller/gateway_loop.py"))["sandbox"]

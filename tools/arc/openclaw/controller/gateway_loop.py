@@ -21,16 +21,12 @@ STATE = BASE / "visible-work-state.json"
 STORE = ExperimentStore(BASE)
 STATUS = BASE / "research-status.json"
 STOP = BASE / "visible-work-loop.stop"
-COMPACT_REQUEST = BASE / "compact.request"
 RECOVERY_RESERVE = BASE / "disk-recovery.reserve"
 ALLOCATION_END = os.environ.get("SLURM_JOB_END_TIME", "")
 ALLOCATION_END = int(ALLOCATION_END) if ALLOCATION_END.isdecimal() else 0
 BACKUP_TIME = ALLOCATION_END - 600
 MIB = 1024 ** 2
 SESSION = "agent:main:main"
-COMPACTION_CONTEXT_PERCENT = 70
-COMPACTION_RPC_TIMEOUT = 3600
-COMPACTION_RETRY_SECONDS = 60
 SMOKE_REPLY = "ARC_REPRODUCTION_READY"
 DISK_RECOVERY_MESSAGE = (
     "Recover workspace NVMe space under the retention rules in research/overnight-handoff.md. "
@@ -251,7 +247,7 @@ def report(phase, event=None, run=None, work=None):
             raise
 
 
-def sandbox(*args, timeout=30, heartbeat=None):
+def sandbox(*args, timeout=30):
     # OpenShell exec inherits the gateway's node-wide affinity. Use the Slurm task's CPU set.
     affinity = []
     if os.environ.get("SLURM_JOB_ID"):
@@ -261,34 +257,15 @@ def sandbox(*args, timeout=30, heartbeat=None):
         "--name", SANDBOX, "--no-login-shell", "--no-tty",
         "--workdir", "/sandbox/workspace", "--", *affinity, *args,
     ]
-    if heartbeat is None:
-        # The relay limits the whole exec request, even with small individual arguments.
-        transport = {"stdin": subprocess.DEVNULL}
-        if args[0] in ("/usr/bin/python3.12", BATCH_PYTHON) and sum(map(len,args)) > 24000:
-            transport = {"input": json.dumps(args[1:], ensure_ascii=True)}
-            cmd[-len(args):] = [args[0], "-c", "import json,os,sys; os.execv(sys.executable, [sys.executable, *json.load(sys.stdin)])"]
-        output = subprocess.check_output(cmd, **transport, stderr=subprocess.PIPE,
-                                         text=True, timeout=timeout)
-        event = json.loads(output)
-        return event
-    # Keep reporting during a single long RPC. A timed communicate call leaves
-    # the same client attached to the original request.
-    deadline = time.monotonic() + timeout
-    with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as process:
-        while True:
-            try:
-                output, errors = process.communicate(timeout=min(30, deadline - time.monotonic()))
-                break
-            except subprocess.TimeoutExpired:
-                if time.monotonic() >= deadline:
-                    process.kill()
-                    process.communicate()
-                    raise
-                heartbeat()
-        if process.returncode:
-            raise subprocess.CalledProcessError(process.returncode, cmd, output, errors)
-        return json.loads(output)
+    # The relay limits the whole exec request, even with small individual arguments.
+    transport = {"stdin": subprocess.DEVNULL}
+    if args[0] in ("/usr/bin/python3.12", BATCH_PYTHON) and sum(map(len,args)) > 24000:
+        transport = {"input": json.dumps(args[1:], ensure_ascii=True)}
+        cmd[-len(args):] = [args[0], "-c", "import json,os,sys; os.execv(sys.executable, [sys.executable, *json.load(sys.stdin)])"]
+    output = subprocess.check_output(cmd, **transport, stderr=subprocess.PIPE,
+                                     text=True, timeout=timeout)
+    event = json.loads(output)
+    return event
 
 
 def call(method, params):
@@ -322,8 +299,7 @@ def step(state):
         report(phase, run=run)
         if (phase == "running" and not STOP.exists() and run.get("runId")==state["run_id"]
                 and receipt.get("state")=="consumed" and not state.get("waiting_for_disk")
-                and not waiting_for_command(history.get("sessionInfo") or {})
-                and state.get("compaction_inflight_until",0)<=time.time()):
+                and not waiting_for_command(history.get("sessionInfo") or {})):
             study_step(state,state.get("event") or {},{},inline=True)
         return
     if receipt.get("state") != "consumed":
@@ -359,9 +335,6 @@ def step(state):
         row.get("key", "").startswith("agent:main:") and row.get("hasActiveRun")
         for row in rows
     )
-    if state.get("compaction_inflight_until", 0) > time.time():
-        report("compacting", event)
-        return
     if not background_active and state.get("last_cleanup_run_id") != state["run_id"]:
         sandbox("/usr/bin/python3.12", "-c", CLEAN_TURN_SCRATCH)
         state["last_cleanup_run_id"] = state["run_id"]
@@ -379,80 +352,12 @@ def step(state):
             return
         report("waiting-for-disk-space", event)
         return
-    try:
-        compact_request = COMPACT_REQUEST.stat().st_mtime_ns
-    except FileNotFoundError:
-        compact_request = 0
-    if compact_request > state.get("served_compact_request", 0):
-        if background_active:
-            report("waiting-for-background-work", event)
-        elif compact_session(state, event, on_demand=True):
-            state["served_compact_request"] = compact_request
-            save(state)
-        return
     if background_active:
         report("waiting-for-background-work", event)
-        return
-    if needs_compaction(row) and not compact_session(state, event):
         return
     if state.pop("waiting_for_disk", None):
         save(state)
     study_step(state, event, row)
-
-
-def needs_compaction(row):
-    used, limit = row.get("totalTokens"), row.get("contextTokens")
-    return type(used) is int and type(limit) is int and limit > 0 and (
-        used * 100 >= limit * COMPACTION_CONTEXT_PERCENT
-    )
-
-
-def compact_session(state, event, *, on_demand=False):
-    now = time.time()
-    if now < state.get("compaction_retry_at", 0):
-        report("waiting-for-compaction-retry", event)
-        return False
-    session = state.get("session_key", SESSION)
-    state["compaction_inflight_until"] = now + COMPACTION_RPC_TIMEOUT + 60
-    save(state)
-    report("compacting", event)
-    try:
-        reply = sandbox("openclaw", "sessions", "compact", session, "--json",
-                        "--timeout", str(COMPACTION_RPC_TIMEOUT * 1000),
-                        timeout=COMPACTION_RPC_TIMEOUT + 30,
-                        heartbeat=lambda: report("compacting", event))
-    except subprocess.CalledProcessError as exc:
-        state.pop("compaction_inflight_until", None)
-        state["compaction_retry_at"] = time.time() + COMPACTION_RETRY_SECONDS
-        save(state)
-        report("waiting-for-compaction-retry", event)
-        print(f"Compaction failed for {session} (exit {exc.returncode}); retaining session", flush=True)
-        return False
-    state.pop("compaction_inflight_until", None)
-    state["compaction_retry_at"] = time.time() + COMPACTION_RETRY_SECONDS
-    save(state)
-    updated = next((r for r in call("sessions.list", {"includeGlobal": True})["sessions"]
-                    if r["key"] == session), {})
-    if updated.get("sessionId") != state["session_id"] or updated.get("hasActiveRun") is not False:
-        raise RuntimeError("Waiting for the compacted session to become idle")
-    result = reply.get("result") or {}
-    before, after = result.get("tokensBefore"), result.get("tokensAfter")
-    limit = updated.get("contextTokens")
-    success = (
-        reply.get("ok") is True and reply.get("compacted") is True and reply.get("key") == session
-        and type(before) is int and type(after) is int and 0 <= after < before
-        and (on_demand or (type(limit) is int and after * 100 < limit * COMPACTION_CONTEXT_PERCENT))
-    )
-    if success:
-        print(f"Compacted {session} in place: {before} -> {after} tokens", flush=True)
-        state.pop("compaction_retry_at", None)
-        save(state)
-        report("compacted", event)
-    else:
-        print(f"Compaction did not reclaim context for {session}; retaining session", flush=True)
-        report("waiting-for-compaction-retry", event)
-    return success or (on_demand and reply.get("ok") is True and reply.get("compacted") is False
-                       and not needs_compaction(updated))
 
 
 def dispatch(state, event, message, *, disk_recovery=False):
@@ -594,7 +499,6 @@ if __name__ == "__main__":
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--status", action="store_true")
     action.add_argument("--init", metavar="PROJECT_ID")
-    action.add_argument("--compact", action="store_true", help="Queue in-place compaction of the active research chat")
     parser.add_argument("--title")
     parser.add_argument("--source", help="DOI, paper URL, or an authorized local path in the sandbox")
     parser.add_argument("--revision", help="Full Git commit of the starting checkout")
@@ -603,11 +507,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.smoke and args.init is None:
         parser.error("--smoke requires --init")
-    if args.compact:
-        session = json.loads(STATE.read_text()).get("session_key", SESSION)
-        COMPACT_REQUEST.touch()
-        print(f"Queued in-place compaction for {session}")
-    elif args.status:
+    if args.status:
         status = json.loads(STATUS.read_text())
         if (status.get("work") or {}).get("study"):
             status = {"progress": status["work"]["study"], **status}

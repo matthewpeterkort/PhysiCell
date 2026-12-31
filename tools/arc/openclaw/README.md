@@ -105,6 +105,8 @@ with each entry carrying `project`, `title`, `source` and optionally `ref`.
 Connect with the returned job ID. The browser script opens the researcher
 chat through a local SSH tunnel. Select **Research manager** in the same
 Control UI to follow decisions. Work continues on ARC when the browser closes.
+OpenClaw manages automatic compaction. Use `/compact` in the current chat to
+compact on demand.
 
 ```bash
 tools/arc/openclaw/arc-openclaw attach --job JOB_ID

@@ -3,15 +3,13 @@ set -euo pipefail
 
 job=
 check=false
-compact=false
 status=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --check) check=true; shift ;;
-    --compact) compact=true; shift ;;
     --status) status=true; shift ;;
     --job) job=${2:?Supply an ARC job ID}; shift 2 ;;
-    *) echo "Usage: $0 [--job JOB_ID] [--check | --compact | --status]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--job JOB_ID] [--check | --status]" >&2; exit 2 ;;
   esac
 done
 
@@ -58,17 +56,6 @@ controller="$ARC_OPENCLAW_BASE/controller/gateway_loop.py"
 if [[ ! -f "$controller" ]]; then controller="$ARC_OPENCLAW_BASE/visible-work-loop.py"; fi
 export PYTHONPATH="$ARC_OPENCLAW_BASE/research"
 exec python3 "$controller" --status
-REMOTE
-  exit
-fi
-if [[ "$compact" == true ]]; then
-  "${connection[@]}" "$arc" "$step" <<'REMOTE'
-set -eu
-export ARC_OPENCLAW_BASE="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
-controller="$ARC_OPENCLAW_BASE/controller/gateway_loop.py"
-if [[ ! -f "$controller" ]]; then controller="$ARC_OPENCLAW_BASE/visible-work-loop.py"; fi
-export PYTHONPATH="$ARC_OPENCLAW_BASE/research"
-exec python3 "$controller" --compact
 REMOTE
   exit
 fi
