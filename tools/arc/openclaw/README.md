@@ -21,6 +21,12 @@ OpenClaw runs a five-minute recovery check for a stalled active goal. It leaves
 running or waiting sessions alone and resumes the same goal when idle.
 At the allocation deadline, Slurm pauses the goal and triggers a repository backup to ARC storage.
 
+## OpenShell setup
+
+- [Runtime preparation](deploy/prepare-runtime.sbatch) stages the pinned OpenShell and Podman releases and builds the [PhysiCell sandbox image](deploy/Containerfile.physicell).
+- [Gateway and policy configuration](deploy/configure-reproduction.py) generates `gateway.toml` and `policy.json` in `/tmp/arc-openshell-$USER-$SLURM_JOB_ID` on the compute node.
+- [Slurm launch](deploy/reproduction.sbatch) starts the Podman-backed OpenShell gateway, creates the sandbox with the allocated A40, and loads the checkout into `/sandbox/workspace`. OpenClaw starts inside that sandbox.
+
 ## Prerequisites
 
 Use an ARC account with access to the GPU partition and one NVIDIA A40. The
