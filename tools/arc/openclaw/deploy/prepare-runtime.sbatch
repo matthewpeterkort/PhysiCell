@@ -20,7 +20,17 @@ exec 9>"$runtime/.prepare.lock"
 flock 9
 scratch=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/physicell-openclaw-prepare.XXXXXXXX")
 bundle=
-trap 'rm -rf -- "$scratch"; if [[ -n "$bundle" ]]; then rm -rf -- "$bundle"; fi' EXIT
+cleanup() {
+    local podman_bin="${bundle:-$assets}/podman"
+    if [[ -d "$scratch/store" && -x "$podman_bin" ]]; then
+        "$podman_bin" --root "$scratch/store" --runroot "$scratch/run" --tmpdir "$scratch/podtmp" \
+            --storage-driver vfs unshare rm -rf -- "$scratch" || true
+    else
+        rm -rf -- "$scratch"
+    fi
+    if [[ -n "$bundle" ]]; then rm -rf -- "$bundle"; fi
+}
+trap cleanup EXIT
 
 fetch() {
     local url=$1 dest=$2 expected=$3

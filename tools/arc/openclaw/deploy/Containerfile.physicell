@@ -28,4 +28,4 @@ RUN npm install --global openclaw@2026.12.21 @openclaw/searxng-plugin@2026.12.21
     && /opt/physicell-venv/bin/pip install --no-cache-dir \
        "flatbuffers==$(cat /usr/local/share/physicell-flatbuffers-version)" \
        numpy==2.5.5 PyYAML==6.0.5 pytest==9.2.0 ruff==0.17.8 \
-    && useradd -m -u 1500 -s /bin/bash sandbox
+    && /usr/sbin/useradd -m -u 1500 -s /bin/bash sandbox
