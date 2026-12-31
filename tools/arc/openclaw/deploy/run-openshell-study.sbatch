@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-#SBATCH --account=compbioellrott
 #SBATCH --partition=gpu
 #SBATCH --qos=normal
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:a40:1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=64G
 #SBATCH --time=2-00:00:00
 #SBATCH --signal=B:USR1@600
 set -Eeuo pipefail
@@ -105,9 +102,12 @@ mapfile -t request < <(python3 - "$submission_dir/request.json" "${SLURM_ARRAY_T
 import json, sys
 request = json.load(open(sys.argv[1]))
 paper = request["papers"][int(sys.argv[2])] if "papers" in request else request
+muse = request["settings"]["muse"]
 print(paper["project"], paper["title"], paper["source"], paper["ref"],
       request["mode"], paper["browser_port"], request.get("resume_job",""),
-      request.get("muse_root",""), request.get("sif",""), sep="\n")
+      request.get("muse_root",""), request.get("sif",""),
+      muse["slots"], muse["total_context_tokens"], muse["context_tokens_per_slot"],
+      muse["output_tokens"], request["settings"]["storage"]["compiler_cache_gib"], sep="\n")
 PY
 )
 project=${request[0]}
@@ -117,13 +117,15 @@ ref=${request[3]}
 mode=${request[4]}
 browser_port=${request[5]}
 export ARC_RESUME_JOB=${request[6]:-}
-root="${request[7]:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
+root="${request[7]:-$HOME/.local/share/arc-reproduction/muse-runtime}"
 runtime="$root/runtime"
 sif="${request[8]:-$runtime/ubuntu-24.04.sif}"
-if [[ -z ${request[8]:-} && ! -s "$sif" ]]; then
-  sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
-fi
 assets="$runtime/reproduction-v6"
+model_slots=${request[9]}
+total_context=${request[10]}
+slot_context=${request[11]}
+output_tokens=${request[12]}
+compiler_cache_gib=${request[13]}
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
 exec 3>&1
@@ -298,7 +300,7 @@ start_muse_server() {
   export APPTAINERENV_LD_LIBRARY_PATH="$(dirname "$server"):$(dirname "$cudart"):$runtime/compat:/.singularity.d/libs"
   model_command=(/opt/apptainer/current/bin/apptainer exec --nv --bind "$root:$root:ro" --bind "$job_dir:$job_dir:ro"
     "$sif" "$server" -m "$weights" -md "$draft" --alias muse --host 127.0.0.1 --port "$model_port"
-    --api-key-file "$job_dir/model-api.key" --ctx-size 1048576 --parallel 2 --kv-unified --kv-unified-per-slot 500000
+    --api-key-file "$job_dir/model-api.key" --ctx-size "$total_context" --parallel "$model_slots" --kv-unified --kv-unified-per-slot "$slot_context"
     -ctk q4_0 -ctv q4_0 --fit off --n-gpu-layers 999 -ngld 999 -fa on --jinja
     --spec-type draft-dflash2 --spec-draft-n-max 15 --threads "$SLURM_CPUS_PER_TASK")
   supervise_model_server >> "$job_dir/logs/model.log" 2>&1 &
@@ -316,7 +318,7 @@ create_openshell_sandbox() {
     --env "ARC_ALLOCATION_END=$allocation_end" --env "ARC_BACKUP_AT=$backup_at" \
     --env TMPDIR=/tmp --env SQLITE_TMPDIR=/tmp \
     --env CCACHE_DIR=/sandbox/.cache/ccache --env CCACHE_BASEDIR=/sandbox/workspace \
-    --env CCACHE_MAXSIZE=12G --env 'PHYSICELL_CPP=ccache g++' --env 'NVCC=ccache nvcc' \
+    --env "CCACHE_MAXSIZE=${compiler_cache_gib}G" --env 'PHYSICELL_CPP=ccache g++' --env 'NVCC=ccache nvcc' \
     --env "CMAKE_BUILD_PARALLEL_LEVEL=$SLURM_CPUS_PER_TASK" \
     --env "MAKEFLAGS=-j$SLURM_CPUS_PER_TASK" -- \
     bash -c 'until test -s "$OPENCLAW_CONFIG_PATH"; do sleep 1; done; exec taskset -c "$1" openclaw gateway run --bind loopback' -- "$host_cpus"
@@ -333,7 +335,8 @@ create_openshell_sandbox() {
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$submission_dir/research" /sandbox/.openclaw
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
-  "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" < "$submission_dir/deploy/openshell-job-config.py"
+  "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
+    "$slot_context" "$output_tokens" < "$submission_dir/deploy/openshell-job-config.py"
   wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
   wait_ready 60 openclaw_ready

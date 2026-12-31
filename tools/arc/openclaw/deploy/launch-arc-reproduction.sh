@@ -2,14 +2,15 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: bash $0 [--structured] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
+  echo "Usage: bash $0 [--config STUDY.yaml] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
   echo "       bash $0 [--dry-run] [--days N] [--parallel N] --manifest PAPERS.json"
 }
 
 mode=research
 resume=
 manifest=
-days=2
+days=
+config=
 parallel=
 dry_run=false
 while [[ $# -gt 0 ]]; do
@@ -20,6 +21,7 @@ while [[ $# -gt 0 ]]; do
     --smoke) mode=smoke; shift ;;
     --dry-run) dry_run=true; shift ;;
     --days) days=${2:?Supply the number of days}; shift 2 ;;
+    --config) config=${2:?Supply a deployment YAML file}; shift 2 ;;
     --parallel) parallel=${2:?Supply the maximum simultaneous jobs}; shift 2 ;;
     --manifest) manifest=${2:?Supply a JSON file}; shift 2 ;;
     --*) usage >&2; exit 2 ;;
@@ -39,14 +41,17 @@ if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then
 fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-python3 - "$stage/request.json" "$manifest" "$days" "$parallel" "$mode" "$resume" "${ARC_REPRODUCTION_BROWSER_PORT:-18789}" "$@" <<'PY'
+settings=$(python3 "$root/deploy/openshell-job-config.py" settings "$root/study-config.yaml" "$config")
+python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "${ARC_REPRODUCTION_BROWSER_PORT:-18789}" "$@" <<'PY'
 import json
 import os
 from pathlib import Path
 import re
 import sys
 
-path, manifest, days, parallel, mode, resume, browser_port, *args = sys.argv[1:]
+path, settings, manifest, days, parallel, mode, resume, browser_port, *args = sys.argv[1:]
+settings = json.loads(settings)
+days = days or str(settings["slurm"]["days"])
 if manifest:
     if args:
         sys.exit("Supply either --manifest or a single paper.")
@@ -83,13 +88,14 @@ for index, paper in enumerate(papers):
         sys.exit(f"Supply a full branch, tag, PR ref or commit for {project}.")
     paper["browser_port"] = int(browser_port) + index
 duration = "00:25:00" if mode == "smoke" else f"{days}-00:00:00"
-request = dict(papers=papers, mode=mode, duration=duration, parallel=int(parallel))
+request = dict(papers=papers, mode=mode, duration=duration, parallel=int(parallel), settings=settings)
 if resume:
     if not re.fullmatch("[0-9a-f]{40}",papers[0]["ref"]):
         sys.exit("Pin the saved commit when resuming.")
     request["resume_job"]=resume
-for field, variable in (("muse_root", "ARC_REPRODUCTION_MUSE_ROOT"), ("sif", "ARC_REPRODUCTION_SIF")):
-    value = os.environ.get(variable)
+for field, variable, setting in (("muse_root", "ARC_REPRODUCTION_MUSE_ROOT", "runtime_root"),
+                                 ("sif", "ARC_REPRODUCTION_SIF", "ubuntu_sif")):
+    value = os.environ.get(variable) or settings["storage"][setting]
     if value:
         if not value.startswith("/") or any(c in value for c in "\r\n\0"):
             sys.exit(f"{variable} must be an absolute path on ARC.")
@@ -114,8 +120,9 @@ job=$("${connection[@]}" "$arc" '
   chmod 700 "$HOME/.local/share/arc-reproduction" "$submissions" "$backups"
   input=$(mktemp -d "$submissions/launch.XXXXXXXX")
   tar -xzf - -C "$input"
-  read -r project count parallel duration < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
-  args=(--time="$duration")
+  read -r project count parallel duration cpus memory account < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
+  args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G")
+  if [[ -n "$account" ]]; then args+=(--account="$account"); fi
   if (( count > 1 )); then
     project=papers
     args+=(--array="0-$((count-1))%$parallel")

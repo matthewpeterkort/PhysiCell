@@ -16,6 +16,47 @@ SEARCH_HOST = "searxng.world"
 SEARCH_PLUGIN = "/usr/local/lib/node_modules/@openclaw/searxng-plugin"
 
 
+def study_settings(default_path, override_path):
+    try:
+        import yaml
+    except ImportError:
+        sys.exit("Install PyYAML for the launcher with python3 -m pip install PyYAML.")
+    def read_yaml(path):
+        try:
+            with open(path) as stream:
+                return yaml.safe_load(stream)
+        except yaml.YAMLError as error:
+            raise ValueError(f"Invalid YAML in {path}: {error}") from error
+
+    settings = read_yaml(default_path)
+    if override_path:
+        overrides = read_yaml(override_path)
+        if not isinstance(overrides, dict):
+            raise ValueError("Study configuration must be a mapping")
+        for name, values in overrides.items():
+            if name not in settings or not isinstance(values, dict) or values.keys() - settings[name].keys():
+                raise ValueError(f"Unknown or invalid study configuration section {name}")
+            settings[name].update(values)
+    slurm, storage, muse = (settings[key] for key in ("slurm", "storage", "muse"))
+    for section, keys in ((slurm, ("cpus", "memory_gib", "days")),
+                          (storage, ("compiler_cache_gib",)), (muse, muse.keys())):
+        for key in keys:
+            if type(section[key]) is not int or section[key] < 1:
+                raise ValueError(f"{key} must be a positive integer")
+    account = slurm["account"]
+    if account is not None and (not isinstance(account, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", account)):
+        raise ValueError("slurm.account must be an ARC account name or null")
+    for key in ("runtime_root", "ubuntu_sif"):
+        value = storage[key]
+        if value is not None and (not isinstance(value, str) or not value.startswith("/")
+                                  or any(char in value for char in "\r\n\0")):
+            raise ValueError(f"storage.{key} must be an absolute ARC path or null")
+    if (muse["slots"] < 2 or muse["slots"] * muse["context_tokens_per_slot"] > muse["total_context_tokens"]
+            or muse["output_tokens"] >= muse["context_tokens_per_slot"]):
+        raise ValueError("Muse requires at least two slots, enough total context for all slots, and output below per-slot context")
+    return settings
+
+
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -129,7 +170,7 @@ def prepare_slurm_submission(path):
     request = json.loads(path.read_text())
     papers = request["papers"]
     project = papers[0]["project"]
-    muse_root = Path(request.get("muse_root") or f"/home/groups/EllrottLab/{os.environ['USER']}/arc-muse-openclaw")
+    muse_root = Path(request.get("muse_root") or Path.home() / ".local/share/arc-reproduction/muse-runtime")
     assets = muse_root / "runtime/reproduction-v6"
     checksums = assets / "SHA256SUMS"
     if not checksums.is_file() or not checksums.stat().st_size:
@@ -154,7 +195,9 @@ def prepare_slurm_submission(path):
             for paper in papers:
                 paper["ref"] = revisions.get(paper["ref"], paper["ref"])
             write_json(path, request)
-    print(project, len(papers), request["parallel"], request["duration"])
+    slurm = request["settings"]["slurm"]
+    print(project, len(papers), request["parallel"], request["duration"],
+          slurm["cpus"], slurm["memory_gib"], slurm["account"] or "")
 
 
 def assigned_gpu():
@@ -196,10 +239,10 @@ STUDY_AGENTS = {
 }
 
 
-def write_openclaw_config(model_port, browser_port):
+def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens):
     request_timeout = 1800
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
-             "contextWindow": 500000, "maxTokens": 16384,
+             "contextWindow": context_tokens, "maxTokens": output_tokens,
              "cost": dict(input=0, output=0, cacheRead=0, cacheWrite=0),
              "compat": {"supportedReasoningEfforts": ["low", "medium", "high", "xhigh"],
                         "reasoningEffortMap": {"ultra": "xhigh"}}}
@@ -251,12 +294,17 @@ if __name__ == "__main__":
     command, *args = sys.argv[1:]
     if command == "submission":
         prepare_slurm_submission(Path(args[0]))
+    elif command == "settings":
+        try:
+            print(json.dumps(study_settings(*args)))
+        except (OSError, ValueError) as error:
+            sys.exit(f"Study configuration: {error}")
     elif command == "gpu":
         print(assigned_gpu())
     elif command == "openshell-host":
         write_openshell_host_config(Path(args[0]), args[1])
     elif command == "openclaw":
-        write_openclaw_config(int(args[0]), int(args[1]))
+        write_openclaw_config(*map(int, args))
     elif command == "dependency-pins":
         print(*(field for pin in dependency_pins(args[0]) for field in pin))
     else:

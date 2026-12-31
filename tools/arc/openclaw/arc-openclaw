@@ -5,14 +5,26 @@ usage() {
     cat <<'USAGE'
 OpenClaw paper reproduction on ARC
 
-  arc-openclaw prepare [sbatch options]     Build and stage the runtime on ARC
-  arc-openclaw launch [options] PROJECT TITLE DOI_OR_URL [GIT_REF]
+  arc-openclaw prepare [--config STUDY.yaml] [sbatch options]
+  arc-openclaw launch [--config STUDY.yaml] [options] PROJECT TITLE DOI_OR_URL [GIT_REF]
   arc-openclaw attach --job JOB_ID        Open the two sessions in a browser
   arc-openclaw status --job JOB_ID        Read native session status
 USAGE
 }
 case "${1:-help}" in
-    prepare) shift; exec sbatch "$@" "$root/deploy/prepare-runtime.sbatch" ;;
+    prepare)
+        shift
+        config=
+        if [[ ${1:-} == --config ]]; then
+            config=${2:?Supply a deployment YAML file}
+            shift 2
+        fi
+        settings=$(python3 "$root/deploy/openshell-job-config.py" settings "$root/study-config.yaml" "$config")
+        account=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["slurm"]["account"] or "")' "$settings")
+        args=()
+        if [[ -n "$account" ]]; then args+=(--account="$account"); fi
+        exec sbatch "${args[@]}" "$@" "$root/deploy/prepare-runtime.sbatch" "$settings"
+        ;;
     launch) shift; exec bash "$root/deploy/launch-arc-reproduction.sh" "$@" ;;
     attach) shift; exec bash "$root/deploy/openclaw-arc-browser.sh" "$@" ;;
     status) shift; exec bash "$root/deploy/openclaw-arc-browser.sh" --status "$@" ;;

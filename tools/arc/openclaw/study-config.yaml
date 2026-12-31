@@ -1,0 +1,16 @@
+slurm:
+  account: null
+  cpus: 8
+  memory_gib: 64
+  days: 2
+
+storage:
+  runtime_root: null
+  ubuntu_sif: null
+  compiler_cache_gib: 12
+
+muse:
+  slots: 2
+  total_context_tokens: 1048576
+  context_tokens_per_slot: 500000
+  output_tokens: 16384

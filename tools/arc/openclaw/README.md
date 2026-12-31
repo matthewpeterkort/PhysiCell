@@ -44,16 +44,28 @@ evidence.
 
 ## Prerequisites
 
-Use an ARC account with access to the GPU partition and one NVIDIA A40. The
-launcher defaults to eight CPUs, 64 GiB of RAM, and two days. It assumes the
-existing `compbioellrott` Slurm account unless `SBATCH_ACCOUNT` is set on ARC.
+Use an ARC account with access to the GPU partition and one NVIDIA A40.
+[study-config.yaml](study-config.yaml) sets the defaults for Slurm resources,
+storage, Muse context, and the per-job compiler cache limit. Pass a YAML file
+with just the settings you want to override to both `prepare` and `launch`.
+With a null Slurm account the job uses your ARC account default.
+
+```yaml
+slurm:
+  account: my-lab-account
+storage:
+  runtime_root: /absolute/path/on/arc/muse-runtime
+```
+
+The launcher uses Python 3 with PyYAML. Install it with
+`python3 -m pip install PyYAML` in the environment used to submit jobs.
 
 Prepare the runtime once from an ARC checkout of this branch. The CPU job
 downloads the pinned OpenShell release, stages an ARC-compatible Podman binary, Muse, and llama.cpp,
 and builds the PhysiCell sandbox image.
 
 ```bash
-tools/arc/openclaw/arc-openclaw prepare
+tools/arc/openclaw/arc-openclaw prepare --config my-study.yaml
 ```
 
 Wait for the preparation job to finish before launching a study. ARC must
@@ -61,9 +73,9 @@ provide rootless user namespaces with subordinate UID/GID mappings, Podman host 
 NVIDIA Container Toolkit on GPU nodes. The preparation job needs access to
 GitHub, Hugging Face, public package registries, and Docker Hub.
 
-The default root is
-`/home/groups/EllrottLab/$USER/arc-muse-openclaw` using the ARC username.
-Set `ARC_REPRODUCTION_MUSE_ROOT` to use another absolute path on ARC.
+The default root is `~/.local/share/arc-reproduction/muse-runtime` on ARC.
+Set `storage.runtime_root` to an absolute path with room for the model and
+container image. `ARC_REPRODUCTION_MUSE_ROOT` takes precedence when set.
 The directory contains the following files.
 
 ```text
@@ -105,7 +117,7 @@ selects the engine version and defaults to `refs/heads/main`.
 
 ```bash
 export ARC_SSH_TARGET=YOUR_USERNAME@arc.ohsu.edu
-tools/arc/openclaw/arc-openclaw launch --dry-run \
+tools/arc/openclaw/arc-openclaw launch --config my-study.yaml --dry-run \
   paper-slug 'Paper title' '10.xxxx/your-doi' refs/heads/main
 ```
 

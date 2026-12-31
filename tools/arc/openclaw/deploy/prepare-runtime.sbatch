@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-#SBATCH --account=compbioellrott
 #SBATCH --partition=batch
 #SBATCH --job-name=physicell-openclaw-prepare
 #SBATCH --cpus-per-task=4
@@ -10,10 +9,13 @@ umask 077
 
 repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
 recipe="$repo/tools/arc/openclaw/deploy"
-root="${ARC_REPRODUCTION_MUSE_ROOT:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
+mapfile -t storage < <(python3 -c 'import json,sys
+settings = json.loads(sys.argv[1] or "{}").get("storage", {})
+print(settings.get("runtime_root") or "", settings.get("ubuntu_sif") or "", sep="\n")' "${1:-}")
+root="${ARC_REPRODUCTION_MUSE_ROOT:-${storage[0]:-$HOME/.local/share/arc-reproduction/muse-runtime}}"
 runtime="$root/runtime"
 assets="$runtime/reproduction-v6"
-sif="${ARC_REPRODUCTION_SIF:-$runtime/ubuntu-24.04.sif}"
+sif="${ARC_REPRODUCTION_SIF:-${storage[1]:-$runtime/ubuntu-24.04.sif}}"
 [[ $(uname -sm) == "Linux x86_64" && "$root" == /* && "$sif" == /* ]]
 mkdir -p "$root"/{downloads,models} "$runtime" "$(dirname "$sif")"
 exec 9>"$runtime/.prepare.lock"
