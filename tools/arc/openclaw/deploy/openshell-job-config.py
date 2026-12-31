@@ -130,7 +130,7 @@ def prepare_slurm_submission(path):
     papers = request["papers"]
     project = papers[0]["project"]
     muse_root = Path(request.get("muse_root") or f"/home/groups/EllrottLab/{os.environ['USER']}/arc-muse-openclaw")
-    assets = muse_root / "runtime/reproduction-v5"
+    assets = muse_root / "runtime/reproduction-v6"
     checksums = assets / "SHA256SUMS"
     if not checksums.is_file() or not checksums.stat().st_size:
         sys.exit(f"No prepared ARC runtime at {assets}.\n"

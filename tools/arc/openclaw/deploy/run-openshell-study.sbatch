@@ -12,8 +12,14 @@
 set -Eeuo pipefail
 umask 077
 
+timed_startup() {
+  local started=$SECONDS
+  "$@"
+  printf '%s took %ss\n' "$1" "$((SECONDS - started))"
+}
+
 run_study() {
-  configure_openshell_host
+  timed_startup configure_openshell_host
   trap stop_job_services EXIT
   trap 'exit 143' TERM
   trap 'exit 130' INT
@@ -23,13 +29,13 @@ run_study() {
     trap '' USR1
   fi
 
-  start_openshell_gateway
-  stage_physicell_inputs
+  timed_startup start_openshell_gateway
   start_muse_server
-  create_openshell_sandbox
-  verify_openshell_sandbox
-  verify_physicell_build
-  start_openclaw_study
+  timed_startup stage_physicell_inputs
+  timed_startup create_openshell_sandbox
+  timed_startup verify_openshell_sandbox
+  timed_startup verify_physicell_build
+  timed_startup start_openclaw_study
 
   while kill -0 "$openshell_host_services_pid" && kill -0 "$model_pid"; do
     sleep 10
@@ -117,7 +123,7 @@ sif="${request[8]:-$runtime/ubuntu-24.04.sif}"
 if [[ -z ${request[8]:-} && ! -s "$sif" ]]; then
   sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
 fi
-assets="$runtime/reproduction-v5"
+assets="$runtime/reproduction-v6"
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
 exec 3>&1
@@ -317,6 +323,7 @@ create_openshell_sandbox() {
   sandbox_exec=("${openshell[@]}" sandbox exec --name "$ARC_OPENCLAW_SANDBOX" --no-login-shell --no-tty)
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$checkout" /sandbox
   sandbox_exec+=(--workdir /sandbox/workspace -- taskset -c "$host_cpus")
+  "${sandbox_exec[@]}" openclaw --version
   [[ "$("${sandbox_exec[@]}" git rev-parse HEAD)" == "$revision" ]]
   rm -rf "$checkout"
   sandbox_workspace_ready=true

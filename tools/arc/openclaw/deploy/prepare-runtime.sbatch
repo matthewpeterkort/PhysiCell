@@ -12,7 +12,7 @@ repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
 recipe="$repo/tools/arc/openclaw/deploy"
 root="${ARC_REPRODUCTION_MUSE_ROOT:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
 runtime="$root/runtime"
-assets="$runtime/reproduction-v5"
+assets="$runtime/reproduction-v6"
 sif="${ARC_REPRODUCTION_SIF:-$runtime/ubuntu-24.04.sif}"
 [[ $(uname -sm) == "Linux x86_64" && "$root" == /* && "$sif" == /* ]]
 mkdir -p "$root"/{downloads,models} "$runtime" "$(dirname "$sif")"
@@ -76,7 +76,7 @@ if [[ -d "$assets" ]]; then
     exit 0
 fi
 
-bundle=$(mktemp -d "$runtime/.reproduction-v5.XXXXXXXX")
+bundle=$(mktemp -d "$runtime/.reproduction-v6.XXXXXXXX")
 install_binary() {
     local url=$1 sha=$2 exe=$3 release_dir=${1%/*} archive member
     archive="$root/downloads/${release_dir##*/}-${url##*/}"
@@ -114,11 +114,12 @@ fi
 install -m 700 "$podman_source" "$bundle/podman"
 
 context="$scratch/context"
-mkdir -p "$context/node" "$scratch/store" "$scratch/run" "$scratch/podtmp"
+mkdir -p "$context" "$scratch/store" "$scratch/run" "$scratch/podtmp"
+mkdir -m 755 "$context/node"
 node=node-v24.24.0-linux-x64.tar.xz
 fetch "https://nodejs.org/dist/v24.24.0/$node" "$root/downloads/$node" \
     e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
-tar -xJf "$root/downloads/$node" -C "$context/node" --strip-components=1 --no-same-owner
+tar -xJf "$root/downloads/$node" -C "$context/node" --strip-components=1 --no-same-owner --same-permissions
 make_source=make-4.4.1.tar.gz
 fetch "https://ftp.gnu.org/gnu/make/$make_source" "$root/downloads/$make_source" \
     dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
@@ -135,7 +136,8 @@ podman=("$bundle/podman" --root "$scratch/store" --runroot "$scratch/run" \
 }
 image=localhost/arc-physicell-openclaw:4
 "${podman[@]}" build --layers=false --tag "$image" --file "$recipe/Containerfile.physicell" "$context"
-"${podman[@]}" run --rm --network none --cgroups disabled --entrypoint bash "$image" -ec '
+"${podman[@]}" run --rm --network none --cgroups disabled --user 1500:1500 \
+    --env HOME=/home/sandbox --entrypoint bash "$image" -ec '
     pin=$(cat /usr/local/share/physicell-flatbuffers-version)
     [[ $(flatc --version) == "flatc version $pin" ]]
     openclaw --version | grep -F "2026.12.21"
