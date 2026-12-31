@@ -8,13 +8,17 @@ from pathlib import Path
 import re
 import subprocess
 
-from research_ids import valid_label
-
-
 REF = "refs/reproduction/evidence"
 RESEARCH = Path(__file__).resolve().parent
 WORKSPACE = Path.cwd().resolve()
 LIMIT = 4 * 1024 * 1024
+LABEL_HELP = "Use 1–64 printable characters starting with a letter or digit, without /, backslash or .."
+
+
+def valid_label(value):
+    return (isinstance(value, str) and 1 <= len(value) <= 64 and value[0].isalnum()
+            and value.isprintable() and value == value.strip()
+            and all(fragment not in value for fragment in ("/", "\\", "..")))
 
 
 def git(*args, data=None):

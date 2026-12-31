@@ -64,5 +64,5 @@ for file in HEAD branch refs staged.patch unstaged.patch; do
     }
 done
 tar -C "$stage/before" -czf "$stage/repository.tar.gz" \
-    repository.bundle HEAD branch refs staged.patch unstaged.patch
+    repository.bundle HEAD branch staged.patch unstaged.patch
 mv -- "$stage/repository.tar.gz" "$output"

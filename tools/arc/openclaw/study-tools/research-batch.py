@@ -15,7 +15,6 @@ import time
 
 import decision_evidence as evidence
 from verified_cuda import file_sha256, output_inventory, run_cuda, save
-from research_ids import LABEL_HELP, valid_label
 
 
 RESEARCH = Path(__file__).resolve().parent
@@ -214,8 +213,8 @@ def verify_result(receipt):
 
 
 def submit(request):
-    if not all(valid_label(request.get(k)) for k in ("id", "batch")):
-        raise ValueError(LABEL_HELP + " for id and batch")
+    if not all(evidence.valid_label(request.get(k)) for k in ("id", "batch")):
+        raise ValueError(evidence.LABEL_HELP + " for id and batch")
     if not isinstance(request.get("benchmark"), str) or not request["benchmark"]:
         raise ValueError("A registered benchmark ID is required")
     configs, records = request.get("configs", []), request.get("records", [])

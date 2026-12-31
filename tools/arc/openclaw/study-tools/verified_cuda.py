@@ -183,9 +183,9 @@ def experiment_key(identity, config):
     # resolved external files still distinguish different relative inputs.
     files = identity["files"].copy()
     config_hash = files.pop(str(config.absolute()))
-    filename, *args = identity["arguments"]
+    filename = identity["arguments"][0]
     return digest(dict(identity, files=files, yaml_sha256=config_hash,
-                       selector=filename.partition("#")[2], arguments=args))
+                       selector=filename.partition("#")[2], arguments=[]))
 
 
 def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, check_engine=False,
@@ -287,8 +287,7 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
                 if (any(file_sha256(Path(path)) != expected for path, expected in identity["files"].items())
                         or file_sha256(binary) != record["binary_sha256"]):
                     raise ValueError("Simulation inputs changed during execution")
-                if record.get("output_dir"):
-                    record["output_inventory"] = output_inventory(Path(record["output_dir"]))
+                record["output_inventory"] = output_inventory(output)
             except (OSError, ValueError) as exc:
                 save(record_path, dict(record, status="inputs-changed", detail=str(exc)))
                 return 1

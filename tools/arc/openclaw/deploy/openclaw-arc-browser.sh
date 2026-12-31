@@ -26,20 +26,6 @@ if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then
   jump=(-o "ProxyCommand=ssh -o HostName=$ARC_SSH_ADDRESS -o HostKeyAlias=${arc#*@} -o StrictHostKeyChecking=yes -W %h:%p $arc")
 fi
 umask 077
-temp_dir=$(mktemp -d)
-relay_pid=
-tunnel_pid=
-cleanup() {
-  for pid in "$tunnel_pid" "$relay_pid"; do
-    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
-  done
-  rm -f "$temp_dir/known_hosts" "$temp_dir/relay.log" "$temp_dir/ssh.log"
-  rmdir "$temp_dir"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
 if [[ -z "$job" ]]; then
   job=$("${connection[@]}" "$arc" 'read -r job _ < "$HOME/.local/share/arc-muse-openclaw/location"; printf "%s\n" "$job"')
 fi
@@ -68,6 +54,21 @@ exec "$base/bin/openshell" -g arc sandbox exec --name "$(< "$base/sandbox.name")
 REMOTE
   exit
 fi
+
+temp_dir=$(mktemp -d)
+relay_pid=
+tunnel_pid=
+cleanup() {
+  for pid in "$tunnel_pid" "$relay_pid"; do
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+  done
+  rm -f "$temp_dir/known_hosts" "$temp_dir/relay.log" "$temp_dir/ssh.log"
+  rmdir "$temp_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 "${connection[@]}" "$arc" "$step" > "$temp_dir/known_hosts" <<'REMOTE'
 set -e
 base="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
