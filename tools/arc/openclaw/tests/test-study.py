@@ -22,7 +22,7 @@ from study_protocol import (
     reserve_regression, select,
     summary, validate_reduction, validate_reply,
 )
-from workflow import accept, dispatch_next, recover_sources, reopen_control, step_job
+from workflow import accept, dispatch_next, recover_sources, step_job
 from manager import capture_turn, decision, final_text, review_input
 import paper_sources
 from study_worker import materialize
@@ -33,10 +33,7 @@ TARGET=dict(claim="curve", observable="mean", unit="s", target=10, method="table
             locator="Table 1", uncertainty="reported", use="validation", role="paper", provisional=False,
             estimator="mean-v1", seeds=[7,42], conditions={"field.control":10}, seed_paths=["options.seed"])
 PROPOSAL=dict(kind="engine", mechanism="missing transition", rival="clock rounding",
-              prediction="longer", alternative="unchanged", direction="increase", min_effect=1,
-              if_supported=dict(tool="propose_test",instruction="check controls"),
-              if_rejected=dict(tool="cite_source",instruction="check rounding in source"),
-              if_unclear=dict(tool="interpret_result",instruction="check variance"))
+              prediction="longer", alternative="unchanged", direction="increase", min_effect=1)
 
 
 def fresh():
@@ -106,7 +103,6 @@ class StudyTests(unittest.TestCase):
         state=fresh()
         point=state["inventory"]["duration"]
         action=assign(state,"baseline","duration")
-        self.assertIn("cite_source",action["allowed"])
         reply=dict(tool="cite_source",args=dict(reason="Correct YAML paths"),action=action["action"],revision=1)
         revised=dict(point,conditions={"field.density":10},target=50,source_hash="c"*64)
         def inventory(*a,**kw):
@@ -252,31 +248,8 @@ class StudyTests(unittest.TestCase):
         self.assertFalse(calls)
         reduce_current(state["study"],[10,10],"candidate")
         tick()
-        self.assertEqual(state["study"]["worker"]["follow_up"],PROPOSAL["if_supported"])
+        self.assertEqual(state["study"]["worker"]["point"],"duration")
         self.assertEqual(calls,["dispatch"])
-
-    def test_three_branches_survive_repair_and_do_not_authorize_commands(self):
-        for values,phase,branch,keep in (([7,8],"hypothesis","if_supported",True),
-                                         ([5,6],"source","if_rejected",False),
-                                         ([6.1,7.2],"interpret","if_unclear",False)):
-            with self.subTest(branch=branch):
-                state=fresh()
-                complete(state,[6,7])
-                for bad in ("run a shell",dict(tool="exec",instruction="run")):
-                    with self.assertRaises(ValueError):
-                        propose(state,"duration",dict(PROPOSAL,if_rejected=bad))
-                propose(state,"duration",PROPOSAL)
-                complete(state,values,"candidate")
-                self.assertEqual(state["settlement"]["keep"],keep)
-                finish_settlement(state)
-                worker=state["worker"]
-                self.assertEqual(worker["phase"],phase)
-                self.assertEqual(worker["follow_up"],PROPOSAL[branch])
-                self.assertEqual(worker["result"]["values"],values)
-                self.assertEqual(worker["allowed"][0],PROPOSAL[branch]["tool"])
-                retry=reject(state,"missing artifact")
-                self.assertEqual(retry["result"],worker["result"])
-                self.assertEqual(retry["follow_up"],worker["follow_up"])
 
     def test_one_worse_replicate_or_failed_check_prevents_promotion(self):
         state=fresh()
@@ -333,14 +306,7 @@ class StudyTests(unittest.TestCase):
         state=fresh()
         complete(state,[6,7])
         ref=state["references"]["duration"]
-        proposal=dict(PROPOSAL,kind="calibration")
-        report=dict(args=proposal)
-        state["waiting"]["duration"]=dict(reason="Need field.control to vary")
-        state["events"].extend([dict(kind="propose_test",action="a",content=digest(report),point="duration",revision=1),
-                                dict(kind="report_dependency",point="duration")])
-        action=reopen_control(state,lambda *a,**k:report)
-        self.assertEqual(action["test"]["kind"],"control")
-        self.assertIn("control_overrides",action["instruction"])
+        propose(state,"duration",dict(PROPOSAL,kind="control"))
         for kind in ("calibration","engine","baseline"):
             with self.assertRaises(ValueError):
                 control_conditions(TARGET,kind,{"field.control":4})
@@ -431,27 +397,6 @@ class StudyTests(unittest.TestCase):
         self.assertFalse(summary(state)["closed"])
         state["waiting"]["duration"]=block
         self.assertIsNone(review_input(state))
-
-    def test_manager_alternative_reaches_the_worker_before_another_hypothesis(self):
-        from manager import basis
-        study=new_study(PROJECT)
-        freeze(study,dict(duration=dict(TARGET,provisional=True,use="calibration"),
-                          other=dict(TARGET,claim="other",provisional=True,use="calibration")),PROJECT["source"])
-        complete(study,[6,7])
-        complete(study,[8,8],key="other")
-        study["waiting"]["duration"]=dict(reason="Missing paper",attempted="search",wake="paper.txt")
-        study["manager"]=dict(focus="duration",next_test="Measure timer discretization.")
-        study["manager_basis"]=basis(study,"duration")
-        assign(study,"hypothesis","other")
-        study["inline"]=dict(action="first",point="other",run="active",decisions=1)
-        state=dict(study=study,run_id="active")
-        calls=[]
-        dispatch_next(state,{}, {},sandbox=None,save=lambda s:None,report=lambda *a,**k:None,
-                      dispatch=lambda *a:self.fail("Unexpected chat"),publish=calls.append)
-        self.assertEqual(calls[0]["point"],"duration")
-        self.assertEqual(calls[0]["previous"],"first")
-        self.assertEqual(calls[0]["manager"]["next_test"],"Measure timer discretization.")
-        self.assertEqual(summary(state["study"])["manager_handoffs"],1)
 
     def test_related_baselines_require_same_design_and_exact_observable(self):
         state=new_study(PROJECT)
@@ -564,7 +509,7 @@ class StudyTests(unittest.TestCase):
         proof["bound"]["maximum"]=0.2
         accept(state,reply,lambda *a,**k:proof)
         self.assertEqual(state["exclusions"][test["id"]],"git-proof")
-        self.assertEqual(state["worker"]["follow_up"],PROPOSAL["if_rejected"])
+        self.assertIsNone(state["worker"])
         self.assertEqual(summary(state)["engine_tests"],0)
         self.assertFalse(summary(state)["closed"])
 
@@ -592,10 +537,10 @@ class StudyTests(unittest.TestCase):
                           dispatch=lambda *args:calls.append("dispatch"))
             state=json.loads(json.dumps(state))
         self.assertEqual(calls,["build","restore","dispatch"])
-        self.assertEqual(state["study"]["worker"]["follow_up"],PROPOSAL["if_unclear"])
+        self.assertEqual(state["study"]["decisions"][-1]["outcome"],"check-failed")
         self.assertEqual(state["study"]["references"],study["references"])
 
-    def test_investigation_handles_baseline_prediction_and_trial_in_one_chat_run(self):
+    def test_one_research_turn_runs_two_comparisons_before_ending(self):
         study=fresh()
         study["inventory"]["duration"].update(provisional=True,use="calibration")
         state=dict(study=study,run_id="one-run")
@@ -605,8 +550,10 @@ class StudyTests(unittest.TestCase):
         published=[]
         def sandbox(*args,**kwargs):
             job=state["study"].get("job")
+            values = [6,7] if job is None or not job["trial"] else (
+                [8,8] if len(state["study"]["observations"])==1 else [10,10])
             if args[1].endswith("research-batch.py"):
-                fact,_=measurement(state["study"],[10,10] if job["trial"] else [6,7])
+                fact,_=measurement(state["study"],values)
                 return dict(status="completed",fact=fact,path=fact["path"])
             req=json.loads("".join(args[2:]))
             op=req["operation"]
@@ -618,23 +565,25 @@ class StudyTests(unittest.TestCase):
                 plan=design()
                 if req["kind"]=="calibration":
                     for inp in plan["settings"][0]["inputs"]:
-                        inp["sha256"]=digest(inp)
+                        inp["sha256"]=digest([inp,len(state["study"]["observations"])])
                 return plan
             if op=="outcome":
-                return measurement(state["study"],[10,10] if job["trial"] else [6,7])[1]
+                return measurement(state["study"],values)[1]
             if op=="snapshot":
                 r=req["record"]
                 return dict(id=r["owner"],receipt=r["receipt"],evidence_entry="fixture")
             self.fail(op)
         def step():
             return dispatch_next(state,{}, {},sandbox=sandbox,save=lambda s:None,report=lambda *a,**k:None,
-                                 dispatch=lambda *args:self.fail("duplicate chat"),publish=published.append)
+                                 dispatch=lambda *args:self.fail("duplicate chat"),publish=published.append,
+                                 gateway=lambda *args:self.fail("Manager interrupted the turn"))
         self.assertIsNone(step())
         self.assertFalse(state["study"]["repairs"])
         for tool,params in (("submit_artifact",{"path":"a.json"}),
-                            ("propose_test",{k:v for k,v in dict(PROPOSAL,kind="calibration").items()
-                                             if not k.startswith("if_")}),
-                            ("submit_artifact",{"path":"b.json"})):
+                            ("propose_test",dict(PROPOSAL,kind="calibration")),
+                            ("submit_artifact",{"path":"b.json"}),
+                            ("propose_test",dict(PROPOSAL,kind="calibration",mechanism="Refine timing")),
+                            ("submit_artifact",{"path":"c.json"})):
             action=state["study"]["worker"]["action"]
             replies[action]=dict(action=action,revision=1,tool=tool,args=params,wait=True)
             for _ in range(10):
@@ -643,8 +592,9 @@ class StudyTests(unittest.TestCase):
                 if not ready:
                     break
             self.assertEqual(published[-1]["previous"],action)
-        self.assertEqual([b.get("phase") for b in published],["hypothesis","design",None])
+        self.assertEqual([b.get("phase") for b in published],["hypothesis","design","hypothesis","design",None])
         self.assertEqual(published[0]["measurement"]["values"],[6,7])
+        self.assertEqual(published[2]["measurement"]["values"],[8,8])
         self.assertTrue(published[-1]["done"])
         self.assertEqual(state["study"]["decisions"][-1]["disposition"],"exploratory-only")
         self.assertEqual(assessment(state["study"],"duration"),"provisional")
@@ -897,7 +847,7 @@ class IntegrationTests(unittest.TestCase):
 import assert from 'node:assert/strict';
 import {writeFileSync,readFileSync} from 'node:fs';
 const {submit, registerStudy, continuation}=await import(process.argv[1]);
-const brief={action:'b'.repeat(24),revision:4,allowed:['submit_artifact']};
+const brief={action:'b'.repeat(24),revision:4};
 writeFileSync('current-work.json',JSON.stringify(brief));
 assert.throws(()=>submit('.', 'cite_source', {}));
 const args={path:'research/design.json'};
@@ -906,13 +856,10 @@ submit('.', 'submit_artifact', args);
 assert.throws(()=>submit('.', 'submit_artifact', {path:'different'}));
 assert.equal(JSON.parse(readFileSync('reply-'+brief.action+'.json')).revision,4);
 brief.action='c'.repeat(24);
-brief.allowed=['propose_test'];
 writeFileSync('current-work.json',JSON.stringify(brief));
 const proposal={kind:'engine',mechanism:'m',prediction:'p',rival:'r',alternative:'a',
-  direction:'increase',min_effect:1,if_supported:{tool:'propose_test',instruction:'follow'},
-  if_rejected:{tool:'cite_source',instruction:'check'},if_unclear:{tool:'interpret_result',instruction:'inspect'}};
-assert.throws(()=>submit('.', 'propose_test', {...proposal,if_supported:'shell'}));
-assert.throws(()=>submit('.', 'propose_test', {...proposal,if_unclear:{tool:'exec',instruction:'cmd'}}));
+  direction:'increase',min_effect:1};
+assert.throws(()=>submit('.', 'propose_test', {...proposal,tool:'exec'}));
 submit('.', 'propose_test',proposal);
 assert.deepEqual(JSON.parse(readFileSync('reply-'+brief.action+'.json')).args,proposal);
 const tools={};
@@ -920,8 +867,7 @@ registerStudy({registerTool(tool){tools[tool.name]=tool;}},'.');
 brief.investigate=true;
 brief.action='d'.repeat(24);
 writeFileSync('current-work.json',JSON.stringify(brief));
-const {if_supported,if_rejected,if_unclear,...short}=proposal;
-const pending=tools.propose_test.execute('test',short);
+const pending=tools.propose_test.execute('test',proposal);
 assert.equal(JSON.parse(readFileSync('reply-'+brief.action+'.json')).wait,true);
 writeFileSync('current-work.json',JSON.stringify({previous:brief.action,action:'e'.repeat(24),phase:'implementation'}));
 assert.match((await pending).content[0].text,/Continue now.*implementation/);

@@ -70,15 +70,7 @@ Edit engine files only during implementation. Check existing candidate refs firs
 
 Use propose_test for one competing prediction pair. Supply kind (engine, control, calibration or analysis), mechanism, rival, prediction, alternative, direction (increase or decrease) and positive min_effect in observable units. Explain why the threshold exceeds measurement noise. It applies to every paired seed.
 
-Optionally specify outcome-specific follow-ups when they change the experiment. Otherwise the controller returns the evidence for your next test. Use a distinct instruction of at most 300 characters per supplied branch.
-
-```json
-{
-  "if_supported": {"tool":"propose_test","instruction":"Test whether the remaining error depends on time resolution."},
-  "if_rejected": {"tool":"cite_source","instruction":"Check the rival unit conversion against the original table."},
-  "if_unclear": {"tool":"interpret_result","instruction":"Compare the spread across seeds with the predicted effect."}
-}
-```
+Read the verified result and choose the next test for the same objective. Continue while useful work remains. Summarize for the manager when the objective is resolved, a dependency blocks progress, or the evidence calls for a different objective.
 
 For a control that deliberately varies a registered condition, set the new values in the template and declare only those changes in the design JSON field control_overrides, keyed by the original scalar paths. Keep the seeds, estimator and inventory unchanged. A control cannot replace the baseline or earn paper credit.
 

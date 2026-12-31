@@ -132,7 +132,6 @@ def freeze(study, points, source, reason=None):
         if claim in study["credits"]:
             study["credits"][claim]["invalidated"] = study["revision"]+1
         study["trials"].pop(key,None)
-        study.get("deferred",{}).pop(key,None)
         study["waiting"].pop(key, None)
         study.get("source_waits",{}).pop(key,None)
         study["findings"].pop(key, None)
@@ -270,9 +269,7 @@ PROMPTS = {
     "interpret": "Investigate the evidence. If a measurement is missing, submit a design on a numerical point that answers this question. Otherwise report what the evidence establishes.",
     "diagnose": "Resolve the specific failed check. Preserve valid inputs and reuse completed runs.",
 }
-TOOLS = {"intake":"cite_source", "source":"cite_source", "baseline":"submit_artifact",
-    "hypothesis":"propose_test", "design":"submit_artifact", "implementation":"submit_artifact", "interpret":"interpret_result",
-         "diagnose":"submit_artifact"}
+STUDY_TOOLS = {"cite_source", "propose_test", "submit_artifact", "interpret_result", "report_dependency"}
 
 
 def compatible_baselines(study,key):
@@ -347,12 +344,11 @@ def assign(study, phase, key, issue=None):
         identity.append(study["resume"]["commit"])
     token=digest(identity)[:24]
     action = dict(action=token, revision=study["revision"], point=key, phase=phase,
-                  allowed=[TOOLS[phase], "report_dependency"], instruction=PROMPTS[phase])
+                  instruction=PROMPTS[phase])
     if issue:
         action["issue"] = issue[:400]
     action["paper"] = study["project"]["source"]
     if phase=="baseline" and key not in study["references"]:
-        action["allowed"].append("cite_source")
         peers=compatible_baselines(study,key)
         if peers:
             action["compatible_baselines"]=peers
@@ -371,15 +367,11 @@ def assign(study, phase, key, issue=None):
             action["instruction"] += " Keep indirect values provisional. Use diagnostic runs when useful."
     if key in study["inventory"]:
         action["protocol"] = study["inventory"][key]
-        if phase in ("interpret", "source", "baseline", "hypothesis"):
-            action["allowed"] = list(dict.fromkeys([TOOLS[phase], *TOOLS.values(), "report_dependency"]))
-            action["instruction"] += " To measure another numerical point, set point in the design JSON. Include test for a comparison with an existing baseline."
         if phase in ("source","interpret") and diagnostic_reference(study,key) and not diagnostic_reference(study,key)["within"]:
             action["instruction"] += " If the source is unavailable, use propose_test for a distinct diagnostic test."
         if phase=="source" and key not in study["references"] and action["protocol"]["role"] in ("paper","derived"):
             action["diagnostic"] = "An unmapped baseline may establish a provisional finding only. Explain its limits."
         if phase=="implementation":
-            action["allowed"].append("interpret_result")
             action["exclusion"] = "Before editing, cite a numerical upper bound below min_effect to exclude this mechanism."
         action["input_evidence"] = {
             dep:study["references"].get(dep) or study["findings"].get(dep)
@@ -404,11 +396,7 @@ def reject(study, issue):
     study["worker"] = None
     if count == 0:
         study["repairs"][ident] = 1
-        retry = assign(study, phase, key, issue)
-        for field in ("follow_up", "result", "verdict"):
-            if field in action:
-                retry[field] = action[field]
-        return retry
+        return assign(study, phase, key, issue)
     park(study, key, "Repeated validation failure: " + issue[:300], "correction-"+ident[:16]+".json")
 
 
@@ -421,55 +409,15 @@ def validate_reply(study, response):
     active = study["worker"]
     require(isinstance(response, dict) and active is not None and response.get("action")==active["action"]
             and response.get("revision")==active["revision"], "Stale action or revision")
-    require(response.get("tool") in active["allowed"] and isinstance(response.get("args"),dict),
-            "Use an allowed tool for this step")
+    require(response.get("tool") in STUDY_TOOLS and isinstance(response.get("args"),dict),
+            "Expected a registered research tool and argument object")
     return response["tool"], response["args"]
-
-
-BRANCHES = {"supported":"if_supported", "rejected":"if_rejected", "inconclusive":"if_unclear"}
-FOLLOW_UP = {"propose_test":"hypothesis", "cite_source":"source", "interpret_result":"interpret"}
-
-
-def follow_up(study, decision, branch):
-    """Bind one next assignment to the actual observation, never evaluate worker text."""
-    decision["next_action"] = branch
-    key = decision["point"]
-    if assessment(study, key) in ("matched", "calibrated") or (diagnostic_reference(study,key) or {}).get("within"):
-        decision["routed"] = "closed"
-        return
-    # Only in-flight studies created before structured branches have plain text here.
-    if isinstance(branch, str):
-        branch = dict(tool="interpret_result", instruction=branch)
-    if branch["tool"] == "propose_test" and select(study)[1] != key:
-        decision["routed"] = "deferred"
-        study.setdefault("deferred",{})[key] = study["decisions"].index(decision)
-        return
-    action = assign(study, FOLLOW_UP[branch["tool"]], key)
-    action["follow_up"] = branch
-    action["result"] = study["observations"].get(decision.get("measurement")) or study["findings"][key]
-    action["verdict"] = {k:decision[k] for k in ("outcome","disposition","guard","regression","issue")
-                         if k in decision}
-    decision["routed"] = action["action"]
 
 
 def propose(study, key, args):
     for name in ("mechanism", "rival", "prediction", "alternative"):
         require(text(args.get(name)), f"Expected 1–1200 characters for {name}")
-    defaults = {
-        "if_supported":"Check the remaining gap against the supported mechanism.",
-        "if_rejected":"Test the rival or a distinct mechanism using the negative result.",
-        "if_unclear":"Resolve the uncertainty with a discriminating control.",
-    }
-    args = dict(args)
-    choices = set()
-    for name in BRANCHES.values():
-        step = args.setdefault(name,dict(tool="propose_test",instruction=defaults[name]))
-        require(isinstance(step,dict) and set(step)=={"tool","instruction"} and
-                isinstance(step["tool"],str) and step["tool"] in FOLLOW_UP and
-                text(step["instruction"], 300), f"Invalid {name} action")
-        choices.add((step["tool"], step["instruction"].strip().casefold()))
-    require(args["mechanism"] != args["rival"] and args["prediction"] != args["alternative"]
-            and len(choices)==3, "Predictions and downstream decisions must differ")
+    require(args["prediction"] != args["alternative"], "Supply a distinct alternative prediction")
     require(args.get("kind") in ("analysis","calibration","engine","control"), "Unknown test family")
     require(args.get("direction") in ("increase","decrease") and number(args.get("min_effect"))
             and args["min_effect"]>0, "Prespecify the direction and detectable change")
@@ -482,9 +430,6 @@ def propose(study, key, args):
             "Supply an independent rival")
     family = args["kind"]
     prior = [r for r in study["decisions"] if r["point"]==key and r.get("family")==family]
-    if len(prior)>=3 and all(r.get("outcome")=="inconclusive" for r in prior[-3:]):
-        require(any(r["point"]==key and r.get("family")!=family for r in
-                    study["decisions"][study["decisions"].index(prior[-1])+1:]), "Change the test family after three inconclusive tests")
     test = dict(args, baseline=study["references"][key])
     test["id"] = digest([digest(point), test["baseline"], args["mechanism"].casefold().strip(),
                          args["prediction"].casefold().strip()])
@@ -766,7 +711,6 @@ def score(study, ref, promote, disposition=None):
         decision.update(test=test["id"], mechanism=test["mechanism"])
         if outcome=="rejected":
             study["exclusions"][test["id"]] = ref
-        follow_up(study, decision, test[BRANCHES[outcome]])
     elif row["limitations"] and not test and not diagnostic_reference(study,key):
         assign(study,"interpret",key)["result"] = row
     if promote and family=="calibration" and row["limitations"]:

@@ -7,7 +7,7 @@ import time
 
 from study_protocol import (
     admit_design, advance, assign, batch_request, bind_sources, build_record, digest, finish_setting,
-    finish_settlement, fixed_design, follow_up, freeze, label, park, propose, reject, require, reserve_regression,
+    finish_settlement, fixed_design, freeze, label, park, propose, reject, require, reserve_regression,
     select, summary, text,
     validate_reduction, validate_reply,
 )
@@ -30,6 +30,11 @@ def accept(study, response, io):
     tool, args = validate_reply(study,response)
     action = study["worker"]
     key = action["point"]
+    active_trial = study["trials"].get(key)
+    if study.get("job") or active_trial:
+        engine_exclusion = tool=="interpret_result" and action["phase"]=="implementation"
+        require(tool in ("submit_artifact", "report_dependency") or engine_exclusion,
+                "Finish or defer the admitted comparison before changing it.")
     if tool=="report_dependency":
         require(all(text(args.get(k)) for k in ("missing","attempted")) and label(args.get("wake_file")),
                 "Name the missing evidence, alternate route tried and the new file to wait for")
@@ -79,14 +84,12 @@ def accept(study, response, io):
         study["findings"][key]=dict(entry=result["entry"],conclusion=args["conclusion"],
                                     limitation=args["limitation"])
         study.update(worker=None,focus=None)
-        if exclusion:
-            follow_up(study,study["decisions"][-1],trial["if_rejected"])
     elif tool=="propose_test":
         require(key in study["references"], "Register and measure a numerical baseline first.")
         test = propose(study,key,args)
         assign(study,"implementation" if test["kind"]=="engine" else "design",key)
     elif tool=="submit_artifact":
-        if action["phase"] in ("interpret", "source", "baseline", "hypothesis") and not study.get("job"):
+        if not study.get("job") and not active_trial:
             question = io("design_question", reply=response)
             measurement = question.get("point", key)
             require(label(measurement) and measurement in study["inventory"] and
@@ -227,39 +230,6 @@ def manager_alternative(study):
     return action
 
 
-def reopen_control(study,io):
-    """Reissue a blocked design once when declared controls become available."""
-    focus=(study.get("manager") or {}).get("focus")
-    for key in sorted(study["waiting"],key=lambda k:k!=focus):
-        block=study["waiting"][key]
-        point=study["inventory"].get(key,{})
-        reason=str(block.get("reason",""))
-        if not any(path in reason for path in point.get("conditions",{})):
-            continue
-        events=[e for e in study["events"] if e.get("point")==key]
-        if not events or events[-1]["kind"]!="report_dependency":
-            continue
-        proposal=next((e for e in reversed(events) if e["kind"]=="propose_test"),None)
-        if not proposal or any(key in change["changed"] for change in study["history"][proposal["revision"]-1:]):
-            continue
-        if any(e.get("reopened")==proposal["action"] for e in events):
-            continue
-        response=io("reply",action=proposal["action"])
-        if digest(response)!=proposal["content"] or response["args"].get("kind") not in ("control","calibration"):
-            continue
-        try:
-            trial=propose(study,key,dict(response["args"],kind="control"))
-            trial["original_kind"]=response["args"]["kind"]
-        except ValueError:
-            continue
-        del study["waiting"][key]
-        study["events"].append(dict(kind="control-resumed",point=key,reopened=proposal["action"]))
-        action=assign(study,"design",key)
-        action["resolved_dependency"]=reason
-        action["instruction"]="Resume the saved prediction as a diagnostic only. "+action["instruction"]
-        return action
-
-
 def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_time=0, publish=None, gateway=None):
     """Commit a transition. During an owned run only the waiting tool can receive the next step."""
     study = deepcopy(state["study"])
@@ -331,12 +301,13 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
                 validate_reply(study,response)
                 study["inline"] = dict(action=current["action"],point=current["point"],
                                        run=state["run_id"],decisions=len(study["decisions"]))
-            elif not response and current.pop("previous",None):
-                # The model ended before consuming the inline brief. Resume the same action once.
+            elif not response and (gateway is not None or current.get("previous")):
+                # A report without a tool call still goes to the manager.
+                current.pop("previous", None)
                 current.pop("sent",None)
                 persist("resuming-investigation")
                 return True
-            require(response,"No study tool response. Use the allowed tool in current-work.json.")
+            require(response,"No study tool response. Read current-work.json.")
             if checkout:
                 checkout["candidate"] = io("checkpoint")
             candidate = deepcopy(study)
@@ -377,7 +348,6 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
                                                    mechanism=trial["mechanism"],issue=str(exc)[:300],
                                                    candidate=checkout["candidate"]["commit"]))
                     study["findings"][key] = dict(issue=str(exc)[:300],candidate=checkout["candidate"]["commit"])
-                    follow_up(study,study["decisions"][-1],trial["if_unclear"])
                 persist("engine-check-failed")
                 return True
             failure = digest([key, job["ids"][job["index"]],str(exc)[:100]])
@@ -393,18 +363,12 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
         else:
             persist(phase)
         return phase not in ("draining","waiting-for-batch")
-    if publish is not None and inline:
-        if current is None and (study.get("pending_regression") or select(study)[1]!=inline["point"]):
-            finish_inline("The controller will schedule the next question.")
-            return
     if (publish is None and current is None and study["project"].get("controller")=="structured"
             and not study.get("pending_regression") and (remaining is None or remaining>180)
             and recover_sources(study,sandbox,time.time())):
         persist("source-retrieved" if study["access"]["receipt"] else "source-retry-scheduled")
     if current is None and study.get("pending_regression"):
         current = reserve_regression(study,*study.pop("pending_regression"))
-    if current is None and publish is None and study["waiting"]:
-        current = reopen_control(study,io)
     if current is None:
         waiting = study["waiting"]
         files = [d["wake"] for d in waiting.values() if label(d["wake"])]
@@ -414,9 +378,6 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
                 if row_["wake"] in revisions and revisions[row_["wake"]]!=row_.get("before"):
                     del waiting[key]
                     study["events"].append(dict(kind="wake", point=key))
-    if gateway is not None and publish is not None and inline and len(study["decisions"])>inline["decisions"]:
-        finish_inline("Report the result and remaining uncertainty to the manager. End this turn.")
-        return
     if gateway is not None and publish is None:
         from manager import review_turn
         if remaining is not None and remaining<60:
@@ -428,27 +389,20 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
         focus=study["manager"]["focus"] if study.get("manager") else None
         if (current and current["phase"]=="hypothesis" and not current.get("issue")
                 and not study["trials"] and focus and focus!=current["point"]):
-            if current.get("follow_up"):
-                for i in reversed(range(len(study["decisions"]))):
-                    if study["decisions"][i].get("routed")==current["action"]:
-                        study.setdefault("deferred",{})[current["point"]]=i
-                        break
             study["worker"]=current=None
-    # A finished comparison is a decision boundary, even inside a long-running chat.
-    # Never interrupt an admitted trial, validation repair, or a pending regression.
-    if (not study["trials"] and not study.get("pending_regression") and
-            (not current or current["phase"]=="hypothesis" and not current.get("issue"))):
-        alternate=manager_alternative(study)
-        if alternate:
-            if current and current.get("follow_up") and current["point"]!=alternate["point"]:
-                previous=next((i for i,d in reversed(list(enumerate(study["decisions"])))
-                               if d.get("routed")==current["action"]),None)
-                if previous is not None:
-                    study.setdefault("deferred",{})[current["point"]]=previous
-            current=alternate
+    if publish is None and not study["trials"] and not study.get("pending_regression") and (
+            not current or current["phase"]=="hypothesis" and not current.get("issue")):
+        current=manager_alternative(study) or current
     if current is None:
         waiting=study["waiting"]
-        phase,key=select(study)
+        options = {}
+        phase,key=select(study,options=options)
+        if inline and publish is not None:
+            key = inline["point"]
+            if key not in options:
+                finish_inline("Report the outcome to the manager.")
+                return
+            phase = options[key]
         if phase=="waiting" or key in waiting:
             if publish is not None:
                 finish_inline("No more work on this question.")
@@ -469,13 +423,7 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
                     park(study,key,str(exc),"correction-"+ref[:16]+".json")
                     persist("baseline-needs-review")
                 return
-        deferred = study.get("deferred",{}).pop(key,None)
-        if phase=="hypothesis" and deferred is not None:
-            decision = study["decisions"][deferred]
-            follow_up(study,decision,decision["next_action"])
-            current = study["worker"]
-        else:
-            current=assign(study,phase,key)
+        current=assign(study,phase,key)
     # Do not mutate the active assignment until the same chat can accept it.
     if remaining is not None and remaining<60:
         report("draining",event)

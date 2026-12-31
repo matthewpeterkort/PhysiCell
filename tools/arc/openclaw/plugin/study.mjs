@@ -5,18 +5,10 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const str = { type: "string", minLength: 1, maxLength: 1200 };
 const evidence = { type: "array", items: str, minItems: 1, maxItems: 4, uniqueItems: true };
-const branch = {
-  type: "object", additionalProperties: false, required: ["tool", "instruction"],
-  properties: {
-    tool: { type: "string", enum: ["propose_test", "interpret_result", "cite_source"] },
-    instruction: { ...str, maxLength: 300 },
-  },
-};
 const fields = {
   cite_source: { path: str, reason: str },
   propose_test: {
     mechanism: str, rival: str, prediction: str, alternative: str,
-    if_supported: branch, if_rejected: branch, if_unclear: branch,
     kind: { type: "string", enum: ["analysis", "calibration", "engine", "control"] },
     direction: { type: "string", enum: ["increase", "decrease"] },
     min_effect: { type: "number", exclusiveMinimum: 0 },
@@ -27,7 +19,7 @@ const fields = {
 };
 const descriptions = {
   cite_source: "Submit a sourced inventory JSON path and explain the extraction or correction.",
-  propose_test: "Commit competing predictions and three distinct decisions before preparing a test.",
+  propose_test: "Record a hypothesis and its competing prediction before preparing a test.",
   submit_artifact: "Submit the run specification JSON path. The controller binds IDs and executes it.",
   interpret_result: "Cite compact evidence files and explain the conclusion and limitations.",
   report_dependency: "Identify a missing input, the alternate route tried and the file that would resolve it.",
@@ -35,21 +27,17 @@ const descriptions = {
 
 export function submit(root, tool, args) {
   const brief = JSON.parse(readFileSync(join(root, "current-work.json"), "utf8"));
-  if (!Object.hasOwn(fields, tool) || !brief.allowed?.includes(tool) ||
+  if (!Object.hasOwn(fields, tool) ||
       !/^[a-f0-9]{24}$/.test(brief.action) || !Number.isSafeInteger(brief.revision)) {
-    throw new Error("Read current-work.json and use an allowed action.");
+    throw new Error("Read current-work.json for the active assignment.");
   }
-  const keys = Object.keys(fields[tool]).filter(k => fields[tool][k] !== branch || Object.hasOwn(args ?? {}, k));
+  const keys = Object.keys(fields[tool]);
   if (!args || typeof args !== "object" || Object.keys(args).length !== keys.length ||
       keys.some(k => !Object.hasOwn(args, k))) throw new Error("Required fields " + keys.join(", "));
   for (const key of keys) {
     const schema = fields[tool][key];
     const value = args[key];
-    const valid = schema === branch ? value && Object.keys(value).length === 2
-        && branch.properties.tool.enum.includes(value.tool)
-        && typeof value.instruction === "string" && value.instruction.trim().length > 0
-        && value.instruction.length <= branch.properties.instruction.maxLength
-      : schema.enum ? schema.enum.includes(value)
+    const valid = schema.enum ? schema.enum.includes(value)
       : schema.type === "number" ? Number.isFinite(value) && value > 0
       : schema.type === "array" ? Array.isArray(value) && value.length > 0 && value.length <= 4
         && new Set(value).size === value.length && value.every(s => typeof s === "string" && s.trim())
@@ -86,9 +74,9 @@ export async function continuation(root, brief, signal, timeout = 90000) {
     if (next.previous === brief.action) {
       if (next.done) return result(next.done + " Summarize the evidence and end this investigation. " +
         (next.measurement ? JSON.stringify(next.measurement) : ""));
-      const {phase, point, instruction, issue, allowed, follow_up, measurement, manager} = next;
+      const {phase, point, instruction, issue, measurement, manager} = next;
       return result("Continue now in this turn. Read current-work.json for details. " +
-        JSON.stringify({phase, point, instruction, issue, allowed, follow_up, measurement, manager}));
+        JSON.stringify({phase, point, instruction, issue, measurement, manager}));
     }
     if (next.action !== brief.action) break;
     await delay(300, undefined, {signal});
@@ -100,7 +88,7 @@ export function registerStudy(api, root) {
   for (const [name, properties] of Object.entries(fields)) {
     api.registerTool({
       name, label: name, description: descriptions[name],
-      parameters: {type: "object", properties, required: Object.keys(properties).filter(k => properties[k] !== branch),
+      parameters: {type: "object", properties, required: Object.keys(properties),
         additionalProperties: false},
       async execute(_id, params, signal) {
         return continuation(root, submit(root, name, params), signal);
