@@ -8,7 +8,7 @@ OpenClaw paper reproduction on ARC
   arc-openclaw prepare [sbatch options]     Build and stage the runtime on ARC
   arc-openclaw launch [options] PROJECT TITLE DOI_OR_URL [GIT_REF]
   arc-openclaw attach --job JOB_ID        Open the two sessions in a browser
-  arc-openclaw status --job JOB_ID        Read controller progress
+  arc-openclaw status --job JOB_ID        Read native session status
   arc-openclaw check                      Run the offline executor suite
 USAGE
 }

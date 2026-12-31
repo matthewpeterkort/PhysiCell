@@ -294,7 +294,6 @@ def main():
                   "queue_seconds": round(time.monotonic() - queued_at, 3),
                   "fresh_reason": args.fresh_reason,
                   "regression_reason": args.regression_reason}
-        save(record_dir / "attempt.json", record)
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=root)
         binary = root / "project_gpu"
@@ -310,6 +309,15 @@ def main():
             "simulation_command": [str(binary), *simulation],
             "expected_output_gib": args.expected_output_gib,
         })
+        if args.check_engine:
+            try:
+                record["candidate_commit"] = candidate_snapshot(root)
+                if engine_source(root) != record["engine_source"]:
+                    raise ValueError("Engine changed during candidate capture")
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                save(record_path, dict(record, status="inputs-changed", detail=str(exc)[:240], finished_at=now()))
+                return 1
+        save(record_dir / "attempt.json", record)
         build_start = time.monotonic()
         with (record_dir / "build.log").open("w+b") as log:
             code = build_cuda(root, binary, record, log, lock)
@@ -321,14 +329,10 @@ def main():
             print(f"Build failed; see {record_dir / 'build.log'}", file=sys.stderr)
             return code or 1
 
-        if args.check_engine:
-            try:
-                record["candidate_commit"] = candidate_snapshot(root)
-                if engine_source(root) != record["engine_source"]:
-                    raise ValueError("Engine changed during build or candidate capture")
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                save(record_path, dict(record, status="inputs-changed", detail=str(exc)[:240], finished_at=now()))
-                return 1
+        if args.check_engine and engine_source(root) != record["engine_source"]:
+            save(record_path, dict(record, status="inputs-changed", detail="Engine changed during build",
+                                   finished_at=now()))
+            return 1
 
         config = root / simulation[0].partition("#")[0]
         if config.suffix.lower() in {".yaml", ".yml"} and config.is_file():

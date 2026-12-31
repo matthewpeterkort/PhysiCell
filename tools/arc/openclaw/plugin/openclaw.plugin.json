@@ -1,7 +1,0 @@
-{
-  "id": "arc-research",
-  "name": "ARC research",
-  "version": "1.0.0",
-  "contracts": { "tools": ["paper_search", "cite_source", "submit_artifact", "propose_test", "interpret_result", "report_dependency"] },
-  "configSchema": { "type": "object", "properties": {}, "additionalProperties": false }
-}

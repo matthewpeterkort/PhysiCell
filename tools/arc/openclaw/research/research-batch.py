@@ -168,7 +168,7 @@ def analyze(directory, attempts, script, lock):
     return all(valid) and hashlib.sha256(script.read_bytes()).hexdigest() == script_hash
 
 
-def run(request, directory, lock):
+def run(request, directory, lock, log=None):
     # A matching request always owns the same attempt directories. Recover a
     # completed prefix after a restart, never replay an ambiguous partial run.
     identity = directory.name
@@ -176,12 +176,16 @@ def run(request, directory, lock):
     result = {"status": "running", "work_id": request["id"], "batch": request["batch"],
               "attempts": [], "started_at": time.time()}
     binary = None
+    deadline = os.getenv("ARC_BACKUP_AT")
     try:
         for index, config in enumerate(request.get("configs", []), start=1):
             name = f"{identity}-{index:02d}"
             record = RESEARCH / name
             path = record / "result.json"
             if not record.exists():
+                if deadline and time.time() >= int(deadline):
+                    result.update(status="allocation-ending")
+                    break
                 args = [sys.executable, str(RUNNER), "--workspace", str(WORKSPACE), "--work-id", request["id"],
                         "--metric", request["benchmark"], "--record-dir", str(record)]
                 if request.get("check_engine"):
@@ -191,7 +195,8 @@ def run(request, directory, lock):
                 if request.get("fresh_reason"):
                     args.extend(["--fresh-reason", request["fresh_reason"]])
                 args.extend(["--", model_path(config), "--run-dir", str(WORKSPACE / "build/runs" / name)])
-                subprocess.run(args, cwd=WORKSPACE, pass_fds=(lock,), check=False)
+                subprocess.run(args, cwd=WORKSPACE, pass_fds=(lock,), check=False,
+                               stdout=log, stderr=subprocess.STDOUT if log else None)
             if not path.is_file():
                 result.update(status="interrupted", detail=f"Inspect {name} and the batch log before retrying")
                 break
@@ -226,6 +231,24 @@ def run(request, directory, lock):
     publish(receipt, result)
 
 
+def verify_result(receipt):
+    relative = str(receipt.relative_to(RESEARCH))
+    ledger = runpy.run_path(str(RESEARCH / "decision_evidence.py"))
+    fact = ledger["batch_fact"](relative, archive=True)
+    result = dict(json.loads(receipt.read_text()), path=relative, fact=fact)
+    plan = json.loads((receipt.parent / "request.json").read_text())
+    if plan.get("release_snapshots") and result["status"] == "completed":
+        analysis = result["attempts"][0]["analysis"]
+        try:
+            result["cleanup"] = release_outputs(dict(
+                id=plan["id"], receipt=relative, analysis=analysis["path"],
+                sha256=fact["runs"][0]["analysis"], evidence_entry=fact["evidence_entry"],
+            ))
+        except (OSError, ValueError) as exc:
+            result["cleanup"] = {"status": "retained", "detail": str(exc)[:300]}
+    return result
+
+
 def submit(request):
     if not all(valid_label(request.get(k)) for k in ("id", "batch")):
         raise ValueError(LABEL_HELP + " for id and batch")
@@ -241,6 +264,21 @@ def submit(request):
         problems.append("Set analyzer to a .py path alone or omit it for simulation")
     if problems:
         raise ValueError(". ".join(problems))
+    if "target" in request:
+        target = request["target"]
+        required = {"value", "unit", "source", "locator", "sha256"}
+        if (not isinstance(target, dict) or set(target) != required or not request.get("analyzer")
+                or type(target["value"]) not in (int, float) or not math.isfinite(target["value"])
+                or any(not isinstance(target[key], str) or not target[key].strip()
+                       for key in required - {"value"})):
+            raise ValueError("Target needs value, unit, source path, locator, SHA-256 and an analyzer")
+        ledger = runpy.run_path(str(RESEARCH / "decision_evidence.py"))
+        _, source = ledger["source_path"](target["source"])
+        if ledger["sha"](ledger["read_artifact"](source)) != target["sha256"]:
+            raise ValueError("Target SHA-256 does not match the cited source")
+    if "release_snapshots" in request and (type(request["release_snapshots"]) is not bool
+            or request["release_snapshots"] and (not configs or not request.get("analyzer"))):
+        raise ValueError("Snapshot release requires a config batch and an analyzer")
     if records and not request.get("analyzer"):
         raise ValueError("Analysis of retained runs requires an analyzer")
     for key in ("fresh_reason", "regression_reason", "invariance_reason"):
@@ -262,11 +300,11 @@ def submit(request):
             if json.loads(manifest.read_text()) != request:
                 raise ValueError("Batch name already belongs to a different plan")
             if receipt.is_file():
-                relative = str(receipt.relative_to(RESEARCH))
-                ledger = runpy.run_path(str(RESEARCH / "decision_evidence.py"))
-                fact = ledger["batch_fact"](relative, archive=True)
-                return dict(json.loads(receipt.read_text()), path=relative, fact=fact)
-        else:
+                return verify_result(receipt)
+        deadline = os.getenv("ARC_BACKUP_AT")
+        if deadline and time.time() >= int(deadline):
+            return {"status": "allocation-ending"}
+        if not manifest.exists():
             if configs:
                 check_contrast(request)
             if request.get("analyzer"):
@@ -280,18 +318,15 @@ def submit(request):
                         "available_bytes": available}
             publish(manifest, request)
         with (directory / "batch.log").open("ab") as log:
-            subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--execute",
-                              str(manifest), str(lock.fileno())], stdin=subprocess.DEVNULL,
-                             stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-                             pass_fds=(lock.fileno(),))
-    return {"status": "running", "batch": request["batch"]}
+            run(request, directory, lock.fileno(), log)
+        return verify_result(receipt)
 
 
 def release_outputs(request):
     """Release only explicitly reduced snapshots belonging to this completed batch."""
     receipt = request["receipt"]
     if not re.fullmatch(r"batches/batch-[0-9a-f]{24}/result\.json", receipt):
-        raise ValueError("Expected a controller batch receipt")
+        raise ValueError("Expected a verified batch receipt")
     manifest = RESEARCH / receipt
     if manifest.resolve() != manifest:
         raise ValueError("Unexpected receipt location")
@@ -299,7 +334,7 @@ def release_outputs(request):
     if result.get("status") != "completed" or result["work_id"] != request["id"]:
         raise ValueError("Only the owner of a completed batch can release snapshots")
     evidence = RESEARCH / request["analysis"]
-    if (evidence.resolve() != evidence or evidence.parent != RESEARCH
+    if (evidence.resolve() != evidence or evidence.parent not in (RESEARCH, manifest.parent)
             or evidence.name in ("handoff.json", "overnight-handoff.md")
             or evidence.suffix not in (".md", ".json", ".csv", ".tsv", ".txt")
             or not evidence.stat().st_size):
@@ -364,15 +399,12 @@ def release_outputs(request):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--execute":
-        manifest = Path(sys.argv[2])
-        run(json.loads(manifest.read_text()), manifest.parent, int(sys.argv[3]))
-    else:
-        try:
-            if sys.argv[1] == "--release":
-                reply = release_outputs(json.loads(sys.argv[2]))
-            else:
-                reply = submit(json.loads(sys.argv[1]))
-        except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as exc:
-            reply = {"status": "invalid-request", "detail": str(exc)[:300]}
-        print(json.dumps(reply))
+    try:
+        if sys.argv[1] == "--release":
+            reply = release_outputs(json.loads(sys.argv[2]))
+        else:
+            reply = submit(json.loads(sys.argv[1]))
+    except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as exc:
+        reply = {"status": "invalid-request", "detail": str(exc)[:300]}
+    print(json.dumps(reply))
+    sys.exit(0 if reply["status"] in {"completed", "released", "running"} else 1)

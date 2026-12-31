@@ -1,0 +1,59 @@
+"""Recover a stalled active goal when invoked by OpenClaw Automations."""
+import errno
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+
+def call(method, **params):
+    return json.loads(subprocess.check_output(
+        ["openclaw", "gateway", "call", method, "--json", "--params", json.dumps(params)],
+        text=True, timeout=15,
+    ))
+
+
+def recover(key, deadline):
+    workspace = Path.cwd()
+    reserve = workspace.parent / ".disk-recovery.reserve"
+    free = shutil.disk_usage(workspace).free
+    if workspace.stat().st_dev == reserve.parent.stat().st_dev:
+        if free < 64 * 1024**2:
+            reserve.unlink(missing_ok=True)
+        elif free >= 256 * 1024**2 and not reserve.exists():
+            try:
+                with reserve.open("xb") as stream:
+                    os.posix_fallocate(stream.fileno(), 0, 32 * 1024**2)
+            except FileExistsError:
+                pass
+            except OSError as exc:
+                reserve.unlink(missing_ok=True)
+                if exc.errno != errno.ENOSPC:
+                    raise
+    now = time.time()
+    if now >= deadline:
+        return
+    rows = call("sessions.list", includeGlobal=True)["sessions"]
+    manager = next((row for row in rows if row["key"] == key), None)
+    if manager is None or (manager.get("goal") or {}).get("status") != "active":
+        return
+    if any(row.get("hasActiveRun") is not False or row.get("backgroundProcessCount")
+           or row.get("waitingForBackgroundProcess") or row.get("yieldWaitReasons")
+           for row in rows if row is manager or row["key"].startswith("agent:main:")):
+        return
+    if now * 1000 - manager["updatedAt"] < 120_000:
+        return
+    history = call("chat.history", sessionKey=key, limit=1)
+    if (history.get("sessionId") != manager["sessionId"] or history.get("inFlightRun")
+            or (history.get("pendingInputs") or {}).get("queuedCount")):
+        return
+    call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
+         goalId=manager["goal"]["id"], action="resume",
+         operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
+
+
+if __name__ == "__main__":
+    recover(sys.argv[1], int(sys.argv[2]))

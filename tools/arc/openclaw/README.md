@@ -5,35 +5,21 @@ native OpenClaw manager and researcher inside an OpenShell job. The manager pick
 a result and keeps the researcher working toward it. The researcher can extend
 the simulator, calibrate model inputs, and verify runs on the assigned GPU.
 
-Both agents use the local Muse Glimmer server with separate 500K context windows.
-The manager uses High reasoning and the researcher uses the maximum supported
-effort. The controller delivers the completed research turn and verified
-results to the manager before sending the next assignment. It checks run
-receipts, guards benchmark credit, and backs up the repository at the allocation
-deadline.
-
-## How the executor fits together
+Both agents use the local Muse Glimmer server with separate 500K contexts.
+The manager uses High reasoning and owns an OpenClaw Goal. It delegates to a
+visible researcher in OpenClaw, and OpenClaw returns the result to the manager.
+The researcher uses maximum supported effort and runs verified CUDA batches
+through exec.
 
 | Directory | Owner and responsibility |
 | --- | --- |
-| `deploy/` | Slurm, pinned runtime assets, container image, sandbox policy, browser tunnel, and repository backup. |
-| `controller/` | OpenClaw session transport, manager handoffs, experiment scheduling, and durable state. |
-| `research/` | Study rules shared by the host and sandbox, source retrieval, experiment validation, CUDA runs, and evidence recovery. |
-| `plugin/` | OpenClaw tool registration and the bridge to the controller’s current assignment. |
-| `tests/` | Offline checks for duplicate runs, compaction, rollback, and build proof. |
+| `deploy/` | Slurm, pinned assets, OpenShell image and policy, browser tunnel, repository backup. |
+| `research/` | Study guide, public paper lookup, CUDA batch command, and evidence receipts. |
+| `tests/` | Offline checks for verified experiment execution. |
 
-Use `arc-openclaw` for all operator actions. `launch` sends the four runtime
-directories and the job request to ARC. The GPU job starts llama.cpp and the
-OpenShell gateway. OpenClaw owns both agent sessions. Their tool calls pass
-through the plugin to the controller, which validates evidence and dispatches
-CUDA batches in the sandbox. At the deadline, Slurm triggers a repository
-backup to ARC storage.
-
-OpenClaw records completed turns through its native `agent_end` hook. A
-receipt identifies the run and session and contains the final public reply.
-The controller uses those receipts to advance work and reconciles against
-OpenClaw history when a receipt is missing. The smoke job requires a native
-completion receipt.
+OpenClaw runs a five-minute recovery check for a stalled active goal. It leaves
+running or waiting sessions alone and resumes the same goal when idle.
+At the allocation deadline, Slurm pauses the goal and triggers a repository backup to ARC storage.
 
 ## Prerequisites
 
@@ -102,9 +88,9 @@ that builds the selected revision and runs the CUDA example before checking
 a Muse reply. For multiple papers use `--manifest PAPERS.json --parallel N`,
 with each entry carrying `project`, `title`, `source` and optionally `ref`.
 
-Connect with the returned job ID. The browser script opens the researcher
-chat through a local SSH tunnel. Select **Research manager** in the same
-Control UI to follow decisions. Work continues on ARC when the browser closes.
+Connect with the returned job ID. The browser script opens the manager
+chat through a local SSH tunnel. Select **Researcher** in the same Control UI
+to follow implementation and experiments. Work continues on ARC when the browser closes.
 OpenClaw manages automatic compaction. Use `/compact` in the current chat to
 compact on demand.
 
@@ -132,15 +118,15 @@ tools/arc/openclaw/arc-openclaw launch --resume JOB_ID --days 2 \
   paper-slug 'Paper title' '10.xxxx/your-doi' SAVED_COMMIT
 ```
 
-The new allocation starts fresh chats and restores compatible measurements from
-the verified Git evidence. The backup carries no transcript, model file,
-compiler cache, or raw simulation snapshots.
+The new allocation starts fresh chats and restores the Git evidence.
+The manager checks which archived measurements apply to the current checkout.
+The backup carries no transcript, model file, compiler cache, or raw snapshots.
 
 ## Check the executor
 
-The offline suite covers duplicate GPU submissions, continuation during
-compaction, candidate preservation during rollback, and stale build results.
-Run it on a development host with Python 3.12, PyYAML, Node 24, Bash, Git, and Make.
+The offline suite covers duplicate GPU submissions, numerical scoring,
+candidate preservation, and stale build results.
+Run it on a development host with Python 3.12, PyYAML, Bash, Git, and Make.
 
 ```bash
 tools/arc/openclaw/arc-openclaw check

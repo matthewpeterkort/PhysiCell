@@ -1,15 +1,15 @@
-"""Offline regressions for experiment reuse, compaction, rollback, and build proof."""
+"""Offline regressions for the verified CUDA command."""
 from contextlib import chdir
+import hashlib
 import json
-import os
 from pathlib import Path
 import runpy
 import subprocess
 import sys
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
-import time
 from unittest import TestCase, main
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 EXECUTOR = Path(__file__).resolve().parents[1]
 
@@ -50,79 +50,88 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
                            configs=["research/input.yaml"], analyzer="research/measure.py")
 
             def submit(plan):
-                for _ in range(80):
-                    reply = subprocess.check_output([sys.executable, str(batch), json.dumps(plan)],
-                                                    cwd=root, text=True)
-                    data = json.loads(reply)
-                    if data["status"] != "running":
-                        return data
-                    time.sleep(0.05)
-                self.fail("Batch did not complete")
+                result = subprocess.run([sys.executable, str(batch), json.dumps(plan)], cwd=root,
+                                        text=True, capture_output=True, timeout=20)
+                data = json.loads(result.stdout)
+                self.assertEqual(result.returncode, 0 if data["status"] == "completed" else 1)
+                return data
 
             failed = submit(request)
             self.assertEqual(failed["status"], "analysis-failed")
             self.assertEqual(submit(request), failed)
             self.assertEqual(submit(dict(request, output_gib=1))["status"], "invalid-request")
-            script.write_text("import json,sys\nprint(json.dumps({'id': sys.argv[2]}))")
+            script.write_text("import json,sys\nprint(json.dumps({'id': sys.argv[2], 'value': 10.5, 'unit': 's'}))")
+            source = research / "source.txt"
+            source.write_text("Table 1 reports 10 seconds")
+            request["target"] = dict(value=10, unit="s", source="research/source.txt", locator="Table 1",
+                                     sha256=hashlib.sha256(source.read_bytes()).hexdigest())
             request.pop("configs")
             record = failed["attempts"][0]["record"]
             fixed = submit(dict(request, records=["research/" + record], batch="retry"))
             self.assertEqual(fixed["status"], "completed")
+            self.assertTrue(fixed["fact"]["comparison"]["within_tolerance"])
             evidence = research / fixed["attempts"][0]["analysis"]["path"]
             self.assertEqual(json.loads(evidence.read_text())["id"], Path(record).parent.name)
             self.assertEqual((root / "launches").read_text(), "run\n")
 
-    def test_native_compaction_prevents_a_second_research_turn(self):
-        workspace = self.enterContext(TemporaryDirectory())
-        with patch.dict(os.environ, ARC_OPENCLAW_BASE=workspace):
-            step=runpy.run_path(str(EXECUTOR / "controller/gateway_loop.py"))["step"]
-        phases=[]
-        state=dict(session_id="original", run_id="active", study={})
-        def gateway(method, params):
-            self.assertEqual(method,"chat.history")
-            return dict(sessionId="original", inputReceipts=[dict(runId="active",state="consumed")],
-                        inFlightRun=dict(runId="active",events=[dict(stream="compaction",data=dict(phase="start"))]))
-        step.__globals__.update(call=gateway,report=lambda phase,**kw:phases.append(phase),
-                                study_step=lambda *a,**kw:self.fail("Advanced while OpenClaw was compacting"))
-        step(state)
-        self.assertEqual(phases,["compacting"])
-
-    def test_git_restore_preserves_dirty_baseline_index_and_candidate(self):
-        workspace = Path(self.enterContext(TemporaryDirectory())).resolve()
+    def test_idle_recovery_waits_for_compaction_and_the_researcher(self):
+        workspace = Path(self.enterContext(TemporaryDirectory())) / "workspace"
+        workspace.mkdir()
         self.enterContext(chdir(workspace))
-        subprocess.run(["git", "init", "-q"], check=True)
-        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
-                        "commit", "-qm", "fixture", "--allow-empty"], check=True)
-        model = workspace / "src/core/model.h"
-        model.parent.mkdir(parents=True)
-        model.write_text("// test engine")
-        handle = runpy.run_path(str(EXECUTOR / "research/study_worker.py"))["handle"]
-        note=workspace/"note.txt"
-        note.write_text("staged")
-        subprocess.run(["git","add","note.txt"],check=True)
-        note.write_text("unstaged")
-        base=handle(dict(operation="checkpoint"))
-        test=workspace/"tests/cpp/test_candidate.cpp"
-        test.parent.mkdir(parents=True)
-        test.write_text("// trial")
-        model.write_text("// change")
-        candidate=handle(dict(operation="checkpoint"))
-        args=dict(base=base,candidate=candidate)
-        self.assertEqual(handle(dict(operation="settle", **args, keep=True)),candidate)
-        self.assertEqual(model.read_text(),"// change")
-        model.write_text("// later edit")
-        with self.assertRaisesRegex(ValueError,"changed after"):
-            handle(dict(operation="settle", **args, keep=False))
-        self.assertEqual(model.read_text(),"// later edit")
-        model.write_text("// change")
-        for _ in range(2):
-            self.assertEqual(handle(dict(operation="settle", **args, keep=False)),base)
-        self.assertFalse(test.exists())
-        self.assertEqual(model.read_text(),"// test engine")
-        self.assertEqual(note.read_text(),"unstaged")
-        self.assertEqual(subprocess.check_output(["git","show",":note.txt"]),b"staged")
-        saved=candidate["commit"]+":tests/cpp/test_candidate.cpp"
-        self.assertEqual(subprocess.check_output(["git","show",saved]),b"// trial")
+        recover = runpy.run_path(str(EXECUTOR / "research/resume-goal.py"))["recover"]
+        manager = dict(key="agent:manager:example", hasActiveRun=False, sessionId="original",
+                       updatedAt=100, goal=dict(status="active", id="goal"))
+        worker = dict(key="agent:main:researcher", hasActiveRun=True)
+        listing = dict(sessions=[manager, worker])
+        history = dict(sessionId="original", inFlightRun=dict(runId="compact"))
+        call = Mock(side_effect=[listing, listing, history, listing, dict(sessionId="original"), {}])
+        with patch.dict(recover.__globals__, call=call), \
+                patch("shutil.disk_usage", return_value=SimpleNamespace(free=128 * 1024**2)), \
+                patch("time.time", return_value=1000):
+            recover(manager["key"], 2000)
+            self.assertEqual(call.call_count, 1)
+            worker["hasActiveRun"] = False
+            recover(manager["key"], 2000)
+            self.assertEqual(call.call_count, 3)
+            recover(manager["key"], 2000)
+            self.assertEqual(call.call_count, 6)
+        self.assertEqual(call.call_args.args, ("sessions.goal.update",))
+        self.assertEqual(call.call_args.kwargs["action"], "resume")
+        self.assertEqual(call.call_args.kwargs["sessionId"], "original")
+
+    def test_candidate_survives_revert_without_staging_research_or_moving_head(self):
+        snapshot = runpy.run_path(str((EXECUTOR / "research" / "run-verified-cuda.py")))["candidate_snapshot"]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = lambda *args: subprocess.check_output(["git", *args], cwd=root)
+            git("init", "-q")
+            core = root / "src/core"
+            core.mkdir(parents=True)
+            source = core / "movement.h"
+            source.write_text("base")
+            git("add", "src")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "initial")
+            head = git("rev-parse", "HEAD")
+            note = root / "notes.md"
+            note.write_text("private scratch")
+            git("add", "notes.md")
+            source.write_text("changed")
+            new = core / "new.h"
+            new.write_text("new file")
+            (core / "debug.log").write_text("not source")
+            before = git("status", "--porcelain")
+            candidate = snapshot(root)
+            self.assertEqual(candidate, snapshot(root))
+            self.assertEqual(git("rev-parse", "HEAD"), head)
+            self.assertEqual(git("status", "--porcelain"), before)
+            source.write_text("base")
+            new.unlink()
+            self.assertEqual(git("show", candidate + ":src/core/movement.h"), b"changed")
+            self.assertEqual(git("show", candidate + ":src/core/new.h"), b"new file")
+            self.assertEqual(git("ls-tree", "-r", "--name-only", candidate).splitlines(),
+                             [b"src/core/movement.h", b"src/core/new.h"])
+            self.assertIn(candidate.encode(), git("for-each-ref", "--format=%(objectname)",
+                                                   "refs/reproduction/candidates"))
 
     def test_engine_build_cannot_reuse_old_passing_tests_after_a_failed_rebuild(self):
         runner = runpy.run_path(str((EXECUTOR / "research" / "run-verified-cuda.py")))

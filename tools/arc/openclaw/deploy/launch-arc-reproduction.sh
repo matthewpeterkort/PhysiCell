@@ -16,7 +16,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --help) usage; exit 0 ;;
     --structured) shift ;;
-    --resume) resume=${2:?Supply a completed structured job ID}; shift 2 ;;
+    --resume) resume=${2:?Supply a completed research job ID}; shift 2 ;;
     --smoke) mode=smoke; shift ;;
     --dry-run) dry_run=true; shift ;;
     --days) days=${2:?Supply the number of days}; shift 2 ;;
@@ -84,7 +84,6 @@ for index, paper in enumerate(papers):
     paper["browser_port"] = int(browser_port) + index
 duration = "00:25:00" if mode == "smoke" else f"{days}-00:00:00"
 request = dict(papers=papers, mode=mode, duration=duration, parallel=int(parallel))
-request["controller"] = "structured"
 if resume:
     if not re.fullmatch("[0-9a-f]{40}",papers[0]["ref"]):
         sys.exit("Pin the saved commit when resuming.")
@@ -103,7 +102,7 @@ if [[ "$dry_run" == true ]]; then
   exit 0
 fi
 COPYFILE_DISABLE=1 tar --format=pax --no-xattrs --exclude=__pycache__ -czf "$stage/payload.tgz" \
-  -C "$stage" request.json -C "$root" deploy controller research plugin
+  -C "$stage" request.json -C "$root" deploy research
 job=$("${connection[@]}" "$arc" '
   set -eu
   umask 077

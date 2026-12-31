@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Store cited decision files in the repository bundle without changing HEAD or the index."""
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -89,7 +90,7 @@ def checked_manifest(item):
     artifacts = item["artifacts"]
     if not valid_label(work_id):
         raise ValueError(LABEL_HELP + " for the decision ID")
-    limit = 10 if item.get("status") == "observed" else 4
+    limit = 19 if item.get("status") == "observed" else 4
     if not isinstance(artifacts, dict) or not 1 <= len(artifacts) <= limit:
         raise ValueError(f"Expected one to {limit} cited files")
     record = {k: item[k] for k in FIELDS if k in item}
@@ -118,7 +119,9 @@ def verify_entry(commit, key):
 
 def verify_release(request):
     record = verify_entry(REF, request.get("evidence_entry"))
-    if (record["id"] != request["id"] or record["status"] != "decide"
+    observation = (record["status"] == "observed" and record.get("result_kind") == "completed"
+                   and request["analysis"] == str(Path(request["receipt"]).with_name("analysis-01.json")))
+    if (record["id"] != request["id"] or not (record["status"] == "decide" or observation)
             or record.get("batch_receipt") != request["receipt"]
             or record["artifacts"].get("research/" + request["analysis"]) != request["sha256"]):
         raise ValueError("Git evidence must match this decision, completed batch and analysis")
@@ -210,6 +213,7 @@ def batch_fact(path, *, archive=False):
             or status == "completed" and len(attempts) != len(expected)):
         raise ValueError("Batch attempt count does not match the request")
     runs = []
+    measurements = []
     for index, row in enumerate(attempts, 1):
         run = row["record"]
         if not re.fullmatch(r"[^/]+/result\.json", run) or not valid_label(Path(run).parent.name):
@@ -231,15 +235,40 @@ def batch_fact(path, *, archive=False):
         if request.get("analyzer") and status == "completed":
             analysis = row.get("analysis") or {}
             filename = str(folder / f"analysis-{index:02d}.json")
-            if analysis.get("exit") != 0 or analysis.get("path") != filename or not read(filename):
+            if analysis.get("exit") != 0 or analysis.get("path") != filename:
                 raise ValueError("Unverified analysis")
+            measured = read(filename)
+            if not measured:
+                raise ValueError("Empty analysis")
+            measurements.append(measured)
             fact["analysis"] = artifacts["research/" + filename]
         runs.append(fact)
     summary = dict(id=owner, batch=name, benchmark=request["benchmark"], status=status, path=path,
                    runs=runs, digest=artifacts["research/" + path], finished=result.get("finished_at"))
+    target = request.get("target")
+    comparison = None
+    if status == "completed" and target is not None:
+        source, source_file = source_path(target["source"])
+        source_digest = sha(read_artifact(source_file))
+        if source_digest != target["sha256"]:
+            raise ValueError("The cited source changed after admission")
+        artifacts[str(source)] = source_digest
+        center = Decimal(str(target["value"]))
+        margin = abs(center) * Decimal("0.05")
+        values = [m["value"] for m in measurements
+                  if isinstance(m, dict) and m.get("unit") == target["unit"]
+                  and type(m.get("value")) in (int, float)]
+        if len(values) != len(expected) or any(not Decimal(str(v)).is_finite() for v in values):
+            raise ValueError("Each analyzer result needs a finite value in the target unit")
+        comparison = dict(target=target, values=values,
+                          within_tolerance=all(abs(Decimal(str(v)) - center) <= margin for v in values))
+        summary["comparison"] = comparison
     if archive:
-        stored = record(dict(id=owner, benchmark=request["benchmark"], status="observed",
-                             result_kind=status, batch_receipt=path, artifacts=artifacts))
+        item = dict(id=owner, benchmark=request["benchmark"], status="observed",
+                    result_kind=status, batch_receipt=path, artifacts=artifacts)
+        if comparison is not None:
+            item["comparison"] = comparison
+        stored = record(item)
         summary["evidence_entry"] = stored["entry"]
     return summary
 

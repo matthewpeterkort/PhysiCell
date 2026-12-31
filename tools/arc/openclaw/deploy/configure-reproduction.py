@@ -174,15 +174,13 @@ STUDY_AGENTS = {
         "main": {"name": "Researcher"},
         "manager": {
             "name": "Research manager", "workspace": "/sandbox/workspace",
-            "thinkingDefault": "high",
+            "thinkingDefault": "high", "subagents": {"allowAgents": ["main"]},
         },
     },
 }
 
 
 def openclaw_config(model_port, browser_port):
-    # A 360k-token summary took 594 seconds on one A40. Allow for a slower
-    # prefill and longer summaries within the controller's one-hour RPC.
     request_timeout = 1800
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
              "contextWindow": 500000, "maxTokens": 16384,
@@ -208,11 +206,7 @@ def openclaw_config(model_port, browser_port):
                                               "model": "muse-main/muse"},
                                 "compaction": {"enabled": True, "keepRecentTokens": 12000,
                                                "timeoutSeconds": request_timeout}}},
-        "plugins": {"load": {"paths": [str(root / "plugin")]},
-                    "allow": ["arc-research", "skill-workshop"],
-                    "entries": {"arc-research": {"hooks": {"allowConversationAccess": True}}}},
-        "tools": {"profile": "full", "alsoAllow": ["paper_search", "cite_source", "propose_test",
-                                "submit_artifact", "interpret_result", "report_dependency"],
+        "tools": {"profile": "full", "alsoAllow": ["sessions_spawn", "sessions_yield", "sessions_send"],
                   "web": {"search": {"enabled": False}, "fetch": {"enabled": True}}},
     })
 

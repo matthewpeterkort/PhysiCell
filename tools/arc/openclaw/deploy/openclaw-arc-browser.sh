@@ -55,14 +55,23 @@ export ARC_OPENCLAW_BASE="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
 controller="$ARC_OPENCLAW_BASE/controller/gateway_loop.py"
 if [[ ! -f "$controller" ]]; then controller="$ARC_OPENCLAW_BASE/visible-work-loop.py"; fi
 export PYTHONPATH="$ARC_OPENCLAW_BASE/research"
-exec python3 "$controller" --status
+if [[ ! -s "$ARC_OPENCLAW_BASE/native-session.key" ]]; then
+  exec python3 "$controller" --status
+fi
+base="$ARC_OPENCLAW_BASE"
+export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"
+export XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
+export OPENSHELL_TELEMETRY_ENABLED=false
+exec "$base/bin/openshell" -g arc sandbox exec --name "$(< "$base/sandbox.name")" \
+  --no-login-shell --no-tty --workdir /sandbox/workspace -- \
+  openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null
 REMOTE
   exit
 fi
 "${connection[@]}" "$arc" "$step" > "$temp_dir/known_hosts" <<'REMOTE'
 set -e
 base="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
-if test -s "$base/sandbox.name" && ! test -s "$base/visible-work-state.json"; then
+if test -s "$base/sandbox.name" && ! test -s "$base/visible-work-state.json" && ! test -s "$base/native-session.key"; then
   echo "ARC job $SLURM_JOB_ID is still starting. See $base/logs/bootstrap.log." >&2
   exit 1
 fi
@@ -150,7 +159,7 @@ parsed = urllib.parse.urlsplit(url)
 if not data.get("ok") or parsed.netloc != "127.0.0.1:18789" or parsed.scheme != "http":
     sys.exit("OpenClaw did not return a local browser pairing link.")
 session = data.get("arcSession", "")
-if session.startswith("agent:main:"):
+if session.startswith(("agent:main:", "agent:manager:")):
     # The gateway serves a public viewer on direct requests to /chat/<agent>/<key>.
     query = [(k, v) for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
              if k not in ("session", "face")]
@@ -171,9 +180,13 @@ if test -s "$base/sandbox.name"; then read -r sandbox < "$base/sandbox.name"; fi
   python3 -c '
 import json, pathlib, sys
 data = json.load(sys.stdin)
-path = pathlib.Path(sys.argv[1]) / "visible-work-state.json"
-if path.exists():
-    data["arcSession"] = json.loads(path.read_text()).get("session_key", "")
+base = pathlib.Path(sys.argv[1])
+native = base / "native-session.key"
+legacy = base / "visible-work-state.json"
+if native.is_file():
+    data["arcSession"] = native.read_text().strip()
+elif legacy.is_file():
+    data["arcSession"] = json.loads(legacy.read_text()).get("session_key", "")
 print(json.dumps(data))
 ' "$base"
 REMOTE
