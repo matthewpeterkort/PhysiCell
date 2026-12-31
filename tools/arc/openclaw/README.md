@@ -17,22 +17,27 @@ through exec.
 | --- | --- | --- |
 | `prepare` | [prepare-runtime.sbatch](deploy/prepare-runtime.sbatch), [Containerfile.physicell](deploy/Containerfile.physicell) | Stage the pinned OpenShell binaries and model files, then build the CUDA workload image. |
 | `launch` | [launch-arc-reproduction.sh](deploy/launch-arc-reproduction.sh) | Validate the paper request and submit a Slurm job or job array. |
-| Start the job | [reproduction.sbatch](deploy/reproduction.sbatch), [configure-reproduction.py](deploy/configure-reproduction.py) | Start job-local Podman, the OpenShell gateway, and Muse. Create the sandbox, upload PhysiCell, verify the A40, and start the OpenClaw goal. Read `run_study` at the top of the batch script for the launch order. |
+| Configure OpenShell | [openshell-job-config.py](deploy/openshell-job-config.py) | Write the Podman-backed gateway TOML, sandbox policy, model provider, and CDI entry for the allocated A40. |
+| Run the job | [run-openshell-study.sbatch](deploy/run-openshell-study.sbatch) | Start Podman and OpenShell, launch Muse, create the sandbox, and start the OpenClaw goal. The `run_study` function shows the launch order. |
 | `attach` or `status` | [openclaw-arc-browser.sh](deploy/openclaw-arc-browser.sh) | Reach the existing job through SSH and OpenShell. |
 | Save at the deadline | [pack-repo-backup.sh](deploy/pack-repo-backup.sh) | Copy the Git bundle and tracked patches from the sandbox to ARC storage. |
 
 The gateway configuration and sandbox policy are generated on the compute node
 as `gateway.toml` and `policy.json` in `/tmp/arc-openshell-$USER-$SLURM_JOB_ID`.
+In the batch script, `configure_openshell_host` generates those files and sets up
+TLS, `start_openshell_gateway` starts the job-local services, and
+`create_openshell_sandbox` passes the policy and GPU to `openshell sandbox create`.
 Slurm runs the job, Podman runs the workload container, and OpenShell enforces
 the policy and supplies the allocated GPU. OpenClaw runs inside the sandbox,
 uses `/sandbox/workspace` for the checkout, and talks to Muse on the same node.
 
-Inside the sandbox, the [study guide](research/study-guide.md) tells the agents
-when to call the [experiment runner](research/research-batch.py) and
-[paper lookup](research/paper_sources.py). The runner calls the
-[CUDA build and simulation verifier](research/run-verified-cuda.py) and writes
-receipts through the [Git evidence ledger](research/decision_evidence.py).
-OpenClaw schedules a [recovery check](research/resume-goal.py) every five
+The source directory `study-tools/` is deployed as `/sandbox/.openclaw/research`
+to preserve evidence and receipt paths. The [study guide](study-tools/study-guide.md)
+tells the agents when to call the [experiment runner](study-tools/research-batch.py) and
+[paper lookup](study-tools/paper_sources.py). The runner calls the
+[CUDA build and simulation verifier](study-tools/run-verified-cuda.py) and writes
+receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
+OpenClaw schedules a [recovery check](study-tools/resume-goal.py) every five
 minutes to resume an active goal that has gone idle.
 
 ## Prerequisites
@@ -117,7 +122,7 @@ tools/arc/openclaw/arc-openclaw status --job JOB_ID
 The checkout, session history, build cache, and raw results are node-local.
 OpenShell exposes the allocated GPU directly and allows read-only public
 literature retrieval. Publisher restrictions can still prevent access to
-primary evidence. The [study guide](research/study-guide.md) explains what qualifies
+primary evidence. The [study guide](study-tools/study-guide.md) explains what qualifies
 as a reproduction.
 
 ## Resume from a saved repository

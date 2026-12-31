@@ -13,7 +13,7 @@ set -Eeuo pipefail
 umask 077
 
 run_study() {
-  configure_compute_node
+  configure_openshell_host
   trap stop_job_services EXIT
   trap 'exit 143' TERM
   trap 'exit 130' INT
@@ -191,14 +191,14 @@ PY
   exit 0
 }
 
-configure_compute_node() {
+configure_openshell_host() {
   printf 'Checking runtime bundle and Slurm GPU identity\n'
   (cd "$assets" && sha256sum --check SHA256SUMS)
   install -m 700 "$assets/openshell" "$assets/openshell-gateway" "$assets/podman" "$job_dir/bin/"
-  gpu=$(python3 "$submission_dir/deploy/configure-reproduction.py" gpu)
+  gpu=$(python3 "$submission_dir/deploy/openshell-job-config.py" gpu)
   host_cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
   nvidia-ctk cdi generate --format json --device-name-strategy uuid 2> "$job_dir/logs/cdi.log" \
-    | python3 "$submission_dir/deploy/configure-reproduction.py" node "$job_dir" "$gpu"
+    | python3 "$submission_dir/deploy/openshell-job-config.py" openshell-host "$job_dir" "$gpu"
   openshell=("$job_dir/bin/openshell" -g arc)
   podman_local=("$job_dir/bin/podman" --tmpdir "$job_dir/podtmp" --root "$job_dir/graph" --runroot "$job_dir/runroot" --storage-driver vfs --cgroup-manager cgroupfs)
   podman_remote=("$job_dir/bin/podman" --remote --url "unix://$job_dir/podman.sock")
@@ -215,7 +215,7 @@ configure_compute_node() {
 
 start_openshell_gateway() {
   "${podman_local[@]}" unshare unshare --mount --propagation private \
-    bash "$submission_dir/deploy/reproduction.sbatch" --openshell-host-services "$job_dir" "$$" "${podman_local[@]}" > "$job_dir/logs/gateway.log" 2>&1 &
+    bash "$submission_dir/deploy/run-openshell-study.sbatch" --openshell-host-services "$job_dir" "$$" "${podman_local[@]}" > "$job_dir/logs/gateway.log" 2>&1 &
   openshell_host_services_pid=$!
   wait_ready 40 curl --silent --output /dev/null --max-time 2 --cacert "$job_dir/tls/ca.crt" \
     --cert "$job_dir/tls/client/tls.crt" --key "$job_dir/tls/client/tls.key" "$gateway_url/"
@@ -260,7 +260,7 @@ stage_physicell_inputs() {
     if [[ -s "$job_dir/restore/unstaged.patch" ]]; then git -C "$checkout" apply "$job_dir/restore/unstaged.patch"; fi
   fi
   read -r kokkos_tag kokkos_revision gtest_tag gtest_revision < <(
-    python3 "$submission_dir/deploy/configure-reproduction.py" dependency-pins "$checkout")
+    python3 "$submission_dir/deploy/openshell-job-config.py" dependency-pins "$checkout")
   GIT_TERMINAL_PROMPT=0 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$kokkos_tag" \
     https://github.com/kokkos/kokkos.git "$checkout/build/kokkos-src"
   [[ $(git -C "$checkout/build/kokkos-src" rev-parse HEAD) == "$kokkos_revision" ]]
@@ -317,7 +317,7 @@ create_openshell_sandbox() {
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$submission_dir/research" /sandbox/.openclaw
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
-  "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" < "$submission_dir/deploy/configure-reproduction.py"
+  "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" < "$submission_dir/deploy/openshell-job-config.py"
   wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
   wait_ready 60 openclaw_ready

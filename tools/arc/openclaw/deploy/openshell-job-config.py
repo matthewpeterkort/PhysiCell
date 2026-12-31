@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write job-local ARC gateway, device, policy, and OpenClaw configuration."""
+"""Generate OpenShell gateway and policy files for an ARC study job."""
 import ctypes
 import json
 import os
@@ -17,54 +17,6 @@ def write_json(path, value):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(value, indent=2) + "\n")
     tmp.replace(path)
-
-
-def prepare_slurm_submission(path):
-    request = json.loads(path.read_text())
-    papers = request["papers"]
-    if len(papers) > 1:
-        # A queued array can start over several days. Resolve each shared ref
-        # once so sibling patches have the same base even when main advances.
-        refs = sorted({paper["ref"] for paper in papers if paper["ref"].startswith("refs/")})
-        if refs:
-            remote = "https://github.com/matthewpeterkort/PhysiCell.git"
-            lines = subprocess.check_output(["git", "ls-remote", remote, *refs], text=True,
-                                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=60)
-            revisions = {ref: sha for sha, ref in (line.split() for line in lines.splitlines())}
-            for ref in refs:
-                if not re.fullmatch("[0-9a-f]{40}", revisions.get(ref, "")):
-                    sys.exit(f"Failed to resolve PhysiCell revision {ref}")
-            for paper in papers:
-                paper["ref"] = revisions.get(paper["ref"], paper["ref"])
-            write_json(path, request)
-    print(papers[0]["project"], len(papers), request["parallel"], request["duration"])
-
-
-def assigned_gpu():
-    visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
-    if not visible or "," in visible:
-        raise ValueError("The Slurm step must expose exactly one CUDA device")
-    cuda = ctypes.CDLL("libcuda.so.1")
-
-    def check(operation, *args):
-        result = getattr(cuda, operation)(*args)
-        if result:
-            raise RuntimeError(f"{operation} failed with CUDA error {result}")
-
-    count = ctypes.c_int()
-    check("cuInit", 0)
-    check("cuDeviceGetCount", ctypes.byref(count))
-    if count.value != 1:
-        raise ValueError(f"Slurm exposed {count.value} CUDA devices, expected one")
-    device = ctypes.c_int()
-    check("cuDeviceGet", ctypes.byref(device), 0)
-    name = ctypes.create_string_buffer(128)
-    check("cuDeviceGetName", name, len(name), device)
-    if name.value != b"NVIDIA A40":
-        raise ValueError(f"Expected NVIDIA A40, got {name.value.decode()}")
-    identifier = (ctypes.c_ubyte * 16)()
-    check("cuDeviceGetUuid", ctypes.byref(identifier), device)
-    return f"GPU-{UUID(bytes=bytes(identifier))}"
 
 
 def write_openshell_host_config(base, gpu):
@@ -168,6 +120,54 @@ cgroupns="host"
     })
 
 
+def prepare_slurm_submission(path):
+    request = json.loads(path.read_text())
+    papers = request["papers"]
+    if len(papers) > 1:
+        # A queued array can start over several days. Resolve each shared ref
+        # once so sibling patches have the same base even when main advances.
+        refs = sorted({paper["ref"] for paper in papers if paper["ref"].startswith("refs/")})
+        if refs:
+            remote = "https://github.com/matthewpeterkort/PhysiCell.git"
+            lines = subprocess.check_output(["git", "ls-remote", remote, *refs], text=True,
+                                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=60)
+            revisions = {ref: sha for sha, ref in (line.split() for line in lines.splitlines())}
+            for ref in refs:
+                if not re.fullmatch("[0-9a-f]{40}", revisions.get(ref, "")):
+                    sys.exit(f"Failed to resolve PhysiCell revision {ref}")
+            for paper in papers:
+                paper["ref"] = revisions.get(paper["ref"], paper["ref"])
+            write_json(path, request)
+    print(papers[0]["project"], len(papers), request["parallel"], request["duration"])
+
+
+def assigned_gpu():
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
+    if not visible or "," in visible:
+        raise ValueError("The Slurm step must expose exactly one CUDA device")
+    cuda = ctypes.CDLL("libcuda.so.1")
+
+    def check(operation, *args):
+        result = getattr(cuda, operation)(*args)
+        if result:
+            raise RuntimeError(f"{operation} failed with CUDA error {result}")
+
+    count = ctypes.c_int()
+    check("cuInit", 0)
+    check("cuDeviceGetCount", ctypes.byref(count))
+    if count.value != 1:
+        raise ValueError(f"Slurm exposed {count.value} CUDA devices, expected one")
+    device = ctypes.c_int()
+    check("cuDeviceGet", ctypes.byref(device), 0)
+    name = ctypes.create_string_buffer(128)
+    check("cuDeviceGetName", name, len(name), device)
+    if name.value != b"NVIDIA A40":
+        raise ValueError(f"Expected NVIDIA A40, got {name.value.decode()}")
+    identifier = (ctypes.c_ubyte * 16)()
+    check("cuDeviceGetUuid", ctypes.byref(identifier), device)
+    return f"GPU-{UUID(bytes=bytes(identifier))}"
+
+
 STUDY_AGENTS = {
     "ownership": "explicit",
     "entries": {
@@ -232,7 +232,7 @@ if __name__ == "__main__":
         prepare_slurm_submission(Path(args[0]))
     elif command == "gpu":
         print(assigned_gpu())
-    elif command == "node":
+    elif command == "openshell-host":
         write_openshell_host_config(Path(args[0]), args[1])
     elif command == "openclaw":
         write_openclaw_config(int(args[0]), int(args[1]))

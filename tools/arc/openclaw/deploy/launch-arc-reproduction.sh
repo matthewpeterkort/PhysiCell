@@ -101,8 +101,10 @@ if [[ "$dry_run" == true ]]; then
   python3 -m json.tool "$stage/request.json"
   exit 0
 fi
+# Keep the sandbox path used by saved evidence and run receipts.
+cp -R "$root/study-tools" "$stage/research"
 COPYFILE_DISABLE=1 tar --format=pax --no-xattrs --exclude=__pycache__ -czf "$stage/payload.tgz" \
-  -C "$stage" request.json -C "$root" deploy research
+  -C "$stage" request.json research -C "$root" deploy
 job=$("${connection[@]}" "$arc" '
   set -eu
   umask 077
@@ -119,7 +121,7 @@ job=$("${connection[@]}" "$arc" '
     echo "From the PhysiCell checkout on ARC, run tools/arc/openclaw/arc-openclaw prepare." >&2
     exit 1
   }
-  read -r project count parallel duration < <(python3 "$input/deploy/configure-reproduction.py" submission "$input/request.json")
+  read -r project count parallel duration < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
   resume=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(\"resume_job\",\"\"))" "$input/request.json")
   if [[ -n "$resume" ]]; then
     test -s "$backups/$project-$resume.tar.gz" || { echo "No backup for $project-$resume" >&2; exit 1; }
@@ -130,7 +132,7 @@ job=$("${connection[@]}" "$arc" '
     args+=(--array="0-$((count-1))%$parallel")
   fi
   sbatch --parsable --job-name="repro-$project" --chdir="$input" \
-    --output="$input/slurm-%j.log" "${args[@]}" "$input/deploy/reproduction.sbatch" "$input"
+    --output="$input/slurm-%j.log" "${args[@]}" "$input/deploy/run-openshell-study.sbatch" "$input"
 ' < "$stage/payload.tgz")
 job=${job%%;*}
 [[ "$job" =~ ^[0-9]+$ ]] || { echo "Unexpected ARC submission response: $job" >&2; exit 1; }

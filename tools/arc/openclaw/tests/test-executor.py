@@ -16,7 +16,7 @@ EXECUTOR = Path(__file__).resolve().parents[1]
 
 def install_helper(directory, name):
     for filename in ("research_ids.py", name):
-        (directory / filename).write_bytes((EXECUTOR / "research" / filename).read_bytes())
+        (directory / filename).write_bytes((EXECUTOR / "study-tools" / filename).read_bytes())
     return directory / name
 
 
@@ -78,7 +78,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
         workspace = Path(self.enterContext(TemporaryDirectory())) / "workspace"
         workspace.mkdir()
         self.enterContext(chdir(workspace))
-        recover = runpy.run_path(str(EXECUTOR / "research/resume-goal.py"))["recover"]
+        recover = runpy.run_path(str(EXECUTOR / "study-tools/resume-goal.py"))["recover"]
         manager = dict(key="agent:manager:example", hasActiveRun=False, sessionId="original",
                        updatedAt=100, goal=dict(status="active", id="goal"))
         worker = dict(key="agent:main:researcher", hasActiveRun=True)
@@ -100,7 +100,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
         self.assertEqual(call.call_args.kwargs["sessionId"], "original")
 
     def test_candidate_survives_revert_without_staging_research_or_moving_head(self):
-        snapshot = runpy.run_path(str((EXECUTOR / "research" / "run-verified-cuda.py")))["candidate_snapshot"]
+        snapshot = runpy.run_path(str((EXECUTOR / "study-tools" / "run-verified-cuda.py")))["candidate_snapshot"]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             git = lambda *args: subprocess.check_output(["git", *args], cwd=root)
@@ -134,7 +134,7 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
                                                    "refs/reproduction/candidates"))
 
     def test_engine_build_cannot_reuse_old_passing_tests_after_a_failed_rebuild(self):
-        runner = runpy.run_path(str((EXECUTOR / "research" / "run-verified-cuda.py")))
+        runner = runpy.run_path(str((EXECUTOR / "study-tools" / "run-verified-cuda.py")))
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "build").mkdir()
