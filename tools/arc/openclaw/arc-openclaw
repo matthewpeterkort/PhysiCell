@@ -9,7 +9,6 @@ OpenClaw paper reproduction on ARC
   arc-openclaw launch [options] PROJECT TITLE DOI_OR_URL [GIT_REF]
   arc-openclaw attach --job JOB_ID        Open the two sessions in a browser
   arc-openclaw status --job JOB_ID        Read native session status
-  arc-openclaw check                      Run the offline executor suite
 USAGE
 }
 case "${1:-help}" in
@@ -17,7 +16,6 @@ case "${1:-help}" in
     launch) shift; exec bash "$root/deploy/launch-arc-reproduction.sh" "$@" ;;
     attach) shift; exec bash "$root/deploy/openclaw-arc-browser.sh" "$@" ;;
     status) shift; exec bash "$root/deploy/openclaw-arc-browser.sh" --status "$@" ;;
-    check) exec bash "$root/tests/check-study.sh" ;;
     help|-h|--help) usage ;;
     *) usage >&2; exit 2 ;;
 esac

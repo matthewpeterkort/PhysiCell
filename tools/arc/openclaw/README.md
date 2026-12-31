@@ -143,13 +143,3 @@ tools/arc/openclaw/arc-openclaw launch --resume JOB_ID --days 2 \
 The new allocation starts fresh chats and restores the Git evidence.
 The manager checks which archived measurements apply to the current checkout.
 The backup carries no transcript, model file, compiler cache, or raw snapshots.
-
-## Check the executor
-
-The offline suite covers duplicate GPU submissions, numerical scoring,
-candidate preservation, and stale build results.
-Run it on a development host with Python 3.12, PyYAML, Bash, Git, and Make.
-
-```bash
-tools/arc/openclaw/arc-openclaw check
-```
