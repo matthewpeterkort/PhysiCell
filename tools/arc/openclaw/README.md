@@ -29,6 +29,12 @@ through the plugin to the controller, which validates evidence and dispatches
 CUDA batches in the sandbox. At the deadline, Slurm triggers a repository
 backup to ARC storage.
 
+OpenClaw records completed turns through its native `agent_end` hook. A
+receipt identifies the run and session and contains the final public reply.
+The controller uses those receipts to advance work and reconciles against
+OpenClaw history when a receipt is missing. The smoke job requires a native
+completion receipt.
+
 ## Prerequisites
 
 Use an ARC account with access to the GPU partition and one NVIDIA A40. The

@@ -278,6 +278,14 @@ def handle(request):
     if op == "design_question":
         plan = read_json(request["reply"]["args"]["path"])
         return {key: plan[key] for key in ("point", "test") if key in plan}
+    if op == "turn_receipt":
+        run = request["run"]
+        require(isinstance(run, str) and len(run) <= 100 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in run)
+                and run, "Invalid completed run ID")
+        path = f"research/turn-{run}.json"
+        if not (ROOT / Path(path).name).is_file():
+            return {}
+        return read_json(path)
     if op == "prepare":
         return prepare(request)
     if op == "outcome":

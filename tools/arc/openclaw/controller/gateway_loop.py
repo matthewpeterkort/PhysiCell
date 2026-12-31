@@ -347,7 +347,8 @@ def step(state):
         return
     if "manager_session" in state:
         from manager import capture_turn
-        if capture_turn(state,history,call):
+        from workflow import exchange
+        if capture_turn(state,history,call,lambda run: exchange(sandbox,"turn_receipt",run=run)):
             save(state)
     if any(waiting_for_command(session_row) for session_row in rows
            if session_row.get("key") == session or session_row.get("hasActiveRun")):
@@ -540,25 +541,18 @@ def initialize(args):
 
 
 def verify_smoke(state):
-    params = {"sessionKey": state["session_key"], "limit": 8, "inputRunIds": [state["run_id"]]}
+    from manager import completed_text
+    from workflow import exchange
+
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
-        history = call("chat.history", params)
-        consumed = any(receipt.get("state") == "consumed" and receipt.get("runId") == state["run_id"]
-                       for receipt in history.get("inputReceipts", []))
-        if consumed and not history.get("inFlightRun"):
-            for message in history.get("messages", []):
-                if message.get("role") != "assistant":
-                    continue
-                content = message.get("content", [])
-                if isinstance(content, str):
-                    content = [{"type": "text", "text": content}]
-                if any(block.get("type") == "text" and block.get("text", "").strip() == SMOKE_REPLY
-                       for block in content):
-                    print(f"Verified fresh OpenClaw session {state['session_key']} and Muse reply", flush=True)
-                    return
+        answer = completed_text(lambda run: exchange(sandbox, "turn_receipt", run=run),
+                                state["run_id"], state["session_key"], state["session_id"])
+        if answer == SMOKE_REPLY:
+            print(f"Verified Muse reply and native agent_end receipt for {state['session_key']}", flush=True)
+            return
         time.sleep(2)
-    raise RuntimeError("Fresh OpenClaw session did not return the expected Muse reply")
+    raise RuntimeError("Fresh OpenClaw session did not record the expected native completion receipt")
 
 
 def main(args):

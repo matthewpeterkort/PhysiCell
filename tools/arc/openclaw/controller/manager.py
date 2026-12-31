@@ -57,11 +57,22 @@ def final_text(history, run_id):
     return ""
 
 
-def capture_turn(state, history, call):
+def completed_text(read_turn, run, key, session_id):
+    receipt = read_turn(run)
+    if (receipt.get("runId"), receipt.get("sessionKey"), receipt.get("sessionId")) != (run, key, session_id):
+        return ""
+    answer = receipt.get("text")
+    return answer if text(answer, 65536) else ""
+
+
+def capture_turn(state, history, call, read_turn):
     run = state["run_id"]
     if (state.get("completed_turn") or {}).get("run")==run:
         return False
-    answer = final_text(history,run)
+    answer = completed_text(read_turn, run, state["session_key"], state["session_id"])
+    if not answer:
+        # Recover if the gateway stopped before its completion hook ran.
+        answer = final_text(history,run)
     if not answer:
         expanded = call("chat.history", {"sessionKey":state["session_key"], "limit":64})
         require(expanded["sessionId"]==state["session_id"], "Researcher session changed")
@@ -153,7 +164,7 @@ def ensure_session(state, call):
             study["events"].append(dict(kind="validation-reopened",point=point))
 
 
-def review_turn(state, study, call, save):
+def review_turn(state, study, call, save, read_turn):
     """Return True only when this worker run has a validated manager decision."""
     turn=state["completed_turn"]
     require(turn["run"]==state["run_id"],"Stale worker result")
@@ -171,25 +182,45 @@ def review_turn(state, study, call, save):
     attempt=pending["attempt"]
     request="review-"+digest([turn["run"],attempt])[:32]
     key=session["key"]
-    history=call("chat.history",dict(sessionKey=key,inputRunIds=[request],limit=12))
-    require(history["sessionId"]==session["id"],"Manager session changed")
-    receipt=next((r["state"] for r in history.get("inputReceipts",[]) if r.get("runId")==request),None)
-    if (history.get("inFlightRun") or (history.get("pendingInputs") or {}).get("queuedCount")
-            or receipt=="pending" or time.time()<pending.get("retry_at",0)):
+    now=time.time()
+    if now < pending.get("retry_at",0):
         return False
-    answer=final_text(history,request)
-    if not receipt and not answer:
+    answer=completed_text(read_turn,request,key,session["id"])
+    if not answer and "check_gateway_at" not in pending:
         msg=pending["message"] if not attempt else (
             "Correct the previous decision. "+pending["error"]+" "+FORMAT+" Eligible: "+
             json.dumps(pending["eligible"],ensure_ascii=False))
         reply=call("chat.send",dict(sessionKey=key,message=msg,idempotencyKey=request,
                                     queueMode="followup",timeoutMs=3600000))
         require(reply.get("runId")==request and reply.get("status")!="error","Manager did not acknowledge review")
+        pending["check_gateway_at"]=now+30
+        state["study"]=study
+        save(state)
         print("Manager received",turn["run"],request,flush=True)
         return False
+    if not answer:
+        if now < pending["check_gateway_at"]:
+            return False
+        # Recover a completed reply if the gateway stopped before the hook wrote it.
+        history=call("chat.history",dict(sessionKey=key,inputRunIds=[request],limit=12))
+        require(history["sessionId"]==session["id"],"Manager session changed")
+        receipt=next((r["state"] for r in history.get("inputReceipts",[]) if r.get("runId")==request),None)
+        answer=final_text(history,request)
+        if not answer and (receipt=="pending" or history.get("inFlightRun")
+                           or (history.get("pendingInputs") or {}).get("queuedCount")):
+            pending["check_gateway_at"]=now+30
+            state["study"]=study
+            save(state)
+            return False
+        if not answer and not receipt:
+            del pending["check_gateway_at"]
+            state["study"]=study
+            save(state)
+            return False
     try:
         advice=decision(answer,pending["eligible"])
     except ValueError as exc:
+        pending.pop("check_gateway_at", None)
         pending.update(attempt=attempt+1,error=str(exc)[:160],retry_at=time.time()+min(120,2**min(7,attempt)))
         study["events"].append(dict(kind="manager-error",run=turn["run"],error=pending["error"]))
         state["study"]=study

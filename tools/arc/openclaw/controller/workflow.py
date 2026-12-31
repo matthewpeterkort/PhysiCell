@@ -383,7 +383,7 @@ def dispatch_next(state, event, row, *, sandbox, save, report, dispatch, backup_
         if remaining is not None and remaining<60:
             report("draining",event)
             return
-        if not review_turn(state,study,gateway,save):
+        if not review_turn(state,study,gateway,save,lambda run: io("turn_receipt",run=run)):
             report("manager-review",event,work=dict(study=summary(study),session=state["manager_session"]["key"]))
             return
         focus=study["manager"]["focus"] if study.get("manager") else None

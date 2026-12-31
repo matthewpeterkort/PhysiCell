@@ -176,6 +176,33 @@ await assert.rejects(search.execute("test",{query:"x",scope:"unsafe"}),/public q
                              [b"src/core/movement.h", b"src/core/new.h"])
             self.assertIn(candidate.encode(), git("for-each-ref", "--format=%(objectname)",
                                                    "refs/reproduction/candidates"))
+    def test_agent_end_writes_one_receipt_for_the_owned_run(self):
+        test = """
+import assert from 'node:assert/strict';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+const { recordTurn } = await import(process.argv[1]);
+mkdirSync('research');
+writeFileSync('reproduction-project.json', '{"id":"sample"}');
+const context = {runId:'sample-visible-123',sessionKey:'agent:main:sample',sessionId:'worker'};
+const final = {role:'assistant',stopReason:'stop',content:[
+    {type:'thinking',thinking:'private'},{type:'text',text:'Verified result'}
+]};
+const event = {success:true,messages:[{role:'user',content:'Prompt'},final]};
+recordTurn('.',event,{...context, sessionKey:'agent:main:other'});
+recordTurn('.', {...event, success:false}, context);
+recordTurn('.', {...event, messages:[final,{role:'toolResult'}]}, context);
+assert.deepEqual(readdirSync('research'), []);
+recordTurn('.',event,context);
+recordTurn('.',{...event,messages:[{...final, content:'Duplicate report'}]},context);
+assert.deepEqual(readdirSync('research'), ['turn-sample-visible-123.json']);
+assert.deepEqual(JSON.parse(readFileSync('research/turn-sample-visible-123.json','utf8')),
+    {...context,text:'Verified result'});
+"""
+        with TemporaryDirectory() as directory:
+            subprocess.run(["node", "--input-type=module", "-e", test,
+                            (EXECUTOR / "plugin" / "index.mjs").as_uri()],
+                           cwd=directory, check=True, timeout=20)
+
     def test_launch_ships_only_runtime_directories(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

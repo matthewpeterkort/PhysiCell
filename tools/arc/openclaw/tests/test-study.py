@@ -326,41 +326,46 @@ class StudyTests(unittest.TestCase):
         complete(study,[6,7])
         complete(study,[4,5],key="other")
         assign(study,"hypothesis","other")
-        instance=dict(study=study,run_id="worker-1",manager_session=dict(key="agent:manager:sample",id="m"))
-        def final(run,text):
-            return dict(role="assistant",stopReason="stop",__openclaw=dict(runId=run),
-                        content=[dict(type="thinking",thinking="private"),dict(type="text",text=text)])
-        history=dict(messages=[final("worker-1","A failed check"),final("different","unrelated")])
-        self.assertTrue(capture_turn(instance,history,None))
-        self.assertEqual(instance["completed_turn"]["report"],"A failed check")
+        worker_key="agent:main:sample"
+        manager_key="agent:manager:sample"
+        instance=dict(study=study,run_id="worker-1",session_key=worker_key,session_id="w",
+                      manager_session=dict(key=manager_key,id="m"))
+        receipts={"worker-1":dict(runId="worker-1",sessionKey=worker_key,sessionId="w",text="A failed check")}
+        def read_turn(run):
+            return receipts.get(run,{})
+        self.assertTrue(capture_turn(instance,{},lambda *a:self.fail("Read the transcript"),read_turn))
         out=[]
         sent=[]
-        reply=dict(sessionId="m")
+        calls=[]
         def gateway(method,params):
-            self.assertEqual(params["sessionKey"],"agent:manager:sample")
+            calls.append(method)
+            self.assertEqual(params["sessionKey"],manager_key)
             if method=="chat.history":
-                return reply
+                return {"sessionId":"m"}
             self.assertEqual(method,"chat.send")
             out.append(params)
             return dict(runId=params["idempotencyKey"])
+        def sandbox(*args, **kwargs):
+            req=json.loads("".join(args[2:]))
+            self.assertEqual(req["operation"],"turn_receipt")
+            return read_turn(req["run"])
         def step():
-            dispatch_next(instance,{}, {},gateway=gateway,sandbox=None,save=lambda s:None,
+            dispatch_next(instance,{}, {},gateway=gateway,sandbox=sandbox,save=lambda s:None,
                           report=lambda *a,**k:None,dispatch=lambda s,e,m:sent.append((s["study"]["worker"],m)))
         step()
         self.assertIn("A failed check",out[0]["message"])
-        self.assertNotIn("private",out[0]["message"])
         instance=json.loads(json.dumps(instance))
-        step()  # Simulate lost acknowledgement. The Gateway deduplicates this key.
-        self.assertEqual(out[0],out[1])
-        key=out[0]["idempotencyKey"]
-        reply.update(inputReceipts=[dict(runId=key,state="consumed")],inFlightRun={"events":[{"stream":"compaction"}]})
         step()
-        self.assertEqual(len(out),2)
+        self.assertEqual(calls,["chat.send"])
         self.assertFalse(sent)
-        reply.pop("inFlightRun")
+        key=out[0]["idempotencyKey"]
         memo=dict(focus="duration",verdict="redirect",next_test="Test rounding.",rationale="Control issue")
-        reply["messages"]=[final(key,json.dumps(memo)),final("stale","unrelated")]
+        receipts[key]=dict(runId=key,sessionKey=manager_key,sessionId="stale",text=json.dumps(memo))
         step()
+        self.assertFalse(sent)
+        receipts[key]["sessionId"]="m"
+        step()
+        self.assertEqual(calls,["chat.send"])
         self.assertEqual(len(sent),1)
         self.assertEqual(sent[0][0]["point"],"duration")
         self.assertIn("Test rounding.",sent[0][1])

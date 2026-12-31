@@ -1,3 +1,6 @@
+import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -53,10 +56,41 @@ export async function search({ query, scope = "papers" }) {
   return JSON.stringify(result);
 }
 
+export function recordTurn(stateDir, event, ctx) {
+  const { runId, sessionKey, sessionId } = ctx;
+  if (!/^[a-z0-9-]{1,100}$/.test(runId ?? "") || !sessionId) return;
+  const manifest = join(stateDir, "reproduction-project.json");
+  if (!existsSync(manifest)) return;
+  const project = JSON.parse(readFileSync(manifest, "utf8")).id;
+  const worker = sessionKey === `agent:main:${project}` && runId.startsWith(`${project}-visible-`);
+  const manager = sessionKey === `agent:manager:${project}` && /^review-[a-f0-9]{32}$/.test(runId);
+  if (!worker && !manager) return;
+
+  // Tool results and reasoning are outside the handoff. An empty final reply
+  // can be recovered by exact run ID from the gateway.
+  const last = event.messages?.at(-1);
+  if (!event.success || last?.role !== "assistant" || last.stopReason !== "stop") return;
+  const content = typeof last.content === "string" ? last.content
+    : last.content?.filter(block => block.type === "text").map(block => block.text).join("\n");
+  if (!content?.trim() || Buffer.byteLength(content) > 64 * 1024) return;
+  const path = join(stateDir, "research", `turn-${runId}.json`);
+  const temp = `${path}.${randomUUID()}`;
+  const receipt = JSON.stringify({ runId, sessionKey, sessionId, text: content.trim() });
+  writeFileSync(temp, receipt, { flag: "wx", mode: 0o600 });
+  try {
+    linkSync(temp, path);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  } finally {
+    unlinkSync(temp);
+  }
+}
+
 export default {
   id: "arc-research",
   name: "ARC research",
   register(api) {
+    api.on("agent_end", (event, ctx) => recordTurn("/sandbox/.openclaw", event, ctx));
     const workspace = api.config.agents?.defaults?.workspace ?? "/sandbox/workspace";
     const structured = api.config.tools?.alsoAllow?.includes("cite_source");
     if (structured) {

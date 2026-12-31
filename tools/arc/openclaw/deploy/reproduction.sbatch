@@ -295,9 +295,9 @@ registered = {name for t in info["tools"] for name in t.get("names", [])}
 if expected - registered:
     raise SystemExit("Missing study tools " + str(sorted(expected - registered)))
 if (info["plugin"]["status"] != "loaded"
-        or not any(h.get("name") == "before_tool_call" for h in info["typedHooks"])
+        or not {"before_tool_call", "agent_end"}.issubset(h.get("name") for h in info["typedHooks"])
         or not any("paper_search" in t.get("names", []) for t in info["tools"])):
-    raise SystemExit("The ARC research plugin must provide the rollback guard and paper_search")'
+    raise SystemExit("The ARC research plugin must provide the turn-completion hook, rollback guard and paper_search")'
 
 printf 'Verifying in-sandbox CPU affinity, toolchain, CUDA kernel, and read-only research\n'
 "${box[@]}" bash -euo pipefail -s -- "$host_cpus" "$gpu" <<'SANDBOX_CHECK'
