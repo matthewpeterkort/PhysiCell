@@ -72,6 +72,7 @@
 #include "simulation/cell/model/cell_definitions.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -181,7 +182,32 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		    secretion.saturation_densities.size() != substrates ||
 		    secretion.net_export_rates.size() != substrates || motility.chemotactic_sensitivities.size() > substrates ||
 		    (mode == gpu_motility_bias::single &&
-		     (motility.chemotaxis_index < 0 || static_cast<unsigned int>(motility.chemotaxis_index) >= substrates)))
+		     (motility.chemotaxis_index < 0 || static_cast<unsigned int>(motility.chemotaxis_index) >= substrates)) ||
+		    (motility.temporal_chemotaxis &&
+		     (mode != gpu_motility_bias::none || motility.migration_bias != 0.0 ||
+		      microenvironment.options.time_units != "min" ||
+		      microenvironment.options.spatial_units != "micron" ||
+		      motility.temporal_substrate < 0 ||
+		      static_cast<unsigned int>(motility.temporal_substrate) >= substrates ||
+		      !std::isfinite(motility.temporal_half_saturation) || !(motility.temporal_half_saturation > 0.0) ||
+		      !std::isfinite(motility.temporal_adaptation_time) || !(motility.temporal_adaptation_time > 0.0) ||
+		      !std::isfinite(motility.temporal_tumble_response) || motility.temporal_tumble_response < 0.0 ||
+		      !std::isfinite(motility.temporal_initial_adaptation) ||
+		      motility.temporal_initial_adaptation < 0.0 || motility.temporal_initial_adaptation > 1.0 ||
+		      !std::isfinite(motility.temporal_turn_concentration) || motility.temporal_turn_concentration < 0.0 ||
+		      !std::isfinite(motility.temporal_twiddle_time) || motility.temporal_twiddle_time < 0.0 ||
+		      !std::isfinite(motility.temporal_level_response) || motility.temporal_level_response < 0.0 ||
+		      !std::isfinite(motility.temporal_inhibition_response) || motility.temporal_inhibition_response < 0.0 ||
+		      (motility.temporal_inhibition_response > 0.0 &&
+		       (!std::isfinite(motility.temporal_inhibition_half_saturation) ||
+		        !(motility.temporal_inhibition_half_saturation > motility.temporal_half_saturation))) ||
+		      !std::isfinite(motility.temporal_rate_response) || motility.temporal_rate_response < 0.0 ||
+		      !std::isfinite(motility.temporal_signal_scale) || motility.temporal_signal_scale < 0.0 ||
+		      (motility.temporal_rate_response > 0.0 && !(motility.temporal_signal_scale > 0.0)) ||
+		      !std::isfinite(motility.persistence_time) || !(motility.persistence_time > 0.0) ||
+		      !std::isfinite(motility.persistence_time_spread) || motility.persistence_time_spread < 0.0 ||
+		      (motility.persistence_time_spread_per_cell && !(motility.persistence_time_spread > 0.0)) ||
+		      !std::isfinite(motility.migration_speed) || motility.migration_speed < 0.0)))
 			throw std::invalid_argument("Invalid resident CUDA per-type parameters for " + definition->name);
 		resident_type type{};
 		type.id = definition->type;
@@ -212,10 +238,26 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			initial.interactions_enabled |= phagocytosis != 0.0 || fusion != 0.0 || attack != 0.0;
 		}
 		type.motility.mode = mode;
-		type.motility.substrate = motility.chemotaxis_index;
+		type.motility.substrate = motility.temporal_chemotaxis ? motility.temporal_substrate : motility.chemotaxis_index;
 		type.motility.direction = motility.chemotaxis_direction;
 		type.motility.bias = motility.migration_bias;
 		type.motility.speed = motility.migration_speed;
+		type.motility.temporal = motility.temporal_chemotaxis;
+		type.motility.half_saturation = real(motility.temporal_half_saturation);
+		type.motility.adaptation_time = real(motility.temporal_adaptation_time);
+		type.motility.tumble_response = real(motility.temporal_tumble_response);
+		type.motility.initial_adaptation = real(motility.temporal_initial_adaptation);
+		type.motility.turn_concentration = real(motility.temporal_turn_concentration);
+		type.motility.twiddle_time = real(motility.temporal_twiddle_time);
+		type.motility.level_response = real(motility.temporal_level_response);
+		type.motility.inhibition_response = real(motility.temporal_inhibition_response);
+		type.motility.inhibition_half_saturation = real(motility.temporal_inhibition_half_saturation);
+		type.motility.rate_response = real(motility.temporal_rate_response);
+		type.motility.signal_scale = real(motility.temporal_signal_scale);
+		type.motility.rectified_response = motility.temporal_rectified_response;
+		type.motility.persistence_time_spread = real(motility.persistence_time_spread);
+		type.motility.persistence_per_cell = motility.persistence_time_spread_per_cell;
+		type.motility.adaptation = real(motility.temporal_initial_adaptation);
 		std::copy(motility.migration_bias_direction.begin(), motility.migration_bias_direction.end(),
 		          type.motility.bias_direction);
 		if (microenvironment.options.simulate_2D)

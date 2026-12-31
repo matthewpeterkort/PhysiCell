@@ -4,7 +4,7 @@
 
 ## Editing and generation
 
-Edit the tables here. Run `make flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell/_generated) together. Run `python tools/codegen/generate_flatbuffers.py --check` to compare all outputs byte for byte. The lint target runs this check when `FLATC` is set or `flatc` is on the search path.
+Edit the tables here. Run `make flatbuffers` using the [pinned compiler](../../third_party/flatbuffers/README.md). Commit the [host headers](../generated/cpp/physicell_api) and [Python bindings](../python/physicell/_generated) together. Run `python tools/codegen/generate_flatbuffers.py --check` to compare all outputs byte for byte. The `make check-schema` target requires this check and resolves the pinned compiler with the repository installer.
 
 The generator reads one declaration per line and uses FlatBuffers to generate both language bindings. Keep YAML identifiers and units case sensitive. Append new fields to retain wire order. Use `= null` for scalars, including flags and counts. A missing value then differs from false or zero. Vectors of key/value tables represent ordered mappings. Keep configuration defaults and inheritance in C++ model preparation.
 

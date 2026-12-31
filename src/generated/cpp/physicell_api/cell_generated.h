@@ -58,6 +58,10 @@ struct AdvancedChemotaxis;
 struct AdvancedChemotaxisBuilder;
 struct AdvancedChemotaxisT;
 
+struct TemporalChemotaxis;
+struct TemporalChemotaxisBuilder;
+struct TemporalChemotaxisT;
+
 struct Motility;
 struct MotilityBuilder;
 struct MotilityT;
@@ -1703,6 +1707,283 @@ inline ::flatbuffers::Offset<AdvancedChemotaxis> CreateAdvancedChemotaxisDirect(
 
 ::flatbuffers::Offset<AdvancedChemotaxis> CreateAdvancedChemotaxis(::flatbuffers::FlatBufferBuilder &_fbb, const AdvancedChemotaxisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct TemporalChemotaxisT : public ::flatbuffers::NativeTable {
+  typedef TemporalChemotaxis TableType;
+  ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
+  std::string substrate{};
+  ::flatbuffers::Optional<double> half_saturation = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> adaptation_time = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> tumble_response = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> turn_concentration = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> twiddle_time = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> level_response = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> rate_response = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> signal_scale = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> inhibition_response = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<double> inhibition_half_saturation = ::flatbuffers::nullopt;
+};
+
+struct TemporalChemotaxis FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TemporalChemotaxisT NativeTableType;
+  typedef TemporalChemotaxisBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ENABLED = 4,
+    VT_SUBSTRATE = 6,
+    VT_HALF_SATURATION = 8,
+    VT_ADAPTATION_TIME = 10,
+    VT_TUMBLE_RESPONSE = 12,
+    VT_INITIAL_ADAPTATION = 14,
+    VT_TURN_CONCENTRATION = 16,
+    VT_TWIDDLE_TIME = 18,
+    VT_LEVEL_RESPONSE = 20,
+    VT_RATE_RESPONSE = 22,
+    VT_SIGNAL_SCALE = 24,
+    VT_RECTIFIED_RESPONSE = 26,
+    VT_INHIBITION_RESPONSE = 28,
+    VT_INHIBITION_HALF_SATURATION = 30
+  };
+  ::flatbuffers::Optional<bool> enabled() const {
+    return GetOptional<uint8_t, bool>(VT_ENABLED);
+  }
+  const ::flatbuffers::String *substrate() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SUBSTRATE);
+  }
+  ::flatbuffers::Optional<double> half_saturation() const {
+    return GetOptional<double, double>(VT_HALF_SATURATION);
+  }
+  ::flatbuffers::Optional<double> adaptation_time() const {
+    return GetOptional<double, double>(VT_ADAPTATION_TIME);
+  }
+  ::flatbuffers::Optional<double> tumble_response() const {
+    return GetOptional<double, double>(VT_TUMBLE_RESPONSE);
+  }
+  ::flatbuffers::Optional<double> initial_adaptation() const {
+    return GetOptional<double, double>(VT_INITIAL_ADAPTATION);
+  }
+  ::flatbuffers::Optional<double> turn_concentration() const {
+    return GetOptional<double, double>(VT_TURN_CONCENTRATION);
+  }
+  ::flatbuffers::Optional<double> twiddle_time() const {
+    return GetOptional<double, double>(VT_TWIDDLE_TIME);
+  }
+  ::flatbuffers::Optional<double> level_response() const {
+    return GetOptional<double, double>(VT_LEVEL_RESPONSE);
+  }
+  ::flatbuffers::Optional<double> rate_response() const {
+    return GetOptional<double, double>(VT_RATE_RESPONSE);
+  }
+  ::flatbuffers::Optional<double> signal_scale() const {
+    return GetOptional<double, double>(VT_SIGNAL_SCALE);
+  }
+  ::flatbuffers::Optional<bool> rectified_response() const {
+    return GetOptional<uint8_t, bool>(VT_RECTIFIED_RESPONSE);
+  }
+  ::flatbuffers::Optional<double> inhibition_response() const {
+    return GetOptional<double, double>(VT_INHIBITION_RESPONSE);
+  }
+  ::flatbuffers::Optional<double> inhibition_half_saturation() const {
+    return GetOptional<double, double>(VT_INHIBITION_HALF_SATURATION);
+  }
+  template<size_t Index>
+  auto get_field() const {
+         if constexpr (Index == 0) return enabled();
+    else if constexpr (Index == 1) return substrate();
+    else if constexpr (Index == 2) return half_saturation();
+    else if constexpr (Index == 3) return adaptation_time();
+    else if constexpr (Index == 4) return tumble_response();
+    else if constexpr (Index == 5) return initial_adaptation();
+    else if constexpr (Index == 6) return turn_concentration();
+    else if constexpr (Index == 7) return twiddle_time();
+    else if constexpr (Index == 8) return level_response();
+    else if constexpr (Index == 9) return rate_response();
+    else if constexpr (Index == 10) return signal_scale();
+    else if constexpr (Index == 11) return rectified_response();
+    else if constexpr (Index == 12) return inhibition_response();
+    else if constexpr (Index == 13) return inhibition_half_saturation();
+    else static_assert(Index != -1, "Invalid Field Index");
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_ENABLED, 1) &&
+           VerifyOffset(verifier, VT_SUBSTRATE) &&
+           verifier.VerifyString(substrate()) &&
+           VerifyField<double>(verifier, VT_HALF_SATURATION, 8) &&
+           VerifyField<double>(verifier, VT_ADAPTATION_TIME, 8) &&
+           VerifyField<double>(verifier, VT_TUMBLE_RESPONSE, 8) &&
+           VerifyField<double>(verifier, VT_INITIAL_ADAPTATION, 8) &&
+           VerifyField<double>(verifier, VT_TURN_CONCENTRATION, 8) &&
+           VerifyField<double>(verifier, VT_TWIDDLE_TIME, 8) &&
+           VerifyField<double>(verifier, VT_LEVEL_RESPONSE, 8) &&
+           VerifyField<double>(verifier, VT_RATE_RESPONSE, 8) &&
+           VerifyField<double>(verifier, VT_SIGNAL_SCALE, 8) &&
+           VerifyField<uint8_t>(verifier, VT_RECTIFIED_RESPONSE, 1) &&
+           VerifyField<double>(verifier, VT_INHIBITION_RESPONSE, 8) &&
+           VerifyField<double>(verifier, VT_INHIBITION_HALF_SATURATION, 8) &&
+           verifier.EndTable();
+  }
+  TemporalChemotaxisT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(TemporalChemotaxisT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<TemporalChemotaxis> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct TemporalChemotaxisBuilder {
+  typedef TemporalChemotaxis Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_enabled(bool enabled) {
+    fbb_.AddElement<uint8_t>(TemporalChemotaxis::VT_ENABLED, static_cast<uint8_t>(enabled));
+  }
+  void add_substrate(::flatbuffers::Offset<::flatbuffers::String> substrate) {
+    fbb_.AddOffset(TemporalChemotaxis::VT_SUBSTRATE, substrate);
+  }
+  void add_half_saturation(double half_saturation) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_HALF_SATURATION, half_saturation);
+  }
+  void add_adaptation_time(double adaptation_time) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_ADAPTATION_TIME, adaptation_time);
+  }
+  void add_tumble_response(double tumble_response) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_TUMBLE_RESPONSE, tumble_response);
+  }
+  void add_initial_adaptation(double initial_adaptation) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_INITIAL_ADAPTATION, initial_adaptation);
+  }
+  void add_turn_concentration(double turn_concentration) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_TURN_CONCENTRATION, turn_concentration);
+  }
+  void add_twiddle_time(double twiddle_time) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_TWIDDLE_TIME, twiddle_time);
+  }
+  void add_level_response(double level_response) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_LEVEL_RESPONSE, level_response);
+  }
+  void add_rate_response(double rate_response) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_RATE_RESPONSE, rate_response);
+  }
+  void add_signal_scale(double signal_scale) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_SIGNAL_SCALE, signal_scale);
+  }
+  void add_rectified_response(bool rectified_response) {
+    fbb_.AddElement<uint8_t>(TemporalChemotaxis::VT_RECTIFIED_RESPONSE, static_cast<uint8_t>(rectified_response));
+  }
+  void add_inhibition_response(double inhibition_response) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_INHIBITION_RESPONSE, inhibition_response);
+  }
+  void add_inhibition_half_saturation(double inhibition_half_saturation) {
+    fbb_.AddElement<double>(TemporalChemotaxis::VT_INHIBITION_HALF_SATURATION, inhibition_half_saturation);
+  }
+  explicit TemporalChemotaxisBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TemporalChemotaxis> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TemporalChemotaxis>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
+    ::flatbuffers::Offset<::flatbuffers::String> substrate = 0,
+    ::flatbuffers::Optional<double> half_saturation = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> adaptation_time = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> tumble_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> turn_concentration = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> twiddle_time = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> level_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> rate_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> signal_scale = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_half_saturation = ::flatbuffers::nullopt) {
+  TemporalChemotaxisBuilder builder_(_fbb);
+  if(inhibition_half_saturation) { builder_.add_inhibition_half_saturation(*inhibition_half_saturation); }
+  if(inhibition_response) { builder_.add_inhibition_response(*inhibition_response); }
+  if(signal_scale) { builder_.add_signal_scale(*signal_scale); }
+  if(rate_response) { builder_.add_rate_response(*rate_response); }
+  if(level_response) { builder_.add_level_response(*level_response); }
+  if(twiddle_time) { builder_.add_twiddle_time(*twiddle_time); }
+  if(turn_concentration) { builder_.add_turn_concentration(*turn_concentration); }
+  if(initial_adaptation) { builder_.add_initial_adaptation(*initial_adaptation); }
+  if(tumble_response) { builder_.add_tumble_response(*tumble_response); }
+  if(adaptation_time) { builder_.add_adaptation_time(*adaptation_time); }
+  if(half_saturation) { builder_.add_half_saturation(*half_saturation); }
+  builder_.add_substrate(substrate);
+  if(rectified_response) { builder_.add_rectified_response(*rectified_response); }
+  if(enabled) { builder_.add_enabled(*enabled); }
+  return builder_.Finish();
+}
+
+struct TemporalChemotaxis::Traits {
+  using type = TemporalChemotaxis;
+  static auto constexpr Create = CreateTemporalChemotaxis;
+  static constexpr auto name = "TemporalChemotaxis";
+  static constexpr auto fully_qualified_name = "physicell_api.TemporalChemotaxis";
+  static constexpr size_t fields_number = 14;
+  static constexpr std::array<const char *, fields_number> field_names = {
+    "enabled",
+    "substrate",
+    "half_saturation",
+    "adaptation_time",
+    "tumble_response",
+    "initial_adaptation",
+    "turn_concentration",
+    "twiddle_time",
+    "level_response",
+    "rate_response",
+    "signal_scale",
+    "rectified_response",
+    "inhibition_response",
+    "inhibition_half_saturation"
+  };
+  template<size_t Index>
+  using FieldType = decltype(std::declval<type>().get_field<Index>());
+};
+
+inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxisDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
+    const char *substrate = nullptr,
+    ::flatbuffers::Optional<double> half_saturation = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> adaptation_time = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> tumble_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> initial_adaptation = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> turn_concentration = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> twiddle_time = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> level_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> rate_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> signal_scale = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> rectified_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_response = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<double> inhibition_half_saturation = ::flatbuffers::nullopt) {
+  auto substrate__ = substrate ? _fbb.CreateString(substrate) : 0;
+  return physicell_api::CreateTemporalChemotaxis(
+      _fbb,
+      enabled,
+      substrate__,
+      half_saturation,
+      adaptation_time,
+      tumble_response,
+      initial_adaptation,
+      turn_concentration,
+      twiddle_time,
+      level_response,
+      rate_response,
+      signal_scale,
+      rectified_response,
+      inhibition_response,
+      inhibition_half_saturation);
+}
+
+::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct MotilityT : public ::flatbuffers::NativeTable {
   typedef Motility TableType;
   ::flatbuffers::Optional<double> speed = ::flatbuffers::nullopt;
@@ -1712,6 +1993,9 @@ struct MotilityT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<bool> planar = ::flatbuffers::nullopt;
   std::unique_ptr<physicell_api::ChemotaxisT> chemotaxis{};
   std::unique_ptr<physicell_api::AdvancedChemotaxisT> advanced_chemotaxis{};
+  std::unique_ptr<physicell_api::TemporalChemotaxisT> temporal_chemotaxis{};
+  ::flatbuffers::Optional<double> persistence_time_spread = ::flatbuffers::nullopt;
+  ::flatbuffers::Optional<bool> persistence_time_spread_per_cell = ::flatbuffers::nullopt;
   MotilityT() = default;
   MotilityT(const MotilityT &o);
   MotilityT(MotilityT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1729,7 +2013,10 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ENABLED = 10,
     VT_PLANAR = 12,
     VT_CHEMOTAXIS = 14,
-    VT_ADVANCED_CHEMOTAXIS = 16
+    VT_ADVANCED_CHEMOTAXIS = 16,
+    VT_TEMPORAL_CHEMOTAXIS = 18,
+    VT_PERSISTENCE_TIME_SPREAD = 20,
+    VT_PERSISTENCE_TIME_SPREAD_PER_CELL = 22
   };
   ::flatbuffers::Optional<double> speed() const {
     return GetOptional<double, double>(VT_SPEED);
@@ -1752,6 +2039,15 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const physicell_api::AdvancedChemotaxis *advanced_chemotaxis() const {
     return GetPointer<const physicell_api::AdvancedChemotaxis *>(VT_ADVANCED_CHEMOTAXIS);
   }
+  const physicell_api::TemporalChemotaxis *temporal_chemotaxis() const {
+    return GetPointer<const physicell_api::TemporalChemotaxis *>(VT_TEMPORAL_CHEMOTAXIS);
+  }
+  ::flatbuffers::Optional<double> persistence_time_spread() const {
+    return GetOptional<double, double>(VT_PERSISTENCE_TIME_SPREAD);
+  }
+  ::flatbuffers::Optional<bool> persistence_time_spread_per_cell() const {
+    return GetOptional<uint8_t, bool>(VT_PERSISTENCE_TIME_SPREAD_PER_CELL);
+  }
   template<size_t Index>
   auto get_field() const {
          if constexpr (Index == 0) return speed();
@@ -1761,6 +2057,9 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     else if constexpr (Index == 4) return planar();
     else if constexpr (Index == 5) return chemotaxis();
     else if constexpr (Index == 6) return advanced_chemotaxis();
+    else if constexpr (Index == 7) return temporal_chemotaxis();
+    else if constexpr (Index == 8) return persistence_time_spread();
+    else if constexpr (Index == 9) return persistence_time_spread_per_cell();
     else static_assert(Index != -1, "Invalid Field Index");
   }
   template <bool B = false>
@@ -1775,6 +2074,10 @@ struct Motility FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyTable(chemotaxis()) &&
            VerifyOffset(verifier, VT_ADVANCED_CHEMOTAXIS) &&
            verifier.VerifyTable(advanced_chemotaxis()) &&
+           VerifyOffset(verifier, VT_TEMPORAL_CHEMOTAXIS) &&
+           verifier.VerifyTable(temporal_chemotaxis()) &&
+           VerifyField<double>(verifier, VT_PERSISTENCE_TIME_SPREAD, 8) &&
+           VerifyField<uint8_t>(verifier, VT_PERSISTENCE_TIME_SPREAD_PER_CELL, 1) &&
            verifier.EndTable();
   }
   MotilityT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1807,6 +2110,15 @@ struct MotilityBuilder {
   void add_advanced_chemotaxis(::flatbuffers::Offset<physicell_api::AdvancedChemotaxis> advanced_chemotaxis) {
     fbb_.AddOffset(Motility::VT_ADVANCED_CHEMOTAXIS, advanced_chemotaxis);
   }
+  void add_temporal_chemotaxis(::flatbuffers::Offset<physicell_api::TemporalChemotaxis> temporal_chemotaxis) {
+    fbb_.AddOffset(Motility::VT_TEMPORAL_CHEMOTAXIS, temporal_chemotaxis);
+  }
+  void add_persistence_time_spread(double persistence_time_spread) {
+    fbb_.AddElement<double>(Motility::VT_PERSISTENCE_TIME_SPREAD, persistence_time_spread);
+  }
+  void add_persistence_time_spread_per_cell(bool persistence_time_spread_per_cell) {
+    fbb_.AddElement<uint8_t>(Motility::VT_PERSISTENCE_TIME_SPREAD_PER_CELL, static_cast<uint8_t>(persistence_time_spread_per_cell));
+  }
   explicit MotilityBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1826,13 +2138,19 @@ inline ::flatbuffers::Offset<Motility> CreateMotility(
     ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<bool> planar = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<physicell_api::Chemotaxis> chemotaxis = 0,
-    ::flatbuffers::Offset<physicell_api::AdvancedChemotaxis> advanced_chemotaxis = 0) {
+    ::flatbuffers::Offset<physicell_api::AdvancedChemotaxis> advanced_chemotaxis = 0,
+    ::flatbuffers::Offset<physicell_api::TemporalChemotaxis> temporal_chemotaxis = 0,
+    ::flatbuffers::Optional<double> persistence_time_spread = ::flatbuffers::nullopt,
+    ::flatbuffers::Optional<bool> persistence_time_spread_per_cell = ::flatbuffers::nullopt) {
   MotilityBuilder builder_(_fbb);
+  if(persistence_time_spread) { builder_.add_persistence_time_spread(*persistence_time_spread); }
   if(migration_bias) { builder_.add_migration_bias(*migration_bias); }
   if(persistence_time) { builder_.add_persistence_time(*persistence_time); }
   if(speed) { builder_.add_speed(*speed); }
+  builder_.add_temporal_chemotaxis(temporal_chemotaxis);
   builder_.add_advanced_chemotaxis(advanced_chemotaxis);
   builder_.add_chemotaxis(chemotaxis);
+  if(persistence_time_spread_per_cell) { builder_.add_persistence_time_spread_per_cell(*persistence_time_spread_per_cell); }
   if(planar) { builder_.add_planar(*planar); }
   if(enabled) { builder_.add_enabled(*enabled); }
   return builder_.Finish();
@@ -1843,7 +2161,7 @@ struct Motility::Traits {
   static auto constexpr Create = CreateMotility;
   static constexpr auto name = "Motility";
   static constexpr auto fully_qualified_name = "physicell_api.Motility";
-  static constexpr size_t fields_number = 7;
+  static constexpr size_t fields_number = 10;
   static constexpr std::array<const char *, fields_number> field_names = {
     "speed",
     "persistence_time",
@@ -1851,7 +2169,10 @@ struct Motility::Traits {
     "enabled",
     "planar",
     "chemotaxis",
-    "advanced_chemotaxis"
+    "advanced_chemotaxis",
+    "temporal_chemotaxis",
+    "persistence_time_spread",
+    "persistence_time_spread_per_cell"
   };
   template<size_t Index>
   using FieldType = decltype(std::declval<type>().get_field<Index>());
@@ -4135,6 +4456,71 @@ inline ::flatbuffers::Offset<AdvancedChemotaxis> AdvancedChemotaxis::Pack(::flat
       _sensitivities);
 }
 
+inline TemporalChemotaxisT *TemporalChemotaxis::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<TemporalChemotaxisT>();
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void TemporalChemotaxis::UnPackTo(TemporalChemotaxisT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = enabled(); _o->enabled = _e; }
+  { auto _e = substrate(); if (_e) _o->substrate = _e->str(); }
+  { auto _e = half_saturation(); _o->half_saturation = _e; }
+  { auto _e = adaptation_time(); _o->adaptation_time = _e; }
+  { auto _e = tumble_response(); _o->tumble_response = _e; }
+  { auto _e = initial_adaptation(); _o->initial_adaptation = _e; }
+  { auto _e = turn_concentration(); _o->turn_concentration = _e; }
+  { auto _e = twiddle_time(); _o->twiddle_time = _e; }
+  { auto _e = level_response(); _o->level_response = _e; }
+  { auto _e = rate_response(); _o->rate_response = _e; }
+  { auto _e = signal_scale(); _o->signal_scale = _e; }
+  { auto _e = rectified_response(); _o->rectified_response = _e; }
+  { auto _e = inhibition_response(); _o->inhibition_response = _e; }
+  { auto _e = inhibition_half_saturation(); _o->inhibition_half_saturation = _e; }
+}
+
+inline ::flatbuffers::Offset<TemporalChemotaxis> CreateTemporalChemotaxis(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return TemporalChemotaxis::Pack(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<TemporalChemotaxis> TemporalChemotaxis::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TemporalChemotaxisT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const TemporalChemotaxisT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _enabled = _o->enabled;
+  auto _substrate = _o->substrate.empty() ? 0 : _fbb.CreateString(_o->substrate);
+  auto _half_saturation = _o->half_saturation;
+  auto _adaptation_time = _o->adaptation_time;
+  auto _tumble_response = _o->tumble_response;
+  auto _initial_adaptation = _o->initial_adaptation;
+  auto _turn_concentration = _o->turn_concentration;
+  auto _twiddle_time = _o->twiddle_time;
+  auto _level_response = _o->level_response;
+  auto _rate_response = _o->rate_response;
+  auto _signal_scale = _o->signal_scale;
+  auto _rectified_response = _o->rectified_response;
+  auto _inhibition_response = _o->inhibition_response;
+  auto _inhibition_half_saturation = _o->inhibition_half_saturation;
+  return physicell_api::CreateTemporalChemotaxis(
+      _fbb,
+      _enabled,
+      _substrate,
+      _half_saturation,
+      _adaptation_time,
+      _tumble_response,
+      _initial_adaptation,
+      _turn_concentration,
+      _twiddle_time,
+      _level_response,
+      _rate_response,
+      _signal_scale,
+      _rectified_response,
+      _inhibition_response,
+      _inhibition_half_saturation);
+}
+
 inline MotilityT::MotilityT(const MotilityT &o)
       : speed(o.speed),
         persistence_time(o.persistence_time),
@@ -4142,7 +4528,10 @@ inline MotilityT::MotilityT(const MotilityT &o)
         enabled(o.enabled),
         planar(o.planar),
         chemotaxis((o.chemotaxis) ? new physicell_api::ChemotaxisT(*o.chemotaxis) : nullptr),
-        advanced_chemotaxis((o.advanced_chemotaxis) ? new physicell_api::AdvancedChemotaxisT(*o.advanced_chemotaxis) : nullptr) {
+        advanced_chemotaxis((o.advanced_chemotaxis) ? new physicell_api::AdvancedChemotaxisT(*o.advanced_chemotaxis) : nullptr),
+        temporal_chemotaxis((o.temporal_chemotaxis) ? new physicell_api::TemporalChemotaxisT(*o.temporal_chemotaxis) : nullptr),
+        persistence_time_spread(o.persistence_time_spread),
+        persistence_time_spread_per_cell(o.persistence_time_spread_per_cell) {
 }
 
 inline MotilityT &MotilityT::operator=(MotilityT o) FLATBUFFERS_NOEXCEPT {
@@ -4153,6 +4542,9 @@ inline MotilityT &MotilityT::operator=(MotilityT o) FLATBUFFERS_NOEXCEPT {
   std::swap(planar, o.planar);
   std::swap(chemotaxis, o.chemotaxis);
   std::swap(advanced_chemotaxis, o.advanced_chemotaxis);
+  std::swap(temporal_chemotaxis, o.temporal_chemotaxis);
+  std::swap(persistence_time_spread, o.persistence_time_spread);
+  std::swap(persistence_time_spread_per_cell, o.persistence_time_spread_per_cell);
   return *this;
 }
 
@@ -4172,6 +4564,9 @@ inline void Motility::UnPackTo(MotilityT *_o, const ::flatbuffers::resolver_func
   { auto _e = planar(); _o->planar = _e; }
   { auto _e = chemotaxis(); if (_e) { if(_o->chemotaxis) { _e->UnPackTo(_o->chemotaxis.get(), _resolver); } else { _o->chemotaxis = std::unique_ptr<physicell_api::ChemotaxisT>(_e->UnPack(_resolver)); } } else if (_o->chemotaxis) { _o->chemotaxis.reset(); } }
   { auto _e = advanced_chemotaxis(); if (_e) { if(_o->advanced_chemotaxis) { _e->UnPackTo(_o->advanced_chemotaxis.get(), _resolver); } else { _o->advanced_chemotaxis = std::unique_ptr<physicell_api::AdvancedChemotaxisT>(_e->UnPack(_resolver)); } } else if (_o->advanced_chemotaxis) { _o->advanced_chemotaxis.reset(); } }
+  { auto _e = temporal_chemotaxis(); if (_e) { if(_o->temporal_chemotaxis) { _e->UnPackTo(_o->temporal_chemotaxis.get(), _resolver); } else { _o->temporal_chemotaxis = std::unique_ptr<physicell_api::TemporalChemotaxisT>(_e->UnPack(_resolver)); } } else if (_o->temporal_chemotaxis) { _o->temporal_chemotaxis.reset(); } }
+  { auto _e = persistence_time_spread(); _o->persistence_time_spread = _e; }
+  { auto _e = persistence_time_spread_per_cell(); _o->persistence_time_spread_per_cell = _e; }
 }
 
 inline ::flatbuffers::Offset<Motility> CreateMotility(::flatbuffers::FlatBufferBuilder &_fbb, const MotilityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4189,6 +4584,9 @@ inline ::flatbuffers::Offset<Motility> Motility::Pack(::flatbuffers::FlatBufferB
   auto _planar = _o->planar;
   auto _chemotaxis = _o->chemotaxis ? physicell_api::CreateChemotaxis(_fbb, _o->chemotaxis.get(), _rehasher) : 0;
   auto _advanced_chemotaxis = _o->advanced_chemotaxis ? physicell_api::CreateAdvancedChemotaxis(_fbb, _o->advanced_chemotaxis.get(), _rehasher) : 0;
+  auto _temporal_chemotaxis = _o->temporal_chemotaxis ? physicell_api::CreateTemporalChemotaxis(_fbb, _o->temporal_chemotaxis.get(), _rehasher) : 0;
+  auto _persistence_time_spread = _o->persistence_time_spread;
+  auto _persistence_time_spread_per_cell = _o->persistence_time_spread_per_cell;
   return physicell_api::CreateMotility(
       _fbb,
       _speed,
@@ -4197,7 +4595,10 @@ inline ::flatbuffers::Offset<Motility> Motility::Pack(::flatbuffers::FlatBufferB
       _enabled,
       _planar,
       _chemotaxis,
-      _advanced_chemotaxis);
+      _advanced_chemotaxis,
+      _temporal_chemotaxis,
+      _persistence_time_spread,
+      _persistence_time_spread_per_cell);
 }
 
 inline NamedValueT *NamedValue::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

@@ -2,7 +2,7 @@
 
 ## Development setup
 
-Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for native host tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
+Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for native host tests and `make check-kokkos` for the shared kernels on CUDA or SYCL. `make check` includes the host-adapter temporal chemotaxis component cases; `make check-kokkos` includes their device-adapter cases and also runs `make check-resident`.
 
 ```sh
 make -j4 check
@@ -20,13 +20,14 @@ Use the [PC rule guide](engine-architecture.md#extending-the-contracts) to trace
 
 | Target | Coverage |
 | --- | --- |
+| `make check-resident` | Host-side lifecycle tests compiled with the backend toolchain, including temporal adaptation seeding, division, relocation, type change, checkpoint and disabled-owner cases |
 | `make check-state` | Resident ownership, phase order, snapshot writers and portable device code |
 | `make check-includes BACKEND=sycl` or `BACKEND=cuda` | Include boundaries, schema reachability and source registration for one backend |
 | `make check-architecture` | Includes, state, schema round trips, Python API checks and native test collection |
 | `make check-boundaries` | Architecture checks plus checker regressions, standalone header compilation in both precisions and Python boundary tests |
 | `make lint` | Architecture checks, tracked links and Ruff |
 
-The host C++20 compiler builds the [checker](../tools/architecture) without Clang development libraries. Collection verifies that model validation tests cover both readers. Use `make check-native-contracts` with a backend toolchain to run those cases through model preparation.
+The host C++20 compiler builds the [checker](../tools/architecture) without Clang development libraries. Collection verifies that model validation tests cover both readers. Use `make check-native-contracts` with a backend toolchain to run those cases through model preparation. `make check-kokkos` depends directly on `make check-resident`, and `make check-native-contracts` reaches it through `check-native-with-bindings`. `make check-resident` builds `test_resident_protein` and `test_temporal_adaptation` with the backend compiler and headers and runs their host-side lifecycle cases.
 
 Review [why we generate configuration records](engine-architecture.md#why-flatbuffers). After editing the [configuration schemas](../src/schema/README.md), run `make flatbuffers`. [The installer](../tools/codegen/install_flatc.sh) finds or installs the [pinned `flatc`](../third_party/flatbuffers/VERSION) for [the generator](../tools/codegen/generate_flatbuffers.py). When `flatc` is available, `make lint` checks for stale generated files.
 
@@ -40,12 +41,12 @@ The native tests use [GoogleTest 1.17.0](https://github.com/google/googletest/re
 build/fp32/test_metabolism --gtest_filter='Metabolism.Biosynthesis*'
 ```
 
-- [`tests/cpp/`](../tests/cpp) contains [architecture regressions](../tests/cpp/test_architecture.cpp), [compile-time checks](../tests/cpp/test_contracts.cpp), GoogleTest cases for native engine code, plus the native test utilities. Run the host suite with `make check`.
+- [`tests/cpp/`](../tests/cpp) contains [architecture regressions](../tests/cpp/test_architecture.cpp), [compile-time checks](../tests/cpp/test_contracts.cpp), GoogleTest cases for native engine code, plus the native test utilities. The [temporal chemotaxis component cases](../tests/cpp/test_temporal_chemotaxis.cpp) run in `make check` with the host adapter and in `make check-kokkos` with the device adapter; the [temporal adaptation lifecycle cases](../tests/cpp/test_temporal_adaptation.cpp) run under `make check-resident`. Run the host suite with `make check`.
 - [`tests/python/api/`](../tests/python/api) covers the Python package, including bindings, model and YAML round-trips, and snapshot readers. Run it with `python -m pytest tests/python/api`.
-- [`tests/python/integration/`](../tests/python/integration) drives the compiled simulator through its public entry points.
-- [`tests/python/tools/`](../tests/python/tools) covers repository scripts, examples and source checks.
+- [`tests/python/integration/`](../tests/python/integration) drives the compiled simulator through its public entry points. The GPU-marked [Berg and Brown example test](../tests/python/integration/test_berg_brown_example.py) launches the root `project_gpu` on a shortened copy of the example and checks the 125 deterministic cells and drift-speed report; `make check-gpu` selects it, and it can be run alone with `python -m pytest -q --require-gpu tests/python/integration/test_berg_brown_example.py` where `project_gpu` exists.
+- [`tests/python/tools/`](../tests/python/tools) covers repository scripts, examples and source checks. `make check-analysis` runs the snapshot, fixture, migration and matched-ID drift-speed tool tests, including [synthetic drift-speed cases](../tests/python/tools/test_drift_speed.py).
 
-These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run the integration cases marked `native_yaml` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
+These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run the integration cases marked `native_yaml`, including the temporal chemotaxis validation cases, against the built executable with no visible GPU. Run tests on Phoenix using an appropriate available route. GPU tests must use the verified physical NVIDIA GPU 1 CUDA bridge, and a CPU backend is not a valid substitute for a GPU test. Non-test support work such as lint and data analysis remains on Moonshot. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
 
 The [C++20 link checker](../tools/architecture/links.h) checks tracked Markdown paths, heading fragments and benchmark citations. Include new pages in the Git index before checking them. Run the following from the repository root with Node.js 24 for the same Markdownlint version as [CI](../.github/workflows/ci.yml).
 
@@ -89,3 +90,5 @@ Open a [GitHub issue](https://github.com/matthewpeterkort/PhysiCell/issues) with
 Keep commits small and focused. Explain the change in behavior or ownership and include a regression check. Preserve applicable notices and the [BSD-3-Clause license](../LICENSE). Code removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.
 
 Document current behavior and supported models. Keep superseded experiments in Git history. Publish performance results only for a representative model, with inputs, precision, hardware, build hash, output policy, limitations and reproduction commands. Every benchmark data file needs a direct citation from a maintained page. Leave capacity experiments and machine-specific logs out of the repository.
+
+Analysis tools live under `tools/analysis/` (or the existing tool directory for their subject) and need a README documenting the metric, units, measurement procedure and limitations. Put user-facing usage in maintained `docs/` pages so the documented-command smoke test exercises each CLI's `--help`, and keep `tests/python/tools/` script coverage wired into `make check-analysis` when appropriate.

@@ -70,7 +70,6 @@ def test_generated_plate_uses_final_position_for_equilibrium_traction(tmp_path):
     data["domain"].pop("z", None)
     data["domain"]["thickness"] = 10
     data["overall"].update(max_time=0.125)
-    data.pop("initial")
     data["initial"]["random_per_type"] = "64"
     data["plate_surface"] = dict(stiffness_kpa=5, ligand_sites_per_um2=100,
                                  coating_disk=dict(center_x_um=0, center_y_um=0, radius_um=80, exterior_fraction=0.25))

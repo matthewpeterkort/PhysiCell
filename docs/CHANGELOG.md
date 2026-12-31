@@ -13,9 +13,12 @@
 - [Save and resume a run](user-guide.md#checkpoint-and-restart) from the command line or Python, or step a simulation directly in C++.
 - Use FP32 for pair reach in FP32 builds and skip wall direction calculations outside interaction range.
 - Update consecutive cell rows during single-GPU FP32 spatial movement when memory permits. Reuse the velocity buffer for secretion and uptake.
+- Add the read-only [matched-ID drift-speed analysis tool](../tools/analysis/drift_speed.py) with JSON output, exact-ID matching, exclusion accounting, interval and net-drift windows, and native or `um/min` unit handling. [Usage](user-guide.md#measure-matched-id-drift-speed), [field and error documentation](../tools/analysis/README.md), and [synthetic checks](validation.md#drift-speed-analysis-tool) cover the CLI and metric.
+- Add opt-in per-cell temporal chemotaxis under `motility.temporal_chemotaxis`: substrate adaptation, tumble-biased reorientation with exact exponential event probability, schema validation, lifecycle transitions and checkpoint state. [Configuration reference](settings-reference.md#temporal-chemotaxis), [usage](user-guide.md#configure-run-and-tumble-chemotaxis) and [architecture](engine-architecture.md#timestep-and-snapshots) describe the fields, units, validation and transition outcomes. Disabled temporal mode leaves legacy motility unchanged and emits no new snapshot columns.
 
 ### Migration and removals
 
+- Temporal chemotaxis is opt-in. Omit `motility.temporal_chemotaxis` or set `enabled: false` to retain legacy motility and its first-order event hazard; enabled temporal mode intentionally uses the exact exponential event probability and requires `min`/`micron` units with no enabled gradient chemotaxis or nonzero `migration_bias`.
 - YAML and Python share ordered mappings, canonical IDs, cell profiles, typed rules and native lattices. The runtime accepts PCM2 for binary models. See the [paired examples](python-and-yaml-example.md).
 
 - Run from Python with `Model.simulate()`. The Python subprocess runner has been removed. The standalone CLI remains available.

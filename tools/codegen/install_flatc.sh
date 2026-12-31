@@ -4,6 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 version=$(cat "$root/third_party/flatbuffers/VERSION")
 target="$root/build/flatbuffers/bin/flatc"
+archives="${FLATC_ARCHIVE_DIR:-$root/build/flatbuffers/archives}"
 
 matches() {
     [[ $("$1" --version 2>/dev/null) == "flatc version $version" ]]
@@ -41,7 +42,12 @@ mkdir -p "$(dirname "$target")"
 tmp=$(mktemp -d "$target.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 fetch() {
-    curl --retry 2 -fsSL "$1" -o "$tmp/archive" || return 1
+    local cached="$archives/$3"
+    if [[ -f $cached ]]; then
+        cp "$cached" "$tmp/archive" || return 1
+    else
+        curl --retry 2 -fsSL "$1" -o "$tmp/archive" || return 1
+    fi
     if command -v sha256sum >/dev/null; then
         echo "$2  $tmp/archive" | sha256sum -c - >&2
     else
@@ -51,16 +57,21 @@ fetch() {
 
 prebuilt() {
     [[ -n $asset ]] &&
-        fetch "https://github.com/google/flatbuffers/releases/download/v$version/$asset" "$sha" &&
+        fetch "https://github.com/google/flatbuffers/releases/download/v$version/$asset" "$sha" flatc-$version-$(uname -s)-$(uname -m).zip &&
         unzip -p "$tmp/archive" flatc > "$tmp/flatc" &&
         chmod +x "$tmp/flatc" && matches "$tmp/flatc"
 }
 
 if ! prebuilt; then
     echo "Building flatc $version from source" >&2
-    fetch "https://codeload.github.com/google/flatbuffers/tar.gz/refs/tags/v$version" "$source_sha"
+    fetch "https://codeload.github.com/google/flatbuffers/tar.gz/refs/tags/v$version" "$source_sha" flatbuffers-$version.tar.gz || {
+        echo "Provide a verified FlatBuffers archive in $archives or set FLATC to the pinned compiler ($version)." >&2
+        exit 1
+    }
     tar -xzf "$tmp/archive" -C "$tmp"
-    cmake -S "$tmp/flatbuffers-$version" -B "$tmp/build" -DCMAKE_BUILD_TYPE=Release \
+    generator=()
+    if command -v ninja >/dev/null; then generator=(-G Ninja); fi
+    cmake "${generator[@]}" -S "$tmp/flatbuffers-$version" -B "$tmp/build" -DCMAKE_BUILD_TYPE=Release \
         -DFLATBUFFERS_BUILD_TESTS=OFF -DFLATBUFFERS_BUILD_FLATLIB=OFF -DFLATBUFFERS_BUILD_GRPCTEST=OFF >&2
     cmake --build "$tmp/build" --target flatc --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}" >&2
     mv "$tmp/build/flatc" "$tmp/flatc"

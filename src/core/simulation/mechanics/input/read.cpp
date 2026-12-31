@@ -73,6 +73,7 @@
 
 #include <algorithm>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <sstream>
@@ -82,6 +83,63 @@
 using namespace BioFVM;
 
 namespace PhysiCell {
+
+static void validate_temporal_motility(const Motility& motility, Motility_Bias bias,
+                                       const Microenvironment& microenvironment)
+{
+    if (!motility.temporal_chemotaxis)
+        return;
+    if (microenvironment.options.time_units != "min" ||
+        microenvironment.options.spatial_units != "micron")
+        throw std::invalid_argument(
+            "temporal_chemotaxis requires overall time_units min and space_units micron");
+    if (bias != Motility_Bias::none)
+        throw std::invalid_argument(
+            "temporal_chemotaxis cannot be combined with enabled chemotaxis or advanced_chemotaxis");
+    if (motility.migration_bias != 0.0)
+        throw std::invalid_argument(
+            "temporal_chemotaxis cannot be combined with a nonzero migration_bias");
+    if (!std::isfinite(motility.persistence_time) || !(motility.persistence_time > 0.0))
+        throw std::invalid_argument("temporal_chemotaxis requires a finite positive persistence_time");
+    if (!std::isfinite(motility.persistence_time_spread) || motility.persistence_time_spread < 0.0)
+        throw std::invalid_argument("persistence_time_spread must be finite and nonnegative");
+    if (motility.persistence_time_spread_per_cell && !(motility.persistence_time_spread > 0.0))
+        throw std::invalid_argument("persistence_time_spread_per_cell requires a positive persistence_time_spread");
+    if (!std::isfinite(motility.migration_speed) || motility.migration_speed < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis requires a finite nonnegative speed");
+    if (motility.temporal_substrate < 0 ||
+        static_cast<unsigned int>(motility.temporal_substrate) >= microenvironment.number_of_densities())
+        throw std::invalid_argument("temporal_chemotaxis substrate index is out of range");
+    if (!std::isfinite(motility.temporal_half_saturation) || !(motility.temporal_half_saturation > 0.0))
+        throw std::invalid_argument("temporal_chemotaxis.half_saturation must be finite and positive");
+    if (!std::isfinite(motility.temporal_adaptation_time) || !(motility.temporal_adaptation_time > 0.0))
+        throw std::invalid_argument("temporal_chemotaxis.adaptation_time must be finite and positive");
+    if (!std::isfinite(motility.temporal_tumble_response) || motility.temporal_tumble_response < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.tumble_response must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_turn_concentration) || motility.temporal_turn_concentration < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.turn_concentration must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_twiddle_time) || motility.temporal_twiddle_time < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.twiddle_time must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_level_response) || motility.temporal_level_response < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.level_response must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_inhibition_response) || motility.temporal_inhibition_response < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.inhibition_response must be finite and nonnegative");
+    if (motility.temporal_inhibition_response > 0.0 &&
+        (!std::isfinite(motility.temporal_inhibition_half_saturation) ||
+         !(motility.temporal_inhibition_half_saturation > motility.temporal_half_saturation)))
+        throw std::invalid_argument(
+            "temporal_chemotaxis.inhibition_half_saturation must be finite and greater than half_saturation "
+            "when inhibition_response > 0");
+    if (!std::isfinite(motility.temporal_rate_response) || motility.temporal_rate_response < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.rate_response must be finite and nonnegative");
+    if (!std::isfinite(motility.temporal_signal_scale) || motility.temporal_signal_scale < 0.0)
+        throw std::invalid_argument("temporal_chemotaxis.signal_scale must be finite and nonnegative");
+    if (motility.temporal_rate_response > 0.0 && !(motility.temporal_signal_scale > 0.0))
+        throw std::invalid_argument("temporal_chemotaxis.signal_scale must be positive when rate_response > 0");
+    if (!std::isfinite(motility.temporal_initial_adaptation) || motility.temporal_initial_adaptation < 0.0 ||
+        motility.temporal_initial_adaptation > 1.0)
+        throw std::invalid_argument("temporal_chemotaxis.initial_adaptation must be in [0,1]");
+}
 
 void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_api::CellTraitsT& phenotype,
                                          Microenvironment& microenvironment, const Cell_Definitions& definitions)
@@ -187,6 +245,8 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
 		if (node->migration_bias) pMot->migration_bias = *node->migration_bias;
 
 		if (node->persistence_time) pMot->persistence_time = *node->persistence_time;
+		if (node->persistence_time_spread) pMot->persistence_time_spread = *node->persistence_time_spread;
+		if (node->persistence_time_spread_per_cell) pMot->persistence_time_spread_per_cell = *node->persistence_time_spread_per_cell;
 
         if (node->enabled) pMot->is_motile = *node->enabled;
         if (node->planar) pMot->restrict_to_2D = *node->planar;
@@ -227,6 +287,40 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
                 pMot->chemotactic_sensitivities[index] = required(sensitivity->value, "sensitivity");
             }
         }
+        if (const auto& temporal = node->temporal_chemotaxis)
+        {
+            const std::string& substrate = required(temporal->substrate, "temporal_chemotaxis.substrate");
+            const int substrate_index = microenvironment.find_density_index(substrate);
+            if (substrate_index < 0)
+                throw std::invalid_argument("Unknown temporal chemotaxis substrate " + substrate);
+            pMot->temporal_substrate = substrate_index;
+            pMot->temporal_half_saturation =
+                required(temporal->half_saturation, "temporal_chemotaxis.half_saturation");
+            pMot->temporal_adaptation_time =
+                required(temporal->adaptation_time, "temporal_chemotaxis.adaptation_time");
+            pMot->temporal_tumble_response =
+                required(temporal->tumble_response, "temporal_chemotaxis.tumble_response");
+            if (temporal->initial_adaptation)
+                pMot->temporal_initial_adaptation = *temporal->initial_adaptation;
+            if (temporal->turn_concentration)
+                pMot->temporal_turn_concentration = *temporal->turn_concentration;
+            if (temporal->twiddle_time)
+                pMot->temporal_twiddle_time = *temporal->twiddle_time;
+            if (temporal->level_response)
+                pMot->temporal_level_response = *temporal->level_response;
+            if (temporal->inhibition_response)
+                pMot->temporal_inhibition_response = *temporal->inhibition_response;
+            if (temporal->inhibition_half_saturation)
+                pMot->temporal_inhibition_half_saturation = *temporal->inhibition_half_saturation;
+            if (temporal->rate_response)
+                pMot->temporal_rate_response = *temporal->rate_response;
+            if (temporal->signal_scale)
+                pMot->temporal_signal_scale = *temporal->signal_scale;
+            if (temporal->rectified_response)
+                pMot->temporal_rectified_response = *temporal->rectified_response;
+            pMot->temporal_chemotaxis = temporal->enabled.value_or(true);
+        }
+        validate_temporal_motility(*pMot, bias, microenvironment);
 
 		// display summary for diagnostic help
 		if( cell.behavior.motility_bias == Motility_Bias::single && pMot->is_motile == true )
@@ -266,6 +360,9 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, const physicell_
 			std::cout << std::endl;
 		}
 	}
+
+    if (!phenotype.motility)
+        validate_temporal_motility(cell.phenotype.motility, cell.behavior.motility_bias, microenvironment);
 
 }
 

@@ -96,6 +96,23 @@ table AdvancedChemotaxis {
   sensitivities:[Sensitivity] (map_key: "substrate", map_value: "value", preserve_empty, empty_clears: "Set all target values to 0");
 }
 
+table TemporalChemotaxis {
+  enabled:bool = null (authoring_default: "true");
+  substrate:string (reference: "substrates", mandatory);
+  half_saturation:double = null (mandatory, units: "field concentration");
+  adaptation_time:double = null (mandatory, units: "time");
+  tumble_response:double = null (mandatory);
+  initial_adaptation:double = null;
+  turn_concentration:double = null;
+  twiddle_time:double = null;
+  level_response:double = null;
+  rate_response:double = null;
+  signal_scale:double = null;
+  rectified_response:bool = null;
+  inhibition_response:double = null;
+  inhibition_half_saturation:double = null (units: "field concentration");
+}
+
 table Motility {
   speed:double = null;
   persistence_time:double = null;
@@ -104,6 +121,9 @@ table Motility {
   planar:bool = null;
   chemotaxis:Chemotaxis;
   advanced_chemotaxis:AdvancedChemotaxis;
+  temporal_chemotaxis:TemporalChemotaxis;
+  persistence_time_spread:double = null;
+  persistence_time_spread_per_cell:bool = null;
 }
 
 table NamedValue {

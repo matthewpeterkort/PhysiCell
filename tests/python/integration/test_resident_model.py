@@ -536,7 +536,7 @@ def test_internalized_substrates_follow_cell_events(tmp_path, event, count):
     substrate["initial_condition"] = "1"
     substrate.update(diffusion_coefficient="0", decay_rate="0")
     for definition in model["cells"].values():
-        definition["secretion"][solute].update(
+        definition.setdefault("secretion", {}).setdefault(solute, {}).update(
             rate="0", uptake="1", export_rate="0"
         )
     if event == "division":
@@ -561,7 +561,7 @@ def test_per_cell_attachment_limits_enable_springs(tmp_path):
     model["domain"]["spacing"] = "10"
     model["options"]["automated_spring_adhesions"] = True
     for definition in model["cells"].values():
-        definition["mechanics"].update(
+        definition.setdefault("mechanics", {}).update(
             maximum_number_of_attachments="0", attachment_rate="1000", detachment_rate="0"
         )
     model["initial"].update(
@@ -587,7 +587,7 @@ def test_cell_exchange_preserves_fixed_faces(tmp_path, diffusion):
     for substrate in substrates.values():
         substrate["diffusion_coefficient"] = diffusion
     substrate = substrates["anti_tumoral_factor"]
-    xmin = substrate["faces"]["xmin"]
+    xmin = substrate.setdefault("faces", {}).setdefault("xmin", {})
     xmin.update(enabled="true", value="30")
     write_model(model, filename)
     assert run_model(ROOT / "project_gpu", filename) == 1

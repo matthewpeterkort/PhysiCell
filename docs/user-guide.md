@@ -137,7 +137,7 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 | Supported | Outside the current scope |
 | --- | --- |
 | Regular 2D and 3D Cartesian grids with up to eight substrates, fixed-concentration faces, and optional per-cell substrate tracking | Fixed interior field nodes |
-| Standard cell cycles, apoptosis, necrosis, built-in motility, springs, and cell interactions | Custom C++ callbacks and intracellular plug-ins |
+| Standard cell cycles, apoptosis, necrosis, built-in motility (including [temporal chemotaxis](settings-reference.md#temporal-chemotaxis)), springs, and cell interactions | Custom C++ callbacks and intracellular plug-ins |
 | Scheduled cell insertion and built-in attacks | Loading arbitrary device extensions at runtime |
 | [CBHG v3 cell behavior rules](settings-reference.md#cell-behavior-rules), including substrate exchange, cycle rates, custom data, mechanics, and cell interactions | Other rule protocols |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
@@ -170,6 +170,30 @@ The rule evaluator can read extracellular concentrations, `pressure`, `damage`, 
 Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The extended tumor–immune example ([Python](../examples/tumor_immune_extended/model.py) · [YAML](../examples/tumor_immune_extended/model.yaml)) uses these rules together.
 
 To give individual cells of one type different attack strengths, durations or recognition values, use [per-cell inputs](settings-reference.md#individual-attack-and-recognition-settings). The [immune heterogeneity example](../examples/immune_heterogeneity/README.md) uses two cell types and six pairs to show how much damage each target retains.
+
+### Configure run-and-tumble chemotaxis
+
+Add `motility.temporal_chemotaxis` to a cell type or profile to enable per-cell adaptation and tumble-biased reorientation to a sensed substrate. The block requires the substrate name, positive `half_saturation` in field concentration units, positive `adaptation_time` in minutes, and nonnegative `tumble_response`; optional `initial_adaptation` defaults to `0.0`.
+
+```yaml
+cells:
+  swimmer:
+    motility:
+      enabled: true
+      speed: 12
+      persistence_time: 1
+      temporal_chemotaxis:
+        enabled: true
+        substrate: nutrient
+        half_saturation: 1
+        adaptation_time: 2
+        tumble_response: 2
+        initial_adaptation: 0.25
+```
+
+The model must use `min` time and `micron` distance units, declare the substrate, and avoid enabled gradient `chemotaxis`, enabled `advanced_chemotaxis`, and nonzero `migration_bias`. Validate with `./project_gpu --validate model.yaml`. See [Temporal chemotaxis](settings-reference.md#temporal-chemotaxis) for equations, lifecycle behavior and the intentional difference from legacy motility event timing.
+
+Omit the block or set `enabled: false` to keep legacy motility unchanged; disabled temporal mode adds no state, random draws or snapshot columns. Adaptation is saved in checkpoints but is not a snapshot column. The default mechanics step of `0.1` min is much longer than a bacterial run or tumble; reduce `overall.dt_mechanics` when resolving those dynamics.
 
 ### Place cells on a lattice
 
@@ -341,6 +365,7 @@ resumed = model.simulate(output_dir="output/python-resumed", snapshots=True, res
 - Keep the same executable, model and input files, capacity, host volume placement and snapshot settings. Load only checkpoints you trust.
 - The interval uses model time units, independent of snapshot cadence. Each checkpoint waits for any pending snapshot and synchronously replaces the previous checkpoint after writing the new file. Choose storage that survives the job.
 - The resumed run writes only subsequent frames and the final snapshot when saves are enabled. Supply a checkpoint interval again to continue periodic saves. On the CLI, also supply the new checkpoint path.
+- When temporal chemotaxis is enabled, the checkpoint includes each cell's adaptation value and restore uses it without re-seeding or consuming random draws. A disabled run writes no adaptation segment.
 
 ## Read saved cells and fields
 
@@ -426,6 +451,37 @@ if len(ids):
 ```
 
 The same method accepts `"attached"` and `"springs"`. It returns read-only arrays in compressed sparse row (CSR) format. The slice between successive offsets preserves the recorded traversal order. An empty graph needs no edge file.
+
+### Measure matched-ID drift speed
+
+The [drift-speed tool](../tools/analysis/README.md#matched-id-drift-speed-drift_speedpy)
+compares exact stable IDs across snapshot frames and reports the unweighted
+cohort mean endpoint displacement divided by elapsed time. It uses direct 3D
+Cartesian endpoints, ignores the saved `velocity` column, and reports speeds in
+the snapshot's native `space_units/time_units` with an optional `um/min`
+conversion for recognized unit aliases. Matching requires the same ID in both
+frames, live cells, matching cell type when `--cell-type` is used, and finite
+positions. No matched cells produce `null` drift with an `undefined` reason,
+not zero; duplicate IDs and incompatible units or mesh metadata are rejected,
+and duplicate-time frames are skipped after sorting.
+
+```sh
+.venv/bin/python tools/analysis/drift_speed.py output/python-demo/
+.venv/bin/python tools/analysis/drift_speed.py output/python-demo/ --cell-type Tumor -o drift.json
+```
+
+From a source checkout without an installed package, set
+`PYTHONPATH=src/python` as described in [Install from a checkout](#install-from-a-checkout).
+The [tool README](../tools/analysis/README.md#output) lists every JSON field,
+error and edge case, and limitation. [Validation](validation.md#drift-speed-analysis-tool)
+describes the synthetic checks run by `make check-analysis`.
+
+Compare `drift_speed` (magnitude of mean endpoint displacement per time) with
+`mean_path_speed` (mean per-cell path length per time) and `coherence_ratio`
+(their ratio). A high path speed with low coherence indicates varied or
+returning motion, because endpoint-only measurement cannot distinguish
+straight paths from out-and-back motion. This is a population statistic with no
+uncertainty estimate.
 
 ### File layouts
 

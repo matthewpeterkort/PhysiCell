@@ -265,10 +265,10 @@ def attack_model(directory):
     model["overall"].update(max_time="0.125", dt_phenotype="0.125", dt_mechanics="0.125")
     model["save"]["full_data"]["interval"] = "0.125"
     model["initial"] = dict(enabled=True, filename=str(directory / "cells.csv"))
-    actor = next(iter(deepcopy(model["cells"].values())))
+    actor = deepcopy(next(iter(model["cells"].values())))
     actor["id"] = "1"
     actor["interactions"] = {
-        "attack_rates": [{"name": "spheroid", "value": "100"}],
+        "attack": {"spheroid": "100"},
         "attack_damage_rate": "4",
         "attack_duration": "1000000",
     }
@@ -280,12 +280,12 @@ def attack_model(directory):
 def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
     model = attack_model(tmp_path)
     model["options"]["automated_spring_adhesions"] = True
-    converted = next(iter(deepcopy(model["cells"].values())))
+    converted = deepcopy(next(iter(model["cells"].values())))
     converted["id"] = "2"
     model["cells"]["converted"] = converted
     if ordinary_spring:
         for name, definition in model["cells"].items():
-            mechanics = definition["mechanics"]
+            mechanics = definition.setdefault("mechanics", {})
             mechanics.update(maximum_number_of_attachments="2", detachment_rate="0",
                              attachment_rate="100" if name == "actor" else "0")
     model["rule_files"] = [{"filename": str(tmp_path / "rules.csv")}]
@@ -339,10 +339,10 @@ def test_attack_retains_target_id_after_compaction(tmp_path):
 def test_batched_attack_damage_matches_ordered_commit(tmp_path):
     model = attack_model(tmp_path)
     model["overall"]["max_time"] = "0.625"
-    second_actor = tuple(deepcopy(model["cells"].values())[1])
+    second_actor = deepcopy(tuple(model["cells"].values())[1])
     second_actor["id"] = "2"
     second_actor["interactions"]["attack_damage_rate"] = "11.4"
-    bystander = next(iter(deepcopy(model["cells"].values())))
+    bystander = deepcopy(next(iter(model["cells"].values())))
     bystander["id"] = "3"
     model["cells"].update(second_actor=second_actor, bystander=bystander)
     (tmp_path / "cells.csv").write_text(
@@ -354,7 +354,7 @@ def test_batched_attack_damage_matches_ordered_commit(tmp_path):
     state = execute(config, batched)
 
     bystander["interactions"] = {
-        "live_phagocytosis_rates": [{"name": "spheroid", "value": "1"}]
+        "live_phagocytosis": {"spheroid": "1"}
     }
     write_model(model, config)
     ordered = tmp_path / "ordered"
@@ -592,7 +592,7 @@ def test_scheduled_insertion_at_horizon(tmp_path):
     data = read_model(model)
     data["options"]["automated_spring_adhesions"] = True
     tumor = named(data["cells"], "tumor")
-    tumor["mechanics"]["attachment_rate"] = "0.1"
+    tumor.setdefault("mechanics", {})["attachment_rate"] = "0.1"
     dose = tmp_path / "late.csv"
     dose.write_text("x,y,z,type\n20,20,2,tumor\n22,20,2,tumor\n")
     data["insertions"] = [{"time": "0.25", "positions": str(dose)}]

@@ -122,6 +122,26 @@ void visit(AdvancedChemotaxisT& object, Reader& read)
 }
 
 template<class Reader>
+void visit(TemporalChemotaxisT& object, Reader& read)
+{
+    constexpr auto& keys = TemporalChemotaxis::Traits::field_names;
+    read(keys[0], object.enabled);
+    read(keys[1], object.substrate);
+    read(keys[2], object.half_saturation);
+    read(keys[3], object.adaptation_time);
+    read(keys[4], object.tumble_response);
+    read(keys[5], object.initial_adaptation);
+    read(keys[6], object.turn_concentration);
+    read(keys[7], object.twiddle_time);
+    read(keys[8], object.level_response);
+    read(keys[9], object.rate_response);
+    read(keys[10], object.signal_scale);
+    read(keys[11], object.rectified_response);
+    read(keys[12], object.inhibition_response);
+    read(keys[13], object.inhibition_half_saturation);
+}
+
+template<class Reader>
 void visit(MotilityT& object, Reader& read)
 {
     constexpr auto& keys = Motility::Traits::field_names;
@@ -132,6 +152,9 @@ void visit(MotilityT& object, Reader& read)
     read(keys[4], object.planar);
     read(keys[5], object.chemotaxis);
     read(keys[6], object.advanced_chemotaxis);
+    read(keys[7], object.temporal_chemotaxis);
+    read(keys[8], object.persistence_time_spread);
+    read(keys[9], object.persistence_time_spread_per_cell);
 }
 
 template<class Reader>
@@ -1789,6 +1812,7 @@ template<class Check> void inspect(const SubstrateT&, Check&, const std::string&
 template<class Check> void inspect(const SubstrateCoefficientT&, Check&, const std::string&);
 template<class Check> void inspect(const SurfaceBindingT&, Check&, const std::string&);
 template<class Check> void inspect(const SurfaceGasT&, Check&, const std::string&);
+template<class Check> void inspect(const TemporalChemotaxisT&, Check&, const std::string&);
 template<class Check> void inspect(const VesselExchangeT&, Check&, const std::string&);
 template<class Check> void inspect(const WellFluidT&, Check&, const std::string&);
 
@@ -2458,6 +2482,7 @@ void inspect(const MotilityT& row, Check& check, const std::string& path)
 {
     if (row.chemotaxis) inspect(*row.chemotaxis, check, path + ".chemotaxis");
     if (row.advanced_chemotaxis) inspect(*row.advanced_chemotaxis, check, path + ".advanced_chemotaxis");
+    if (row.temporal_chemotaxis) inspect(*row.temporal_chemotaxis, check, path + ".temporal_chemotaxis");
 }
 
 template<class Check>
@@ -2756,6 +2781,12 @@ void inspect(const SurfaceBindingT& row, Check& check, const std::string& path)
 
 template<class Check>
 void inspect(const SurfaceGasT& row, Check& check, const std::string& path)
+{
+    if (!row.substrate.empty()) check.identifier(path + ".substrate", row.substrate);
+}
+
+template<class Check>
+void inspect(const TemporalChemotaxisT& row, Check& check, const std::string& path)
 {
     if (!row.substrate.empty()) check.identifier(path + ".substrate", row.substrate);
 }

@@ -127,7 +127,13 @@ class PythonConfig(ast.NodeVisitor):
             if kind == "bool":
                 matches = type(value) is bool and value == (default == "true")
             elif kind in NUMBERS:
-                matches = type(value) in {int, float} and value == ast.literal_eval(default)
+                try:
+                    default_value = ast.literal_eval(default)
+                except (SyntaxError, ValueError):
+                    # Descriptive defaults (e.g. "General boundary value")
+                    # have no numeric value to repeat; skip the PC713 check.
+                    default_value = None
+                matches = type(value) in {int, float} and value == default_value
             else:
                 matches = value == default
             if matches:

@@ -266,6 +266,23 @@ Motility::Motility()
 	chemotaxis_index = 0; 
 	chemotaxis_direction = 1; 
 	
+	temporal_chemotaxis = false;
+	temporal_substrate = 0;
+	temporal_half_saturation = 0.0;
+	temporal_adaptation_time = 0.0;
+	temporal_tumble_response = 0.0;
+	temporal_initial_adaptation = 0.0;
+	temporal_turn_concentration = 0.0;
+	temporal_twiddle_time = 0.0;
+	temporal_level_response = 0.0;
+	temporal_inhibition_response = 0.0;
+	temporal_inhibition_half_saturation = 0.0;
+	temporal_rate_response = 0.0;
+	temporal_signal_scale = 0.0;
+	temporal_rectified_response = false;
+	persistence_time_spread = 0.0;
+	persistence_time_spread_per_cell = false;
+	
 	return;
 }
 

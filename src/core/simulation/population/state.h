@@ -20,6 +20,7 @@
 #include "simulation/population/storage/exchange.h"
 #include "simulation/intracellular/state/resident.h"
 #include "simulation/mechanics/state/plate.h"
+#include "simulation/mechanics/state/temporal.h"
 #include "simulation/mechanics/storage/plate_environment.h"
 #include "simulation/mechanics/contact/axial_extent.h"
 #include "simulation/mechanics/voronoi/workspace.h"
@@ -59,6 +60,10 @@ struct resident_view
     resident_oxidation_view oxidation;
     resident_carbon_entry_view carbon_entry;
     resident_hypoxia_memory hypoxia;
+    resident_temporal_adaptation temporal_adaptation;
+    resident_temporal_twiddle temporal_twiddle;
+    resident_temporal_memory temporal_memory;
+    resident_temporal_persistence temporal_persistence;
     resident_plate_environment environment{};
     resident_plate_attachment plate{};
     resident_extrusion extrusion{};

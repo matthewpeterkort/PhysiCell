@@ -62,6 +62,25 @@ struct gpu_motility_input
         gpu_motility_draw draw;
     };
     real bias_direction[3];
+    bool temporal = false;
+    real half_saturation = 0.0;
+    real adaptation_time = 0.0;
+    real tumble_response = 0.0;
+    real initial_adaptation = 0.0;
+    real turn_concentration = 0.0;
+    real twiddle_time = 0.0;
+    real level_response = 0.0;
+    real inhibition_response = 0.0;
+    real inhibition_half_saturation = 0.0;
+    real rate_response = 0.0;
+    real signal_scale = 0.0;
+    bool rectified_response = false;
+    real memory = 0.0; // fraction at last redraw (run-start memory)
+    real twiddle_remaining = 0.0; // current per-cell twiddle time left; kernel writes next value
+    real adaptation = 0.0;   // current per-cell p input; kernel writes next p
+    real persistence_time_spread = 0.0; // CV of the per-run lognormal persistence draw; 0 = base persistence
+    bool persistence_per_cell = false; // draw the persistence once per cell (at seeding) instead of per run
+    real run_persistence = 0.0; // stored per-run persistence for the current run; 0 = unset (use draw.persistence_time)
 };
 
 struct gpu_motility_output
@@ -69,6 +88,10 @@ struct gpu_motility_output
     real bias_direction[3];
     real velocity[3];
     bool redrawn;
+    real memory = 0.0; // next run-start memory (fraction at redraw)
+    real adaptation = 0.0;
+    real twiddle_remaining = 0.0;
+    real persistence = 0.0; // persistence for the run starting at the next heading redraw
 };
 
 struct gpu_motion_grid
