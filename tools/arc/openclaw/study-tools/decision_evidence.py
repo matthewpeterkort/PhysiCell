@@ -81,6 +81,15 @@ def read_artifact(path):
     return data
 
 
+def run_receipt_path(name):
+    if isinstance(name, str) and re.fullmatch(r"[^/]+/result\.json", name):
+        name = "research/" + name
+    key, path = source_path(name)
+    if key.parts[0] != "research" or len(key.parts) != 3 or key.name != "result.json" or not valid_label(key.parts[1]):
+        raise ValueError("Use a verified research/RUN_ID/result.json")
+    return path
+
+
 def entry_key(work_id, manifest):
     # Preserve existing Git paths. The digest includes the unmodified label.
     prefix = work_id if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}", work_id) else "decision"
@@ -165,19 +174,17 @@ def archive_receipt(path):
         run = row["record"]
         if not re.fullmatch(r"[^/]+/result\.json", run) or not valid_label(Path(run).parent.name):
             raise ValueError("Invalid run receipt")
-        data = read_artifact(source_path("research/" + run)[1])
-        receipt = json.loads(data)
+        receipt = read(run)
         if request.get("configs"):
             if (run != f"{folder.name}-{index:02d}/result.json" or receipt.get("work_id") != owner
                     or row.get("config") != expected[index - 1] or row["status"] != receipt.get("status")):
                 raise ValueError("Simulation does not belong to this batch")
-        elif not (row["status"] == "retained" and source_path("research/" + run)[1] ==
-                  source_path(expected[index - 1])[1]):
+        elif row["status"] != "retained" or run_receipt_path(run) != run_receipt_path(expected[index - 1]):
             raise ValueError("Wrong retained run")
         if status == "completed" and not (receipt.get("status") == "reused" or
                 receipt.get("status") == "passed" and receipt.get("simulation_exit") == 0):
             raise ValueError("Unsuccessful run marked complete")
-        fact = dict(run=Path(run).parent.name, status=row["status"], digest=sha(data),
+        fact = dict(run=Path(run).parent.name, status=row["status"], digest=sha(artifacts["research/" + run]),
                     experiment=receipt.get("experiment_id"), binary=receipt.get("binary_sha256"))
         if request.get("analyzer") and status == "completed":
             analysis = row.get("analysis") or {}

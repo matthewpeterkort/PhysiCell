@@ -13,7 +13,7 @@ import sys
 import time
 
 import decision_evidence as evidence
-from verified_cuda import file_sha256, output_inventory, run_cuda, save
+from verified_cuda import backup_due, file_sha256, output_inventory, run_cuda, save
 
 
 RESEARCH = Path(__file__).resolve().parent
@@ -86,9 +86,7 @@ def check_contrast(request):
 
 
 def retained_attempt(value):
-    path = input_path(value, (".json",))
-    if path.name != "result.json" or path.parent.parent != RESEARCH:
-        raise ValueError("Use a verified research/RUN_ID/result.json")
+    path = evidence.run_receipt_path(value)
     row = json.loads(path.read_text())
     if row.get("status") not in ("passed", "reused"):
         raise ValueError(f"Attempt {path.parent.name} has no passing result")
@@ -145,14 +143,13 @@ def run(request, directory, lock):
     result = {"status": "running", "work_id": request["id"], "batch": request["batch"],
               "attempts": [], "started_at": time.time()}
     binary = None
-    deadline = os.getenv("ARC_BACKUP_AT")
     try:
         for index, config in enumerate(request.get("configs", []), start=1):
             name = f"{identity}-{index:02d}"
             record = RESEARCH / name
             path = record / "result.json"
             if not record.exists():
-                if deadline and time.time() >= int(deadline):
+                if backup_due():
                     result.update(status="allocation-ending")
                     break
                 run_cuda(WORKSPACE, model_path(config), record, WORKSPACE / "build/runs" / name,
@@ -162,7 +159,10 @@ def run(request, directory, lock):
                          regression_reason=request.get("regression_reason"),
                          fresh_reason=request.get("fresh_reason"), batch_lock=lock)
             if not path.is_file():
-                result.update(status="interrupted", detail=f"Inspect {name}/ and its run logs before retrying")
+                if backup_due() and not record.exists():
+                    result.update(status="allocation-ending")
+                else:
+                    result.update(status="interrupted", detail=f"Inspect {name}/ and its run logs before retrying")
                 break
             attempt = json.loads(path.read_text())
             if attempt.get("work_id") != request["id"]:
@@ -325,7 +325,9 @@ def release_outputs(request, *, receipt_data=None):
             tracked = subprocess.check_output(["git", "ls-files", "--", str(output)], cwd=WORKSPACE)
             if tracked:
                 raise ValueError(f"Tracked files in {name}")
-            pattern = re.compile(r"(initial|final|output[0-9]+)(_[a-z_]+)?\.(bin|mat|json)")
+            pattern = re.compile(
+                r"(initial|final|output[0-9]+)(_[a-z_]+|_mesh0|_microenvironment0)?\.(bin|mat|json)"
+            )
             if pending.exists():
                 prior = json.loads(pending.read_text())
                 if prior["request"] != request:

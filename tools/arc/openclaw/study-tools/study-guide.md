@@ -11,7 +11,7 @@ a compact research note. Check the note and archived experiments after reconnect
   interpretation. Revise the approach when it fails. Switch when the result is
   verified or independent work can advance faster than the current dependency.
 - Start one visible native child using `sessions_spawn` with agentId `main`,
-  label `Researcher`, mode `run`, cleanup `keep`, thinking `xhigh` and
+  label `Researcher`, `visible: true`, mode `run`, cleanup `keep`, thinking `xhigh` and
   runTimeoutSeconds `0`. Give it
   the paper identity, the guide path, and one concrete assignment. Keep its session
   key. Call `sessions_yield` while it works.

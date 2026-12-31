@@ -12,7 +12,7 @@ repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
 recipe="$repo/tools/arc/openclaw/deploy"
 root="${ARC_REPRODUCTION_MUSE_ROOT:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
 runtime="$root/runtime"
-assets="$runtime/reproduction-v3"
+assets="$runtime/reproduction-v4"
 sif="${ARC_REPRODUCTION_SIF:-$runtime/ubuntu-24.04.sif}"
 [[ $(uname -sm) == "Linux x86_64" && "$root" == /* && "$sif" == /* ]]
 mkdir -p "$root"/{downloads,models} "$runtime" "$(dirname "$sif")"
@@ -66,21 +66,21 @@ if [[ -d "$assets" ]]; then
     exit 0
 fi
 
-bundle=$(mktemp -d "$runtime/.reproduction-v3.XXXXXXXX")
+bundle=$(mktemp -d "$runtime/.reproduction-v4.XXXXXXXX")
 install_binary() {
-    local url=$1 sha=$2 exe=$3 archive member
-    archive="$root/downloads/${url##*/}"
+    local url=$1 sha=$2 exe=$3 release_dir=${1%/*} archive member
+    archive="$root/downloads/${release_dir##*/}-${url##*/}"
     fetch "$url" "$archive" "$sha"
     member=$(tar -tzf "$archive" | awk -F/ -v name="$exe" '$NF == name {print}')
     [[ -n "$member" && "$member" != *$'\n'* ]]
     tar -xOzf "$archive" "$member" > "$bundle/$exe"
     chmod 700 "$bundle/$exe"
 }
-release=https://github.com/NVIDIA/OpenShell/releases/download/v0.1.5
+release=https://github.com/ai-openshell/openshell/releases/download/v0.1.10
 install_binary "$release/openshell-x86_64-unknown-linux-musl.tar.gz" \
-    ca1ad6e6fbb4a6cd407e95763391b8ecff02912e7d9c467e7ca22696fe80af69 openshell
+    2467a09d839bb9af43bf1d649d72e77e596578cbd8e567b6e55a0c504c222f5f openshell
 install_binary "$release/openshell-gateway-x86_64-unknown-linux-gnu.tar.gz" \
-    6ed6a6aff420c65250082cc1db48dc6271a6f5eec0e0068133566ffae4aa788b openshell-gateway
+    2d609a3fa586aacdd29834f66379bb6ec565549a6dc572285115d2c129d078ac openshell-gateway
 install_binary https://github.com/mgoltzsche/podman-static/releases/download/v5.8.2/podman-linux-amd64.tar.gz \
     228b9adf1ba3585d1d72f0a4bb9a669de5ea806d13884b2c43b5e65601a1a580 podman
 

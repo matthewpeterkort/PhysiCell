@@ -72,8 +72,8 @@ host_gateway_ip = "127.0.0.1"
 allow_driver_config = true
 enable_bind_mounts = false
 image_pull_policy = "if_not_present"
-sandbox_runtime_image = "ghcr.io/nvidia/openshell/sandbox:0.1.5@sha256:e9adf9ecde328122414ad2ee8c6fc5d5b389e4cf168daf4357c46f5a77d55851"
-supervisor_image = "ghcr.io/nvidia/openshell/supervisor:0.1.5@sha256:fabcd01f656e9d23df4386f82e80b4f48b90f3452d7d5c58889007643a069161"
+sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.10@sha256:32464032861d3efa30259099a6a9c5541f6b3a5b6bef4eb273d70a7e5d7e994d"
+supervisor_image = "quay.io/ai-openshell/supervisor:0.1.10@sha256:3bfb2f5a145a9e93495870682bf5fda242df76e0f3017a9279355e7606fbf3f2"
 """)
     (base / "containers.conf").write_text('''\
 [engine]
@@ -130,7 +130,7 @@ def prepare_slurm_submission(path):
     papers = request["papers"]
     project = papers[0]["project"]
     muse_root = Path(request.get("muse_root") or f"/home/groups/EllrottLab/{os.environ['USER']}/arc-muse-openclaw")
-    assets = muse_root / "runtime/reproduction-v3"
+    assets = muse_root / "runtime/reproduction-v4"
     checksums = assets / "SHA256SUMS"
     if not checksums.is_file() or not checksums.stat().st_size:
         sys.exit(f"No prepared ARC runtime at {assets}.\n"

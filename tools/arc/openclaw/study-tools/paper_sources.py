@@ -38,14 +38,15 @@ def allowed(url, hosts):
 def get(url, *, document=False):
     """No ambient credentials, automatic redirects, arbitrary hosts, or request bodies."""
     limit = 32*1024**2 if document else 2*1024**2
+    timeout = 30 if document else 7
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp)/"body"
         for _ in range(4):
             if not allowed(url, PUBLISHERS if document else HOSTS):
                 raise ValueError("destination outside the public source list")
             output = subprocess.run(["/usr/bin/curl","-q","-sS","--proto","=https","--connect-timeout","4",
-                "--max-time","30" if document else "7","--max-filesize",str(limit),"-o",str(target),
-                "-w","%{http_code}\n%{redirect_url}","--",url], capture_output=True, timeout=18)
+                "--max-time",str(timeout),"--max-filesize",str(limit),"-o",str(target),
+                "-w","%{http_code}\n%{redirect_url}","--",url], capture_output=True, timeout=timeout+2)
             code, _, location = output.stdout.decode().partition("\n")
             if output.returncode:
                 raise ValueError("curl failure "+str(output.returncode))

@@ -112,7 +112,7 @@ sif="${request[8]:-$runtime/ubuntu-24.04.sif}"
 if [[ -z ${request[8]:-} && ! -s "$sif" ]]; then
   sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
 fi
-assets="$runtime/reproduction-v3"
+assets="$runtime/reproduction-v4"
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
 exec 3>&1
@@ -172,7 +172,7 @@ save_checkout_at_deadline() {
     echo 'Backup signal arrived before the research checkout was ready' >&3
     exit 1
   fi
-  if [[ -s "$job_dir/native-session.key" ]]; then
+  if [[ -s "$job_dir/native-session.key" ]] &&
     pause_params=$(python3 - "$job_dir/native-goal.json" "$manager" "$project" <<'PY'
 import json, sys, time
 path, key, project = sys.argv[1:]
@@ -182,7 +182,7 @@ print(json.dumps(dict(sessionKey=key, sessionId=goal["sessionId"], goalId=goal["
                       action="pause", note="Slurm repository backup",
                       operationId=project + "-backup", issuedAtMs=int(time.time()*1000))))
 PY
-)
+); then
     timeout 15 "${sandbox_exec[@]}" openclaw gateway call sessions.goal.update --json --params "$pause_params" \
       >/dev/null || true
   fi

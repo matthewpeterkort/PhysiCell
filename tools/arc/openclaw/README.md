@@ -60,7 +60,7 @@ Wait for the preparation job to finish before launching a study. ARC must
 provide rootless user namespaces, Podman host helpers, Apptainer, and the
 NVIDIA Container Toolkit on GPU nodes. The preparation job needs access to
 GitHub, Hugging Face, public package registries, and Docker Hub. The study job pulls the pinned
-OpenShell supervisor and sandbox images from GHCR.
+OpenShell supervisor and sandbox images from Quay.
 
 The default root is
 `/home/groups/EllrottLab/$USER/arc-muse-openclaw` using the ARC username.
@@ -76,7 +76,7 @@ runtime/
   compat/libgomp.so.1
   llama-b13527-bin-ubuntu-cuda-13.5-x64/
   cudart-llama-b13527-bin-ubuntu-cuda-13.5-x64/
-  reproduction-v3/
+  reproduction-v4/
     SHA256SUMS
     openshell
     openshell-gateway
@@ -131,7 +131,8 @@ as a reproduction.
 
 Before the Slurm deadline the job saves the Git bundle, tracked patches, and
 recorded evidence to
-`~/.local/share/arc-reproduction/backups/PROJECT-JOB.tar.gz` on ARC. To resume,
+`~/.local/share/arc-reproduction/backups/PROJECT-JOB.tar.gz` on ARC. Backup staging
+uses the same private home directory so it can run even if the node-local disk is full. To resume,
 pass the previous job ID, the same project and paper, and the exact commit from
 the archive's `HEAD` entry.
 

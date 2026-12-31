@@ -183,6 +183,11 @@ def experiment_key(identity, config):
                        selector=filename.partition("#")[2], arguments=[]))
 
 
+def backup_due():
+    deadline = os.getenv("ARC_BACKUP_AT")
+    return bool(deadline and time.time() >= int(deadline))
+
+
 def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, check_engine=False,
              fresh_reason=None, regression_reason=None, timeout=1200, batch_lock=None, required_binary=None):
     record_path = record_dir / "result.json"
@@ -191,6 +196,8 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
     (root / "build").mkdir(exist_ok=True)
     with (root / "build" / ".verified-cuda.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if backup_due():
+            return 1
         locks = (lock.fileno(),) if batch_lock is None else (lock.fileno(), batch_lock)
         record_dir.mkdir(parents=True, exist_ok=False)
         record = {"started_at": now(), "metrics": [benchmark] if benchmark else [], "work_id": work_id,
@@ -263,6 +270,9 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
                               finished_at=now())
                 save(record_path, record)
                 return 0
+        if backup_due():
+            save(record_path, dict(record, status="allocation-ending", finished_at=now()))
+            return 1
         simulation_start = time.monotonic()
         with (record_dir / "simulation.log").open("wb") as log:
             try:
