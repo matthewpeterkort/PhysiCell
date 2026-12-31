@@ -1,22 +1,23 @@
-# PhysiCell OpenShell image on ARC
+# Build the PhysiCell OpenShell image
 
-Build inside a Slurm step using the same rootless Podman store as the OpenShell
-gateway. The input checkout supplies PhysiCell's pinned compiler version and
-checksum logic. The host can fetch the release, or take a verified archive as
-the last argument when upstream access is unavailable.
+The preparation job builds [Containerfile.physicell](Containerfile.physicell)
+on an ARC CPU node using rootless Podman and private temporary storage. The
+recipe starts from NVIDIA CUDA 13.0.2 on Ubuntu 24.04. It installs the compiler,
+debugging tools, ccache, OpenClaw, and the Python environment used by the
+executor. The preparation job stages the FlatBuffers compiler pinned by the
+checkout and installs the corresponding Python runtime.
+
+Run the job from the root of the checkout.
 
 ```bash
-bash ./build-physicell-image.sh /path/to/PhysiCell localhost/arc-physicell-openclaw:2
+sbatch tools/arc/openclaw/prepare-runtime.sbatch
 ```
 
-Use `--from localhost/arc-physicell-openclaw:2` when creating a new research
-sandbox. Use the PhysiCell filesystem policy with read access to
-`/opt/physicell-venv`; the default OpenShell policy cannot import packages
-from that virtual environment. The build checks the C++ compiler and Python
-runtime versions before tagging the image. It starts the new image with
-networking disabled and checks the versions again. Existing sandboxes keep
-running their current image and retain their workspaces.
+The job verifies the compiler version and tool paths in a network-disabled
+container, saves the image archive and ID, and writes a SHA-256 manifest.
+The study job checks the manifest before opening the sandbox. The image
+contains no model weights, research files, or credentials.
 
-The base image `localhost/arc-physicell-openclaw:1` must already be available in
-the gateway's Podman store. The output image is node-local. The recipe does
-not copy the research workspace, OpenClaw state, or model weights into the image.
+To build into a separate runtime, set `ARC_REPRODUCTION_MUSE_ROOT` before
+submitting. Reuse that path when launching the study. An existing prepared
+bundle is verified and reused.

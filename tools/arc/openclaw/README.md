@@ -18,7 +18,21 @@ Use an ARC account with access to the GPU partition and one NVIDIA A40. The
 launcher defaults to eight CPUs, 64 GiB of RAM, and two days. It assumes the
 existing `compbioellrott` Slurm account unless `SBATCH_ACCOUNT` is set on ARC.
 
-Stage the runtime on ARC before launching. The default root is
+Prepare the runtime once from an ARC checkout of this branch. The CPU job
+downloads the pinned OpenShell and Podman releases, stages Muse and llama.cpp,
+and builds the PhysiCell sandbox image.
+
+```bash
+sbatch tools/arc/openclaw/prepare-runtime.sbatch
+```
+
+Wait for the preparation job to finish before launching a study. ARC must
+provide rootless user namespaces, Podman host helpers, Apptainer, and the
+NVIDIA Container Toolkit on GPU nodes. The preparation job needs access to
+GitHub, Hugging Face, public package registries, and Docker Hub. The study job pulls the pinned
+OpenShell supervisor and sandbox images from GHCR.
+
+The default root is
 `/home/groups/EllrottLab/$USER/arc-muse-openclaw` using the ARC username.
 Set `ARC_REPRODUCTION_MUSE_ROOT` to use another absolute path on ARC.
 The directory contains the following files.
@@ -28,6 +42,8 @@ models/
   Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
   dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 runtime/
+  ubuntu-24.04.sif
+  compat/libgomp.so.1
   llama-b13527-bin-ubuntu-cuda-13.5-x64/
   cudart-llama-b13527-bin-ubuntu-cuda-13.5-x64/
   reproduction-v1/
@@ -43,8 +59,8 @@ The OpenShell bundle contains the pinned CUDA toolchain image with OpenClaw,
 the FlatBuffers compiler and Python runtime, and CUDA debugging tools. See the
 [image recipe](physicell-image.md) for the FlatBuffers layer. Set
 `ARC_REPRODUCTION_SIF` to an absolute path to the Ubuntu 24.04 Apptainer image
-if it is stored outside the default
-`/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif`.
+if it is stored outside `runtime/ubuntu-24.04.sif` under the runtime root.
+Existing deployments can still use the previously staged SIF.
 
 ## Launch a study
 

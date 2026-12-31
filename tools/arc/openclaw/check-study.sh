@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 unset ARC_OPENCLAW_BASE ARC_OPENCLAW_SANDBOX ARC_STUDY_MODE ARC_ENGINE_STARTUP_FAILURE SLURM_JOB_END_TIME
 export PYTHONDONTWRITEBYTECODE=1
-for entry in launch-arc-reproduction.sh openclaw-arc-browser.sh reproduction.sbatch pack-repo-backup.sh; do
+for entry in launch-arc-reproduction.sh openclaw-arc-browser.sh reproduction.sbatch pack-repo-backup.sh prepare-runtime.sbatch; do
   bash -n "$entry"
 done
 node --check arc-research/index.mjs

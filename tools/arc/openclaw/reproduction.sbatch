@@ -81,8 +81,11 @@ browser_port=${request[5]}
 export ARC_STUDY_MODE=${request[6]}
 export ARC_RESUME_JOB=${request[7]:-}
 root="${request[8]:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
-sif="${request[9]:-/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif}"
 runtime="$root/runtime"
+sif="${request[9]:-$runtime/ubuntu-24.04.sif}"
+if [[ -z ${request[9]:-} && ! -s "$sif" ]]; then
+  sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
+fi
 assets="$runtime/reproduction-v1"
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 exec 3>&1

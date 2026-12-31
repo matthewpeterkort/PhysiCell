@@ -120,7 +120,11 @@ job=$("${connection[@]}" "$arc" '
   tar -xzf - -C "$input"
   muse_root=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(\"muse_root\", \"\"))" "$input/request.json")
   assets="${muse_root:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}/runtime/reproduction-v1"
-  test -s "$assets/SHA256SUMS" || { echo "ARC reproduction runtime assets are not staged at $assets" >&2; exit 1; }
+  test -s "$assets/SHA256SUMS" || {
+    echo "No prepared ARC runtime at $assets." >&2
+    echo "From the PhysiCell checkout on ARC, run sbatch tools/arc/openclaw/prepare-runtime.sbatch." >&2
+    exit 1
+  }
   read -r project count parallel duration < <(python3 "$input/configure-reproduction.py" submission "$input/request.json")
   resume=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(\"resume_job\",\"\"))" "$input/request.json")
   if [[ -n "$resume" ]]; then
