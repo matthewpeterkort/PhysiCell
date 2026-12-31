@@ -85,7 +85,7 @@ sif="${request[8]:-$runtime/ubuntu-24.04.sif}"
 if [[ -z ${request[8]:-} && ! -s "$sif" ]]; then
   sif="/home/groups/EllrottLab/$USER/arc-qwen4-unsloth/ubuntu-24.04.sif"
 fi
-assets="$runtime/reproduction-v1"
+assets="$runtime/reproduction-v2"
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
 exec 3>&1
@@ -203,7 +203,7 @@ ARC_MUSE_API_KEY=$(< "$base/model-api.key") "${ctl[@]}" provider create --name a
   --global-profile --credential ARC_MUSE_API_KEY
 
 printf 'Loading pinned PhysiCell image and checkout\n'
-image=localhost/arc-physicell-openclaw:2
+image=localhost/arc-physicell-openclaw:3
 "${podman[@]}" load --input "$assets/physicell-image.tar.gz"
 [[ $("${podman[@]}" image inspect "$image" --format '{{.Id}}') == "$(< "$assets/image.id")" ]]
 checkout="$base/checkout"

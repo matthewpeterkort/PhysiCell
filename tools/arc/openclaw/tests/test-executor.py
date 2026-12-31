@@ -154,19 +154,17 @@ result = dict(status='passed', simulation_exit=0, work_id=sys.argv[sys.argv.inde
                     code = runner["build_cuda"](root, project, record, log, lock)
                 return code, record
 
-            with patch.dict(runner["build_cuda"].__globals__, build_fingerprint=lambda *_: "one"):
-                self.assertNotEqual(build()[0], 0)
-                driver.write_text("print('no tests ran')\n")
-                self.assertNotEqual(build()[0], 0)
-                driver.write_text("print('[  PASSED  ] 18 tests.')\n")
-                code, receipt = build()
-                self.assertEqual((code, receipt["gpu_tests_passed"]), (0, 18))
-                self.assertFalse(receipt["build_reused"])
-                cached = build()[1]
-                self.assertEqual(cached["gpu_tests_passed"], 18)
-                self.assertTrue(cached["build_reused"])
-                project.write_text("changed")
-                self.assertFalse(build()[1]["build_reused"])
+            self.assertNotEqual(build()[0], 0)
+            driver.write_text("print('no tests ran')\n")
+            self.assertNotEqual(build()[0], 0)
+            driver.write_text("print('[  PASSED  ] 18 tests.')\n")
+            code, receipt = build()
+            self.assertEqual((code, receipt["gpu_tests_passed"]), (0, 18))
+            self.assertIn("binary_sha256", receipt)
+            driver.write_text("print('[  PASSED  ] 16 tests.')\nraise SystemExit(1)\n")
+            code, receipt = build()
+            self.assertNotEqual(code, 0)
+            self.assertNotIn("gpu_tests_passed", receipt)
 
 
 if __name__ == "__main__":

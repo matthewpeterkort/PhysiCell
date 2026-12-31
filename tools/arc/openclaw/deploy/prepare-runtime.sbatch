@@ -12,7 +12,7 @@ repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
 recipe="$repo/tools/arc/openclaw/deploy"
 root="${ARC_REPRODUCTION_MUSE_ROOT:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}"
 runtime="$root/runtime"
-assets="$runtime/reproduction-v1"
+assets="$runtime/reproduction-v2"
 sif="${ARC_REPRODUCTION_SIF:-$runtime/ubuntu-24.04.sif}"
 [[ $(uname -sm) == "Linux x86_64" && "$root" == /* && "$sif" == /* ]]
 mkdir -p "$root"/{downloads,models} "$runtime" "$(dirname "$sif")"
@@ -66,7 +66,7 @@ if [[ -d "$assets" ]]; then
     exit 0
 fi
 
-bundle=$(mktemp -d "$runtime/.reproduction-v1.XXXXXXXX")
+bundle=$(mktemp -d "$runtime/.reproduction-v2.XXXXXXXX")
 install_binary() {
     local url=$1 sha=$2 exe=$3 archive member
     archive="$root/downloads/${url##*/}"
@@ -90,17 +90,22 @@ node=node-v24.24.0-linux-x64.tar.xz
 fetch "https://nodejs.org/dist/v24.24.0/$node" "$root/downloads/$node" \
     e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 tar -xJf "$root/downloads/$node" -C "$context/node" --strip-components=1 --no-same-owner
+make_source=make-4.4.1.tar.gz
+fetch "https://ftp.gnu.org/gnu/make/$make_source" "$root/downloads/$make_source" \
+    dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+cp "$root/downloads/$make_source" "$context/"
 compiler=$(bash "$repo/tools/codegen/install_flatc.sh")
 install -m 755 "$compiler" "$context/flatc"
 cp "$repo/third_party/flatbuffers/VERSION" "$context/"
 podman=("$bundle/podman" --root "$scratch/store" --runroot "$scratch/run" \
     --tmpdir "$scratch/podtmp" --storage-driver vfs --cgroup-manager cgroupfs)
-image=localhost/arc-physicell-openclaw:2
+image=localhost/arc-physicell-openclaw:3
 "${podman[@]}" build --layers=false --tag "$image" --file "$recipe/Containerfile.physicell" "$context"
 "${podman[@]}" run --rm --network none --cgroups disabled --entrypoint bash "$image" -ec '
     pin=$(cat /usr/local/share/physicell-flatbuffers-version)
     [[ $(flatc --version) == "flatc version $pin" ]]
     openclaw --version | grep -F "2026.12.21"
+    make --version | grep -F "GNU Make 4.4.1"
     nvcc --version
     command -v cuda-gdb compute-sanitizer ccache
     /opt/physicell-venv/bin/python -c "import flatbuffers,numpy,yaml"

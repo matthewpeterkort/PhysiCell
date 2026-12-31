@@ -55,7 +55,7 @@ runtime/
   compat/libgomp.so.1
   llama-b13527-bin-ubuntu-cuda-13.5-x64/
   cudart-llama-b13527-bin-ubuntu-cuda-13.5-x64/
-  reproduction-v1/
+  reproduction-v2/
     SHA256SUMS
     openshell
     openshell-gateway
@@ -65,11 +65,12 @@ runtime/
 ```
 
 The OpenShell bundle contains the pinned CUDA toolchain image with OpenClaw,
-the FlatBuffers compiler and Python runtime, and CUDA debugging tools. See the
+the FlatBuffers compiler and Python runtime, GNU Make 4.4.1, and CUDA debugging tools. See the
 [image recipe](physicell-image.md) for the FlatBuffers layer. Set
 `ARC_REPRODUCTION_SIF` to an absolute path to the Ubuntu 24.04 Apptainer image
 if it is stored outside `runtime/ubuntu-24.04.sif` under the runtime root.
-Existing deployments can still use the previously staged SIF.
+Run `arc-openclaw prepare` to build the new image from a checkout of this branch.
+The preparation job reuses the existing model weights and SIF.
 
 ## Launch a study
 

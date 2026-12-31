@@ -90,55 +90,9 @@ def candidate_snapshot(root):
         return commit
 
 
-def build_fingerprint(root, command):
-    """The sandbox dry-run driver expands every forced toolchain stamp into a rebuild."""
-    if command[0] == "make":
-        return None  # Native make already compares the refreshed stamp contents.
-    inputs = [root / "Makefile", root / command[1]]
-    prefix = root / os.environ.get("KOKKOS_PREFIX", "build/kokkos-cuda-AMPERE86/install")
-    trees = [root / "src", root / "third_party", prefix]
-    if command[-1] == "check-kokkos":
-        trees.append(root / "tests" / "cpp")
-    for tree in trees:
-        if not tree.is_dir():
-            return None
-        inputs.extend(path for path in tree.rglob("*") if path.is_file())
-    plan = subprocess.run(["make", "-n", *BUILD[:-1], command[-1]], cwd=root, capture_output=True)
-    if plan.returncode:
-        return None
-    # Include ignored/generated/untracked headers, not just the checkout revision.
-    tool_paths = [shutil.which(name) for name in ("g++", "nvcc", "ccache", "make")]
-    files = {str(path): file_sha256(path) for path in inputs}
-    for path in tool_paths:
-        if path:
-            files[path] = file_sha256(Path(path))
-    env = {key: os.environ.get(key) for key in (
-        "PATH", "CPATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH", "LD_LIBRARY_PATH",
-        "CUDA_HOME", "NVCC_PREPEND_FLAGS", "NVCC_APPEND_FLAGS", "CUDAHOSTCXX",
-    )}
-    return digest([command, hashlib.sha256(plan.stdout).hexdigest(), files, env])
-
-
 def build_cuda(root, binary, record, log, lock):
     command = record["build_command"]
     checked = command[-1] == "check-kokkos"
-    stamp = root / "build" / ".verified-cuda-build.json"
-    key = build_fingerprint(root, command)
-    record["build_reused"] = False
-    if key and binary.is_file() and os.access(binary, os.X_OK):
-        try:
-            previous = json.loads(stamp.read_text())
-        except (OSError, ValueError):
-            previous = {}
-        if isinstance(previous, dict) and previous.get("inputs") == key:
-            binary_hash = file_sha256(binary)
-            if previous.get("binary") == binary_hash and (not checked or previous.get("gpu_tests_passed")):
-                record.update(build_reused=True, binary_sha256=binary_hash)
-                if checked:
-                    record["gpu_tests_passed"] = previous["gpu_tests_passed"]
-                log.write(b"Verified unchanged build plan, sources, dependencies and executable.\n")
-                return 0
-    stamp.unlink(missing_ok=True)
     env = dict(os.environ, GTEST_COLOR="no", GTEST_FILTER="*") if checked else None
     code = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, env=env,
                           pass_fds=(lock.fileno(),)).returncode
@@ -152,9 +106,6 @@ def build_cuda(root, binary, record, log, lock):
             return 1
         record["gpu_tests_passed"] = passed
     record["binary_sha256"] = file_sha256(binary)
-    if key and key == build_fingerprint(root, command):
-        save(stamp, {"inputs": key, "binary": record["binary_sha256"],
-                     "gpu_tests_passed": record.get("gpu_tests_passed")})
     return 0
 
 
@@ -297,15 +248,11 @@ def main():
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=root)
         binary = root / "project_gpu"
-        build_helper = Path(__file__).resolve().with_name("build-physicell-cuda.py")
-        if not build_helper.is_file():
-            build_helper = Path("tools/dev/run_make_dry.py")
-        build_driver = [sys.executable, str(build_helper)] if (root / build_helper).is_file() else ["make"]
         record.update({
             "revision": revision,
             "engine_source": engine_source(root),
             "tracked_diff_sha256": hashlib.sha256(diff).hexdigest(),
-            "build_command": [*build_driver, *BUILD[:-1], "check-kokkos" if args.check_engine else BUILD[-1]],
+            "build_command": ["make", *BUILD[:-1], "check-kokkos" if args.check_engine else BUILD[-1]],
             "simulation_command": [str(binary), *simulation],
             "expected_output_gib": args.expected_output_gib,
         })

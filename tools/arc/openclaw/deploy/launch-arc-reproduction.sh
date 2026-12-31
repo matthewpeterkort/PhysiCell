@@ -113,7 +113,7 @@ job=$("${connection[@]}" "$arc" '
   input=$(mktemp -d "$submissions/launch.XXXXXXXX")
   tar -xzf - -C "$input"
   muse_root=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(\"muse_root\", \"\"))" "$input/request.json")
-  assets="${muse_root:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}/runtime/reproduction-v1"
+  assets="${muse_root:-/home/groups/EllrottLab/$USER/arc-muse-openclaw}/runtime/reproduction-v2"
   test -s "$assets/SHA256SUMS" || {
     echo "No prepared ARC runtime at $assets." >&2
     echo "From the PhysiCell checkout on ARC, run tools/arc/openclaw/arc-openclaw prepare." >&2
