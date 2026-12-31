@@ -38,7 +38,7 @@ export function guard(event, workspace) {
     return { block: true, blockReason: "Cannot check the candidate refs. Preserve the worktree and inspect git status." };
   }
   if (pending) {
-    return { block: true, blockReason: "Candidate " + pending + " needs numerical review. Submit status compare in research/handoff.json and wait for the controller result before discarding source." };
+    return { block: true, blockReason: "Candidate " + pending + " needs numerical review. Submit the candidate through the research tools and wait for its verified result before discarding source." };
   }
 }
 

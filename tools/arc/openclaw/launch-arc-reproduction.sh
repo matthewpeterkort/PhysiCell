@@ -8,7 +8,6 @@ usage() {
 
 mode=research
 resume=
-structured=true
 manifest=
 days=2
 parallel=
@@ -16,8 +15,8 @@ dry_run=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --help) usage; exit 0 ;;
-    --structured) structured=true; shift ;;
-    --resume) resume=${2:?Supply a completed structured job ID}; structured=true; shift 2 ;;
+    --structured) shift ;;
+    --resume) resume=${2:?Supply a completed structured job ID}; shift 2 ;;
     --smoke) mode=smoke; shift ;;
     --dry-run) dry_run=true; shift ;;
     --days) days=${2:?Supply the number of days}; shift 2 ;;
@@ -41,14 +40,14 @@ if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then
 fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-python3 - "$stage/request.json" "$manifest" "$days" "$parallel" "$mode" "$structured" "$resume" "${ARC_REPRODUCTION_BROWSER_PORT:-18789}" "$@" <<'PY'
+python3 - "$stage/request.json" "$manifest" "$days" "$parallel" "$mode" "$resume" "${ARC_REPRODUCTION_BROWSER_PORT:-18789}" "$@" <<'PY'
 import json
 import os
 from pathlib import Path
 import re
 import sys
 
-path, manifest, days, parallel, mode, structured, resume, browser_port, *args = sys.argv[1:]
+path, manifest, days, parallel, mode, resume, browser_port, *args = sys.argv[1:]
 if manifest:
     if args:
         sys.exit("Supply either --manifest or a single paper.")
@@ -86,8 +85,7 @@ for index, paper in enumerate(papers):
     paper["browser_port"] = int(browser_port) + index
 duration = "00:25:00" if mode == "smoke" else f"{days}-00:00:00"
 request = dict(papers=papers, mode=mode, duration=duration, parallel=int(parallel))
-if structured == "true":
-    request["controller"] = "structured"
+request["controller"] = "structured"
 if resume:
     if not re.fullmatch("[0-9a-f]{40}",papers[0]["ref"]):
         sys.exit("Pin the saved commit when resuming.")
@@ -105,13 +103,11 @@ if [[ "$dry_run" == true ]]; then
   python3 -m json.tool "$stage/request.json"
   exit 0
 fi
-cp "$recipe"/{reproduction.sbatch,pack-repo-backup.sh,configure-reproduction.py,visible-work-loop.py,experiment_store.py,experiment_plan.py,benchmark_scoring.py,reproduction-goal-template.md,overnight-handoff.md,build-physicell-cuda.py,decision_evidence.py,research_ids.py,research-batch.py,run-verified-cuda.py,public-research-skill.md} "$stage/"
+cp "$recipe"/{reproduction.sbatch,pack-repo-backup.sh,configure-reproduction.py,visible-work-loop.py,experiment_store.py,overnight-handoff.md,build-physicell-cuda.py,decision_evidence.py,research_ids.py,research-batch.py,run-verified-cuda.py,public-research-skill.md} "$stage/"
 mkdir "$stage/arc-research"
 cp "$recipe/arc-research"/{index.mjs,study.mjs,openclaw.plugin.json,package.json} "$stage/arc-research/"
 cp "$recipe/paper_sources.py" "$stage/arc-research/"
-if [[ "$structured" == true ]]; then
-  cp "$recipe"/{study_protocol.py,study_worker.py,study_control.py,study_manager.py,study_resume.py,study-guide.md,install-paper-tools.sh} "$stage/"
-fi
+cp "$recipe"/{study_protocol.py,study_worker.py,study_control.py,study_manager.py,study_resume.py,study-guide.md,install-paper-tools.sh} "$stage/"
 (cd "$stage" && COPYFILE_DISABLE=1 tar --format=pax --no-xattrs -czf payload.tgz request.json *.sbatch *.sh *.py *.md arc-research)
 job=$("${connection[@]}" "$arc" '
   set -eu

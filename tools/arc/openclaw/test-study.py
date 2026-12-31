@@ -18,14 +18,13 @@ import unittest
 from experiment_store import ExperimentStore
 from study_protocol import (
     advance, admit_design, assessment, assign, batch_request, build_record,
-    classify, digest, finish_setting, finish_settlement, freeze, grid, new_study, propose, reject, replay_case,
+    classify, digest, finish_setting, finish_settlement, freeze, grid, new_study, propose, reject,
     reserve_regression, select,
     summary, validate_reduction, validate_reply,
 )
 from study_control import accept, dispatch_next, recover_sources, reopen_control, step_job
 from study_manager import capture_turn, decision, final_text, review_input
 import paper_sources
-from study_replay import CASES, METRIC, from_bundle, replay
 from study_worker import materialize
 
 RECIPE=Path(__file__).resolve().parent
@@ -131,15 +130,6 @@ class StudyTests(unittest.TestCase):
                 pages={"research/p.txt":dict(number=1,method=method,sha256=sha)}))
             bind_sources(state,points)
             self.assertEqual(points["duration"]["provisional"],not verified)
-
-    def test_six_missing_handoffs_cannot_create_paper_credit(self):
-        records={k:[dict(id=k,benchmark=METRIC,path=k,batch="sample",status="completed",
-                         runs=[dict(analysis="sha")],evidence_entry=k)] for k in CASES}
-        self.assertEqual(replay(records)["archived_observations"],6)
-        self.assertEqual(replay(records)["paper_matches"],0)
-        records[CASES[-1]][0]["runs"]=[]
-        with self.assertRaises(ValueError):
-            replay(records)
 
     def test_hard_point_and_source_correction(self):
         state=new_study(PROJECT)
@@ -758,7 +748,7 @@ class IntegrationTests(unittest.TestCase):
         self.root=self.workspace/"research"
         self.root.mkdir()
         self.enterContext(chdir(self.workspace))
-        for file in ("study_worker.py","study_protocol.py","benchmark_scoring.py","decision_evidence.py",
+        for file in ("study_worker.py","study_protocol.py","decision_evidence.py",
                      "research_ids.py","run-verified-cuda.py","research-batch.py"):
             shutil.copyfile(RECIPE/file,self.root/file)
         subprocess.run(["git","init","-q"],check=True)
@@ -859,30 +849,6 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual((self.workspace/"launches").read_text().splitlines(),["run","run"])
         self.assertFalse(list((self.workspace/"build/runs").glob("*/output1.json")))
         self.assertTrue(runpy.run_path(str(self.root/"decision_evidence.py"))["verify"]()["entries"]>=5)
-
-    def test_archived_cases_replay_without_booting_a_worker(self):
-        ledger=runpy.run_path(str(self.root/"decision_evidence.py"))
-        for key in CASES:
-            token=hashlib.sha256(json.dumps([key,"probe"]).encode()).hexdigest()[:24]
-            folder=self.root/"batches"/("batch-"+token)
-            folder.mkdir(parents=True)
-            record=self.root/(folder.name+"-01")
-            record.mkdir()
-            path=str(folder.relative_to(self.root))
-            (record/"result.json").write_text(json.dumps(dict(work_id=key,simulation_exit=0,status="passed")))
-            (folder/"analysis-01.json").write_text('{"sample_count":10}')
-            (folder/"request.json").write_text(json.dumps(dict(id=key,batch="probe",benchmark=METRIC,
-                 configs=["test.yaml"],analyzer="measure.py")))
-            attempt=dict(record=record.name+"/result.json",config="test.yaml",status="passed",
-                         analysis=dict(exit=0,path=path+"/analysis-01.json"))
-            (folder/"result.json").write_text(json.dumps(dict(status="completed",work_id=key,
-                                                    batch="probe",attempts=[attempt])))
-            ledger["batch_fact"](path+"/result.json",archive=True)
-        archive=self.workspace/"six.bundle"
-        subprocess.run(["git","bundle","create",str(archive),"refs/reproduction/evidence"],check=True)
-        snapshot=from_bundle(archive)
-        self.assertEqual(replay(snapshot)["archived_observations"],6)
-        self.assertFalse((self.workspace/"launches").exists())
 
     def test_large_study_payload_crosses_relay_without_large_exec_request(self):
         with patch.dict(os.environ, ARC_OPENCLAW_BASE=str(self.workspace)):

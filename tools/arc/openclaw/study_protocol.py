@@ -7,7 +7,7 @@ import json
 import math
 import re
 
-from benchmark_scoring import BENCHMARK_TOLERANCE
+BENCHMARK_TOLERANCE = Decimal("0.05")
 
 
 def digest(value):
@@ -854,18 +854,3 @@ def advance(study):
             score(study,best,preserved)
     else:
         score(study,best,key not in study["references"] or improves(study,best,diagnostic=True) or job.get("refresh",False))
-
-
-def replay_case(case):
-    """Read-only adapter for legacy receipts, including dropped worker replies."""
-    task, plan = case["task"], case["benchmarks"]
-    from experiment_plan import provisional_observation
-    entry = provisional_observation(task, plan)
-    if not entry:
-        return dict(state="unverified", issue="Missing or inconsistent archived measurement")
-    update = case.get("update") or {}
-    has_finding = all(text(update.get(k)) for k in ("verdict","action_taken","limitation"))
-    return dict(state="provisional" if has_finding else "measured", observation=entry,
-                next="independent" if has_finding else "interpret_result",
-                missing=[k for k in ("verdict","action_taken","limitation") if not text(update.get(k))],
-                paper_credit=False, simulations=0)

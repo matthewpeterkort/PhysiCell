@@ -9,9 +9,5 @@ for entry in launch-arc-reproduction.sh openclaw-arc-browser.sh reproduction.sba
 done
 node --check arc-research/index.mjs
 node --check arc-research/study.mjs
-python3 test-experiments.py
 python3 test-visible-work-loop.py
 python3 test-study.py
-if [[ $# -gt 0 ]]; then
-  python3 study_replay.py "$@"
-fi

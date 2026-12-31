@@ -2,7 +2,6 @@
 """Store cited decision files in the repository bundle without changing HEAD or the index."""
 import hashlib
 import json
-from decimal import Decimal
 import os
 from pathlib import Path
 import re
@@ -66,36 +65,6 @@ def read_artifact(path):
     if not 0 < len(data) <= LIMIT:
         raise ValueError(f"Evidence size changed for {path.name}")
     return data
-
-
-def comparison_values(update, hashes):
-    names, keys = update.get("artifacts"), update.get("path")
-    if (not isinstance(names, list) or len(names) != 2 or not all(isinstance(n, str) for n in names)
-            or not isinstance(keys, list) or not keys or len(keys) > 32):
-        raise ValueError("Use two JSON artifacts in baseline, candidate order and one shared key path")
-    values, runs = [], []
-    for name in names:
-        _, path = source_path(name)
-        raw = read_artifact(path)
-        if sha(raw) != hashes.get(name):
-            raise ValueError("Comparison changed after observation")
-        data = json.loads(raw, parse_float=Decimal)
-        if not isinstance(data, dict):
-            raise ValueError("Comparison files must be JSON objects")
-        runs.append(data.get("run_id") or Path(str(data.get("run_dir") or "")).name)
-        for key in keys:
-            if isinstance(data, dict) and isinstance(key, str) and key in data:
-                data = data[key]
-            elif isinstance(data, list) and type(key) is int and 0 <= key < len(data):
-                data = data[key]
-            else:
-                raise ValueError("Use a path present in both files for the same condition and estimator")
-        if type(data) not in (int, Decimal) or not Decimal(data).is_finite():
-            raise ValueError("Both measurements must be finite JSON numbers")
-        values.append(str(data))
-    if not valid_label(runs[1]) or runs[0] == runs[1]:
-        raise ValueError("The candidate JSON needs its own verified run_id or run_dir")
-    return dict(baseline=values[0], candidate=values[1], run=runs[1])
 
 
 def tree(files):
@@ -275,30 +244,6 @@ def batch_fact(path, *, archive=False):
     return summary
 
 
-def inventory(archive_ids=()):
-    """Recover verified names and receipts for an older allocation without replaying jobs."""
-    head = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
-    names = {}
-    entries = {}
-    for key in git("ls-tree", "--name-only", head).decode().splitlines() if head else ():
-        item = verify_entry(head, key)
-        if item["status"] == "decide":
-            entries[key] = item["id"]
-        for label, proof in evidence_names(head, key, item).items():
-            names.setdefault(label, {})[item["id"]] = proof
-    batches, errors = [], {}
-    for receipt in sorted(RESEARCH.glob("batches/batch-*/result.json")):
-        path = str(receipt.relative_to(RESEARCH))
-        try:
-            batch = batch_fact(path)
-            if batch["id"] in archive_ids:
-                batch = batch_fact(path, archive=True)
-            batches.append(batch)
-        except (ValueError, KeyError, TypeError, OSError) as exc:
-            errors[path] = str(exc)[:160]
-    return dict(entries=entries, names=names, batches=batches, errors=errors)
-
-
 def mark_reviewed(head, item):
     trial = item.get("engine_trial") or {}
     candidate = trial.get("candidate_commit")
@@ -326,9 +271,7 @@ def verify(reconcile=False):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:2] == ["--inventory"]:
-            print(json.dumps(inventory(json.loads("".join(sys.argv[2:]) or "[]"))))
-        elif sys.argv[1:] in (["--verify"], ["--reconcile-reviews"]):
+        if sys.argv[1:] in (["--verify"], ["--reconcile-reviews"]):
             print(json.dumps(verify(reconcile=sys.argv[1] == "--reconcile-reviews")))
         else:
             print(json.dumps(record(json.loads("".join(sys.argv[1:])))))

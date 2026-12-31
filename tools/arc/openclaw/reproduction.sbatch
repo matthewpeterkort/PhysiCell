@@ -348,7 +348,7 @@ SANDBOX_CHECK
 # Build and exercise the selected revision in the same image the agent uses.
 # Keep the smoke receipt separate from the paper's benchmark catalog.
 engine_probe=/sandbox/.openclaw/engine-check
-tar -C "$input" -cf - build-physicell-cuda.py run-verified-cuda.py benchmark_scoring.py |
+tar -C "$input" -cf - build-physicell-cuda.py run-verified-cuda.py |
     "${box[@]}" bash -ec 'mkdir -p "$1" && tar -xf - -C "$1"' -- "$engine_probe"
 if timeout 1200 "${box[@]}" /usr/bin/python3.12 "$engine_probe/run-verified-cuda.py" \
     --record-dir "$engine_probe/baseline" --work-id engine-check --check-engine --timeout 90 -- \

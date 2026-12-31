@@ -14,17 +14,11 @@ import sys
 import tempfile
 import time
 
-# The controller also loads this file via runpy from a separate working directory.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from benchmark_scoring import benchmark_plan, benchmark_status
-
 BUILD = [
     "BACKEND=cuda", "KOKKOS_ARCH=AMPERE86", "CUDA_DEV_ARCH=86",
     "YAML_LIBS=-lyaml", "YAML_CFLAGS=", "project_gpu",
 ]
-BENCHMARK_CLOSED_EXIT = 3
 ENGINE_SUFFIXES = {".cpp", ".cc", ".c", ".cu", ".h", ".hpp", ".cuh", ".inl", ".fbs"}
-
 
 
 def save(path, record):
@@ -258,17 +252,6 @@ def experiment_key(identity, config):
                        selector=filename.partition("#")[2], arguments=args))
 
 
-def condition_key(identity):
-    """Match experimental conditions across builds using verified input hashes."""
-    if not isinstance(identity, dict) or not identity.get("binary_sha256"):
-        return None
-    try:
-        config = Path(identity["arguments"][0].partition("#")[0])
-        return experiment_key({k: v for k, v in identity.items() if k != "binary_sha256"}, config)
-    except (KeyError, TypeError, AttributeError, IndexError, ValueError):
-        return None
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=Path("/sandbox/workspace"))
@@ -278,7 +261,6 @@ def main():
     parser.add_argument("--metric", action="append",
                         help="Catalog metric addressed by this run, repeat for related metrics")
     parser.add_argument("--regression-reason", help="Explain why a closed metric needs a rerun")
-    parser.add_argument("--benchmark-status", action="store_true", help="List benchmark states")
     parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--expected-output-gib", type=int,
                         help="Optional output estimate in GiB for the run record")
@@ -291,10 +273,6 @@ def main():
                         help="Additional input read by the simulation, repeat for each file")
     parser.add_argument("simulation", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    catalog = Path(__file__).with_name("paper-benchmarks.json")
-    if args.benchmark_status:
-        print(json.dumps(benchmark_status(catalog), indent=2))
-        return 0
     simulation = args.simulation[1:] if args.simulation[:1] == ["--"] else args.simulation
     if not args.record_dir or not simulation or args.timeout <= 0 or (
         args.expected_output_gib is not None and args.expected_output_gib <= 0
@@ -317,43 +295,6 @@ def main():
                   "fresh_reason": args.fresh_reason,
                   "regression_reason": args.regression_reason}
         save(record_dir / "attempt.json", record)
-        regression_unlock = None
-        if catalog.is_file():
-            try:
-                plan = benchmark_plan(catalog)
-            except (OSError, ValueError, TypeError, KeyError) as exc:
-                message = f"Repair the benchmark catalog or progress file: {str(exc)[:240]}"
-                save(record_path, dict(record, status="invalid-request", detail=message, finished_at=now()))
-                parser.error(message)
-            status = plan["states"]
-            if not args.metric or any(name not in status for name in args.metric):
-                message = "Name a registered --metric from --benchmark-status"
-                save(record_path, dict(record, status="invalid-request", detail=message, finished_at=now()))
-                parser.error(message)
-            for name in args.metric:
-                if status[name] == "invalid":
-                    message = f"Repair {name} in paper-benchmarks.json: {plan['scores'][name]['error']}"
-                    save(record_path, dict(record, status="invalid-request", detail=message, finished_at=now()))
-                    parser.error(message)
-            closed = {name for name, mode in status.items() if mode == "closed"}
-            progress_path = catalog.with_name("paper-benchmark-progress.json")
-            if not progress_path.exists():
-                save(progress_path, {"credited_closed_metrics": sorted(closed)})
-            regression_requested = bool(args.regression_reason and args.regression_reason.strip())
-            if set(args.metric) <= closed and not regression_requested:
-                next_metrics = ", ".join(name for name, mode in status.items() if mode != "closed")
-                print(f"Skipped closed benchmark: {', '.join(args.metric)}. "
-                      f"Remaining benchmarks: {next_metrics or 'none'}.")
-                save(record_path, dict(record, status="benchmark-closed", finished_at=now()))
-                return BENCHMARK_CLOSED_EXIT
-            if regression_requested:
-                credited = set(json.loads(progress_path.read_text())["credited_closed_metrics"])
-                available = sorted(set(plan["credits"]) - set(args.metric))
-                if not available:
-                    print("Regression deferred. Close a different benchmark within ±5% first.")
-                    save(record_path, dict(record, status="regression-deferred", finished_at=now()))
-                    return BENCHMARK_CLOSED_EXIT
-                regression_unlock = available[0]
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=root)
         binary = root / "project_gpu"
@@ -368,7 +309,6 @@ def main():
             "build_command": [*build_driver, *BUILD[:-1], "check-kokkos" if args.check_engine else BUILD[-1]],
             "simulation_command": [str(binary), *simulation],
             "expected_output_gib": args.expected_output_gib,
-            "regression_unlock_metric": regression_unlock,
         })
         build_start = time.monotonic()
         with (record_dir / "build.log").open("w+b") as log:
@@ -427,8 +367,6 @@ def main():
                 print(f"Reusing {original}. Read original output at {output_dir}. Receipt in {record_path}",
                       flush=True)
                 return 0
-        if regression_unlock is not None:
-            save(progress_path, {"credited_closed_metrics": sorted(credited | {regression_unlock})})
         print(f"Build succeeded. Running {binary}; results in {record_dir}", flush=True)
         simulation_start = time.monotonic()
         with (record_dir / "simulation.log").open("wb") as log:

@@ -3,8 +3,7 @@ from decimal import Decimal
 import json
 import time
 
-from benchmark_scoring import BENCHMARK_TOLERANCE
-from study_protocol import diagnostic_reference, digest, require, select, text
+from study_protocol import BENCHMARK_TOLERANCE, diagnostic_reference, digest, require, select, text
 
 
 BRIEF = """Own the paper reproduction. Pick a figure or result and carry it through verification.
