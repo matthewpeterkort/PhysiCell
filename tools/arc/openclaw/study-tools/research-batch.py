@@ -197,16 +197,15 @@ def run(request, directory, lock):
 
 def verify_result(receipt):
     relative = str(receipt.relative_to(RESEARCH))
-    fact = evidence.archive_receipt(relative)
-    result = dict(json.loads(receipt.read_text()), path=relative, fact=fact)
-    plan = json.loads((receipt.parent / "request.json").read_text())
+    plan, receipt_data, fact = evidence.archive_receipt(relative)
+    result = dict(receipt_data, path=relative, fact=fact)
     if plan.get("release_snapshots") and result["status"] == "completed":
         analysis = result["attempts"][0]["analysis"]
         try:
             result["cleanup"] = release_outputs(dict(
                 id=plan["id"], receipt=relative, analysis=analysis["path"],
                 sha256=fact["runs"][0]["analysis"], evidence_entry=fact["evidence_entry"],
-            ))
+            ), receipt_data=receipt_data)
         except (OSError, ValueError) as exc:
             result["cleanup"] = {"status": "retained", "detail": str(exc)[:300]}
     return result
@@ -283,16 +282,18 @@ def submit(request):
         return verify_result(receipt)
 
 
-def release_outputs(request):
-    """Release only explicitly reduced snapshots belonging to this completed batch."""
+def release_outputs(request, *, receipt_data=None):
+    """Release snapshots using a receipt already archived by finalization, or verify it from Git."""
     receipt = request["receipt"]
     if not re.fullmatch(r"batches/batch-[0-9a-f]{24}/result\.json", receipt):
         raise ValueError("Expected a verified batch receipt")
     manifest = RESEARCH / receipt
     if manifest.resolve() != manifest:
         raise ValueError("Unexpected receipt location")
-    result = json.loads(manifest.read_text())
-    if result.get("status") != "completed" or result["work_id"] != request["id"]:
+    if receipt_data is None:
+        receipt_data = json.loads(manifest.read_text())
+        evidence.verify_release(request)
+    if receipt_data.get("status") != "completed" or receipt_data["work_id"] != request["id"]:
         raise ValueError("Only the owner of a completed batch can release snapshots")
     analysis = RESEARCH / request["analysis"]
     if (analysis.resolve() != analysis or analysis.parent not in (RESEARCH, manifest.parent)
@@ -302,11 +303,10 @@ def release_outputs(request):
         raise ValueError("Keep a compact analysis file directly in research/")
     if file_sha256(analysis) != request["sha256"]:
         raise ValueError("Analysis changed during verification")
-    evidence.verify_release(request)
     released = {}
     with (WORKSPACE / "build/.verified-cuda.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        for index, attempt in enumerate(result["attempts"], start=1):
+        for index, attempt in enumerate(receipt_data["attempts"], start=1):
             if attempt.get("status") != "passed":
                 continue
             name = f"{manifest.parent.name}-{index:02d}"

@@ -128,6 +128,17 @@ cgroupns="host"
 def prepare_slurm_submission(path):
     request = json.loads(path.read_text())
     papers = request["papers"]
+    project = papers[0]["project"]
+    muse_root = Path(request.get("muse_root") or f"/home/groups/EllrottLab/{os.environ['USER']}/arc-muse-openclaw")
+    assets = muse_root / "runtime/reproduction-v3"
+    checksums = assets / "SHA256SUMS"
+    if not checksums.is_file() or not checksums.stat().st_size:
+        sys.exit(f"No prepared ARC runtime at {assets}.\n"
+                 "From the PhysiCell checkout on ARC, run tools/arc/openclaw/arc-openclaw prepare.")
+    if (resume := request.get("resume_job")):
+        backup = Path.home() / ".local/share/arc-reproduction/backups" / f"{project}-{resume}.tar.gz"
+        if not backup.is_file() or not backup.stat().st_size:
+            sys.exit(f"No backup for {project}-{resume}")
     if len(papers) > 1:
         # A queued array can start over several days. Resolve each shared ref
         # once so sibling patches have the same base even when main advances.
@@ -143,7 +154,7 @@ def prepare_slurm_submission(path):
             for paper in papers:
                 paper["ref"] = revisions.get(paper["ref"], paper["ref"])
             write_json(path, request)
-    print(papers[0]["project"], len(papers), request["parallel"], request["duration"])
+    print(project, len(papers), request["parallel"], request["duration"])
 
 
 def assigned_gpu():

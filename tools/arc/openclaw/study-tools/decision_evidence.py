@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from tempfile import TemporaryDirectory
 
 REF = "refs/reproduction/evidence"
 RESEARCH = Path(__file__).resolve().parent
@@ -21,11 +22,11 @@ def valid_label(value):
             and all(fragment not in value for fragment in ("/", "\\", "..")))
 
 
-def git(*args, data=None):
+def git(*args, data=None, env=None):
     return subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=ARC research controller",
          "-c", "user.email=controller@localhost", *args],
-        cwd=WORKSPACE, input=data, capture_output=True, check=True, timeout=30,
+        cwd=WORKSPACE, input=data, env=env, capture_output=True, check=True, timeout=30,
     ).stdout
 
 
@@ -66,17 +67,6 @@ def read_artifact(path):
     return data
 
 
-def tree(files):
-    entries = []
-    for name, value in files.items():
-        if isinstance(value, dict):
-            entry = b"040000 tree " + tree(value)
-        else:
-            entry = b"100644 blob " + git("hash-object", "-w", "--stdin", data=value).strip()
-        entries.append(entry + b"\t" + os.fsencode(name) + b"\0")
-    return git("mktree", "-z", data=b"".join(entries)).strip()
-
-
 def entry_key(work_id, manifest):
     # Preserve existing Git paths. The digest includes the unmodified label.
     prefix = work_id if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}", work_id) else "decision"
@@ -106,30 +96,27 @@ def verify_release(request):
         raise ValueError("Git evidence must match this decision, completed batch and analysis")
 
 
-def archive_batch(item):
+def archive_batch(item, artifacts):
     manifest = (json.dumps(item, sort_keys=True, indent=2) + "\n").encode()
     key = entry_key(item["id"], manifest)
     head = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
-    previous = git("ls-tree", "-z", head) if head else b""
-    if b"\t" + key.encode() + b"\0" in previous:
+    if head and git("ls-tree", "-z", head, "--", key):
         verify_entry(head, key)
         return key
 
-    files = {"decision.json": manifest}
-    for name, expected in item["artifacts"].items():
-        path, target = source_path(name)
-        data = read_artifact(target)
-        if sha(data) != expected:
-            raise ValueError(f"File changed after verification: {name}")
-        cursor = files
-        for component in path.parts[:-1]:
-            cursor = cursor.setdefault(component, {})
-        cursor[path.name] = data
-    entry = b"040000 tree " + tree(files) + b"\t" + key.encode() + b"\0"
-    root = git("mktree", "-z", data=previous + entry).strip().decode()
+    with TemporaryDirectory() as scratch:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(scratch) / "index"))
+        git("read-tree", head or "--empty", env=env)
+        files = {"decision.json": manifest, **artifacts}
+        entries = [
+            b"100644 " + git("hash-object", "-w", "--stdin", data=data).strip()
+            + b"\t" + os.fsencode(f"{key}/{name}") + b"\0"
+            for name, data in files.items()
+        ]
+        git("update-index", "-z", "--index-info", data=b"".join(entries), env=env)
+        root = git("write-tree", env=env).strip().decode()
     parents = ["-p", head] if head else []
     commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
-    verify_entry(commit, key)
     git("update-ref", REF, commit, head or "0" * len(commit))
     return key
 
@@ -143,7 +130,7 @@ def archive_receipt(path):
     def read(relative):
         name, target = source_path("research/" + relative)
         data = read_artifact(target)
-        artifacts[str(name)] = sha(data)
+        artifacts[str(name)] = data
         return json.loads(data)
 
     result = read(path)
@@ -189,18 +176,18 @@ def archive_receipt(path):
             if not measured:
                 raise ValueError("Empty analysis")
             measurements.append(measured)
-            fact["analysis"] = artifacts["research/" + filename]
+            fact["analysis"] = sha(artifacts["research/" + filename])
         runs.append(fact)
     summary = dict(id=owner, batch=name, benchmark=request["benchmark"], status=status, path=path,
-                   runs=runs, digest=artifacts["research/" + path], finished=result.get("finished_at"))
+                   runs=runs, digest=sha(artifacts["research/" + path]), finished=result.get("finished_at"))
     target = request.get("target")
     comparison = None
     if status == "completed" and target is not None:
         source, source_file = source_path(target["source"])
-        source_digest = sha(read_artifact(source_file))
-        if source_digest != target["sha256"]:
+        data = read_artifact(source_file)
+        if sha(data) != target["sha256"]:
             raise ValueError("The cited source changed after admission")
-        artifacts[str(source)] = source_digest
+        artifacts[str(source)] = data
         center = Decimal(str(target["value"]))
         margin = abs(center) * Decimal("0.05")
         values = [m["value"] for m in measurements
@@ -212,8 +199,9 @@ def archive_receipt(path):
                           within_tolerance=all(abs(Decimal(str(v)) - center) <= margin for v in values))
         summary["comparison"] = comparison
     item = dict(id=owner, benchmark=request["benchmark"], status="observed",
-                result_kind=status, batch_receipt=path, artifacts=artifacts)
+                result_kind=status, batch_receipt=path,
+                artifacts={name: sha(data) for name, data in artifacts.items()})
     if comparison is not None:
         item["comparison"] = comparison
-    summary["evidence_entry"] = archive_batch(item)
-    return summary
+    summary["evidence_entry"] = archive_batch(item, artifacts)
+    return request, result, summary
