@@ -11,21 +11,29 @@ visible researcher in OpenClaw, and OpenClaw returns the result to the manager.
 The researcher uses maximum supported effort and runs verified CUDA batches
 through exec.
 
-| Directory | Owner and responsibility |
-| --- | --- |
-| `deploy/` | Slurm, pinned assets, OpenShell image and policy, browser tunnel, repository backup. |
-| `research/` | Study guide, public paper lookup, CUDA batch command, and evidence receipts. |
-| `tests/` | Offline checks for verified experiment execution. |
+## Deployment flow
 
-OpenClaw runs a five-minute recovery check for a stalled active goal. It leaves
-running or waiting sessions alone and resumes the same goal when idle.
-At the allocation deadline, Slurm pauses the goal and triggers a repository backup to ARC storage.
+| Step | Code | What it owns |
+| --- | --- | --- |
+| `prepare` | [prepare-runtime.sbatch](deploy/prepare-runtime.sbatch), [Containerfile.physicell](deploy/Containerfile.physicell) | Stage the pinned OpenShell binaries and model files, then build the CUDA workload image. |
+| `launch` | [launch-arc-reproduction.sh](deploy/launch-arc-reproduction.sh) | Validate the paper request and submit a Slurm job or job array. |
+| Start the job | [reproduction.sbatch](deploy/reproduction.sbatch), [configure-reproduction.py](deploy/configure-reproduction.py) | Start job-local Podman, the OpenShell gateway, and Muse. Create the sandbox, upload PhysiCell, verify the A40, and start the OpenClaw goal. Read `run_study` at the top of the batch script for the launch order. |
+| `attach` or `status` | [openclaw-arc-browser.sh](deploy/openclaw-arc-browser.sh) | Reach the existing job through SSH and OpenShell. |
+| Save at the deadline | [pack-repo-backup.sh](deploy/pack-repo-backup.sh) | Copy the Git bundle and tracked patches from the sandbox to ARC storage. |
 
-## OpenShell setup
+The gateway configuration and sandbox policy are generated on the compute node
+as `gateway.toml` and `policy.json` in `/tmp/arc-openshell-$USER-$SLURM_JOB_ID`.
+Slurm runs the job, Podman runs the workload container, and OpenShell enforces
+the policy and supplies the allocated GPU. OpenClaw runs inside the sandbox,
+uses `/sandbox/workspace` for the checkout, and talks to Muse on the same node.
 
-- [Runtime preparation](deploy/prepare-runtime.sbatch) stages the pinned OpenShell and Podman releases and builds the [PhysiCell sandbox image](deploy/Containerfile.physicell).
-- [Gateway and policy configuration](deploy/configure-reproduction.py) generates `gateway.toml` and `policy.json` in `/tmp/arc-openshell-$USER-$SLURM_JOB_ID` on the compute node.
-- [Slurm launch](deploy/reproduction.sbatch) starts the Podman-backed OpenShell gateway, creates the sandbox with the allocated A40, and uploads the checkout into `/sandbox/workspace` with `openshell sandbox upload`. OpenClaw starts inside that sandbox.
+Inside the sandbox, the [study guide](research/study-guide.md) tells the agents
+when to call the [experiment runner](research/research-batch.py) and
+[paper lookup](research/paper_sources.py). The runner calls the
+[CUDA build and simulation verifier](research/run-verified-cuda.py) and writes
+receipts through the [Git evidence ledger](research/decision_evidence.py).
+OpenClaw schedules a [recovery check](research/resume-goal.py) every five
+minutes to resume an active goal that has gone idle.
 
 ## Prerequisites
 

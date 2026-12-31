@@ -52,11 +52,11 @@ if [[ "$status" == true ]]; then
   "${connection[@]}" "$arc" "$step" <<'REMOTE'
 set -eu
 export ARC_OPENCLAW_BASE="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
-controller="$ARC_OPENCLAW_BASE/controller/gateway_loop.py"
-if [[ ! -f "$controller" ]]; then controller="$ARC_OPENCLAW_BASE/visible-work-loop.py"; fi
+legacy_controller="$ARC_OPENCLAW_BASE/controller/gateway_loop.py"
+if [[ ! -f "$legacy_controller" ]]; then legacy_controller="$ARC_OPENCLAW_BASE/visible-work-loop.py"; fi
 export PYTHONPATH="$ARC_OPENCLAW_BASE/research"
 if [[ ! -s "$ARC_OPENCLAW_BASE/native-session.key" ]]; then
-  exec python3 "$controller" --status
+  exec python3 "$legacy_controller" --status
 fi
 base="$ARC_OPENCLAW_BASE"
 export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"

@@ -19,7 +19,7 @@ def write_json(path, value):
     tmp.replace(path)
 
 
-def submission(path):
+def prepare_slurm_submission(path):
     request = json.loads(path.read_text())
     papers = request["papers"]
     if len(papers) > 1:
@@ -67,7 +67,7 @@ def assigned_gpu():
     return f"GPU-{UUID(bytes=bytes(identifier))}"
 
 
-def node_config(base, gpu):
+def write_openshell_host_config(base, gpu):
     spec = json.load(sys.stdin)
     spec["devices"] = [device for device in spec["devices"] if device["name"] == gpu]
     if len(spec["devices"]) != 1:
@@ -180,7 +180,7 @@ STUDY_AGENTS = {
 }
 
 
-def openclaw_config(model_port, browser_port):
+def write_openclaw_config(model_port, browser_port):
     request_timeout = 1800
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
              "contextWindow": 500000, "maxTokens": 16384,
@@ -229,13 +229,13 @@ if __name__ == "__main__":
     os.umask(0o077)
     command, *args = sys.argv[1:]
     if command == "submission":
-        submission(Path(args[0]))
+        prepare_slurm_submission(Path(args[0]))
     elif command == "gpu":
         print(assigned_gpu())
     elif command == "node":
-        node_config(Path(args[0]), args[1])
+        write_openshell_host_config(Path(args[0]), args[1])
     elif command == "openclaw":
-        openclaw_config(int(args[0]), int(args[1]))
+        write_openclaw_config(int(args[0]), int(args[1]))
     elif command == "dependency-pins":
         print(*(field for pin in dependency_pins(args[0]) for field in pin))
     else:

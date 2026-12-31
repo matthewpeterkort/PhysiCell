@@ -5,10 +5,10 @@ umask 077
 if [[ $1 == --from-openshell ]]; then
     : "${ARC_OPENCLAW_BASE:?}" "${ARC_OPENCLAW_SANDBOX:?}" "${SLURM_JOB_ID:?}"
     [[ "$2" =~ ^[a-z0-9][a-z0-9-]{0,31}$ && "$SLURM_JOB_ID" =~ ^[0-9]+$ ]]
-    ctl=("$ARC_OPENCLAW_BASE/bin/openshell" -g arc)
-    box=("${ctl[@]}" sandbox exec --name "$ARC_OPENCLAW_SANDBOX" --no-login-shell --no-tty --workdir /sandbox/workspace --)
+    openshell=("$ARC_OPENCLAW_BASE/bin/openshell" -g arc)
+    sandbox_exec=("${openshell[@]}" sandbox exec --name "$ARC_OPENCLAW_SANDBOX" --no-login-shell --no-tty --workdir /sandbox/workspace --)
     for ((attempt=0; attempt<6; attempt++)); do
-        if timeout 8 "${box[@]}" openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null \
+        if timeout 8 "${sandbox_exec[@]}" openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null \
           | python3 -c 'import json,sys; sys.exit(any(s.get("hasActiveRun") is not False for s in json.load(sys.stdin)["sessions"]))'; then
             break
         fi
@@ -21,8 +21,8 @@ if [[ $1 == --from-openshell ]]; then
     sandbox_archive="/sandbox/$archive"
     pending=$(mktemp -d "$destination/.pending-$SLURM_JOB_ID.XXXXXXXX")
     for ((attempt=0; attempt<2; attempt++)); do
-        if timeout 120 "${box[@]}" bash -s -- "$sandbox_archive" < "$0" \
-          && timeout 120 "${ctl[@]}" sandbox download "$ARC_OPENCLAW_SANDBOX" "$sandbox_archive" "$pending/" </dev/null \
+        if timeout 120 "${sandbox_exec[@]}" bash -s -- "$sandbox_archive" < "$0" \
+          && timeout 120 "${openshell[@]}" sandbox download "$ARC_OPENCLAW_SANDBOX" "$sandbox_archive" "$pending/" </dev/null \
           && tar -tzf "$pending/$archive" >/dev/null \
           && mv -- "$pending/$archive" "$destination/$archive"; then
             rmdir "$pending"
