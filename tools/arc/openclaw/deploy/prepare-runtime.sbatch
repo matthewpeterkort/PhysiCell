@@ -71,8 +71,12 @@ install_binary() {
     local url=$1 sha=$2 exe=$3 release_dir=${1%/*} archive member
     archive="$root/downloads/${release_dir##*/}-${url##*/}"
     fetch "$url" "$archive" "$sha"
-    member=$(tar -tzf "$archive" | awk -F/ -v name="$exe" '$NF == name {print}')
-    [[ -n "$member" && "$member" != *$'\n'* ]]
+    member=$(tar -tzf "$archive" | awk -F/ -v name="$exe" \
+        '$NF == name && (NF == 1 || (NF == 2 && $1 == ".") || $(NF-1) == "bin") {print}')
+    if [[ -z "$member" || "$member" == *$'\n'* ]]; then
+        printf 'Expected a single %s executable in %s\n' "$exe" "$archive" >&2
+        return 1
+    fi
     tar -xOzf "$archive" "$member" > "$bundle/$exe"
     chmod 700 "$bundle/$exe"
 }
