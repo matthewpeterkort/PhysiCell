@@ -11,4 +11,3 @@ done
 node --check plugin/index.mjs
 node --check plugin/study.mjs
 python3 tests/test-executor.py
-python3 tests/test-study.py

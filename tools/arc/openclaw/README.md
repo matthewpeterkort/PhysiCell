@@ -20,7 +20,7 @@ deadline.
 | `controller/` | OpenClaw session transport, manager handoffs, experiment scheduling, and durable state. |
 | `research/` | Study rules shared by the host and sandbox, source retrieval, experiment validation, CUDA runs, and evidence recovery. |
 | `plugin/` | OpenClaw tool registration and the bridge to the controller’s current assignment. |
-| `tests/` | Offline verification of launch, handoffs, receipts, backup, and reuse. |
+| `tests/` | Offline checks for duplicate runs, compaction, rollback, and build proof. |
 
 Use `arc-openclaw` for all operator actions. `launch` sends the four runtime
 directories and the job request to ARC. The GPU job starts llama.cpp and the
@@ -138,8 +138,9 @@ compiler cache, or raw simulation snapshots.
 
 ## Check the executor
 
-The offline suite runs with Python 3.12, PyYAML, Node 24, Bash, Git, and Make.
-Use a development host with those tools.
+The offline suite covers duplicate GPU submissions, continuation during
+compaction, candidate preservation during rollback, and stale build results.
+Run it on a development host with Python 3.12, PyYAML, Node 24, Bash, Git, and Make.
 
 ```bash
 tools/arc/openclaw/arc-openclaw check
