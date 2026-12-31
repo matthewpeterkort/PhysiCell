@@ -12,6 +12,8 @@ import sys
 import tempfile
 import time
 
+from decision_evidence import git_index
+
 BUILD = [
     "BACKEND=cuda", "KOKKOS_ARCH=AMPERE86", "CUDA_DEV_ARCH=86",
     "YAML_LIBS=-lyaml", "YAML_CFLAGS=", "project_gpu",
@@ -56,14 +58,7 @@ def engine_source(root):
 
 def candidate_snapshot(root):
     """Keep tested source recoverable after a revert, without changing checkout or index."""
-    with tempfile.TemporaryDirectory() as scratch:
-        env = dict(os.environ, GIT_INDEX_FILE=str(Path(scratch) / "index"), GIT_LITERAL_PATHSPECS="1")
-
-        def git(*args, data=None):
-            return subprocess.check_output(
-                ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=ARC candidate",
-                 "-c", "user.email=controller@localhost", *args], cwd=root, env=env, input=data, timeout=60)
-
+    with git_index(root, author="ARC candidate", timeout=60) as git:
         head = git("rev-parse", "HEAD").decode().strip()
         git("read-tree", head)
         roots = ("src/core", "src/schema", "src/generated/cpp", "src/python/physicell/_generated",

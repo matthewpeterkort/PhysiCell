@@ -2,7 +2,6 @@
 """Run a bounded simulation or analysis batch inside one OpenShell workspace."""
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
-import hashlib
 import json
 import math
 import os
@@ -247,8 +246,7 @@ def submit(request):
             raise ValueError(f"Missing explanation for {key}")
     if request.get("regression_reason") and len(configs) != 1:
         raise ValueError("One regression credit permits a single run")
-    token = hashlib.sha256(json.dumps([request["id"], request["batch"]]).encode()).hexdigest()[:24]
-    directory = RESEARCH / "batches" / f"batch-{token}"
+    directory = RESEARCH / "batches" / evidence.batch_directory(request["id"], request["batch"])
     directory.mkdir(parents=True, exist_ok=True)
     manifest = directory / "request.json"
     receipt = directory / "result.json"

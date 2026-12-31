@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Archive verified experiment receipts without changing HEAD or the index."""
+from contextlib import contextmanager
 from decimal import Decimal
+from functools import partial
 import hashlib
 import json
 import os
@@ -22,12 +24,24 @@ def valid_label(value):
             and all(fragment not in value for fragment in ("/", "\\", "..")))
 
 
-def git(*args, data=None, env=None):
+def git(*args, data=None, env=None, root=None, author="ARC research controller", timeout=30):
     return subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=ARC research controller",
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", f"user.name={author}",
          "-c", "user.email=controller@localhost", *args],
-        cwd=WORKSPACE, input=data, env=env, capture_output=True, check=True, timeout=30,
+        cwd=WORKSPACE if root is None else root, input=data, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE if root is None else None, check=True, timeout=timeout,
     ).stdout
+
+
+@contextmanager
+def git_index(root, *, author="ARC research controller", timeout=30):
+    with TemporaryDirectory() as scratch:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(scratch) / "index"), GIT_LITERAL_PATHSPECS="1")
+        yield partial(git, root=root, author=author, timeout=timeout, env=env)
+
+
+def batch_directory(owner, name):
+    return "batch-" + sha(json.dumps([owner, name]).encode())[:24]
 
 
 def sha(data):
@@ -104,17 +118,16 @@ def archive_batch(item, artifacts):
         verify_entry(head, key)
         return key
 
-    with TemporaryDirectory() as scratch:
-        env = dict(os.environ, GIT_INDEX_FILE=str(Path(scratch) / "index"))
-        git("read-tree", head or "--empty", env=env)
+    with git_index(WORKSPACE) as index:
+        index("read-tree", head or "--empty")
         files = {"decision.json": manifest, **artifacts}
         entries = [
             b"100644 " + git("hash-object", "-w", "--stdin", data=data).strip()
             + b"\t" + os.fsencode(f"{key}/{name}") + b"\0"
             for name, data in files.items()
         ]
-        git("update-index", "-z", "--index-info", data=b"".join(entries), env=env)
-        root = git("write-tree", env=env).strip().decode()
+        index("update-index", "-z", "--index-info", data=b"".join(entries))
+        root = index("write-tree").strip().decode()
     parents = ["-p", head] if head else []
     commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
     git("update-ref", REF, commit, head or "0" * len(commit))
@@ -137,9 +150,8 @@ def archive_receipt(path):
     folder = Path(path).parent
     request = read(str(folder / "request.json"))
     owner, name = request["id"], request["batch"]
-    token = sha(json.dumps([owner, name]).encode())[:24]
     if (not valid_label(owner) or not valid_label(name) or result.get("work_id") != owner
-            or result.get("batch") != name or folder.name != "batch-" + token):
+            or result.get("batch") != name or folder.name != batch_directory(owner, name)):
         raise ValueError("Batch owner or request does not match its receipt")
     status = result["status"]
     attempts = result["attempts"]

@@ -33,24 +33,33 @@ if [[ "$job" =~ ^[0-9]+_[0-9]+$ ]]; then
   job=$("${connection[@]}" "$arc" "scontrol show job -o $job" | awk 'NR==1 { sub(/^JobId=/, "", $1); print $1 }')
 fi
 [[ "$job" =~ ^[0-9]+$ ]] || { echo "Invalid ARC job ID" >&2; exit 1; }
-step="srun --jobid=$job --overlap --nodes=1 --ntasks=1 bash -s"
+node_setup='
+base="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
+configure_openshell() {
+  export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"
+  export XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
+  export OPENSHELL_TELEMETRY_ENABLED=false
+  openshell=("$base/bin/openshell" -g arc)
+  sandbox=${1-pr76-live}
+  if [[ $# == 0 && -s "$base/sandbox.name" ]]; then read -r sandbox < "$base/sandbox.name"; fi
+  sandbox_exec=("${openshell[@]}" sandbox exec --name "$sandbox"
+    --no-login-shell --no-tty --workdir /sandbox/workspace --)
+}
+source /dev/stdin
+'
+step="srun --jobid=$job --overlap --nodes=1 --ntasks=1 bash -ec '$node_setup'"
 if [[ "$status" == true ]]; then
   "${connection[@]}" "$arc" "$step" <<'REMOTE'
-set -eu
-export ARC_OPENCLAW_BASE="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
+set -u
+export ARC_OPENCLAW_BASE="$base"
 legacy_controller="$ARC_OPENCLAW_BASE/controller/gateway_loop.py"
 if [[ ! -f "$legacy_controller" ]]; then legacy_controller="$ARC_OPENCLAW_BASE/visible-work-loop.py"; fi
 export PYTHONPATH="$ARC_OPENCLAW_BASE/research"
 if [[ ! -s "$ARC_OPENCLAW_BASE/native-session.key" ]]; then
   exec python3 "$legacy_controller" --status
 fi
-base="$ARC_OPENCLAW_BASE"
-export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"
-export XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
-export OPENSHELL_TELEMETRY_ENABLED=false
-exec "$base/bin/openshell" -g arc sandbox exec --name "$(< "$base/sandbox.name")" \
-  --no-login-shell --no-tty --workdir /sandbox/workspace -- \
-  openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null
+configure_openshell "$(< "$base/sandbox.name")"
+exec "${sandbox_exec[@]}" openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null
 REMOTE
   exit
 fi
@@ -70,8 +79,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 "${connection[@]}" "$arc" "$step" > "$temp_dir/known_hosts" <<'REMOTE'
-set -e
-base="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
 if test -s "$base/sandbox.name" && ! test -s "$base/visible-work-state.json" && ! test -s "$base/native-session.key"; then
   echo "ARC job $SLURM_JOB_ID is still starting. See $base/logs/bootstrap.log." >&2
   exit 1
@@ -89,16 +96,10 @@ REMOTE
 printf '%s %s %s\n' "$node" "$key_type" "$key" > "$temp_dir/known_hosts"
 
 "${connection[@]}" "$arc" "$step" > "$temp_dir/relay.log" 2>&1 <<'REMOTE' &
-set -e
-base="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
-export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"
-export XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
-export OPENSHELL_TELEMETRY_ENABLED=false
-sandbox=pr76-live
+configure_openshell
 port=28789
-if test -s "$base/sandbox.name"; then read -r sandbox < "$base/sandbox.name"; fi
 if test -s "$base/browser.port"; then read -r port < "$base/browser.port"; fi
-exec "$base/bin/openshell" -g arc forward service "$sandbox" \
+exec "${openshell[@]}" forward service "$sandbox" \
   --target-port 18789 --local "127.0.0.1:$port"
 REMOTE
 relay_pid=$!
@@ -168,16 +169,8 @@ if session.startswith(("agent:main:", "agent:manager:")):
     parsed = parsed._replace(path="/chat", query=urllib.parse.urlencode(query))
 print(urllib.parse.urlunsplit(parsed._replace(netloc=f"127.0.0.1:{sys.argv[1]}")))
 ' "$local_port"
-set -e
-base="/tmp/arc-openshell-$USER-$SLURM_JOB_ID"
-export XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"
-export XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
-export OPENSHELL_TELEMETRY_ENABLED=false
-sandbox=pr76-live
-if test -s "$base/sandbox.name"; then read -r sandbox < "$base/sandbox.name"; fi
-"$base/bin/openshell" -g arc sandbox exec --name "$sandbox" \
-  --no-login-shell --no-tty --workdir /sandbox/workspace -- \
-  openclaw dashboard --json --browser-only --no-open </dev/null | \
+configure_openshell
+"${sandbox_exec[@]}" openclaw dashboard --json --browser-only --no-open </dev/null | \
   python3 -c '
 import json, pathlib, sys
 data = json.load(sys.stdin)
