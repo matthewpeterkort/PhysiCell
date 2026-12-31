@@ -44,6 +44,11 @@ if [[ $1 == --openshell-host-services ]]; then
   batch_pid=$3
   shift 3
   [[ "$batch_pid" =~ ^[1-9][0-9]+$ ]]
+  awk '$1 <= 1500 && $1 + $3 > 1500 { found[FILENAME] = 1 }
+       END { exit !(found[ARGV[1]] && found[ARGV[2]]) }' /proc/self/uid_map /proc/self/gid_map || {
+    echo 'Rootless Podman needs ARC subordinate UID and GID mappings on this node.' >&2
+    exit 1
+  }
   mount --bind "$job_dir/cdi" /etc/cdi
   mount --bind "$job_dir/runlock" /run/lock
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent DISABLE_HC_SYSTEMD=true

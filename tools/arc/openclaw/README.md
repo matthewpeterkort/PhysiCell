@@ -49,7 +49,7 @@ launcher defaults to eight CPUs, 64 GiB of RAM, and two days. It assumes the
 existing `compbioellrott` Slurm account unless `SBATCH_ACCOUNT` is set on ARC.
 
 Prepare the runtime once from an ARC checkout of this branch. The CPU job
-downloads the pinned OpenShell and Podman releases, stages Muse and llama.cpp,
+downloads the pinned OpenShell release, stages an ARC-compatible Podman binary, Muse, and llama.cpp,
 and builds the PhysiCell sandbox image.
 
 ```bash
@@ -57,7 +57,7 @@ tools/arc/openclaw/arc-openclaw prepare
 ```
 
 Wait for the preparation job to finish before launching a study. ARC must
-provide rootless user namespaces, Podman host helpers, Apptainer, and the
+provide rootless user namespaces with subordinate UID/GID mappings, Podman host helpers, Apptainer, and the
 NVIDIA Container Toolkit on GPU nodes. The preparation job needs access to
 GitHub, Hugging Face, public package registries, and Docker Hub.
 

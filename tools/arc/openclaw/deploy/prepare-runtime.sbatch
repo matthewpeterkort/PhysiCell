@@ -106,8 +106,12 @@ mkdir "$libs"
 "$libs/ld-linux-x86-64.so.2" --library-path "$libs" "$bundle/openshelld" --version
 install_binary https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-x86_64.tar.gz \
     ce84f2447fb7a8679e58bc54a20dc2b01b37b5802e12c57eece772a6f14bf3f0 patchelf
-install_binary https://github.com/mgoltzsche/podman-static/releases/download/v5.8.2/podman-linux-amd64.tar.gz \
-    228b9adf1ba3585d1d72f0a4bb9a669de5ea806d13884b2c43b5e65601a1a580 podman
+# ARC's subordinate IDs come from NSS. Use a Podman build with libsubid support.
+podman_source=${ARC_REPRODUCTION_PODMAN:-/usr/bin/podman}
+if [[ -z ${ARC_REPRODUCTION_PODMAN:-} && -x "$runtime/reproduction-v1/podman" ]]; then
+    podman_source="$runtime/reproduction-v1/podman"
+fi
+install -m 700 "$podman_source" "$bundle/podman"
 
 context="$scratch/context"
 mkdir -p "$context/node" "$scratch/store" "$scratch/run" "$scratch/podtmp"
@@ -124,6 +128,11 @@ install -m 755 "$compiler" "$context/flatc"
 cp "$repo/third_party/flatbuffers/VERSION" "$context/"
 podman=("$bundle/podman" --root "$scratch/store" --runroot "$scratch/run" \
     --tmpdir "$scratch/podtmp" --storage-driver vfs --cgroup-manager cgroupfs)
+"${podman[@]}" unshare awk '$1 <= 1500 && $1 + $3 > 1500 { found[FILENAME] = 1 }
+    END { exit !(found[ARGV[1]] && found[ARGV[2]]) }' /proc/self/uid_map /proc/self/gid_map || {
+    echo 'Rootless Podman needs ARC subordinate UID and GID mappings to build the image.' >&2
+    exit 1
+}
 image=localhost/arc-physicell-openclaw:4
 "${podman[@]}" build --layers=false --tag "$image" --file "$recipe/Containerfile.physicell" "$context"
 "${podman[@]}" run --rm --network none --cgroups disabled --entrypoint bash "$image" -ec '
