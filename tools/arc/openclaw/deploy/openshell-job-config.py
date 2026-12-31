@@ -94,12 +94,6 @@ cgroupns="host"
         "endpoints": [dict(host=host, port=443, protocol="rest", access="read-only",
                            enforcement="enforce") for host in public_hosts],
     }
-    exa_policy = {"name": "exa_research", "binaries": [{"path": path} for path in executables[:2]],
-                  "endpoints": [{"host": "mcp.exa.ai", "port": 443, "path": "/mcp", "protocol": "mcp",
-                                 "enforcement": "enforce", "mcp": {"versions": ["2025-03-26", "2025-06-18", "2025-11-25"]},
-                                 "rules": [{"allow": {"method": method}} for method in
-                                           ("initialize", "notifications/initialized", "ping", "tools/list")] +
-                                 [{"allow": {"method": "tools/call", "tool": {"any": ["web_search_exa", "web_fetch_exa"]}}}]}]}
     common_devices = ("nvidiactl", "nvidia-uvm", "nvidia-uvm-tools", "nvidia-modeset", "null", "zero", "tty")
     write_json(base / "policy.json", {
         "version": 1,
@@ -108,7 +102,7 @@ cgroupns="host"
                               "read_write": ["/sandbox", "/tmp", *gpu_nodes, *(f"/dev/{name}" for name in common_devices)]},
         "landlock": {"compatibility": "hard_requirement"},
         "process": {"run_as_user": "1500", "run_as_group": "1500"},
-        "network_policies": {"public_read_only": public_policy, "exa_research": exa_policy},
+        "network_policies": {"public_read_only": public_policy},
     })
     write_json(base / "model-provider.json", {
         "id": "arc-muse", "display_name": "ARC local Muse", "category": "inference", "inference_capable": True,
