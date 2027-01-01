@@ -55,6 +55,10 @@ if [[ $1 == --openshell-host-services ]]; then
   }
   mount --bind "$job_dir/cdi" /etc/cdi
   mount --bind "$job_dir/runlock" /run/lock
+  # The OpenShell supervisor reads the system bundle in this private namespace.
+  ca_bundle_path=$(< "$job_dir/muse-tls/system-ca-path")
+  mount --bind "$job_dir/muse-tls/upstream-ca-bundle.pem" "$ca_bundle_path"
+  mount -o remount,bind,ro "$ca_bundle_path"
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent DISABLE_HC_SYSTEMD=true
   gateway_child_pid=
   "$@" system service --time=0 "unix://$job_dir/podman.sock" > "$job_dir/logs/podman.log" 2>&1 &
@@ -216,6 +220,43 @@ PY
   exit 0
 }
 
+configure_muse_tls() {
+  local cert_dir="$job_dir/muse-tls" ca_path candidate
+  mkdir "$cert_dir"
+  # Match the bundle discovery order in the pinned OpenShell supervisor.
+  for candidate in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt \
+                   /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
+    if [[ -s "$candidate" ]]; then
+      ca_path=$(readlink -f "$candidate")
+      break
+    fi
+  done
+  if [[ -z "${ca_path:-}" ]]; then
+    echo 'No system CA bundle found for the OpenShell supervisor.' >&2
+    return 1
+  fi
+  (
+    cd "$cert_dir"
+    printf '[req]\ndistinguished_name = subject\n[subject]\n' > req.cnf
+    openssl req -config req.cnf -x509 -newkey rsa:2048 -nodes -sha256 -days 30 -subj '/CN=ARC Muse Job CA' \
+      -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+      -addext 'keyUsage=critical,keyCertSign' -keyout ca.key -out ca.crt
+    openssl req -config req.cnf -new -newkey rsa:2048 -nodes -subj '/CN=host.openshell.internal' \
+      -keyout server.key -out server.csr
+    openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -set_serial 1 \
+      -days 30 -sha256 -out server.crt -extfile /dev/stdin <<'CERT_EXTENSIONS'
+subjectAltName=DNS:host.openshell.internal,IP:127.0.0.1
+extendedKeyUsage=serverAuth
+keyUsage=critical,digitalSignature
+CERT_EXTENSIONS
+    rm -f ca.key server.csr req.cnf
+    openssl verify -CAfile ca.crt -verify_hostname host.openshell.internal server.crt
+    openssl verify -CAfile ca.crt -verify_ip 127.0.0.1 server.crt
+    printf '%s\n' "$ca_path" > system-ca-path
+    cat "$ca_path" ca.crt > upstream-ca-bundle.pem
+  ) > "$job_dir/logs/muse-tls.log" 2>&1
+}
+
 configure_openshell_host() {
   printf 'Checking runtime bundle and Slurm GPU identity\n'
   (cd "$assets" && grep -v '  physicell-image.tar.gz$' SHA256SUMS | sha256sum --check)
@@ -238,6 +279,7 @@ configure_openshell_host() {
   model_port=$(< "$job_dir/model.port")
   export OPENSHELL_LOCAL_TLS_DIR="$job_dir/tls"
   "$job_dir/bin/openshelld" generate-certs --output-dir "$job_dir/tls" --server-san 127.0.0.1 > "$job_dir/logs/certs.log" 2>&1
+  configure_muse_tls
   mtls="$XDG_CONFIG_HOME/openshell/gateways/arc/mtls"
   mkdir -p "$mtls"
   install -m 600 "$job_dir/tls/ca.crt" "$mtls/ca.crt"
@@ -343,7 +385,8 @@ start_muse_server() {
   export APPTAINERENV_LD_LIBRARY_PATH="$(dirname "$server"):$(dirname "$cudart"):$runtime/compat:/.singularity.d/libs"
   model_command=(/opt/apptainer/current/bin/apptainer exec --nv --bind "$root:$root:ro" --bind "$job_dir:$job_dir:ro"
     "$sif" "$server" -m "$weights" -md "$draft" --alias muse --host 127.0.0.1 --port "$model_port"
-    --api-key-file "$job_dir/model-api.key" --ctx-size "$total_context" --parallel "$model_slots" --kv-unified --kv-unified-per-slot "$slot_context"
+    --api-key-file "$job_dir/model-api.key" --ssl-key-file "$job_dir/muse-tls/server.key"
+    --ssl-cert-file "$job_dir/muse-tls/server.crt" --ctx-size "$total_context" --parallel "$model_slots" --kv-unified --kv-unified-per-slot "$slot_context"
     -ctk q4_0 -ctv q4_0 --fit off --n-gpu-layers 999 -ngld 999 -fa on --jinja
     --spec-type draft-dflash2 --spec-draft-n-max 15 --threads "$SLURM_CPUS_PER_TASK")
   supervise_model_server >> "$job_dir/logs/model.log" 2>&1 &
@@ -382,7 +425,8 @@ create_openshell_sandbox() {
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
   "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
     "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" < "$submission_dir/deploy/openshell-job-config.py"
-  wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
+  wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null \
+    --cacert "$job_dir/muse-tls/ca.crt" "https://127.0.0.1:$model_port/health"
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
   wait_ready 60 openclaw_ready
   "${sandbox_exec[@]}" openclaw gateway call sessions.list --json >/dev/null

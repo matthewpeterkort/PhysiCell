@@ -145,13 +145,15 @@ cgroupns="host"
         "www.biorxiv.org", "www.medrxiv.org", "journals.plos.org",
         "link.springer.com", "www.science.org", "www.pnas.org", "elifesciences.org",
     )
-    executables = ["/usr/local/bin/node", "/usr/bin/curl", "/usr/bin/python3.12",
-                   "/usr/bin/git", "/usr/lib/git-core/git-remote-https"]
-    public_policy = {
-        "name": "public_read_only", "binaries": [{"path": path} for path in executables],
-        "endpoints": [dict(host=host, port=443, protocol="rest", access="read-only",
-                           enforcement="enforce") for host in public_hosts],
-    }
+    def public_reads(binaries, hosts):
+        return {
+            "binaries": [{"path": path} for path in binaries],
+            "endpoints": [dict(host=host, port=443, protocol="rest",
+                               access="read-only", enforcement="enforce") for host in hosts],
+        }
+
+    node = "/usr/local/bin/node"
+    curl = "/usr/bin/curl"
     common_devices = ("nvidiactl", "nvidia-uvm", "nvidia-uvm-tools", "nvidia-modeset", "null", "zero", "tty")
     write_json(base / "policy.json", {
         "version": 1,
@@ -161,22 +163,23 @@ cgroupns="host"
         "landlock": {"compatibility": "hard_requirement"},
         "process": {"run_as_user": "1500", "run_as_group": "1500"},
         "network_policies": {
-            "public_read_only": public_policy,
-            "public_web_search": {
-                "name": "public_web_search", "binaries": [{"path": executables[0]}],
-                "endpoints": [dict(host=SEARCH_HOST, port=443, protocol="rest", access="read-only",
-                                   enforcement="enforce")],
-            },
+            "paper_lookup": public_reads([curl], public_hosts),
+            "openclaw_web": public_reads([node], (SEARCH_HOST, "api.crossref.org", "r.jina.ai")),
+            "git_https": public_reads(
+                ["/usr/bin/git", "/usr/lib/git-core/git-remote-https"], ("github.com",),
+            ),
         },
     })
     write_json(base / "model-provider.json", {
         "id": "arc-muse", "display_name": "ARC local Muse", "category": "inference", "inference_capable": True,
         "credentials": [{"name": "api_key", "env_vars": ["ARC_MUSE_API_KEY"], "required": True,
                          "auth_style": "bearer", "header_name": "authorization"}],
-        # The per-job model server binds only to the compute node's loopback interface.
+        # Muse uses a job-local CA and listens on compute-node loopback.
         "endpoints": [{"host": "host.openshell.internal", "port": model_port, "protocol": "rest",
-                       "access": "read-write", "enforcement": "enforce", "allow_plaintext_credentials": True}],
-        "binaries": executables[:2],
+                       "enforcement": "enforce",
+                       "rules": [{"allow": {"method": "POST", "path": "/v1/chat/completions"}},
+                                 {"allow": {"method": "GET", "path": "/v1/models"}}]}],
+        "binaries": [node],
     })
 
 
@@ -249,7 +252,7 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
              "cost": dict(input=0, output=0, cacheRead=0, cacheWrite=0),
              "compat": {"supportedReasoningEfforts": EFFORTS,
                         "reasoningEffortMap": {"ultra": "xhigh"}}}
-    provider = {"baseUrl": f"http://host.openshell.internal:{model_port}/v1",
+    provider = {"baseUrl": f"https://host.openshell.internal:{model_port}/v1",
                 "api": "openai-completions", "apiKey": "${ARC_MUSE_API_KEY}", "models": [model],
                 "timeoutSeconds": request_timeout}
     root = Path("/sandbox/.openclaw")
