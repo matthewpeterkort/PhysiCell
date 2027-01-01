@@ -46,8 +46,8 @@ def continuation_note(checkpoint):
             "Use /sandbox/.openclaw/research/study-guide.md."
         )
     note = (
-        f"Establish the current checkpoint in {CHECKPOINT} from the existing research session and evidence. "
-        "Use /sandbox/.openclaw/research/study-guide.md."
+        "Continue the research using /sandbox/.openclaw/research/study-guide.md. "
+        f"Write your decision in {CHECKPOINT} and send the next scientific assignment when work is available."
     )
     try:
         log = subprocess.check_output(

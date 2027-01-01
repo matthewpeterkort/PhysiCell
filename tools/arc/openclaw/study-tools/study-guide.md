@@ -11,7 +11,7 @@ decision. Usually continue or revise the investigation. Redirect when evidence
 undermines a premise or a cheaper upstream check could change the plan.
 A failed candidate leaves the paper question open.
 
-Keep these three lines at the top of
+Write these three lines yourself at the top of
 `research/paper-reference-goals-status.md`. Create the note if needed.
 Preserve the historical entries below the checkpoint. Save the note in Git so
 it survives a new allocation.
