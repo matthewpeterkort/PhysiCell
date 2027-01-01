@@ -52,6 +52,7 @@ Pin the resulting spec in the batch plan with `measurement_spec` containing
 {
   "scope": "Figure 6 serine curve order",
   "locator": "PDF p. 4, upper panel and caption",
+  "required_seeds": [7, 42, 123],
   "cases": [
     {"name":"middle-trace", "locator":"Printed b beside the middle trace", "expected":"down-gradient"}
   ],
@@ -68,8 +69,10 @@ The manager reviews a scoped result through the existing evidence ledger:
 ```
 
 Set `evidence_entry` to the batch's archived entry and `scope` to the exact
-paper claim. Record `matched_conditions` and `required_replicas` for that
-scope. Add these citations with `path`, `locator`, and `sha256`:
+paper claim. Record `matched_conditions` for that scope. The review reads
+the required seed IDs from the pinned measurement spec and checks the actual
+run receipts. Missing seed IDs or a missing roster leave the result
+provisional. Add these citations with `path`, `locator`, and `sha256`:
 
 - `source_checked` passes when both reads in the pinned spec agree across
   the named source cases. Missing and conflicting cases are listed in

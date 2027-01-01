@@ -14,6 +14,14 @@ Before sending a task, check the prior receipt and name what changes and which
 decision the result could change. Reuse existing findings. A status review or
 repeated score does not advance the study.
 
+A promising screen earns a bounded engine test. Recompute the reported shifts
+from the saved values and name any baseline mismatch. If the candidate still
+addresses the residual, assign implementation and paired engine validation in
+the same turn. Reuse a compatible baseline receipt and score the candidate
+runs on their own. Pin the seeds and guard metrics before running, then use the
+receipt to adopt or reject the candidate.
+Use a cheaper source check first if it could invalidate the experiment.
+
 Write these three lines yourself at the top of
 `research/paper-reference-goals-status.md`. Create the note if needed.
 Preserve the historical entries below the checkpoint. Save the note in Git so
@@ -72,6 +80,7 @@ Keep missing or disputed evidence provisional. Use it for cheap exploration.
 
 Award credit for the exact scope only when the evidence review passes and
 you can justify matched conditions and independent replicas. Use ±5% for
-verified scalar targets and a declared comparison for curves. Where claims
+verified scalar targets on every seed pinned in the measurement spec and a
+declared comparison for curves. Where claims
 share a calibrated parameter, require one candidate to pass them together.
 Check affected reproduced results before adopting a relevant change.

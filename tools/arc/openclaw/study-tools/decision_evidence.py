@@ -102,6 +102,11 @@ def parse_measurement_spec(data):
     if not isinstance(spec, dict) or any(not isinstance(spec.get(k), str) or not spec[k].strip()
                                         for k in ("scope", "locator")):
         raise ValueError("Measurement spec needs a scope and a primary-source locator")
+    if "required_seeds" in spec:
+        seeds = spec["required_seeds"]
+        if (not isinstance(seeds, list) or not 1 <= len(seeds) <= 8
+                or any(type(seed) is not int or seed < 0 for seed in seeds) or len(set(seeds)) != len(seeds)):
+            raise ValueError("Measurement spec required_seeds needs one to eight distinct nonnegative integers")
     for field in ("cases", "second_read"):
         cases = spec.get(field, [])
         if (not isinstance(cases, list) or field == "cases" and not cases
@@ -323,11 +328,13 @@ def archive_review(review):
     missing_cases, failed_cases, source_disagreements = [], [], []
     spec_matches = False
     sources_agree = False
+    required_seeds = []
     if spec_ref is not None:
         spec_path = spec_ref["path"]
         if observation["artifacts"].get(spec_path) != spec_ref["sha256"]:
             raise ValueError("Archived batch is missing its measurement spec")
         spec = parse_measurement_spec(git("show", f"{REF}:{entry}/{spec_path}"))
+        required_seeds = spec.get("required_seeds", [])
         source = dict(path=spec_path, sha256=spec_ref["sha256"], locator=spec["locator"])
         spec_matches = spec["scope"] == scope.strip()
         first = {c["name"]: json.dumps(c["expected"], sort_keys=True) for c in spec["cases"]}
@@ -346,10 +353,17 @@ def archive_review(review):
     analyzer_hashes = {a.get("analysis", {}).get("script_sha256") for a in attempts}
     method_matches = method_passed and analyzer_hashes == {method["analyzer_sha256"]}
     experiments = set()
+    observed_seeds = set()
     for row in attempts:
         run = json.loads(git("show", f"{REF}:{entry}/research/{row['record']}"))
         if run.get("experiment_id"):
             experiments.add(run["experiment_id"])
+            seed = (run.get("configured_conditions") or {}).get("seed")
+            if type(seed) is int:
+                observed_seeds.add(seed)
+    missing_seeds = sorted(set(required_seeds) - observed_seeds)
+    if required_seeds and replicas is None:
+        replicas = len(required_seeds)
     comparison = observation.get("comparison")
     criterion_met = (comparison["within_tolerance"] is True if comparison
                      else criterion is not None and criterion["passed"])
@@ -359,7 +373,8 @@ def archive_review(review):
         "source_cases_covered": spec_matches and not (missing_cases or failed_cases),
         "method_tested_on_batch_analyzer": method_matches,
         "matched_conditions": conditions is not None,
-        "required_replicas": replicas is not None and len(experiments) >= replicas,
+        "required_replicas": (bool(required_seeds) and not missing_seeds
+                              and replicas == len(required_seeds) and len(experiments) >= replicas),
         "completed_batch": observation["result_kind"] == "completed",
         "criterion_met": criterion_met,
     }
@@ -371,6 +386,7 @@ def archive_review(review):
         criterion_checked=criterion, checks=checks, missing=missing,
         measurement_spec=spec_path, source_disagreements=source_disagreements,
         missing_source_cases=missing_cases, failed_source_cases=failed_cases,
+        required_seeds=required_seeds, observed_seeds=sorted(observed_seeds), missing_seeds=missing_seeds,
         reproduction="provisional" if missing else "reproduced",
         artifacts={name: sha(data) for name, data in artifacts.items()},
     )
