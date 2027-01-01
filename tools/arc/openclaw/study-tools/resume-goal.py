@@ -57,9 +57,9 @@ def recover(key, deadline):
         return
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
                   goalId=goal["id"], action="resume",
-                  note="Use research/paper-reference-goals.md and the experiment evidence "
-                       "to frame an independent question about an unresolved paper result. "
-                       "Give the existing researcher a result to own through a meaningful checkpoint.",
+                  note="Read /sandbox/.openclaw/research/study-guide.md and the latest checkpoint. "
+                       "A rejected candidate leaves the paper result open. Dispatch the recorded next "
+                       "test or pursue another unresolved result while a specific dependency is missing.",
                   operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
     print(f"Goal recovery from {goal['status']} returned {result.get('status')}")
 

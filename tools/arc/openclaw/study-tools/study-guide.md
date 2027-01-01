@@ -25,11 +25,14 @@ a compact research note. Check the note and archived experiments after reconnect
   and call `sessions_yield` while it works. Send later assignments to the same
   child via `sessions_send` in followup mode with timeoutSeconds 0. Check session
   status and batch receipts before retrying after a delay or restart.
-- At review, use the evidence to decide whether to continue, revise the
-  approach, or switch to another result. Close a verified metric within 5%.
-  Reopen it for a fixed-input regression only after a relevant change. Keep
-  the experiment decision in the research note and save the paper reference
-  with the study evidence. Leave goal status and final acceptance to the operator.
+- Close a paper result as reproduced when the evidence meets its criterion
+  (within 5% for verified scalars on the required replicas). A failed test
+  rules out the tested candidate under its conditions. A documented mismatch,
+  provisional fit, or rejected mechanism leaves the paper result open. When
+  two paper results depend on a shared parameter, keep their joint comparison
+  open until a single candidate passes both. Reopen a reproduced metric for
+  a fixed-input regression after a relevant change. Leave goal status and
+  final acceptance to the operator.
 
 ### Choose and review experiments
 
@@ -43,10 +46,15 @@ a compact research note. Check the note and archived experiments after reconnect
 3. Confirm promising candidates with a controlled simulation using fixed
    controls and paired inputs. When a shared parameter or engine behavior
    changes, check the accepted results it can affect before adopting it.
-4. Use the result to pick the next check within the assignment. Report at a
-   meaningful checkpoint and preserve the evidence and executable follow-up.
-   If a source is missing, keep the affected comparison provisional and pursue
-   a useful independent question.
+4. At each checkpoint, record what the result ruled out, the remaining
+   discrepancy, and the next executable check in the existing research note.
+   Name what new evidence would change the decision. Dispatch that check to
+   the existing researcher when idle. If the test depends on a missing input,
+   name the specific dependency and what would let work resume. Pursue a
+   bounded sensitivity test or another useful result while it is unavailable.
+   On recovery, use the recorded next check or changed evidence to choose the
+   assignment. Leave an unchanged dependency open and move to other useful
+   work when available.
 
 ## Researcher
 
