@@ -49,8 +49,10 @@ after checking for running work and queued input. OpenClaw's manager tool policy
 disables the model's goal mutation tools. Use the operator controls to pause or
 complete the goal. Completed goals and the backup window also stop recovery.
 OpenClaw sends public keyword searches to `searxng.world` through
-its pinned SearXNG plugin. The local paper tool handles DOI matching and PDF/OCR
-evidence.
+its pinned SearXNG plugin. For full text, the paper tool asks the job's
+[PDF downloader](deploy/paper-download.py) for a DOI. The downloader discovers
+public PDF links in OpenAlex and Crossref and returns the bytes and provenance.
+PDF parsing and OCR stay inside OpenShell. Source access restrictions still apply.
 
 ## Prerequisites
 

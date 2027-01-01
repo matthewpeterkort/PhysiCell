@@ -88,12 +88,14 @@ def write_openshell_host_config(base, gpu):
     gpu_nodes = [node for node in nodes if re.fullmatch(r"/dev/nvidia[0-9]+", node)]
     if len(gpu_nodes) != 1:
         raise ValueError("Expected one physical GPU device in the allocated CDI entry")
-    with socket.socket() as gateway, socket.socket() as model:
-        for listener in (gateway, model):
+    with socket.socket() as gateway, socket.socket() as model, socket.socket() as papers:
+        for listener in (gateway, model, papers):
             listener.bind(("127.0.0.1", 0))
-        gateway_port, model_port = (listener.getsockname()[1] for listener in (gateway, model))
+        gateway_port, model_port, paper_port = (
+            listener.getsockname()[1] for listener in (gateway, model, papers)
+        )
     for name, value in {"gateway.port": gateway_port, "model.port": model_port,
-                        "gpu.uuid": gpu}.items():
+                        "paper.port": paper_port, "gpu.uuid": gpu}.items():
         (base / name).write_text(f"{value}\n")
     (base / "model-api.key").write_text(secrets.token_urlsafe(32) + "\n")
     (base / "gateway.toml").write_text(f"""\
@@ -164,6 +166,14 @@ cgroupns="host"
         "process": {"run_as_user": "1500", "run_as_group": "1500"},
         "network_policies": {
             "paper_lookup": public_reads([curl], public_hosts),
+            "paper_download": {
+                "binaries": [{"path": curl}],
+                "endpoints": [{
+                    "host": "host.openshell.internal", "port": paper_port,
+                    "protocol": "rest", "enforcement": "enforce",
+                    "rules": [{"allow": {"method": "GET", "path": "/v1/papers/**"}}],
+                }],
+            },
             "openclaw_web": public_reads([node], (SEARCH_HOST, "api.crossref.org", "r.jina.ai")),
             "git_https": public_reads(
                 ["/usr/bin/git", "/usr/lib/git-core/git-remote-https"], ("github.com",),

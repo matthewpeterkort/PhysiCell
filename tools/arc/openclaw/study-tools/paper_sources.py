@@ -230,6 +230,26 @@ def extract(data, url, project, root=ROOT):
     return receipt
 
 
+def download_by_doi(key):
+    port = os.environ.get("ARC_PAPER_DOWNLOAD_PORT", "")
+    if not port.isascii() or not port.isdecimal() or not 1024 <= int(port) <= 65535:
+        raise ValueError("paper download service is unavailable")
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "body"
+        result = subprocess.run(
+            ["/usr/bin/curl", "-q", "-fsS", "--proto", "=https", "--max-time", "32",
+             "--max-filesize", str(32 * 1024**2), "--output", str(target),
+             "--write-out", "%{header_json}",
+             f"https://host.openshell.internal:{port}/v1/papers/{quote(key, safe='/')}"],
+            capture_output=True, check=True, timeout=34,
+        )
+        headers = json.loads(result.stdout)
+        data = target.read_bytes()
+        if not data.startswith(b"%PDF-") or hashlib.sha256(data).hexdigest() != headers["x-paper-sha256"][0]:
+            raise ValueError("paper download response did not match its PDF digest")
+        return data, headers["x-paper-source"][0]
+
+
 def recover(project, root=ROOT, result=None):
     source=project["source"]
     key=doi(source)
@@ -242,6 +262,12 @@ def recover(project, root=ROOT, result=None):
         if key or relevant(project["title"],row["title"])>=0.9:
             urls.extend(row["fulltext"])
     attempts=[]
+    if key and os.environ.get("ARC_PAPER_DOWNLOAD_PORT"):
+        try:
+            data, final = download_by_doi(key)
+            return dict(receipt=extract(data,final,project,root),providers=result["providers"],attempts=attempts)
+        except ERRORS as e:
+            attempts.append(dict(host="paper-download",reason=f"{type(e).__name__}: {str(e)[:95]}"))
     for url in list(dict.fromkeys(urls))[:3]:
         try:
             data,final=get(url,document=True)

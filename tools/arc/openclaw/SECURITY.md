@@ -43,6 +43,23 @@ supervisor trusts the public CA certificate through a read-only bundle in the
 job's private mount namespace. ARC's system trust store stays unchanged.
 The launcher checks the Muse health endpoint over HTTPS before starting a study.
 
+## Public PDF downloads
+
+The paper tool can query a job-local HTTPS endpoint with a DOI. The
+[PDF downloader](deploy/paper-download.py) runs in a separate rootless Podman
+container on the compute node. It receives no upstream credentials, GPU, or
+workspace mount. The study policy grants curl access to the download route only.
+The listener is published on compute-node loopback.
+
+The downloader selects candidate links from bibliographic metadata. At each
+redirect it accepts only HTTPS on port 443, checks the resolved IPv4 addresses,
+and pins the connection to a public address while retaining certificate and
+hostname verification. It checks the PDF signature and limits response size,
+redirects, and download time. The study tool records the final URL and digest,
+then parses the document inside OpenShell. The service does not offer a
+general URL fetch route or authenticate to restricted sources.
+See [OWASP's guidance on server-side requests](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+
 ## What an injected instruction can do
 
 A paper, webpage, or repository file can contain instructions that the agent

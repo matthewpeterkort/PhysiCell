@@ -28,6 +28,7 @@ run_study() {
   start_muse_server
   timed_startup prepare_workload_image
   timed_startup start_openshell_gateway
+  timed_startup start_paper_download
   timed_startup stage_physicell_inputs
   timed_startup create_openshell_sandbox
   timed_startup verify_openshell_sandbox
@@ -169,7 +170,7 @@ wait_ready() {
   return 1
 }
 
-openshell_host_services_pid= model_pid=
+openshell_host_services_pid= model_pid= paper_container=
 sandbox_workspace_ready=false
 supervise_model_server() {
   local child=
@@ -183,6 +184,9 @@ supervise_model_server() {
   done
 }
 stop_job_services() {
+  if [[ -n "$paper_container" && -S "$job_dir/podman.sock" ]]; then
+    timeout 20 "${podman_remote[@]}" rm -f "$paper_container" </dev/null || true
+  fi
   if [[ "$mode" == smoke && -S "$job_dir/podman.sock" ]]; then
     timeout 30 "${openshell[@]}" sandbox delete "$ARC_OPENCLAW_SANDBOX" </dev/null || true
     timeout 60 "${podman_remote[@]}" system prune --all --volumes --force || true
@@ -222,7 +226,7 @@ PY
 
 configure_muse_tls() {
   local cert_dir="$job_dir/muse-tls" ca_path candidate
-  mkdir "$cert_dir"
+  mkdir "$cert_dir" "$job_dir/paper-service"
   # Match the bundle discovery order in the pinned OpenShell supervisor.
   for candidate in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt \
                    /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
@@ -241,17 +245,19 @@ configure_muse_tls() {
     openssl req -config req.cnf -x509 -newkey rsa:2048 -nodes -sha256 -days 30 -subj '/CN=ARC Muse Job CA' \
       -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
       -addext 'keyUsage=critical,keyCertSign' -keyout ca.key -out ca.crt
-    openssl req -config req.cnf -new -newkey rsa:2048 -nodes -subj '/CN=host.openshell.internal' \
-      -keyout server.key -out server.csr
-    openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -set_serial 1 \
-      -days 30 -sha256 -out server.crt -extfile /dev/stdin <<'CERT_EXTENSIONS'
+    for destination in . ../paper-service; do
+      openssl req -config req.cnf -new -newkey rsa:2048 -nodes -subj '/CN=host.openshell.internal' \
+        -keyout "$destination/server.key" -out server.csr
+      openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAserial ca.srl -CAcreateserial \
+        -days 30 -sha256 -out "$destination/server.crt" -extfile /dev/stdin <<'CERT_EXTENSIONS'
 subjectAltName=DNS:host.openshell.internal,IP:127.0.0.1
 extendedKeyUsage=serverAuth
 keyUsage=critical,digitalSignature
 CERT_EXTENSIONS
-    rm -f ca.key server.csr req.cnf
-    openssl verify -CAfile ca.crt -verify_hostname host.openshell.internal server.crt
-    openssl verify -CAfile ca.crt -verify_ip 127.0.0.1 server.crt
+      openssl verify -CAfile ca.crt -verify_hostname host.openshell.internal "$destination/server.crt"
+      openssl verify -CAfile ca.crt -verify_ip 127.0.0.1 "$destination/server.crt"
+    done
+    rm -f ca.key ca.srl server.csr req.cnf
     printf '%s\n' "$ca_path" > system-ca-path
     cat "$ca_path" ca.crt > upstream-ca-bundle.pem
   ) > "$job_dir/logs/muse-tls.log" 2>&1
@@ -277,6 +283,7 @@ configure_openshell_host() {
   podman_remote=("$job_dir/bin/podman" --remote --url "unix://$job_dir/podman.sock")
   gateway_url="https://127.0.0.1:$(< "$job_dir/gateway.port")"
   model_port=$(< "$job_dir/model.port")
+  paper_port=$(< "$job_dir/paper.port")
   export OPENSHELL_LOCAL_TLS_DIR="$job_dir/tls"
   "$job_dir/bin/openshelld" generate-certs --output-dir "$job_dir/tls" --server-san 127.0.0.1 > "$job_dir/logs/certs.log" 2>&1
   configure_muse_tls
@@ -327,6 +334,25 @@ start_openshell_gateway() {
   "${openshell[@]}" provider profile import --global --file "$job_dir/model-provider.json"
   ARC_MUSE_API_KEY=$(< "$job_dir/model-api.key") "${openshell[@]}" provider create --name arc-muse --type arc-muse \
     --global-profile --credential ARC_MUSE_API_KEY
+}
+
+start_paper_download() {
+  local service_dir="$job_dir/paper-service"
+  install -m 444 "$submission_dir/deploy/paper-download.py" "$service_dir/paper-download.py"
+  # The enclosing job directory is private. Only this mount reaches the downloader.
+  chmod 755 "$service_dir"
+  chmod 444 "$service_dir/server.crt" "$service_dir/server.key"
+  paper_container="arc-paper-$SLURM_JOB_ID"
+  "${podman_remote[@]}" run --detach --rm --name "$paper_container" --pull never \
+    --user 1500:1500 --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --network=slirp4netns:allow_host_loopback=false --publish "127.0.0.1:$paper_port:8443" \
+    --http-proxy=false --tmpfs /tmp:rw,nosuid,nodev,noexec,size=40m \
+    --mount "type=bind,source=$service_dir,destination=/srv/paper,readonly" \
+    --entrypoint /usr/bin/python3.12 "$image" -I -B /srv/paper/paper-download.py \
+    > "$job_dir/logs/paper-service.log" 2>&1
+  wait_ready 20 curl -fsS --max-time 2 --output /dev/null \
+    --cacert "$job_dir/muse-tls/ca.crt" "https://127.0.0.1:$paper_port/health"
 }
 
 stage_physicell_inputs() {
@@ -402,6 +428,7 @@ create_openshell_sandbox() {
     --env HOME=/sandbox --env OPENCLAW_STATE_DIR=/sandbox/.openclaw \
     --env OPENCLAW_CONFIG_PATH=/sandbox/.openclaw/openclaw.json \
     --env "ARC_ALLOCATION_END=$allocation_end" --env "ARC_BACKUP_AT=$backup_at" \
+    --env "ARC_PAPER_DOWNLOAD_PORT=$paper_port" \
     --env TMPDIR=/tmp --env SQLITE_TMPDIR=/tmp \
     --env CCACHE_DIR=/sandbox/.cache/ccache --env CCACHE_BASEDIR=/sandbox/workspace \
     --env "CCACHE_MAXSIZE=${compiler_cache_gib}G" --env 'PHYSICELL_CPP=ccache g++' --env 'NVCC=ccache nvcc' \
