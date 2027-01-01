@@ -38,14 +38,17 @@ uses `/sandbox/workspace` for the checkout, and talks to Muse on the same node.
 
 The source directory `study-tools/` is deployed as `/sandbox/.openclaw/research`
 to preserve evidence and receipt paths. The [study guide](study-tools/study-guide.md)
-tells the manager how to define [paper reference goals](study-tools/paper-reference-goals-template.md)
-and the agents when to call the [experiment runner](study-tools/research-batch.py) and
-[paper lookup](study-tools/paper_sources.py). The runner calls the
+tells the manager how to use [paper reference goals](study-tools/paper-reference-goals-template.md)
+and maintain the checkpoint in `research/paper-reference-goals-status.md`.
+The [study tool reference](study-tools/study-tool-reference.md) lists the batch
+and evidence review inputs. The [experiment runner](study-tools/research-batch.py) calls the
 [CUDA build and simulation verifier](study-tools/verified_cuda.py) and writes
 receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
 OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
-every five minutes. Recovery resumes an idle or blocked goal in the same session
-after checking for running work and queued input. OpenClaw's manager tool policy
+every five minutes. Recovery points the same manager session to its checkpoint
+after checking for running work and queued input. A named dependency file can
+wake the review when it arrives. Recovery rechecks unresolved dependencies
+after 30 minutes. OpenClaw's manager tool policy
 disables the model's goal mutation tools. Use the operator controls to pause or
 complete the goal. Completed goals and the backup window also stop recovery.
 OpenClaw sends public keyword searches to `searxng.world` through

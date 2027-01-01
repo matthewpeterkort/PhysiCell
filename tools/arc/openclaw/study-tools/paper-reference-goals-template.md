@@ -19,4 +19,5 @@ Use the study's ±5% rule for verified scalar targets across the required
 replicas. For curves and qualitative claims, specify an appropriate comparison
 before calibration. Mark uncertain values as provisional and record the source
 needed to verify them. Keep the paper targets stable as experiments change.
-Use research notes and receipts for experiment decisions and results.
+Record the current decision in `research/paper-reference-goals-status.md`,
+as described in the [study guide](study-guide.md).

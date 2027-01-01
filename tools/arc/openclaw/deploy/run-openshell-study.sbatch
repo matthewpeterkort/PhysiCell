@@ -657,16 +657,13 @@ assert any(p.get("text", "").strip() == "ARC_MODEL_OK" for p in data.get("result
 import json, sys, time
 key, project, title, source, revision, stop_at, resume_job, paper_manifest = sys.argv[1:]
 next_step = (
-    "Resume from the checkout and refs/reproduction/evidence. Use archived results to choose the next unresolved experiment."
+    "Resume from research/paper-reference-goals-status.md and refs/reproduction/evidence."
     if resume_job else "Start the first research task now."
 )
 source_note = f"Use the supplied paper at {paper_manifest}. " if paper_manifest else ""
 message = (
     f"Reproduce {title} ({source}) in PhysiCell, starting from {revision}. "
-    "Use /sandbox/.openclaw/research/study-guide.md. Pick an unresolved paper result from the evidence "
-    "and give the existing researcher ownership through a meaningful checkpoint. "
-    "Ground the work in research/paper-reference-goals.md. Create it from the paper if missing. "
-    "Only the operator changes goal status. "
+    "Use /sandbox/.openclaw/research/study-guide.md. "
     f"Stop scheduling experiments before UNIX time {stop_at} for the Slurm backup. "
     f"{source_note}{next_step}"
 )

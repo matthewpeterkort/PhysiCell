@@ -8,6 +8,9 @@ import sys
 import time
 from pathlib import Path
 
+CHECKPOINT = Path("research/paper-reference-goals-status.md")
+RECHECK_SECONDS = 30 * 60
+
 
 def call(method, **params):
     return json.loads(subprocess.check_output(
@@ -35,13 +38,16 @@ def maintain_disk_reserve(workspace):
 
 
 
-def continuation_note():
+def continuation_note(checkpoint):
+    if checkpoint:
+        return (
+            f"Read the current checkpoint in {CHECKPOINT}. "
+            "Reconcile it with the existing researcher session and receipts, then act on what changed. "
+            "Use /sandbox/.openclaw/research/study-guide.md."
+        )
     note = (
-        "The study is unfinished and the researcher is idle. Read /sandbox/.openclaw/research/study-guide.md. "
-        "A failed candidate leaves its paper result open. Review recent checkpoints separately, "
-        "including ones before HEAD. Choose an unresolved result and dispatch the cheapest "
-        "test that could change the conclusion to the existing researcher before ending this turn. "
-        "For a missing input, dispatch a bounded sensitivity test or work on another open result."
+        f"Establish the current checkpoint in {CHECKPOINT} from the existing research session and evidence. "
+        "Use /sandbox/.openclaw/research/study-guide.md."
     )
     try:
         log = subprocess.check_output(
@@ -56,6 +62,44 @@ def continuation_note():
     return note
 
 
+def read_checkpoint():
+    try:
+        with CHECKPOINT.open() as stream:
+            lines = stream.read(8192).splitlines()
+            modified = os.fstat(stream.fileno()).st_mtime
+    except (OSError, UnicodeError):
+        return None
+    for index, line in enumerate(lines):
+        if line != "## Current checkpoint":
+            continue
+        fields = [line for line in lines[index + 1:] if line.strip()][:3]
+        prefixes = ("Question: ", "Evidence: ", "Assignment: ")
+        if len(fields) == 3 and all(line.startswith(prefix) and line[len(prefix):].strip()
+                                    for line, prefix in zip(fields, prefixes)):
+            return fields[2][len(prefixes[2]):], modified
+        break
+    return None
+
+
+def waiting_for_dependency(checkpoint, updated_at, now):
+    if not checkpoint:
+        return False
+    assignment, modified = checkpoint
+    if not assignment.startswith("Wait for "):
+        return False
+    # A named workspace file can wake the review before the bounded recheck.
+    dependency = assignment.removeprefix("Wait for ")
+    if dependency.startswith("`") and "`" in dependency[1:]:
+        path = Path(dependency.split("`", 2)[1])
+        try:
+            if (not path.is_absolute() and path.resolve().is_relative_to(Path.cwd())
+                    and path.is_file()):
+                return False
+        except (OSError, ValueError, RuntimeError):
+            pass
+    return now - max(modified, updated_at / 1000) < RECHECK_SECONDS
+
+
 def recover(key, deadline):
     now = time.time()
     if now >= deadline:
@@ -67,7 +111,8 @@ def recover(key, deadline):
     goal = manager.get("goal") or {}
     if goal.get("status") not in ("active", "blocked"):
         return
-    if any(row.get("hasActiveRun") is not False or row.get("backgroundProcessCount")
+    if any(row.get("hasActiveRun") is not False or row.get("hasActiveSubagentRun")
+           or row.get("backgroundProcessCount")
            or row.get("waitingForBackgroundProcess") or row.get("yieldWaitReasons")
            for row in rows if row is manager or key in (row.get("parentSessionKey"), row.get("spawnedBy"))):
         return
@@ -77,7 +122,10 @@ def recover(key, deadline):
     if (history.get("sessionId") != manager["sessionId"] or history.get("inFlightRun")
             or (history.get("pendingInputs") or {}).get("queuedCount") or time.time() >= deadline):
         return
-    note = continuation_note()
+    checkpoint = read_checkpoint()
+    if waiting_for_dependency(checkpoint, manager["updatedAt"], time.time()):
+        return
+    note = continuation_note(checkpoint)
     if time.time() >= deadline:
         return
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
