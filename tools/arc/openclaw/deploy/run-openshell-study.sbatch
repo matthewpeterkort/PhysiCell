@@ -381,7 +381,7 @@ create_openshell_sandbox() {
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
   "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
-    "$slot_context" "$output_tokens" "$researcher_thinking" < "$submission_dir/deploy/openshell-job-config.py"
+    "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" < "$submission_dir/deploy/openshell-job-config.py"
   wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
   wait_ready 60 openclaw_ready
@@ -511,12 +511,10 @@ PY
 start_openclaw_study() {
   local session_params goal_params action name argv
   manager="agent:manager:$project"
-  # Visible children use the agent default. Pin the manager effort on its own session.
-  session_params=$(python3 - "$manager" "$title" "$project" "$manager_thinking" <<'PY'
+  session_params=$(python3 - "$manager" "$title" "$project" <<'PY'
 import json, sys
-key, title, project, thinking = sys.argv[1:]
-print(json.dumps(dict(key=key, agentId="manager", displayName=title,
-                      thinkingLevel=thinking, idempotencyKey=project + "-manager")))
+key, title, project = sys.argv[1:]
+print(json.dumps(dict(key=key, agentId="manager", displayName=title, idempotencyKey=project + "-manager")))
 PY
   )
   "${sandbox_exec[@]}" openclaw gateway call sessions.create --json --params "$session_params" >/dev/null

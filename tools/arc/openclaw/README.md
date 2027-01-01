@@ -5,9 +5,9 @@ native OpenClaw manager and researcher inside an OpenShell job. The manager pick
 a result and keeps the researcher working toward it. The researcher can extend
 the simulator, calibrate model inputs, and verify runs on the assigned GPU.
 
-OpenClaw registers one **Research manager**. Its paper session owns the goal
-and delegates to a visible **Researcher** child session. The manager reviews
-each result and sends the next assignment to that same child. Both sessions
+OpenClaw registers two agents. **Research manager** owns the paper goal
+and delegates to **Researcher**. The manager reviews each result and sends
+the next assignment to the same researcher session. Both agents
 share the PhysiCell checkout and use separate contexts on the local Muse
 Glimmer server. The default is 500K tokens per session.
 The default reasoning levels are `high` for the manager and `xhigh` for the
@@ -173,8 +173,9 @@ with each entry carrying `project`, `title`, `source` and optionally `ref`.
 Connect from macOS or Linux with the returned job ID. Omit `--job` when
 you have one running study. The browser script opens the manager
 chat through a local SSH tunnel. Expand the paper title and select its
-**Researcher** child to follow implementation and experiments. The paper
-chat shows assignments and reviews. Keep the tunnel terminal open while
+**Researcher** child to follow implementation and experiments. The separate
+top-level Researcher entry opens that agent's default chat. The paper chat
+shows assignments and reviews. Keep the tunnel terminal open while
 using the browser. Ctrl+C closes that tunnel and leaves the study running.
 Reconnect with the same `attach` command to get a fresh pairing link.
 OpenClaw manages automatic compaction. Use `/compact` in the current chat to
