@@ -18,3 +18,9 @@ Model authors decide the biological inputs and where they apply. Fit parameters 
 ## Fast iteration
 
 Reuse the built CLI or extension for input-only changes. For native changes, build incrementally with the existing backend, precision and caches. Run targeted checks on one backend, then check the second backend and broader regressions before review. Report verification gaps and input migrations that change older runs.
+
+## ARC study tooling
+
+| Rule | Enforcement |
+| --- | --- |
+| Accept wrapped Markdown checkpoint fields and stop at the next heading. | [Checkpoint recovery regression](tests/python/tools/test_arc_checkpoint.py) |

@@ -2,6 +2,7 @@
 import errno
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,21 +64,29 @@ def continuation_note(checkpoint):
 
 
 def read_checkpoint():
+    fields = {}
+    current = None
     try:
         with CHECKPOINT.open() as stream:
-            lines = stream.read(8192).splitlines()
             modified = os.fstat(stream.fileno()).st_mtime
+            for line in stream:
+                if line.strip() == "## Current checkpoint":
+                    break
+            for line in stream:
+                if re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
+                    break
+                label, separator, value = line.strip().partition(":")
+                if separator and label in ("Question", "Evidence", "Assignment"):
+                    if label in fields:
+                        return None
+                    current = fields[label] = [value.strip()]
+                elif current is not None:
+                    current.append(line.strip())
     except (OSError, UnicodeError):
         return None
-    for index, line in enumerate(lines):
-        if line != "## Current checkpoint":
-            continue
-        fields = [line for line in lines[index + 1:] if line.strip()][:3]
-        prefixes = ("Question: ", "Evidence: ", "Assignment: ")
-        if len(fields) == 3 and all(line.startswith(prefix) and line[len(prefix):].strip()
-                                    for line, prefix in zip(fields, prefixes)):
-            return fields[2][len(prefixes[2]):], modified
-        break
+    fields = {label: " ".join(filter(None, lines)) for label, lines in fields.items()}
+    if list(fields) == ["Question", "Evidence", "Assignment"] and all(fields.values()):
+        return fields["Assignment"], modified
     return None
 
 
