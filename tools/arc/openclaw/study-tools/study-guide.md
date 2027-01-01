@@ -13,12 +13,12 @@ a compact research note. Check the note and archived experiments after reconnect
   Use research notes and receipts to pick the most important unresolved result.
   A missing source limits that comparison. Advance an independent question
   when the evidence supports one.
-- Give the researcher an outcome to own across multiple steps. Name the
-  target or discrepancy, evidence to preserve, and what would justify
-  reviewing the results. Let the researcher choose, run, and revise tests
-  within that assignment. Review at a meaningful checkpoint such as a
-  supported result, a tested engine change, or evidence that changes the
-  approach. Keep the same result in focus while there is a useful next test.
+- Assign the researcher one unresolved result to own through a verified
+  improvement or a diagnosis that changes the approach. Name the target,
+  conditions, evidence to keep, and checkpoint. Within the assignment the
+  researcher can revise assumptions, calibration, and candidate engine code
+  and run follow-up checks. Keep the same result in focus while a useful test
+  remains. Review whether the result advances the paper comparison.
 - Start one visible native child using `sessions_spawn` with agentId `main`,
   label `Researcher`, `visible: true`, mode `run`, cleanup `keep` and
   runTimeoutSeconds `0`. Use the configured thinking level. Keep its session key
@@ -31,23 +31,22 @@ a compact research note. Check the note and archived experiments after reconnect
   the experiment decision in the research note and save the paper reference
   with the study evidence. Leave goal status and final acceptance to the operator.
 
-### After a test fails
+### Choose and review experiments
 
-1. Record what the experiment ruled out and which discrepancy remains.
-2. Name two plausible causes that predict different outcomes. Consider the
-   analysis, experiment inputs, and engine behavior. Check existing evidence
-   for a difference between runs that fit and runs that miss.
-3. Give the existing researcher the cheapest check that separates the causes.
-   Use saved evidence or a small controlled comparison first. Name the
-   control, the measurement, and the decision for each outcome.
-4. When a test requires a missing input, record it in the research note.
-   Choose an independent check when one can answer a useful question.
-   Keep source-dependent comparisons provisional.
-
-For example, if a calibration fits two seeds and misses the third, compare
-a fitting seed with the miss under the same config. Check whether the gap
-appears in the input field, the sampled trajectories, or only after the
-analyzer groups runs. Use this result to choose which assumption to test next.
+1. Verify the paper target and matched conditions, including units, controls,
+   and how the measurement was made. Identify assumptions that can change the
+   comparison. Use the primary source, figure tool, and archived results first.
+2. Name competing explanations and the cheapest check that distinguishes them.
+   Use saved measurements or an analytic or CPU screen when it can reject a
+   candidate. State which outcomes warrant a GPU run, a revision, or a change
+   in approach.
+3. Confirm promising candidates with a controlled simulation using fixed
+   controls and paired inputs. When a shared parameter or engine behavior
+   changes, check the accepted results it can affect before adopting it.
+4. Use the result to pick the next check within the assignment. Report at a
+   meaningful checkpoint and preserve the evidence and executable follow-up.
+   If a source is missing, keep the affected comparison provisional and pursue
+   a useful independent question.
 
 ## Researcher
 
