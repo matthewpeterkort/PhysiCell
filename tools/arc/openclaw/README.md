@@ -199,6 +199,24 @@ literature retrieval. Publisher restrictions can still prevent access to
 primary evidence. The [study guide](study-tools/study-guide.md) explains what qualifies
 as a reproduction.
 
+## Supply a paper PDF at launch
+
+When you have a copy from a public repository or your library, pass one
+local PDF to a single-paper launch.
+
+```bash
+tools/arc/openclaw/arc-openclaw launch --config ~/.config/physicell/.env.arc-study.yaml \
+  --pdf /path/to/paper.pdf paper-slug 'Paper title' '10.1234/your-doi'
+```
+
+The launch checks the file signature, caps the file at 32 MiB, and verifies
+the digest after transfer. OpenShell parses the PDF and checks the title
+before any agent starts. A failed check stops startup. For DOI-based studies,
+the paper tool uses the supplied PDF before searching online. The raw PDF and
+extracted pages remain in the sandbox's private study directory, outside the
+checkout and Git backup. Supply the file again when launching a new allocation
+that needs it.
+
 ## Resume from a saved repository
 
 Before the Slurm deadline the job saves the Git bundle, tracked patches, and

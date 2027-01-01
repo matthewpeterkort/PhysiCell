@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: bash $0 [--config STUDY.yaml] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
+  echo "Usage: bash $0 [--config STUDY.yaml] [--pdf PAPER.pdf] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
   echo "       bash $0 [--dry-run] [--days N] [--parallel N] --manifest PAPERS.json"
 }
 
@@ -11,6 +11,7 @@ resume=
 manifest=
 days=
 config=
+pdf=
 parallel=
 dry_run=false
 while [[ $# -gt 0 ]]; do
@@ -21,6 +22,9 @@ while [[ $# -gt 0 ]]; do
     --smoke) mode=smoke; shift ;;
     --dry-run) dry_run=true; shift ;;
     --days) days=${2:?Supply the number of days}; shift 2 ;;
+    --pdf)
+      if [[ -n "$pdf" ]]; then echo 'Supply at most one --pdf file.' >&2; exit 2; fi
+      pdf=${2:?Supply one local PDF file}; shift 2 ;;
     --config) config=${2:?Supply a deployment YAML file}; shift 2 ;;
     --parallel) parallel=${2:?Supply the maximum simultaneous jobs}; shift 2 ;;
     --manifest) manifest=${2:?Supply a JSON file}; shift 2 ;;
@@ -32,6 +36,10 @@ if [[ -n $resume && ( ! $resume =~ ^[0-9]+$ || -n $manifest || $mode != research
   echo 'Resume requires one paper, its saved Git revision and a numeric job ID.' >&2
   exit 2
 fi
+if [[ -n "$pdf" && -n "$manifest" ]]; then
+  echo '--pdf is supported for a single paper launch.' >&2
+  exit 2
+fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 arc=${ARC_SSH_TARGET:-$(id -un)@arc.ohsu.edu}
 connection=(ssh)
@@ -39,17 +47,20 @@ if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then
   [[ "$ARC_SSH_ADDRESS" =~ ^[0-9.]+$ ]] || { echo 'ARC_SSH_ADDRESS must be an IPv4 address.' >&2; exit 2; }
   connection+=(-o "HostName=$ARC_SSH_ADDRESS" -o "HostKeyAlias=${arc#*@}" -o StrictHostKeyChecking=yes)
 fi
+umask 077
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 settings=$(python3 "$root/deploy/openshell-job-config.py" settings "$root/study-config.yaml" "$config")
-python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "$@" <<'PY'
+python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "$pdf" "$@" <<'PY'
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 
-path, settings, manifest, days, parallel, mode, resume, *args = sys.argv[1:]
+path, settings, manifest, days, parallel, mode, resume, pdf, *args = sys.argv[1:]
 settings = json.loads(settings)
 browser_port = os.environ.get("ARC_REPRODUCTION_BROWSER_PORT") or str(settings["openclaw"]["browser_port"])
 days = days or str(settings["slurm"]["days"])
@@ -101,6 +112,19 @@ for field, variable, setting in (("muse_root", "ARC_REPRODUCTION_MUSE_ROOT", "ru
         if not value.startswith("/") or any(c in value for c in "\r\n\0"):
             sys.exit(f"{variable} must be an absolute path on ARC.")
         request[field] = value
+if pdf:
+    max_pdf_bytes = 32 * 1024**2
+    try:
+        with os.fdopen(os.open(pdf, os.O_RDONLY | os.O_NONBLOCK), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                sys.exit("--pdf takes one regular PDF file.")
+            data = stream.read(max_pdf_bytes + 1)
+    except OSError as exc:
+        sys.exit(f"Cannot read the supplied PDF: {exc.strerror}")
+    if len(data) > max_pdf_bytes or not data.startswith(b"%PDF-"):
+        sys.exit("Supply a PDF no larger than 32 MiB.")
+    request["pdf_sha256"] = hashlib.sha256(data).hexdigest()
+    Path(path).with_name("paper-input.pdf").write_bytes(data)
 Path(path).write_text(json.dumps(request))
 PY
 
@@ -110,8 +134,10 @@ if [[ "$dry_run" == true ]]; then
 fi
 # Keep the sandbox path used by saved evidence and run receipts.
 cp -R "$root/study-tools" "$stage/research"
+payload=(request.json research)
+if [[ -n "$pdf" ]]; then payload+=(paper-input.pdf); fi
 COPYFILE_DISABLE=1 tar --format=pax --no-xattrs --exclude=__pycache__ -czf "$stage/payload.tgz" \
-  -C "$stage" request.json research -C "$root" deploy
+  -C "$stage" "${payload[@]}" -C "$root" deploy
 job=$("${connection[@]}" "$arc" '
   set -eu
   umask 077
@@ -120,6 +146,8 @@ job=$("${connection[@]}" "$arc" '
   mkdir -p "$submissions" "$backups"
   chmod 700 "$HOME/.local/share/arc-reproduction" "$submissions" "$backups"
   input=$(mktemp -d "$submissions/launch.XXXXXXXX")
+  cleanup_unsubmitted_pdf() { rm -f -- "$input/paper-input.pdf"; }
+  trap cleanup_unsubmitted_pdf EXIT
   tar --warning=no-unknown-keyword -xzf - -C "$input"
   read -r project count parallel duration cpus memory account node partition qos < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
   args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G" --partition="$partition")
@@ -130,8 +158,10 @@ job=$("${connection[@]}" "$arc" '
     project=papers
     args+=(--array="0-$((count-1))%$parallel")
   fi
-  sbatch --parsable --job-name="repro-$project" --chdir="$input" \
-    --output="$input/slurm-%j.log" "${args[@]}" "$input/deploy/run-openshell-study.sbatch" "$input"
+  job=$(sbatch --parsable --job-name="repro-$project" --chdir="$input" \
+    --output="$input/slurm-%j.log" "${args[@]}" "$input/deploy/run-openshell-study.sbatch" "$input")
+  trap - EXIT
+  printf "%s\n" "$job"
 ' < "$stage/payload.tgz")
 job=${job%%;*}
 [[ "$job" =~ ^[0-9]+$ ]] || { echo "Unexpected ARC submission response: $job" >&2; exit 1; }

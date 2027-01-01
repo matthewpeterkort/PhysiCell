@@ -215,7 +215,9 @@ def extract(data, url, project, root=ROOT):
         pages=[("title-only" if method=="pdf" else method,text) for method,text in pages]
     sha=hashlib.sha256(data).hexdigest()
     prefix="source-"+sha[:20]
-    receipt=dict(source=project["source"],url=url,sha256=sha,pages={})
+    receipt=dict(source=project["source"],url=url,sha256=sha,
+                 identity="doi-and-title" if key and key in front.lower() else "title-only",
+                 pages={})
     for i,(method,text) in enumerate(pages,1):
         if not text:
             continue
@@ -224,7 +226,7 @@ def extract(data, url, project, root=ROOT):
             raise ValueError("oversized page")
         name=f"{prefix}-{i}.txt"
         store(root,name,content)
-        receipt["pages"]["research/"+name]=dict(method=method,number=i,sha256=hashlib.sha256(content).hexdigest())
+        receipt["pages"][str(root/name)]=dict(method=method,number=i,sha256=hashlib.sha256(content).hexdigest())
     store(root,prefix+(".pdf" if data.startswith(b"%PDF-") else ".xml"),data)
     store(root,prefix+".json",json.dumps(receipt,indent=2).encode())
     return receipt
@@ -253,6 +255,10 @@ def download_by_doi(key):
 def recover(project, root=ROOT, result=None):
     source=project["source"]
     key=doi(source)
+    imported = imported_pdf(key, root) if key else None
+    if imported is not None:
+        return dict(receipt=json.loads(Path(imported["manifest"]).read_text()),
+                    manifest=imported["manifest"], providers={}, attempts=[])
     urls=[]
     if allowed(source,PUBLISHERS):
         urls.append(source)
@@ -277,18 +283,56 @@ def recover(project, root=ROOT, result=None):
     return dict(receipt=None,providers=result["providers"],attempts=attempts)
 
 
+def import_launch_pdf(expected, source, title):
+    path = ROOT / "paper-input.pdf"
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(32 * 1024**2 + 1)
+        if (len(data) > 32 * 1024**2 or not data.startswith(b"%PDF-")
+                or hashlib.sha256(data).hexdigest() != expected):
+            raise ValueError("Launch PDF failed size, signature, or digest validation")
+        root = ROOT / "imports"
+        extract(data, "operator-supplied", {"source": doi(source) or source, "title": title}, root)
+        return root / f"source-{expected[:20]}.json"
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def imported_pdf(key, root=ROOT):
+    imports = root / "imports"
+    for manifest in sorted(imports.glob("source-*.json")):
+        try:
+            receipt = json.loads(manifest.read_text())
+            if receipt["source"] != key or not receipt["pages"]:
+                continue
+            pdf = manifest.with_suffix(".pdf")
+            if pdf.stat().st_size > 32 * 1024**2:
+                continue
+            if hashlib.sha256(pdf.read_bytes()).hexdigest() == receipt["sha256"]:
+                return dict(manifest=str(manifest), pages=len(receipt["pages"]),
+                            identity=receipt.get("identity", "title-only"),
+                            source="operator-supplied")
+        except ERRORS:
+            continue
+    return None
+
+
 def fetch_article(query):
     key=doi(query)
     if not key:
         raise ValueError("Supply one DOI for public full text")
+    imported = imported_pdf(key)
+    if imported is not None:
+        return imported
     results=search(key)
     if not results["records"]:
         return results
     article=recover(dict(title=results["records"][0]["title"],source=key),result=results)
     receipt=article.pop("receipt")
     if receipt:
-        article["manifest"]="research/source-"+receipt["sha256"][:20]+".json"
+        article["manifest"]=str(ROOT / ("source-"+receipt["sha256"][:20]+".json"))
         article["pages"]=len(receipt["pages"])
+        article["identity"]=receipt.get("identity")
     else:
         article["unavailable"]=True
     return article
