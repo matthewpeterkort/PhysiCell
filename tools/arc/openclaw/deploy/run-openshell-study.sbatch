@@ -580,7 +580,10 @@ next_step = (
 )
 message = (
     f"Reproduce {title} ({source}) in PhysiCell, starting from {revision}. "
-    "Read /sandbox/.openclaw/research/study-guide.md and follow its manager workflow. "
+    "Use research/backlog.md to select the next ready assignment for the existing researcher. "
+    "If the backlog is missing, create it using /sandbox/.openclaw/research/study-guide.md. "
+    "When a source is missing, record it against that benchmark and advance a ready item. "
+    "Only the operator changes goal status. "
     f"Stop scheduling experiments before UNIX time {stop_at} for the Slurm backup. "
     f"{next_step}"
 )
