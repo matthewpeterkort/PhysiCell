@@ -13,6 +13,9 @@ from uuid import UUID
 
 SEARCH_HOST = "searxng.world"
 SEARCH_PLUGIN = "/usr/local/lib/node_modules/@openclaw/searxng-plugin"
+WEB_FETCH_HOSTS = (
+    "api.crossref.org", "r.jina.ai", "www.nature.com", "pubmed.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov",
+)
 EFFORTS = ["low", "medium", "high", "xhigh"]
 
 
@@ -174,7 +177,7 @@ cgroupns="host"
                     "rules": [{"allow": {"method": "GET", "path": "/v1/papers/**"}}],
                 }],
             },
-            "openclaw_web": public_reads([node], (SEARCH_HOST, "api.crossref.org", "r.jina.ai")),
+            "openclaw_web": public_reads([node], (SEARCH_HOST, *WEB_FETCH_HOSTS)),
             "git_https": public_reads(
                 ["/usr/bin/git", "/usr/lib/git-core/git-remote-https"], ("github.com",),
             ),
@@ -297,8 +300,7 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
         "tools": {"profile": "full", "alsoAllow": ["sessions_spawn", "sessions_yield", "sessions_send"],
                   "exec": {"pathPrepend": ["/opt/physicell-venv/bin"]},
                   "web": {"search": {"enabled": True, "provider": "searxng"},
-                          "fetch": {"enabled": True, "ssrfPolicy": {
-                              "allowedHostnames": ["api.crossref.org", "r.jina.ai"]}}}},
+                          "fetch": {"enabled": True, "ssrfPolicy": {"allowedHostnames": list(WEB_FETCH_HOSTS)}}}},
     })
 
 
