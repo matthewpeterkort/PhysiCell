@@ -236,13 +236,17 @@ def download_by_doi(key):
     port = os.environ.get("ARC_PAPER_DOWNLOAD_PORT", "")
     if not port.isascii() or not port.isdecimal() or not 1024 <= int(port) <= 65535:
         raise ValueError("paper download service is unavailable")
+    token = (ROOT / "paper-download.token").read_bytes().strip()
+    if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", token):
+        raise ValueError("invalid paper download token")
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "body"
         result = subprocess.run(
-            ["/usr/bin/curl", "-q", "-fsS", "--proto", "=https", "--max-time", "32",
+            ["/usr/bin/curl", "-q", "-fsS", "--config", "-", "--proto", "=https", "--max-time", "32",
              "--max-filesize", str(32 * 1024**2), "--output", str(target),
              "--write-out", "%{header_json}",
              f"https://host.openshell.internal:{port}/v1/papers/{quote(key, safe='/')}"],
+            input=b'header = "Authorization: Bearer ' + token + b'"\n',
             capture_output=True, check=True, timeout=34,
         )
         headers = json.loads(result.stdout)

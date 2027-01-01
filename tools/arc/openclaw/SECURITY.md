@@ -49,7 +49,10 @@ The paper tool can query a job-local HTTPS endpoint with a DOI. The
 [PDF downloader](deploy/paper-download.py) runs in a separate rootless Podman
 container on the compute node. It receives no upstream credentials, GPU, or
 workspace mount. The study policy grants curl access to the download route only.
-The listener is published on compute-node loopback.
+The listener is published on compute-node loopback and requires a random
+per-job bearer token on download requests. Only the readiness route is public
+to processes on the node. The token grants public PDF lookup for that job and
+is independent of the Muse and Control UI credentials.
 
 The downloader selects candidate links from bibliographic metadata. At each
 redirect it accepts only HTTPS on port 443, checks the resolved IPv4 addresses,
@@ -89,7 +92,8 @@ code and results before publishing them or running the code outside the sandbox.
 - The host launcher prepares the workload image, fetches the selected public
   checkout and pinned build dependencies, and uploads the study inputs. These
   setup operations run with the ARC operator's permissions. Use reviewed
-  launcher code, image assets, and Git revisions.
+  launcher code, image assets, and Git revisions. Host dependency staging rejects
+  symlinked build directories and checkout-supplied dependency destinations.
 - An optional compiler cache moves between private ARC storage and the sandbox.
   Limit access to that cache to the operator and keep any cache from a study
   under review out of trusted builds.

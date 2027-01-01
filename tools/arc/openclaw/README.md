@@ -52,7 +52,11 @@ OpenClaw sends public keyword searches to `searxng.world` through
 its pinned SearXNG plugin. For full text, the paper tool asks the job's
 [PDF downloader](deploy/paper-download.py) for a DOI. The downloader discovers
 public PDF links in OpenAlex and Crossref and returns the bytes and provenance.
-PDF parsing and OCR stay inside OpenShell. Source access restrictions still apply.
+PDF parsing and OCR stay inside OpenShell. The
+[figure tool](study-tools/paper_figure.py) renders and crops source pages, reports
+OCR text with pixel positions, and measures candidate plotted marks on calibrated
+axes. The [research skill](study-tools/public-research-skill.md#inspect-a-plot-in-the-source-pdf)
+shows how to verify the axes and trace labels before scoring a result.
 
 ## Prerequisites
 

@@ -346,7 +346,8 @@ start_paper_download() {
   install -m 444 "$submission_dir/deploy/paper-download.py" "$service_dir/paper-download.py"
   # The enclosing job directory is private. Only this mount reaches the downloader.
   chmod 755 "$service_dir"
-  chmod 444 "$service_dir/server.crt" "$service_dir/server.key"
+  python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$service_dir/paper-download.token"
+  chmod 444 "$service_dir/server.crt" "$service_dir/server.key" "$service_dir/paper-download.token"
   paper_container="arc-paper-$SLURM_JOB_ID"
   "${podman_remote[@]}" run --detach --rm --name "$paper_container" --pull never \
     --user 1500:1500 --read-only \
@@ -392,6 +393,18 @@ stage_physicell_inputs() {
     if [[ -s "$job_dir/restore/staged.patch" ]]; then git -C "$checkout" apply --index "$job_dir/restore/staged.patch"; fi
     if [[ -s "$job_dir/restore/unstaged.patch" ]]; then git -C "$checkout" apply "$job_dir/restore/unstaged.patch"; fi
   fi
+  # The checkout may come from an agent-authored branch. Keep host dependency
+  # writes inside the private staging tree.
+  if [[ -L "$checkout/build" || ( -e "$checkout/build" && ! -d "$checkout/build" ) ]]; then
+    echo 'The checkout build path must be a real directory.' >&2
+    return 1
+  fi
+  for file in kokkos-src googletest-src; do
+    if [[ -e "$checkout/build/$file" || -L "$checkout/build/$file" ]]; then
+      echo "The checkout already contains the dependency path build/$file." >&2
+      return 1
+    fi
+  done
   read -r kokkos_tag kokkos_revision gtest_tag gtest_revision < <(
     python3 "$submission_dir/deploy/openshell-job-config.py" dependency-pins "$checkout")
   GIT_TERMINAL_PROMPT=0 git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$kokkos_tag" \
@@ -453,6 +466,7 @@ create_openshell_sandbox() {
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$paper_tools" /sandbox/.openclaw
   "${sandbox_exec[@]}" /usr/bin/python3.12 -I -c 'import sys; sys.path.insert(0,"/sandbox/.openclaw/paper-runtime"); import pypdfium2, PIL, tesserocr; assert "eng" in tesserocr.get_languages("/sandbox/.openclaw/paper-runtime/tessdata")[1]'
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$submission_dir/research" /sandbox/.openclaw
+  "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$job_dir/paper-service/paper-download.token" /sandbox/.openclaw/research
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
   "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
@@ -495,6 +509,13 @@ print(import_launch_pdf(*sys.argv[1:]))
 
 verify_openshell_sandbox() {
   printf 'Verifying in-sandbox CPU affinity, toolchain, CUDA kernel, and read-only research\n'
+  if [[ "$mode" == smoke ]]; then
+    local url="https://127.0.0.1:$paper_port/v1/papers/invalid"
+    local -a request=(curl -q -sS --max-time 5 --cacert "$job_dir/muse-tls/ca.crt" -o /dev/null -w '%{http_code}')
+    [[ $("${request[@]}" "$url") == 401 ]]
+    [[ $(printf 'header = "Authorization: Bearer %s"\n' "$(< "$job_dir/paper-service/paper-download.token")" |
+      "${request[@]}" --config - "$url") == 400 ]]
+  fi
   "${sandbox_exec[@]}" bash -euo pipefail -s -- "$host_cpus" "$gpu" <<'SANDBOX_CHECK'
 cpus=$(/usr/bin/python3.12 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
 printf 'CPU affinity: %s (Slurm: %s)\n' "$cpus" "$1"

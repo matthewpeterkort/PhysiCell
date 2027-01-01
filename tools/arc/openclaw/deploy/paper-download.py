@@ -4,6 +4,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import secrets
 import socket
 import ssl
 import subprocess
@@ -126,6 +127,10 @@ class PaperRequest(BaseHTTPRequestHandler):
         if len(self.path) > 768 or not self.path.startswith("/v1/papers/"):
             self.send_error(404)
             return
+        authorization = self.headers.get("Authorization", "")
+        if not secrets.compare_digest(authorization.encode(), self.server.authorization):
+            self.send_error(401)
+            return
         key = unquote(self.path.removeprefix("/v1/papers/")).lower()
         if not DOI.fullmatch(key):
             self.send_error(400, "Expected a paper DOI")
@@ -157,4 +162,8 @@ if __name__ == "__main__":
     context.load_cert_chain("/srv/paper/server.crt", "/srv/paper/server.key")
     with PaperServer(("0.0.0.0", 8443), PaperRequest) as server:
         server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+        token = Path("/srv/paper/paper-download.token").read_bytes().strip()
+        if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", token):
+            raise ValueError("Missing or invalid paper download token")
+        server.authorization = b"Bearer " + token
         server.serve_forever()

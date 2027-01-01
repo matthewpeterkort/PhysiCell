@@ -16,3 +16,37 @@ For an assigned publisher URL and exact title, use mode recover with a JSON obje
 ```sh
 /usr/bin/python3.12 -I /sandbox/.openclaw/research/paper_sources.py papers 'PUBLIC DOI OR TITLE'
 ```
+
+## Inspect a plot in the source PDF
+
+Use the saved PDF from the manifest. Render the one-based PDF page first to
+locate the panel. Then crop it to the panel and inspect its pixel grid and OCR
+word boxes. All boxes and tick coordinates use full-page pixels from the
+top left at 300 DPI. The crop's right and bottom edges are exclusive.
+
+```sh
+/usr/bin/python3.12 -I /sandbox/.openclaw/research/paper_figure.py SOURCE.pdf PAGE
+/usr/bin/python3.12 -I /sandbox/.openclaw/research/paper_figure.py SOURCE.pdf PAGE \
+  --crop LEFT TOP RIGHT BOTTOM --png /tmp/panel.png
+```
+
+Once you verify two labeled ticks per axis, crop to the plot interior
+and pass their pixel positions and printed values. Include both calibration
+ticks on each axis. For a log axis, pass original positive values and add
+`--log-x` or `--log-y`.
+
+```sh
+/usr/bin/python3.12 -I /sandbox/.openclaw/research/paper_figure.py SOURCE.pdf PAGE \
+  --crop LEFT TOP RIGHT BOTTOM \
+  --x-axis XPIX0 XVAL0 XPIX1 XVAL1 --y-axis YPIX0 YVAL0 YPIX1 YVAL1 --at XVAL ...
+```
+
+For a scatter plot or a dotted curve, use `--markers` in place of `--at`.
+It reports the calibrated centers and bounding boxes of small disconnected
+marks. It does not infer curve membership or recover marks that touch.
+
+Each column sample lists candidate ink bands with page coordinates and calibrated
+y values. Axes, gridlines, text and overlapping traces also leave ink.
+Assign a band to a series only when the plot and legend support that
+assignment. Dropped or ambiguous bands stay provisional. Retain the PDF digest,
+page, crop, calibration, measured bands and series decision with the evidence.
