@@ -33,12 +33,12 @@ or record why you deferred it. Read the checkpoint and reconcile it with the
 existing researcher session and receipts after recovery. Check child history
 before retrying an uncertain send.
 
-Dispatch useful work when the researcher is idle. Record a missing source
-against the comparison that needs it. Use another unresolved result or test
-an assumption that can be checked with the evidence at hand. Use `Wait for`
-followed by a backticked workspace-relative file only when that file prevents
-all useful work. Recovery checks that file's arrival and rechecks after 30
-minutes. The operator accepts the completed reproduction.
+Dispatch useful work when the researcher is idle. When a primary source is
+unavailable, record which claim depends on it. Follow citations for an
+accessible treatment, test an assumption with the evidence at hand, or move
+to another unresolved comparison. Revisit the claim when a new source or
+retrieval route becomes available. Keep the assignment executable now.
+The operator accepts the completed reproduction.
 
 Start one native researcher with `sessions_spawn`. Set `agentId` to `main`,
 `label` to `Researcher`, `visible` to true, `mode` to `run`, `cleanup` to

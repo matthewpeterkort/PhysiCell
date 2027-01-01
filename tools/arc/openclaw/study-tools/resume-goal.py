@@ -2,7 +2,6 @@
 import errno
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +9,6 @@ import time
 from pathlib import Path
 
 CHECKPOINT = Path("research/paper-reference-goals-status.md")
-RECHECK_SECONDS = 30 * 60
 
 
 def call(method, **params):
@@ -39,86 +37,12 @@ def maintain_disk_reserve(workspace):
 
 
 
-def continuation_note(checkpoint):
-    if checkpoint and not checkpoint[0].startswith("Wait for "):
-        return (
-            f"Read the current checkpoint in {CHECKPOINT}. "
-            "Reconcile it with the existing researcher session and receipts, then act on what changed. "
-            "Use /sandbox/.openclaw/research/study-guide.md."
-        )
-    guide = "/sandbox/.openclaw/research/study-guide.md"
-    if checkpoint:
-        note = (
-            f"Read {CHECKPOINT} and {guide}. A documented structural miss is still open. "
-            "If the dependency is unavailable, use recent evidence to choose an independent mismatch "
-            "and send the existing researcher a test of a different explanation."
-        )
-    else:
-        note = (
-            f"Continue the research using {guide}. "
-            f"Write your decision in {CHECKPOINT} and send the next scientific assignment when work is available."
-        )
-    try:
-        log = subprocess.check_output(
-            ["git", "log", "-8", "--format=%h %s", "--", "research"],
-            text=True, timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return note
-    checkpoints = [" ".join(line.split())[:112] for line in log.splitlines() if line.strip()]
-    if checkpoints:
-        note += "\nRecent research commits (inspect with git show):\n" + "\n".join(checkpoints)
-    return note
-
-
-def read_checkpoint():
-    fields = {}
-    current = None
-    try:
-        with CHECKPOINT.open() as stream:
-            modified = os.fstat(stream.fileno()).st_mtime
-            for line in stream:
-                if line.strip() == "## Current checkpoint":
-                    break
-            for line in stream:
-                if re.match(r"^ {0,3}#{1,6}(?:\s|$)", line):
-                    break
-                label, separator, value = line.strip().partition(":")
-                if separator and label in ("Question", "Evidence", "Assignment"):
-                    if label in fields:
-                        return None
-                    current = fields[label] = [value.strip()]
-                elif current is not None:
-                    current.append(line.strip())
-    except (OSError, UnicodeError):
-        return None
-    fields = {label: " ".join(filter(None, lines)) for label, lines in fields.items()}
-    if list(fields) == ["Question", "Evidence", "Assignment"] and all(fields.values()):
-        return fields["Assignment"], modified
-    return None
-
-
-def waiting_for_dependency(checkpoint, updated_at, now):
-    if not checkpoint:
-        return False
-    assignment, modified = checkpoint
-    if not assignment.startswith("Wait for "):
-        return False
-    dependency = assignment.removeprefix("Wait for ")
-    # Only a workspace file offers an observable wake condition. A prose
-    # dependency can hold a comparison without deferring the whole study.
-    if not dependency.startswith("`") or "`" not in dependency[1:]:
-        return False
-    name = dependency.split("`", 2)[1]
-    if not name.strip():
-        return False
-    path = Path(name)
-    try:
-        if path.is_absolute() or not path.resolve().is_relative_to(Path.cwd()) or path.exists():
-            return False
-    except (OSError, ValueError, RuntimeError):
-        return False
-    return now - max(modified, updated_at / 1000) < RECHECK_SECONDS
+def continuation_note():
+    return (
+        f"Read {CHECKPOINT} and /sandbox/.openclaw/research/study-guide.md. "
+        "Reconcile the checkpoint with the researcher session and receipts. "
+        "If a source is missing, follow a new public route or send an assignment that can proceed now."
+    )
 
 
 def recover(key, deadline):
@@ -143,10 +67,7 @@ def recover(key, deadline):
     if (history.get("sessionId") != manager["sessionId"] or history.get("inFlightRun")
             or (history.get("pendingInputs") or {}).get("queuedCount") or time.time() >= deadline):
         return
-    checkpoint = read_checkpoint()
-    if waiting_for_dependency(checkpoint, manager["updatedAt"], time.time()):
-        return
-    note = continuation_note(checkpoint)
+    note = continuation_note()
     if time.time() >= deadline:
         return
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],

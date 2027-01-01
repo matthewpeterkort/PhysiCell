@@ -46,10 +46,9 @@ and evidence review inputs. The [experiment runner](study-tools/research-batch.p
 receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
 OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
 every five minutes. Recovery points the same manager session to its checkpoint
-after checking for running work and queued input. A named workspace dependency
-file can wake the review when it arrives. Recovery rechecks missing files
-after 30 minutes. A prose dependency leaves recovery eligible to resume
-independent work. OpenClaw's manager tool policy
+after checking for running work and queued input. When evidence for a claim is
+unavailable, the manager can follow citations or continue a comparison that
+can proceed with the evidence at hand. OpenClaw's manager tool policy
 disables the model's goal mutation tools. Use the operator controls to pause or
 complete the goal. Completed goals and the backup window also stop recovery.
 OpenClaw uses TinyFish's keyless tier for public keyword searches. It shares
@@ -229,24 +228,6 @@ OpenShell exposes the allocated GPU directly and allows read-only public
 literature retrieval. Publisher restrictions can still prevent access to
 primary evidence. The [study guide](study-tools/study-guide.md) explains what qualifies
 as a reproduction.
-
-## Supply a paper PDF at launch
-
-When you have a copy from a public repository or your library, pass one
-local PDF to a single-paper launch.
-
-```bash
-tools/arc/openclaw/arc-openclaw launch --config ~/.config/physicell/.env.arc-study.yaml \
-  --pdf /path/to/paper.pdf paper-slug 'Paper title' '10.1234/your-doi'
-```
-
-The launch checks the file signature, caps the file at 32 MiB, and verifies
-the digest after transfer. OpenShell parses the PDF and checks the title
-before any agent starts. A failed check stops startup. For DOI-based studies,
-the paper tool uses the supplied PDF before searching online. The raw PDF and
-extracted pages remain in the sandbox's private study directory, outside the
-checkout and Git backup. Supply the file again when launching a new allocation
-that needs it.
 
 ## Resume from a saved repository
 

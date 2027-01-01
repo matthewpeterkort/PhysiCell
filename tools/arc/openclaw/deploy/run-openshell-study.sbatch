@@ -31,7 +31,6 @@ run_study() {
   timed_startup start_paper_download
   timed_startup stage_physicell_inputs
   timed_startup create_openshell_sandbox
-  if [[ -n "$pdf_sha256" ]]; then timed_startup import_launch_pdf; fi
   timed_startup verify_openshell_sandbox
   timed_startup restore_compiler_cache
   timed_startup verify_physicell_build
@@ -119,7 +118,7 @@ print(paper["project"], paper["title"], paper["source"], paper["ref"],
       muse["output_tokens"], storage["compiler_cache_gib"], storage["compiler_cache_dir"] or "",
       str(storage["reuse_node_image"]).lower(), request["settings"]["physicell"]["repository"],
       openclaw["manager_thinking"], openclaw["researcher_thinking"],
-      request.get("pdf_sha256",""), openclaw["search_provider"], openclaw["fetch_provider"], sep="\n")
+      openclaw["search_provider"], openclaw["fetch_provider"], sep="\n")
 PY
 )
 project=${request[0]}
@@ -143,10 +142,8 @@ reuse_node_image=${request[15]}
 repository=${request[16]}
 manager_thinking=${request[17]}
 researcher_thinking=${request[18]}
-pdf_sha256=${request[19]:-}
-search_provider=${request[20]}
-fetch_provider=${request[21]}
-paper_manifest=
+search_provider=${request[19]}
+fetch_provider=${request[20]}
 compiler_archive=
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
@@ -190,7 +187,6 @@ supervise_model_server() {
   done
 }
 stop_job_services() {
-  if [[ -n "$pdf_sha256" ]]; then rm -f -- "$submission_dir/paper-input.pdf"; fi
   if [[ -n "$paper_container" && -S "$job_dir/podman.sock" ]]; then
     timeout 20 "${podman_remote[@]}" rm -f "$paper_container" </dev/null || true
   fi
@@ -505,35 +501,6 @@ if not any(p["id"] == "tinyfish" and p["selected"] and p["available"] for p in j
   fi
 }
 
-import_launch_pdf() {
-  local input="$submission_dir/paper-input.pdf" digest
-  if [[ ! "$pdf_sha256" =~ ^[a-f0-9]{64}$ || ! -f "$input" || -L "$input" ]] ||
-     [[ $(stat -c '%s' "$input") -gt 33554432 ]]; then
-    echo 'The launch PDF is missing or invalid.' >&2
-    return 1
-  fi
-  digest=$(sha256sum "$input")
-  if [[ "${digest%% *}" != "$pdf_sha256" ]]; then
-    echo 'The launch PDF failed its transfer digest check.' >&2
-    return 1
-  fi
-  "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
-    "$input" /sandbox/.openclaw/research
-  rm -f -- "$input"
-  if ! paper_manifest=$(timeout 240 "${sandbox_exec[@]}" /usr/bin/python3.12 -I -B -c '
-import sys
-sys.path.insert(0, "/sandbox/.openclaw/research")
-from paper_sources import import_launch_pdf
-print(import_launch_pdf(*sys.argv[1:]))
-' "$pdf_sha256" "$source" "$title"); then
-    timeout 10 "${sandbox_exec[@]}" /usr/bin/rm -f -- /sandbox/.openclaw/research/paper-input.pdf \
-      </dev/null || true
-    echo 'The launch PDF could not be verified and parsed.' >&2
-    return 1
-  fi
-  printf 'Imported launch PDF, manifest %s\n' "$paper_manifest" >&3
-}
-
 verify_openshell_sandbox() {
   printf 'Verifying in-sandbox CPU affinity, toolchain, CUDA kernel, and read-only research\n'
   if [[ "$mode" == smoke ]]; then
@@ -680,19 +647,18 @@ assert any(p.get("text", "").strip() == "ARC_MODEL_OK" for p in data.get("result
     exit
   fi
 
-  goal_params=$(python3 - "$manager" "$project" "$title" "$source" "$revision" "$backup_at" "$ARC_RESUME_JOB" "$paper_manifest" <<'PY'
+  goal_params=$(python3 - "$manager" "$project" "$title" "$source" "$revision" "$backup_at" "$ARC_RESUME_JOB" <<'PY'
 import json, sys, time
-key, project, title, source, revision, stop_at, resume_job, paper_manifest = sys.argv[1:]
+key, project, title, source, revision, stop_at, resume_job = sys.argv[1:]
 next_step = (
     "Resume from research/paper-reference-goals-status.md and refs/reproduction/evidence."
     if resume_job else "Start the first research task now."
 )
-source_note = f"Use the supplied paper at {paper_manifest}. " if paper_manifest else ""
 message = (
     f"Reproduce {title} ({source}) in PhysiCell, starting from {revision}. "
     "Use /sandbox/.openclaw/research/study-guide.md. "
     f"Stop scheduling experiments before UNIX time {stop_at} for the Slurm backup. "
-    f"{source_note}{next_step}"
+    f"{next_step}"
 )
 print(json.dumps(dict(sessionKey=key, message=message, idempotencyKey=project + "-goal",
                       intent=dict(kind="session-goal-start", version=1, issuedAtMs=int(time.time()*1000)))))

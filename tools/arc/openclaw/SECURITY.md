@@ -64,13 +64,6 @@ then parses the document inside OpenShell. The service does not offer a
 general URL fetch route or authenticate to restricted sources.
 See [OWASP's guidance on server-side requests](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
-The operator can supply one local PDF to a single-paper launch with
-`--pdf`. ARC stages the file in the private job submission directory until
-startup. The launcher verifies size and digest on ARC and again inside
-OpenShell. Parsing and title validation run inside the sandbox before OpenClaw
-starts. The parsed source stays outside the study checkout and Git backup.
-The import does not supply library credentials to the agents.
-
 ## What an injected instruction can do
 
 A paper, webpage, or repository file can contain instructions that the agent

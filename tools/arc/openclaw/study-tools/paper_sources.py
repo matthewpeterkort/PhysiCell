@@ -287,21 +287,6 @@ def recover(project, root=ROOT, result=None):
     return dict(receipt=None,providers=result["providers"],attempts=attempts)
 
 
-def import_launch_pdf(expected, source, title):
-    path = ROOT / "paper-input.pdf"
-    try:
-        with path.open("rb") as stream:
-            data = stream.read(32 * 1024**2 + 1)
-        if (len(data) > 32 * 1024**2 or not data.startswith(b"%PDF-")
-                or hashlib.sha256(data).hexdigest() != expected):
-            raise ValueError("Launch PDF failed size, signature, or digest validation")
-        root = ROOT / "imports"
-        extract(data, "operator-supplied", {"source": doi(source) or source, "title": title}, root)
-        return root / f"source-{expected[:20]}.json"
-    finally:
-        path.unlink(missing_ok=True)
-
-
 def imported_pdf(key, root=ROOT):
     imports = root / "imports"
     for manifest in sorted(imports.glob("source-*.json")):
