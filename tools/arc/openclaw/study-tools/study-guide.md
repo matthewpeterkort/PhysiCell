@@ -25,8 +25,8 @@ a compact research note. Check the note and archived experiments after reconnect
   and call `sessions_yield` while it works. Send later assignments to the same
   child via `sessions_send` in followup mode with timeoutSeconds 0. Check session
   status and batch receipts before retrying after a delay or restart.
-- Close a paper result as reproduced when the evidence meets its criterion
-  (within 5% for verified scalars on the required replicas). A failed test
+- Close a paper result as reproduced only after a passing evidence review
+  for its exact scope (see Record reproduction credit below). A failed test
   rules out the tested candidate under its conditions. A documented mismatch,
   provisional fit, or rejected mechanism leaves the paper result open. When
   two paper results depend on a shared parameter, keep their joint comparison
@@ -110,6 +110,32 @@ For numerical scoring, add `target` with `value`, `unit`, `source`
 (a compact cited file under `research/` or `workspace/`),
 `locator`, and the source file's `sha256`. Emit `value` and `unit` from
 the analyzer for each replica. The batch checks every replica against ±5%
-and archives the source used for comparison. The manager verifies that the
-reported target and the simulated conditions correspond to the paper before
-claiming reproduction. Omit the target for exploratory or provisional runs.
+and archives the source used for comparison. Omit the target for exploratory
+runs with no scalar comparison. All batch observations start provisional.
+
+### Record reproduction credit
+
+The manager reviews a scoped result through the existing evidence ledger:
+
+```bash
+/usr/bin/python3.12 -I /sandbox/.openclaw/research/decision_evidence.py --review review.json
+```
+
+Set `evidence_entry` to the batch's archived entry and `scope` to the exact
+paper claim. Record `matched_conditions` and `required_replicas` for that
+scope. Add these citations with `path`, `locator`, and `sha256`:
+
+- `source_checked` points to the page, table entry, or printed label anchor in
+  a compact source artifact.
+- `method_tested` also supplies `analyzer_sha256` from the batch. Its JSON
+  artifact records the test `command` and named `cases` with `expected` and
+  `actual` outputs. Test the branches and exceptions the paper defines.
+- For curves or other results without scalar scoring, `criterion_checked`
+  cites the measured comparison against the predeclared criterion and adds
+  a boolean `passed`. Scalar reviews use the archived ±5% comparison.
+
+The review earns `reproduced` when the checks pass for the named scope.
+Missing checks stay `provisional` and appear in `missing`. Use provisional
+results to choose tests and collect evidence. Give reproduction credit only
+from a `reproduced` review. The tool checks evidence linkage and outcomes.
+The manager verifies source interpretation and scientific comparability.

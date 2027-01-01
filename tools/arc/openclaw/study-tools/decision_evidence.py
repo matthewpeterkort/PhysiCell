@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Archive verified experiment receipts without changing HEAD or the index."""
+import argparse
 import hashlib
 import json
 import os
@@ -197,7 +198,7 @@ def archive_receipt(path):
             measurements.append(measured)
             fact["analysis"] = sha(artifacts["research/" + filename])
         runs.append(fact)
-    summary = dict(id=owner, batch=name, benchmark=request["benchmark"], status=status, path=path,
+    summary = dict(id=owner, batch=name, benchmark=request["benchmark"], status=status, path=path, reproduction="provisional",
                    runs=runs, digest=sha(artifacts["research/" + path]), finished=result.get("finished_at"))
     target = request.get("target")
     comparison = None
@@ -224,3 +225,97 @@ def archive_receipt(path):
         item["comparison"] = comparison
     summary["evidence_entry"] = archive_batch(item, artifacts)
     return request, result, summary
+
+
+def archive_review(review):
+    """Record the manager's scoped review of an immutable observation."""
+    fields = {"evidence_entry", "scope", "source_checked", "method_tested",
+              "matched_conditions", "required_replicas", "criterion_checked"}
+    if not isinstance(review, dict) or review.keys() - fields:
+        raise ValueError("Unexpected evidence review field")
+    entry = review.get("evidence_entry")
+    observation = verify_entry(REF, entry)
+    scope = review.get("scope")
+    if observation["status"] != "observed" or not isinstance(scope, str) or not scope.strip():
+        raise ValueError("Review an observed batch and name the scope of the claim")
+
+    artifacts = {}
+
+    def citation(field, *, extra=(), with_verdict=False):
+        value = review.get(field)
+        if value is None:
+            return None
+        keys = {"path", "locator", "sha256", *extra}
+        if (not isinstance(value, dict) or set(value) != (keys | {"passed"} if with_verdict else keys)
+                or not all(isinstance(value[k], str) and value[k].strip() for k in keys)
+                or with_verdict and type(value["passed"]) is not bool):
+            raise ValueError(f"{field} needs path, locator, SHA-256 and any required method fields")
+        name, path = source_path(value["path"])
+        data = read_artifact(path)
+        if sha(data) != value["sha256"]:
+            raise ValueError(f"{field} digest does not match the cited artifact")
+        artifacts[str(name)] = data
+        return {**value, "path": str(name)}
+
+    source = citation("source_checked")
+    method = citation("method_tested", extra=("analyzer_sha256",))
+    criterion = citation("criterion_checked", with_verdict=True)
+    method_passed = False
+    if method is not None:
+        tests = json.loads(artifacts[method["path"]])
+        if (not isinstance(tests, dict) or not isinstance(tests.get("command"), str)
+                or not tests["command"].strip()):
+            raise ValueError("Method evidence must record its test command")
+        cases = tests.get("cases")
+        if (not isinstance(cases, list) or not cases
+                or not all(isinstance(c, dict) and {"name", "expected", "actual"} <= c.keys()
+                           and isinstance(c["name"], str) and c["name"].strip() for c in cases)):
+            raise ValueError("Method evidence needs named cases with expected and actual results")
+        method_passed = all(c["actual"] == c["expected"] for c in cases)
+    conditions = review.get("matched_conditions")
+    if conditions is not None and (not isinstance(conditions, str) or not conditions.strip()):
+        raise ValueError("Name the matched experimental conditions")
+    replicas = review.get("required_replicas")
+    if replicas is not None and (type(replicas) is not int or not 1 <= replicas <= 8):
+        raise ValueError("Supply the number of required replicas (1–8)")
+
+    receipt = json.loads(git("show", f"{REF}:{entry}/research/{observation['batch_receipt']}"))
+    attempts = receipt["attempts"]
+    analyzer_hashes = {a.get("analysis", {}).get("script_sha256") for a in attempts}
+    method_matches = method_passed and analyzer_hashes == {method["analyzer_sha256"]}
+    experiments = set()
+    for row in attempts:
+        run = json.loads(git("show", f"{REF}:{entry}/research/{row['record']}"))
+        if run.get("experiment_id"):
+            experiments.add(run["experiment_id"])
+    comparison = observation.get("comparison")
+    criterion_met = (comparison["within_tolerance"] is True if comparison
+                     else criterion is not None and criterion["passed"])
+    checks = {
+        "source_checked": source is not None,
+        "method_tested_on_batch_analyzer": method_matches,
+        "matched_conditions": conditions is not None,
+        "required_replicas": replicas is not None and len(experiments) >= replicas,
+        "completed_batch": observation["result_kind"] == "completed",
+        "criterion_met": criterion_met,
+    }
+    missing = [check for check, passed in checks.items() if not passed]
+    result = dict(
+        id=observation["id"], benchmark=observation["benchmark"], status="reviewed",
+        observation=entry, scope=scope.strip(), source_checked=source,
+        method_tested=method, matched_conditions=conditions, required_replicas=replicas,
+        criterion_checked=criterion, checks=checks, missing=missing,
+        reproduction="provisional" if missing else "reproduced",
+        artifacts={name: sha(data) for name, data in artifacts.items()},
+    )
+    return {**result, "evidence_entry": archive_batch(result, artifacts)}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--review", type=Path, required=True, help="Manager's evidence review JSON")
+    options = parser.parse_args()
+    try:
+        print(json.dumps(archive_review(json.loads(options.review.read_text()))))
+    except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"{error}\n")
