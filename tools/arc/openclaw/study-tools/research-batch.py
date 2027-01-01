@@ -263,6 +263,8 @@ def submit(request):
         if deadline and time.time() >= int(deadline):
             return {"status": "allocation-ending"}
         if not manifest.exists():
+            if "measurement_spec" in request:
+                evidence.measurement_spec(request["measurement_spec"])
             if configs:
                 check_contrast(request)
             if request.get("analyzer"):

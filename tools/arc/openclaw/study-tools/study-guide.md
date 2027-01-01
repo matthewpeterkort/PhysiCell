@@ -115,6 +115,31 @@ runs with no scalar comparison. All batch observations start provisional.
 
 ### Record reproduction credit
 
+Use the existing manager and researcher to check decisive source claims.
+The manager records its read, then gives the researcher the source, scope,
+and questions without sharing its answers. Ask the researcher to record
+its own read before comparing notes. Keep missing or conflicting claims
+provisional. Resolve these checks before a long sweep, a consequential
+engine change, or a reproduction claim. Compare source observations once
+per result and reuse them across experiments. Short exploratory checks can
+proceed with provisional targets.
+
+Pin the resulting spec in the batch plan with `measurement_spec` containing
+`path` and `sha256`. Use a `workspace/` or `research/` path. For example:
+
+```json
+{
+  "scope": "Figure 6 serine curve order",
+  "locator": "PDF p. 4, upper panel and caption",
+  "cases": [
+    {"name":"middle-trace", "locator":"Printed b beside the middle trace", "expected":"down-gradient"}
+  ],
+  "second_read": [
+    {"name":"middle-trace", "locator":"Upper panel b; caption maps b to down-gradient", "expected":"down-gradient"}
+  ]
+}
+```
+
 The manager reviews a scoped result through the existing evidence ledger:
 
 ```bash
@@ -125,17 +150,28 @@ Set `evidence_entry` to the batch's archived entry and `scope` to the exact
 paper claim. Record `matched_conditions` and `required_replicas` for that
 scope. Add these citations with `path`, `locator`, and `sha256`:
 
-- `source_checked` points to the page, table entry, or printed label anchor in
-  a compact source artifact.
+- `source_checked` passes when both reads in the pinned spec agree across
+  the named source cases. Missing and conflicting cases are listed in
+  `source_disagreements`.
 - `method_tested` also supplies `analyzer_sha256` from the batch. Its JSON
   artifact records the test `command` and named `cases` with `expected` and
-  `actual` outputs. Test the branches and exceptions the paper defines.
+  `actual` outputs. The review checks every required case against the
+  expected output in the pinned spec. Missing or conflicting cases stay
+  provisional. Keep extra tests for the analyzer’s own edge cases.
 - For curves or other results without scalar scoring, `criterion_checked`
   cites the measured comparison against the predeclared criterion and adds
   a boolean `passed`. Scalar reviews use the archived ±5% comparison.
 
 The review earns `reproduced` when the checks pass for the named scope.
-Missing checks stay `provisional` and appear in `missing`. Use provisional
-results to choose tests and collect evidence. Give reproduction credit only
-from a `reproduced` review. The tool checks evidence linkage and outcomes.
-The manager verifies source interpretation and scientific comparability.
+A batch without a pinned spec is provisional. Use retained inputs for a
+new analysis-only batch when possible. Missing checks stay `provisional`
+and appear in `missing`.
+
+| Evidence error | Enforced by |
+| --- | --- |
+| Source label reversed or classifier exception omitted | The review compares both source reads and checks the analyzer against every named case. |
+| Source or target changed after admission | The evidence ledger checks and archives the pinned digest. |
+
+Use provisional results to choose tests and collect evidence. Give reproduction
+credit only from a `reproduced` review. The manager verifies that the two reads
+were independent and that the paper and simulation conditions correspond.

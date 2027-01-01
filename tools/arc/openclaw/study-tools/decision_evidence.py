@@ -82,6 +82,36 @@ def read_artifact(path):
     return data
 
 
+
+def measurement_spec(reference):
+    if (not isinstance(reference, dict) or set(reference) != {"path", "sha256"}
+            or not isinstance(reference["sha256"], str)):
+        raise ValueError("measurement_spec needs path and SHA-256")
+    name, path = source_path(reference["path"])
+    if str(name) != reference["path"]:
+        raise ValueError("Use a canonical research/ or workspace/ path in measurement_spec")
+    data = read_artifact(path)
+    if sha(data) != reference["sha256"]:
+        raise ValueError("Measurement spec changed. Cite the source-checked version and use a new batch name.")
+    parse_measurement_spec(data)
+    return str(name), data
+
+
+def parse_measurement_spec(data):
+    spec = json.loads(data)
+    if not isinstance(spec, dict) or any(not isinstance(spec.get(k), str) or not spec[k].strip()
+                                        for k in ("scope", "locator")):
+        raise ValueError("Measurement spec needs a scope and a primary-source locator")
+    for field in ("cases", "second_read"):
+        cases = spec.get(field, [])
+        if (not isinstance(cases, list) or field == "cases" and not cases
+                or not all(isinstance(c, dict) and "expected" in c and valid_label(c.get("name"))
+                           and isinstance(c.get("locator"), str) and c["locator"].strip() for c in cases)
+                or len({c["name"] for c in cases}) != len(cases)):
+            raise ValueError(f"Measurement spec {field} needs unique case names, source locators, and expected outputs")
+    return spec
+
+
 def run_receipt_path(name):
     if isinstance(name, str) and re.fullmatch(r"[^/]+/result\.json", name):
         name = "research/" + name
@@ -159,6 +189,9 @@ def archive_receipt(path):
     result = read(path)
     folder = Path(path).parent
     request = read(str(folder / "request.json"))
+    if "measurement_spec" in request:
+        name, data = measurement_spec(request["measurement_spec"])
+        artifacts[name] = data
     owner, name = request["id"], request["batch"]
     if (not valid_label(owner) or not valid_label(name) or result.get("work_id") != owner
             or result.get("batch") != name or folder.name != batch_directory(owner, name)):
@@ -261,6 +294,7 @@ def archive_review(review):
     method = citation("method_tested", extra=("analyzer_sha256",))
     criterion = citation("criterion_checked", with_verdict=True)
     method_passed = False
+    observed_cases = {}
     if method is not None:
         tests = json.loads(artifacts[method["path"]])
         if (not isinstance(tests, dict) or not isinstance(tests.get("command"), str)
@@ -271,6 +305,9 @@ def archive_review(review):
                 or not all(isinstance(c, dict) and {"name", "expected", "actual"} <= c.keys()
                            and isinstance(c["name"], str) and c["name"].strip() for c in cases)):
             raise ValueError("Method evidence needs named cases with expected and actual results")
+        observed_cases = {c["name"]: c["actual"] for c in cases}
+        if len(observed_cases) != len(cases):
+            raise ValueError("Method case names must be unique")
         method_passed = all(c["actual"] == c["expected"] for c in cases)
     conditions = review.get("matched_conditions")
     if conditions is not None and (not isinstance(conditions, str) or not conditions.strip()):
@@ -279,6 +316,31 @@ def archive_review(review):
     if replicas is not None and (type(replicas) is not int or not 1 <= replicas <= 8):
         raise ValueError("Supply the number of required replicas (1–8)")
 
+    folder = Path(observation["batch_receipt"]).parent
+    plan = json.loads(git("show", f"{REF}:{entry}/research/{folder}/request.json"))
+    spec_ref = plan.get("measurement_spec")
+    spec_path = None
+    missing_cases, failed_cases, source_disagreements = [], [], []
+    spec_matches = False
+    sources_agree = False
+    if spec_ref is not None:
+        spec_path = spec_ref["path"]
+        if observation["artifacts"].get(spec_path) != spec_ref["sha256"]:
+            raise ValueError("Archived batch is missing its measurement spec")
+        spec = parse_measurement_spec(git("show", f"{REF}:{entry}/{spec_path}"))
+        source = dict(path=spec_path, sha256=spec_ref["sha256"], locator=spec["locator"])
+        spec_matches = spec["scope"] == scope.strip()
+        first = {c["name"]: json.dumps(c["expected"], sort_keys=True) for c in spec["cases"]}
+        second = {c["name"]: json.dumps(c["expected"], sort_keys=True) for c in spec.get("second_read", [])}
+        source_disagreements = sorted(name for name in first.keys() | second.keys()
+                                      if first.get(name) != second.get(name))
+        sources_agree = not source_disagreements
+        for case in spec["cases"]:
+            name = case["name"]
+            if name not in observed_cases:
+                missing_cases.append(name)
+            elif json.dumps(observed_cases[name], sort_keys=True) != json.dumps(case["expected"], sort_keys=True):
+                failed_cases.append(name)
     receipt = json.loads(git("show", f"{REF}:{entry}/research/{observation['batch_receipt']}"))
     attempts = receipt["attempts"]
     analyzer_hashes = {a.get("analysis", {}).get("script_sha256") for a in attempts}
@@ -292,7 +354,9 @@ def archive_review(review):
     criterion_met = (comparison["within_tolerance"] is True if comparison
                      else criterion is not None and criterion["passed"])
     checks = {
-        "source_checked": source is not None,
+        "source_checked": sources_agree,
+        "pinned_measurement_spec": spec_matches,
+        "source_cases_covered": spec_matches and not (missing_cases or failed_cases),
         "method_tested_on_batch_analyzer": method_matches,
         "matched_conditions": conditions is not None,
         "required_replicas": replicas is not None and len(experiments) >= replicas,
@@ -305,6 +369,8 @@ def archive_review(review):
         observation=entry, scope=scope.strip(), source_checked=source,
         method_tested=method, matched_conditions=conditions, required_replicas=replicas,
         criterion_checked=criterion, checks=checks, missing=missing,
+        measurement_spec=spec_path, source_disagreements=source_disagreements,
+        missing_source_cases=missing_cases, failed_source_cases=failed_cases,
         reproduction="provisional" if missing else "reproduced",
         artifacts={name: sha(data) for name, data in artifacts.items()},
     )
