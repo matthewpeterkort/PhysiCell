@@ -13,6 +13,12 @@ from uuid import UUID
 
 SEARCH_HOST = "searxng.world"
 SEARCH_PLUGIN = "/usr/local/lib/node_modules/@openclaw/searxng-plugin"
+TINYFISH_VERSION = "0.2.0"
+TINYFISH_ARCHIVE = f"tinyfish-openclaw-{TINYFISH_VERSION}.tgz"
+TINYFISH_SHA256 = "53040610115a56208a17bffe49c64edfa049abc6afd0fa06981d3b166877a0e5"
+TINYFISH_URL = ("https://clawhub.ai/api/v1/packages/%40tiny-fish%2Fopenclaw-plugin/"
+               f"versions/{TINYFISH_VERSION}/artifact/download")
+TINYFISH_PLUGIN = "/sandbox/.openclaw/tinyfish-search"
 WEB_FETCH_HOSTS = (
     "api.crossref.org", "r.jina.ai", "www.nature.com", "pubmed.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov",
 )
@@ -56,6 +62,8 @@ def study_settings(default_path, override_path):
     if not isinstance(repository, str) or not re.fullmatch(r"https://github\.com/[\w-]+/[\w-][\w.-]*", repository):
         raise ValueError("physicell.repository must be a public GitHub HTTPS repository URL")
     openclaw = settings["openclaw"]
+    if openclaw["search_provider"] not in ("searxng", "tinyfish-free"):
+        raise ValueError("openclaw.search_provider must be searxng or tinyfish-free")
     if type(openclaw["browser_port"]) is not int or not 1024 <= openclaw["browser_port"] <= 65535:
         raise ValueError("openclaw.browser_port must be an integer between 1024 and 65535")
     for key in ("manager_thinking", "researcher_thinking"):
@@ -81,7 +89,7 @@ def write_json(path, value):
     tmp.replace(path)
 
 
-def write_openshell_host_config(base, gpu):
+def write_openshell_host_config(base, gpu, search_provider):
     spec = json.load(sys.stdin)
     spec["devices"] = [device for device in spec["devices"] if device["name"] == gpu]
     if len(spec["devices"]) != 1:
@@ -159,6 +167,13 @@ cgroupns="host"
 
     node = "/usr/local/bin/node"
     curl = "/usr/bin/curl"
+    search_hosts = (SEARCH_HOST,) if search_provider == "searxng" else ()
+    openclaw_web = public_reads([node], (*search_hosts, *WEB_FETCH_HOSTS))
+    if search_provider == "tinyfish-free":
+        openclaw_web["endpoints"].append({
+            "host": "agent.tinyfish.ai", "port": 443, "protocol": "rest", "enforcement": "enforce",
+            "rules": [{"allow": {"method": "POST", "path": "/mcp"}}],
+        })
     common_devices = ("nvidiactl", "nvidia-uvm", "nvidia-uvm-tools", "nvidia-modeset", "null", "zero", "tty")
     write_json(base / "policy.json", {
         "version": 1,
@@ -177,7 +192,7 @@ cgroupns="host"
                     "rules": [{"allow": {"method": "GET", "path": "/v1/papers/**"}}],
                 }],
             },
-            "openclaw_web": public_reads([node], (SEARCH_HOST, *WEB_FETCH_HOSTS)),
+            "openclaw_web": openclaw_web,
             "git_https": public_reads(
                 ["/usr/bin/git", "/usr/lib/git-core/git-remote-https"], ("github.com",),
             ),
@@ -206,6 +221,9 @@ def prepare_slurm_submission(path):
     if not checksums.is_file() or not checksums.stat().st_size:
         sys.exit(f"No prepared ARC runtime at {assets}.\n"
                  "From the PhysiCell checkout on ARC, run tools/arc/openclaw/arc-openclaw prepare.")
+    if (request["settings"]["openclaw"]["search_provider"] == "tinyfish-free"
+            and not (muse_root / "downloads" / TINYFISH_ARCHIVE).is_file()):
+        sys.exit("The TinyFish plugin has not been prepared. Run arc-openclaw prepare with the same study config.")
     if (resume := request.get("resume_job")):
         backup = Path.home() / ".local/share/arc-reproduction/backups" / f"{project}-{resume}.tar.gz"
         if not backup.is_file() or not backup.stat().st_size:
@@ -258,7 +276,8 @@ def assigned_gpu():
     return f"GPU-{UUID(bytes=bytes(identifier))}"
 
 
-def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, manager, researcher):
+def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, manager, researcher,
+                         search_provider):
     # Allow time for the full response at 20 tokens per second.
     request_timeout = max(1800, (output_tokens + 19) // 20)
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
@@ -273,6 +292,13 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
     path = root / "openclaw.json"
     if path.exists():
         raise FileExistsError(path)
+    if search_provider == "tinyfish-free":
+        search_plugin = TINYFISH_PLUGIN
+        search_entry = {"tinyfish": {"enabled": True}}
+    else:
+        search_plugin = SEARCH_PLUGIN
+        search_entry = {"searxng": {"enabled": True, "config": {
+            "webSearch": {"baseUrl": f"https://{SEARCH_HOST}"}}}}
     write_json(path, {
         "gateway": {"mode": "local", "bind": "loopback", "port": 18789,
                     "auth": {"mode": "token", "token": secrets.token_urlsafe(32)},
@@ -294,12 +320,10 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
                          "compaction": {"enabled": True, "keepRecentTokens": 12000,
                                         "timeoutSeconds": 1800}},
         },
-        "plugins": {"load": {"paths": [SEARCH_PLUGIN]},
-                    "entries": {"searxng": {"enabled": True, "config": {
-                        "webSearch": {"baseUrl": f"https://{SEARCH_HOST}"}}}}},
+        "plugins": {"load": {"paths": [search_plugin]}, "entries": search_entry},
         "tools": {"profile": "full", "alsoAllow": ["sessions_spawn", "sessions_yield", "sessions_send"],
                   "exec": {"pathPrepend": ["/opt/physicell-venv/bin"]},
-                  "web": {"search": {"enabled": True, "provider": "searxng"},
+                  "web": {"search": {"enabled": True, "provider": search_provider},
                           "fetch": {"enabled": True, "ssrfPolicy": {"allowedHostnames": list(WEB_FETCH_HOSTS)}}}},
     })
 
@@ -331,10 +355,12 @@ if __name__ == "__main__":
     elif command == "gpu":
         print(assigned_gpu())
     elif command == "openshell-host":
-        write_openshell_host_config(Path(args[0]), args[1])
+        write_openshell_host_config(Path(args[0]), *args[1:])
     elif command == "openclaw":
         write_openclaw_config(*map(int, args[:4]), *args[4:])
     elif command == "dependency-pins":
         print(*(field for pin in dependency_pins(args[0]) for field in pin))
+    elif command == "tinyfish-asset":
+        print(TINYFISH_URL, TINYFISH_ARCHIVE, TINYFISH_SHA256)
     else:
         sys.exit(f"Unknown configuration command: {command}")

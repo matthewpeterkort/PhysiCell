@@ -119,7 +119,7 @@ print(paper["project"], paper["title"], paper["source"], paper["ref"],
       muse["output_tokens"], storage["compiler_cache_gib"], storage["compiler_cache_dir"] or "",
       str(storage["reuse_node_image"]).lower(), request["settings"]["physicell"]["repository"],
       openclaw["manager_thinking"], openclaw["researcher_thinking"],
-      request.get("pdf_sha256",""), sep="\n")
+      request.get("pdf_sha256",""), openclaw["search_provider"], sep="\n")
 PY
 )
 project=${request[0]}
@@ -144,6 +144,7 @@ repository=${request[16]}
 manager_thinking=${request[17]}
 researcher_thinking=${request[18]}
 pdf_sha256=${request[19]:-}
+search_provider=${request[20]}
 paper_manifest=
 compiler_archive=
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
@@ -282,7 +283,7 @@ configure_openshell_host() {
   gpu=$(python3 "$submission_dir/deploy/openshell-job-config.py" gpu)
   host_cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
   nvidia-ctk cdi generate --format json --device-name-strategy uuid 2> "$job_dir/logs/cdi.log" \
-    | python3 "$submission_dir/deploy/openshell-job-config.py" openshell-host "$job_dir" "$gpu"
+    | python3 "$submission_dir/deploy/openshell-job-config.py" openshell-host "$job_dir" "$gpu" "$search_provider"
   openshell=("$job_dir/bin/openshell" -g arc)
   podman_local=("$job_dir/bin/podman" --tmpdir "$job_dir/podtmp" --storage-driver vfs --cgroup-manager cgroupfs)
   podman_remote=("$job_dir/bin/podman" --remote --url "unix://$job_dir/podman.sock")
@@ -469,8 +470,16 @@ create_openshell_sandbox() {
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$job_dir/paper-service/paper-download.token" /sandbox/.openclaw/research
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
+  if [[ "$search_provider" == tinyfish-free ]]; then
+    read -r _ plugin_archive plugin_sha < <(python3 "$submission_dir/deploy/openshell-job-config.py" tinyfish-asset)
+    printf '%s  %s\n' "$plugin_sha" "$root/downloads/$plugin_archive" | sha256sum --check --status
+    mkdir -m 700 "$job_dir/tinyfish-search"
+    tar -xzf "$root/downloads/$plugin_archive" -C "$job_dir/tinyfish-search" --strip-components=1 --no-same-owner
+    "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$job_dir/tinyfish-search" /sandbox/.openclaw
+    rm -rf -- "$job_dir/tinyfish-search"
+  fi
   "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
-    "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" < "$submission_dir/deploy/openshell-job-config.py"
+    "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" "$search_provider" < "$submission_dir/deploy/openshell-job-config.py"
   wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null \
     --cacert "$job_dir/muse-tls/ca.crt" "https://127.0.0.1:$model_port/health"
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }

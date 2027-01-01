@@ -28,6 +28,7 @@ physicell:
 openclaw:
   # Arrays use one local browser port per paper, starting here.
   browser_port: 18789
+  search_provider: tinyfish-free
   # Supported values are low, medium, high and xhigh.
   manager_thinking: high
   researcher_thinking: xhigh

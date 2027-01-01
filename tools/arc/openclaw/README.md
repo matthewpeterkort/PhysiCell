@@ -52,8 +52,9 @@ after 30 minutes. A prose dependency leaves recovery eligible to resume
 independent work. OpenClaw's manager tool policy
 disables the model's goal mutation tools. Use the operator controls to pause or
 complete the goal. Completed goals and the backup window also stop recovery.
-OpenClaw sends public keyword searches to `searxng.world` through
-its pinned SearXNG plugin. For full text, the paper tool asks the job's
+OpenClaw uses TinyFish's keyless tier for public keyword searches. It shares
+a rate limit with other keyless users. Set `openclaw.search_provider: searxng`
+to use `searxng.world` instead. For full text, the paper tool asks the job's
 [PDF downloader](deploy/paper-download.py) for a DOI. The downloader discovers
 public PDF links in OpenAlex and Crossref and returns the bytes and provenance.
 PDF parsing and OCR stay inside OpenShell. The
@@ -104,6 +105,8 @@ instructions, history, and tool results.
 Prepare the runtime once from an ARC checkout of this branch. The CPU job
 downloads the pinned OpenShell release, stages an ARC-compatible Podman binary, Muse, and llama.cpp,
 and builds the PhysiCell sandbox image.
+For TinyFish, it also caches the checksum-pinned ClawHub package. Preparation
+can add this package to an existing runtime bundle without rebuilding the image.
 
 ```bash
 tools/arc/openclaw/arc-openclaw prepare --config ~/.config/physicell/.env.arc-study.yaml
@@ -112,7 +115,8 @@ tools/arc/openclaw/arc-openclaw prepare --config ~/.config/physicell/.env.arc-st
 Wait for the preparation job to finish before launching a study. ARC must
 provide rootless user namespaces with subordinate UID/GID mappings, Podman host helpers, Apptainer, and the
 NVIDIA Container Toolkit on GPU nodes. The preparation job needs access to
-GitHub, Hugging Face, public package registries, and Docker Hub.
+GitHub, Hugging Face, public package registries, and Docker Hub. TinyFish
+preparation also needs ClawHub access.
 On ARC, use a Podman build with `libsubid` support. The preparation job copies
 `/usr/bin/podman` unless you set `storage.podman_path` or `ARC_REPRODUCTION_PODMAN`.
 

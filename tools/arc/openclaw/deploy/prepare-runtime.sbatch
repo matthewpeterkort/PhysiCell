@@ -51,6 +51,11 @@ fetch() {
     fi
 }
 
+if [[ $(python3 -c 'import json,sys; print(json.loads(sys.argv[1] or "{}").get("openclaw", {}).get("search_provider", "tinyfish-free"))' "${1:-}") == tinyfish-free ]]; then
+    read -r plugin_url plugin_archive plugin_sha < <(python3 "$recipe/openshell-job-config.py" tinyfish-asset)
+    fetch "$plugin_url" "$root/downloads/$plugin_archive" "$plugin_sha"
+fi
+
 llama_release=https://github.com/ggml-org/llama.cpp/releases/download/b13527
 for asset in \
     'llama-b13527-bin-ubuntu-cuda-13.5-x64 ecc8cc894defc4c038e6444f6f71dd395bfb2f65a1819a7662579d44356f8698' \
