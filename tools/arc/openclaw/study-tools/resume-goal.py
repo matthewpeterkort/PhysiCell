@@ -1,4 +1,4 @@
-"""Recover a stalled active goal when invoked by OpenClaw Automations."""
+"""Resume idle research without overriding a pause, completed goal or deadline."""
 import errno
 import json
 import os
@@ -40,21 +40,32 @@ def recover(key, deadline):
         return
     rows = call("sessions.list", includeGlobal=True)["sessions"]
     manager = next((row for row in rows if row["key"] == key), None)
-    if manager is None or (manager.get("goal") or {}).get("status") != "active":
+    if manager is None:
+        return
+    goal = manager.get("goal") or {}
+    if goal.get("status") not in ("active", "blocked"):
         return
     if any(row.get("hasActiveRun") is not False or row.get("backgroundProcessCount")
            or row.get("waitingForBackgroundProcess") or row.get("yieldWaitReasons")
            for row in rows if row is manager or key in (row.get("parentSessionKey"), row.get("spawnedBy"))):
         return
-    if now * 1000 - manager["updatedAt"] < 120_000:
+    if goal["status"] == "active" and now * 1000 - manager["updatedAt"] < 120_000:
         return
     history = call("chat.history", sessionKey=key, limit=1)
     if (history.get("sessionId") != manager["sessionId"] or history.get("inFlightRun")
-            or (history.get("pendingInputs") or {}).get("queuedCount")):
+            or (history.get("pendingInputs") or {}).get("queuedCount") or time.time() >= deadline):
         return
-    call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
-         goalId=manager["goal"]["id"], action="resume",
-         operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
+    recovery = {}
+    if goal["status"] == "blocked":
+        recovery["note"] = (
+            "Automatic recovery. Recheck the manager section of study-guide.md. "
+            "Keep missing evidence provisional. Delegate a different controlled test of an open "
+            "discrepancy or assumption to the existing researcher. Skip unchanged searches and runs."
+        )
+    result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
+                  goalId=goal["id"], action="resume", **recovery,
+                  operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
+    print(f"Goal recovery from {goal['status']} returned {result.get('status')}")
 
 
 if __name__ == "__main__":

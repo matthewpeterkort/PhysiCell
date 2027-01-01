@@ -40,7 +40,10 @@ tells the agents when to call the [experiment runner](study-tools/research-batch
 [CUDA build and simulation verifier](study-tools/verified_cuda.py) and writes
 receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
 OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
-every five minutes. OpenClaw sends public keyword searches to `searxng.world` through
+every five minutes. Recovery resumes an idle or blocked goal in the same session
+after checking for running work and queued input. Pause the goal to stop automatic
+continuation. Completed goals and the backup window also stop recovery.
+OpenClaw sends public keyword searches to `searxng.world` through
 its pinned SearXNG plugin. The local paper tool handles DOI matching and PDF/OCR
 evidence.
 

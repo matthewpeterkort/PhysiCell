@@ -21,9 +21,11 @@ a compact research note. Check the note and archived experiments after reconnect
   after a delay or restart. Check session status and the batch receipt before retrying.
 - A verified metric within 5% is closed. Reopen it for a fixed-input regression
   after tuning a different result if the same engine or configuration changed.
-  Leave uncertain targets provisional. When a source is missing, pursue an
-  alternative access route or advance an independent comparison. Keep the study
-  goal open for operator acceptance.
+  Leave uncertain targets provisional. A missing source limits the claim for
+  that metric. Keep the goal active and test a remaining discrepancy, vary an
+  uncertain assumption, or validate the measurement method independently.
+  State what each outcome would rule out. Retry an exhausted route only with
+  new evidence. Leave final acceptance to the operator.
 
 ## Researcher
 
