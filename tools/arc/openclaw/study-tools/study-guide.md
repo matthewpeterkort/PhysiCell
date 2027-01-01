@@ -39,6 +39,12 @@ a compact research note. Check the note and archived experiments after reconnect
 1. Verify the paper target and matched conditions, including units, controls,
    and how the measurement was made. Identify assumptions that can change the
    comparison. Use the primary source, figure tool, and archived results first.
+   Review paper-derived targets before using them to reject a model. Tie each
+   plotted series to a printed label with a page and pixel anchor. Leave
+   overlaps provisional and cross-check the ordering against the caption,
+   text, or corresponding table. For a paper-defined classifier, record
+   each branch and exception and exercise them with small deterministic
+   examples before scoring trajectories.
 2. Name competing explanations and the cheapest check that distinguishes them.
    Use saved measurements or an analytic or CPU screen when it can reject a
    candidate. State which outcomes warrant a GPU run, a revision, or a change
