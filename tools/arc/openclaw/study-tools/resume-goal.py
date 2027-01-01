@@ -58,9 +58,9 @@ def recover(key, deadline):
     recovery = {}
     if goal["status"] == "blocked":
         recovery["note"] = (
-            "Automatic recovery. Recheck the manager section of study-guide.md. "
-            "Keep missing evidence provisional. Delegate a different controlled test of an open "
-            "discrepancy or assumption to the existing researcher. Skip unchanged searches and runs."
+            "Automatic recovery. Read research/backlog.md and study-guide.md. "
+            "Put missing inputs on individual backlog items. "
+            "Assign the next ready test to the existing researcher."
         )
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
                   goalId=goal["id"], action="resume", **recovery,

@@ -269,7 +269,9 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
             "entries": {
                 "main": {"name": "Researcher", "workspace": "/sandbox/workspace"},
                 "manager": {"name": "Research manager", "workspace": "/sandbox/workspace",
-                            "thinkingDefault": manager, "subagents": {"allowAgents": ["main"]}},
+                            "thinkingDefault": manager,
+                            "tools": {"deny": ["create_goal", "update_goal"]},
+                            "subagents": {"allowAgents": ["main"]}},
             },
             "defaults": {"skipBootstrap": True, "model": {"primary": "muse-main/muse"},
                          "maxConcurrent": 2, "thinkingDefault": researcher,

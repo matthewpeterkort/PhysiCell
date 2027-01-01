@@ -38,14 +38,16 @@ uses `/sandbox/workspace` for the checkout, and talks to Muse on the same node.
 
 The source directory `study-tools/` is deployed as `/sandbox/.openclaw/research`
 to preserve evidence and receipt paths. The [study guide](study-tools/study-guide.md)
-tells the agents when to call the [experiment runner](study-tools/research-batch.py) and
+tells the manager how to maintain the [study backlog](study-tools/backlog-template.md)
+and the agents when to call the [experiment runner](study-tools/research-batch.py) and
 [paper lookup](study-tools/paper_sources.py). The runner calls the
 [CUDA build and simulation verifier](study-tools/verified_cuda.py) and writes
 receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
 OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
 every five minutes. Recovery resumes an idle or blocked goal in the same session
-after checking for running work and queued input. Pause the goal to stop automatic
-continuation. Completed goals and the backup window also stop recovery.
+after checking for running work and queued input. OpenClaw's manager tool policy
+disables the model's goal mutation tools. Use the operator controls to pause or
+complete the goal. Completed goals and the backup window also stop recovery.
 OpenClaw sends public keyword searches to `searxng.world` through
 its pinned SearXNG plugin. The local paper tool handles DOI matching and PDF/OCR
 evidence.

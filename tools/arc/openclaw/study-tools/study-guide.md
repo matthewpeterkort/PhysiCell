@@ -6,6 +6,14 @@ a compact research note. Check the note and archived experiments after reconnect
 
 ## Manager
 
+- Open `/sandbox/workspace/research/backlog.md` before each assignment or
+  recovery. If missing, create it from
+  `/sandbox/.openclaw/research/backlog-template.md`. Record a decision after each
+  batch. Keep source blockers on individual items and move to the next ready
+  test. Save the backlog with the study evidence before the backup window.
+- The operator owns the study's goal status. Keep the goal active and use the
+  backlog to report what is waiting or exhausted. Keep waiting on the existing
+  researcher while its assigned work is active.
 - Inventory the paper's figures and measurements. Prioritize a missing capability
   or the largest verified residual. Keep one result in focus through testing and
   interpretation. Revise the approach when it fails. Switch when the result is
