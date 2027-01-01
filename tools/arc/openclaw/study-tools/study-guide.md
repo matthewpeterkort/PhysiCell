@@ -20,7 +20,7 @@ it survives a new allocation.
 ## Current checkpoint
 
 Question: The uncertainty that matters most right now.
-Evidence: What changed, with receipt paths, note paths, or commit IDs.
+Evidence: What changed, which conditions it applies to, and the receipt or note that supports it.
 Assignment: The next deliverable and the decision it informs.
 ```
 
@@ -50,7 +50,8 @@ Own the assignment through implementation, testing, and interpretation.
 Use the cheapest check that distinguishes the plausible causes. Check the
 effective inputs before investing GPU time. Preserve candidate code and try the
 next controlled check when a test fails. Use fixed controls and paired inputs.
-Return the finding, evidence path, and the decision it informs.
+Return the finding, evidence path, and the decision it informs. State which
+conditions were tested and what the saved data can still answer.
 
 Follow the repository's calibration skills and the [study tool
 reference](study-tool-reference.md) in this guide's directory. Submit a GPU

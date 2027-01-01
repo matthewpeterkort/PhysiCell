@@ -22,6 +22,17 @@ The command archives verified run and analysis receipts in
 build. After a restart, use `git ls-tree --name-only refs/reproduction/evidence`
 to locate earlier experiment receipts. Put final notes and reusable inputs in Git before the backup window.
 
+Use each attempt's run receipt to check which conditions produced its data.
+`configured_conditions` records the selected model's seed, domain, timing,
+substrates, field options, full-data settings, and schedule counts when present.
+`experiment_inputs` identifies the selected YAML record and hashes its input
+files. `config_copy` locates the full captured YAML beside the run receipt.
+Read the full YAML for schedule values or factors outside the summary. On older
+runs, use the recorded config and input hashes. Treat missing context as unknown.
+Check which outputs remain before proposing a rescore. Rescoring changes the
+measurement on a saved run. Changing a simulation input requires a fresh run
+to measure its effect on the simulated trajectories.
+
 For numerical scoring, add `target` with `value`, `unit`, `source`
 (a compact cited file under `research/` or `workspace/`),
 `locator`, and the source file's `sha256`. Emit `value` and `unit` from

@@ -115,11 +115,14 @@ def build_cuda(root, binary, record, log, locks):
     return 0
 
 
-def yaml_inputs(root, config, selector):
-    """Read the selected model with PhysiCell's own loader to discover input files."""
+def experiment_inputs(root, selected):
+    """Read the selected model once for input identity and the run receipt."""
+    filename, _, selector = selected.partition("#")
+    config = (root / filename).absolute()
     sys.path.insert(0, str(root / "src/python"))
     try:
         from physicell import Model
+        from physicell.messages import plain
     finally:
         sys.path.pop(0)
 
@@ -130,18 +133,21 @@ def yaml_inputs(root, config, selector):
     settings = model.settings
     paths = [(settings.get(group) or {}).get(field) for group, field in
              (("initial", "filename"), ("matrix", "geometry"), ("vascular_supply", "geometry"))]
-    field = (settings.get("field_options") or {}).get("initial_condition") or {}
-    paths.append(field.get("filename"))
+    field = settings.get("field_options", {})
+    paths.append(field.get("initial_condition", {}).get("filename"))
     for group, field_name in (("rule_files", "filename"), ("insertions", "positions")):
         paths.extend(row.get(field_name) for row in settings.get(group) or [])
-    return {(model.input_root / name).resolve(strict=True) for name in paths if name}
-
-
-def experiment_inputs(root, selected):
-    filename, _, selector = selected.partition("#")
-    config = (root / filename).absolute()
-    inputs = {config, *yaml_inputs(root, config, selector)}
-    return {"arguments": [str(config) + ("#" + selector if selector else "")], "files": {str(path): file_sha256(path) for path in sorted(inputs)}}
+    inputs = {config} | {(model.input_root / name).resolve(strict=True) for name in paths if name}
+    identity = {"arguments": [str(config) + ("#" + selector if selector else "")],
+                "files": {str(path): file_sha256(path) for path in sorted(inputs)}}
+    conditions = {key: plain(settings[key]) for key in ("domain", "overall", "substrates", "field_options")
+                  if key in settings}
+    conditions["seed"] = options.seed if options is not None else None
+    conditions["full_data"] = plain(settings.get("save", {}).get("full_data"))
+    for key in ("medium_schedule", "boundary_schedule"):
+        if key in settings:
+            conditions[key] = len(settings[key])
+    return identity, conditions
 
 
 def output_inventory(directory):
@@ -249,10 +255,15 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
             record["config_copy"] = config.name
         index = identity = None
         try:
-            identity = experiment_inputs(root, selected)
+            identity, record["configured_conditions"] = experiment_inputs(root, selected)
         except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             record["reuse_disabled"] = str(exc)
         if identity:
+            copy = record.get("config_copy")
+            if not copy or file_sha256(record_dir / copy) != identity["files"][str(config.absolute())]:
+                save(record_path, dict(record, status="inputs-changed", detail="Config changed during capture",
+                                       finished_at=now()))
+                return 1
             identity.update(binary_sha256=record["binary_sha256"],
                             cuda_visible_devices=os.environ.get("CUDA_VISIBLE_DEVICES"))
             experiment_id = experiment_key(identity, config)
