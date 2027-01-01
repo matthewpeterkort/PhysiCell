@@ -211,7 +211,8 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
             "revision": revision,
             "engine_source": engine_source(root),
             "tracked_diff_sha256": hashlib.sha256(diff).hexdigest(),
-            "build_command": ["make", *BUILD[:-1], "check-kokkos" if check_engine else BUILD[-1]],
+            "build_command": ["make", f"-j{len(os.sched_getaffinity(0))}", *BUILD[:-1],
+                              "check-kokkos" if check_engine else BUILD[-1]],
             "simulation_command": [str(binary), selected, "--run-dir", str(output)],
             "output_dir": str(output),
         })

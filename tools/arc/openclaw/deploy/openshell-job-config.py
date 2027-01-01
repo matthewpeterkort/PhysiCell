@@ -243,7 +243,7 @@ def assigned_gpu():
     return f"GPU-{UUID(bytes=bytes(identifier))}"
 
 
-def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, manager, researcher):
+def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, researcher):
     request_timeout = 1800
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
              "contextWindow": context_tokens, "maxTokens": output_tokens,
@@ -265,9 +265,7 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
         "agents": {
             "ownership": "explicit",
             "entries": {
-                "main": {"name": "Researcher", "workspace": "/sandbox/workspace"},
-                "manager": {"name": "Research manager", "workspace": "/sandbox/workspace",
-                            "thinkingDefault": manager, "subagents": {"allowAgents": ["main"]}},
+                "manager": {"name": "Research manager", "workspace": "/sandbox/workspace"},
             },
             "defaults": {"skipBootstrap": True, "model": {"primary": "muse-main/muse"},
                          "maxConcurrent": 2, "thinkingDefault": researcher,
@@ -280,6 +278,7 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
                     "entries": {"searxng": {"enabled": True, "config": {
                         "webSearch": {"baseUrl": f"https://{SEARCH_HOST}"}}}}},
         "tools": {"profile": "full", "alsoAllow": ["sessions_spawn", "sessions_yield", "sessions_send"],
+                  "exec": {"pathPrepend": ["/opt/physicell-venv/bin"]},
                   "web": {"search": {"enabled": True, "provider": "searxng"},
                           "fetch": {"enabled": True, "ssrfPolicy": {
                               "allowedHostnames": ["api.crossref.org", "r.jina.ai"]}}}},
@@ -315,7 +314,7 @@ if __name__ == "__main__":
     elif command == "openshell-host":
         write_openshell_host_config(Path(args[0]), args[1])
     elif command == "openclaw":
-        write_openclaw_config(*map(int, args[:4]), *args[4:])
+        write_openclaw_config(*map(int, args[:4]), args[4])
     elif command == "dependency-pins":
         print(*(field for pin in dependency_pins(args[0]) for field in pin))
     else:

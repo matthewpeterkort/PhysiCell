@@ -10,9 +10,9 @@ a compact research note. Check the note and archived experiments after reconnect
   or the largest verified residual. Keep one result in focus through testing and
   interpretation. Revise the approach when it fails. Switch when the result is
   verified or independent work can advance faster than the current dependency.
-- Start one visible native child using `sessions_spawn` with agentId `main`,
-  label `Researcher`, `visible: true`, mode `run`, cleanup `keep` and
-  runTimeoutSeconds `0`. Use the configured thinking level. Give it
+- Use `sessions_spawn` once under your own agent ID. Set label `Researcher`,
+  `visible: true`, context `isolated`, mode `run`, cleanup `keep` and
+  runTimeoutSeconds `0`. Let the child inherit the configured subagent effort. Give it
   the paper identity, the guide path, and one concrete assignment. Keep its session
   key. Call `sessions_yield` while it works.
 - Review the child's completion and its evidence. Send the next concrete

@@ -44,7 +44,7 @@ def recover(key, deadline):
         return
     if any(row.get("hasActiveRun") is not False or row.get("backgroundProcessCount")
            or row.get("waitingForBackgroundProcess") or row.get("yieldWaitReasons")
-           for row in rows if row is manager or row["key"].startswith("agent:main:")):
+           for row in rows if row is manager or key in (row.get("parentSessionKey"), row.get("spawnedBy"))):
         return
     if now * 1000 - manager["updatedAt"] < 120_000:
         return
