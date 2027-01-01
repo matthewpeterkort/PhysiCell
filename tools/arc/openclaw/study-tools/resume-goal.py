@@ -40,16 +40,24 @@ def maintain_disk_reserve(workspace):
 
 
 def continuation_note(checkpoint):
-    if checkpoint:
+    if checkpoint and not checkpoint[0].startswith("Wait for "):
         return (
             f"Read the current checkpoint in {CHECKPOINT}. "
             "Reconcile it with the existing researcher session and receipts, then act on what changed. "
             "Use /sandbox/.openclaw/research/study-guide.md."
         )
-    note = (
-        "Continue the research using /sandbox/.openclaw/research/study-guide.md. "
-        f"Write your decision in {CHECKPOINT} and send the next scientific assignment when work is available."
-    )
+    guide = "/sandbox/.openclaw/research/study-guide.md"
+    if checkpoint:
+        note = (
+            f"Read {CHECKPOINT} and {guide}. A documented structural miss is still open. "
+            "If the dependency is unavailable, use recent evidence to choose an independent mismatch "
+            "and send the existing researcher a test of a different explanation."
+        )
+    else:
+        note = (
+            f"Continue the research using {guide}. "
+            f"Write your decision in {CHECKPOINT} and send the next scientific assignment when work is available."
+        )
     try:
         log = subprocess.check_output(
             ["git", "log", "-8", "--format=%h %s", "--", "research"],
@@ -96,16 +104,20 @@ def waiting_for_dependency(checkpoint, updated_at, now):
     assignment, modified = checkpoint
     if not assignment.startswith("Wait for "):
         return False
-    # A named workspace file can wake the review before the bounded recheck.
     dependency = assignment.removeprefix("Wait for ")
-    if dependency.startswith("`") and "`" in dependency[1:]:
-        path = Path(dependency.split("`", 2)[1])
-        try:
-            if (not path.is_absolute() and path.resolve().is_relative_to(Path.cwd())
-                    and path.is_file()):
-                return False
-        except (OSError, ValueError, RuntimeError):
-            pass
+    # Only a workspace file offers an observable wake condition. A prose
+    # dependency can hold a comparison without deferring the whole study.
+    if not dependency.startswith("`") or "`" not in dependency[1:]:
+        return False
+    name = dependency.split("`", 2)[1]
+    if not name.strip():
+        return False
+    path = Path(name)
+    try:
+        if path.is_absolute() or not path.resolve().is_relative_to(Path.cwd()) or path.exists():
+            return False
+    except (OSError, ValueError, RuntimeError):
+        return False
     return now - max(modified, updated_at / 1000) < RECHECK_SECONDS
 
 

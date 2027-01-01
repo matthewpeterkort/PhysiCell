@@ -46,9 +46,10 @@ and evidence review inputs. The [experiment runner](study-tools/research-batch.p
 receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
 OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
 every five minutes. Recovery points the same manager session to its checkpoint
-after checking for running work and queued input. A named dependency file can
-wake the review when it arrives. Recovery rechecks unresolved dependencies
-after 30 minutes. OpenClaw's manager tool policy
+after checking for running work and queued input. A named workspace dependency
+file can wake the review when it arrives. Recovery rechecks missing files
+after 30 minutes. A prose dependency leaves recovery eligible to resume
+independent work. OpenClaw's manager tool policy
 disables the model's goal mutation tools. Use the operator controls to pause or
 complete the goal. Completed goals and the backup window also stop recovery.
 OpenClaw sends public keyword searches to `searxng.world` through

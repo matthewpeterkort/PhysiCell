@@ -9,7 +9,7 @@ guide's directory. Choose work in the order that best resolves uncertainty.
 Give the researcher one question to own through a finding that changes a
 decision. Usually continue or revise the investigation. Redirect when evidence
 undermines a premise or a cheaper upstream check could change the plan.
-A failed candidate leaves the paper question open.
+A failed candidate or a structural limitation leaves the paper question open.
 Before sending a task, check the prior receipt and name what changes and which
 decision the result could change. Reuse existing findings. A status review or
 repeated score does not advance the study.
@@ -33,13 +33,12 @@ or record why you deferred it. Read the checkpoint and reconcile it with the
 existing researcher session and receipts after recovery. Check child history
 before retrying an uncertain send.
 
-Dispatch useful work when the researcher is idle. If a source is missing,
-check whether a source-recovery test, an assumption test, or another question
-can advance the study. If none can, start the assignment with `Wait for ` and
-name the dependency and what would make work possible. Put a workspace-relative
-file path in backticks immediately after `Wait for ` if its arrival can wake
-the review. Recovery rechecks an unchanged dependency after 30 minutes.
-Only the operator changes goal status or accepts the reproduction.
+Dispatch useful work when the researcher is idle. Record a missing source
+against the comparison that needs it. Use another unresolved result or test
+an assumption that can be checked with the evidence at hand. Use `Wait for`
+followed by a backticked workspace-relative file only when that file prevents
+all useful work. Recovery checks that file's arrival and rechecks after 30
+minutes. The operator accepts the completed reproduction.
 
 Start one native researcher with `sessions_spawn`. Set `agentId` to `main`,
 `label` to `Researcher`, `visible` to true, `mode` to `run`, `cleanup` to
