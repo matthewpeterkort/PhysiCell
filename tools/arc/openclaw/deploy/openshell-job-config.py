@@ -3,14 +3,13 @@
 import ctypes
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import socket
 import subprocess
 import sys
+from pathlib import Path
 from uuid import UUID
-
 
 SEARCH_HOST = "searxng.world"
 SEARCH_PLUGIN = "/usr/local/lib/node_modules/@openclaw/searxng-plugin"

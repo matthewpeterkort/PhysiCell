@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """Run a bounded simulation or analysis batch inside one OpenShell workspace."""
-from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import json
 import math
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import decision_evidence as evidence
 from verified_cuda import backup_due, file_sha256, output_inventory, run_cuda, save
-
 
 RESEARCH = Path(__file__).resolve().parent
 WORKSPACE = Path.cwd().resolve()

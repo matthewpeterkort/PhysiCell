@@ -3,13 +3,13 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote, urlencode, urljoin, urlsplit
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 ROOT = Path("/sandbox/.openclaw/research")
 RUNTIME = ROOT.parent / "paper-runtime"
@@ -70,9 +70,11 @@ def relevant(query, title):
 
 
 def metadata(provider, query):
+    def read(url):
+        return json.loads(get(url)[0])
+
     key = doi(query)
-    escaped = quote(key,safe="/")
-    read = lambda url: json.loads(get(url)[0])
+    escaped = quote(key, safe="/")
     if provider == "Crossref":
         url = CROSS+"/"+escaped if key else CROSS+"?"+urlencode({"query.bibliographic":query,"rows":6})
         data = read(url)["message"]

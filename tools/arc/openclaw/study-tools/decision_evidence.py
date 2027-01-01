@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Archive verified experiment receipts without changing HEAD or the index."""
-from contextlib import contextmanager
-from decimal import Decimal
-from functools import partial
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from contextlib import contextmanager
+from decimal import Decimal
+from functools import partial
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 REF = "refs/reproduction/evidence"

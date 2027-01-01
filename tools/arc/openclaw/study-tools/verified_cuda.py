@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Build and run PhysiCell with a fail-closed build and a run record."""
-from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 from decision_evidence import git_index
 
