@@ -54,7 +54,9 @@ disables the model's goal mutation tools. Use the operator controls to pause or
 complete the goal. Completed goals and the backup window also stop recovery.
 OpenClaw uses TinyFish's keyless tier for public keyword searches. It shares
 a rate limit with other keyless users. Set `openclaw.search_provider: searxng`
-to use `searxng.world` instead. For full text, the paper tool asks the job's
+to use `searxng.world` instead. Use `openclaw.fetch_provider: tinyfish` to add
+TinyFetch as a fallback for OpenClaw's page reader. Search and fetch are
+configured independently. For DOI-based PDF downloads, the paper tool asks the job's
 [PDF downloader](deploy/paper-download.py) for a DOI. The downloader discovers
 public PDF links in OpenAlex and Crossref and returns the bytes and provenance.
 PDF parsing and OCR stay inside OpenShell. The
@@ -90,6 +92,19 @@ Keep private settings outside Git and leave credentials out of the file.
 If you launch from a laptop, keep the same profile on both machines.
 The only workstation setting most users need is the shell variable
 `ARC_SSH_TARGET=YOUR_USERNAME@arc.ohsu.edu`.
+
+For TinyFetch, create a [TinyFish API key](https://agent.tinyfish.ai/api-keys)
+on the Hobby plan and enable it in your study YAML.
+
+```yaml
+openclaw:
+  fetch_provider: tinyfish
+```
+
+On ARC, save the key in `~/.config/physicell/tinyfish-api-key` as a single
+line in a file you own with mode `600`. OpenShell presents a credential
+placeholder inside the sandbox and injects the actual key only into requests to
+the TinyFetch endpoint. TinyFetch has a daily Hobby allowance.
 
 Set `physicell.repository` to a public GitHub fork with a `main` branch, or
 leave it unset for upstream. A paper's explicit Git ref overrides `physicell.ref`.

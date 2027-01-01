@@ -17,5 +17,6 @@ physicell:
 openclaw:
   browser_port: 18790
   search_provider: tinyfish-free
+  fetch_provider: builtin  # Set to tinyfish with a private API key file on ARC.
   manager_thinking: high
   researcher_thinking: xhigh

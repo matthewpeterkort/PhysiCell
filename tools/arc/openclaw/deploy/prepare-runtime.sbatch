@@ -51,7 +51,9 @@ fetch() {
     fi
 }
 
-if [[ $(python3 -c 'import json,sys; print(json.loads(sys.argv[1] or "{}").get("openclaw", {}).get("search_provider", "tinyfish-free"))' "${1:-}") == tinyfish-free ]]; then
+if [[ $(python3 -c 'import json,sys
+openclaw = json.loads(sys.argv[1] or "{}").get("openclaw", {})
+print(openclaw.get("search_provider", "tinyfish-free") == "tinyfish-free" or openclaw.get("fetch_provider") == "tinyfish")' "${1:-}") == True ]]; then
     read -r plugin_url plugin_archive plugin_sha < <(python3 "$recipe/openshell-job-config.py" tinyfish-asset)
     fetch "$plugin_url" "$root/downloads/$plugin_archive" "$plugin_sha"
 fi

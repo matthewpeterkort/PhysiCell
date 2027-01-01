@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import socket
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -64,6 +65,8 @@ def study_settings(default_path, override_path):
     openclaw = settings["openclaw"]
     if openclaw["search_provider"] not in ("searxng", "tinyfish-free"):
         raise ValueError("openclaw.search_provider must be searxng or tinyfish-free")
+    if openclaw["fetch_provider"] not in ("builtin", "tinyfish"):
+        raise ValueError("openclaw.fetch_provider must be builtin or tinyfish")
     if type(openclaw["browser_port"]) is not int or not 1024 <= openclaw["browser_port"] <= 65535:
         raise ValueError("openclaw.browser_port must be an integer between 1024 and 65535")
     for key in ("manager_thinking", "researcher_thinking"):
@@ -211,6 +214,30 @@ cgroupns="host"
     })
 
 
+def tinyfish_key_path():
+    path = Path.home() / ".config/physicell/tinyfish-api-key"
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("Use a private regular file owned by the ARC user (chmod 600).")
+        if not 0 < info.st_size <= 4096 or not re.fullmatch(rb"[^\s\x00]+\n?", path.read_bytes()):
+            raise ValueError("Store one nonempty TinyFish API key in the file.")
+    except (OSError, ValueError) as error:
+        sys.exit(f"TinyFetch requires a valid key at {path}. {error}")
+    return path
+
+
+def tinyfetch_profile():
+    return {
+        "id": "arc-tinyfetch", "display_name": "TinyFetch", "category": "knowledge",
+        "credentials": [{"name": "api_key", "env_vars": ["TINYFISH_API_KEY"], "required": True,
+                         "auth_style": "header", "header_name": "x-api-key"}],
+        "endpoints": [{"host": "api.fetch.tinyfish.ai", "port": 443, "protocol": "rest",
+                       "enforcement": "enforce", "rules": [{"allow": {"method": "POST", "path": "/"}}]}],
+        "binaries": ["/usr/local/bin/node"],
+    }
+
+
 def prepare_slurm_submission(path):
     request = json.loads(path.read_text())
     papers = request["papers"]
@@ -221,7 +248,10 @@ def prepare_slurm_submission(path):
     if not checksums.is_file() or not checksums.stat().st_size:
         sys.exit(f"No prepared ARC runtime at {assets}.\n"
                  "From the PhysiCell checkout on ARC, run tools/arc/openclaw/arc-openclaw prepare.")
-    if (request["settings"]["openclaw"]["search_provider"] == "tinyfish-free"
+    openclaw = request["settings"]["openclaw"]
+    if openclaw["fetch_provider"] == "tinyfish":
+        tinyfish_key_path()
+    if ((openclaw["search_provider"] == "tinyfish-free" or openclaw["fetch_provider"] == "tinyfish")
             and not (muse_root / "downloads" / TINYFISH_ARCHIVE).is_file()):
         sys.exit("The TinyFish plugin has not been prepared. Run arc-openclaw prepare with the same study config.")
     if (resume := request.get("resume_job")):
@@ -277,7 +307,7 @@ def assigned_gpu():
 
 
 def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, manager, researcher,
-                         search_provider):
+                         search_provider, fetch_provider):
     # Allow time for the full response at 20 tokens per second.
     request_timeout = max(1800, (output_tokens + 19) // 20)
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
@@ -292,13 +322,17 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
     path = root / "openclaw.json"
     if path.exists():
         raise FileExistsError(path)
-    if search_provider == "tinyfish-free":
-        search_plugin = TINYFISH_PLUGIN
-        search_entry = {"tinyfish": {"enabled": True}}
-    else:
-        search_plugin = SEARCH_PLUGIN
-        search_entry = {"searxng": {"enabled": True, "config": {
-            "webSearch": {"baseUrl": f"https://{SEARCH_HOST}"}}}}
+    plugin_paths, plugin_entries = [], {}
+    if search_provider == "searxng":
+        plugin_paths.append(SEARCH_PLUGIN)
+        plugin_entries["searxng"] = {"enabled": True, "config": {
+            "webSearch": {"baseUrl": f"https://{SEARCH_HOST}"}}}
+    if search_provider == "tinyfish-free" or fetch_provider == "tinyfish":
+        plugin_paths.append(TINYFISH_PLUGIN)
+        plugin_entries["tinyfish"] = {"enabled": True}
+    fetch = {"enabled": True, "ssrfPolicy": {"allowedHostnames": list(WEB_FETCH_HOSTS)}}
+    if fetch_provider == "tinyfish":
+        fetch["provider"] = "tinyfish"
     write_json(path, {
         "gateway": {"mode": "local", "bind": "loopback", "port": 18789,
                     "auth": {"mode": "token", "token": secrets.token_urlsafe(32)},
@@ -320,11 +354,12 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
                          "compaction": {"enabled": True, "keepRecentTokens": 12000,
                                         "timeoutSeconds": 1800}},
         },
-        "plugins": {"load": {"paths": [search_plugin]}, "entries": search_entry},
+        "plugins": {"load": {"paths": plugin_paths}, "entries": plugin_entries},
         "tools": {"profile": "full", "alsoAllow": ["sessions_spawn", "sessions_yield", "sessions_send"],
+                  "deny": ["tinyfish_agent", "tinyfish_agent_status"] if fetch_provider == "tinyfish" else [],
                   "exec": {"pathPrepend": ["/opt/physicell-venv/bin"]},
                   "web": {"search": {"enabled": True, "provider": search_provider},
-                          "fetch": {"enabled": True, "ssrfPolicy": {"allowedHostnames": list(WEB_FETCH_HOSTS)}}}},
+                          "fetch": fetch}},
     })
 
 
@@ -362,5 +397,9 @@ if __name__ == "__main__":
         print(*(field for pin in dependency_pins(args[0]) for field in pin))
     elif command == "tinyfish-asset":
         print(TINYFISH_URL, TINYFISH_ARCHIVE, TINYFISH_SHA256)
+    elif command == "tinyfish-key-path":
+        print(tinyfish_key_path())
+    elif command == "tinyfetch-profile":
+        print(json.dumps(tinyfetch_profile()))
     else:
         sys.exit(f"Unknown configuration command: {command}")

@@ -119,7 +119,7 @@ print(paper["project"], paper["title"], paper["source"], paper["ref"],
       muse["output_tokens"], storage["compiler_cache_gib"], storage["compiler_cache_dir"] or "",
       str(storage["reuse_node_image"]).lower(), request["settings"]["physicell"]["repository"],
       openclaw["manager_thinking"], openclaw["researcher_thinking"],
-      request.get("pdf_sha256",""), openclaw["search_provider"], sep="\n")
+      request.get("pdf_sha256",""), openclaw["search_provider"], openclaw["fetch_provider"], sep="\n")
 PY
 )
 project=${request[0]}
@@ -145,6 +145,7 @@ manager_thinking=${request[17]}
 researcher_thinking=${request[18]}
 pdf_sha256=${request[19]:-}
 search_provider=${request[20]}
+fetch_provider=${request[21]}
 paper_manifest=
 compiler_archive=
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
@@ -340,6 +341,16 @@ start_openshell_gateway() {
   "${openshell[@]}" provider profile import --global --file "$job_dir/model-provider.json"
   ARC_MUSE_API_KEY=$(< "$job_dir/model-api.key") "${openshell[@]}" provider create --name arc-muse --type arc-muse \
     --global-profile --credential ARC_MUSE_API_KEY
+  study_providers=(--provider arc-muse)
+  if [[ "$fetch_provider" == tinyfish ]]; then
+    local tinyfish_key
+    tinyfish_key=$(python3 "$submission_dir/deploy/openshell-job-config.py" tinyfish-key-path)
+    python3 "$submission_dir/deploy/openshell-job-config.py" tinyfetch-profile > "$job_dir/tinyfetch-provider.json"
+    "${openshell[@]}" provider profile import --global --file "$job_dir/tinyfetch-provider.json"
+    TINYFISH_API_KEY=$(< "$tinyfish_key") "${openshell[@]}" provider create --name arc-tinyfetch --type arc-tinyfetch \
+      --global-profile --credential TINYFISH_API_KEY
+    study_providers+=(--provider arc-tinyfetch)
+  fi
 }
 
 start_paper_download() {
@@ -442,7 +453,7 @@ create_openshell_sandbox() {
   local driver paper_tools
   driver=$(python3 -c 'import json,sys; print(json.dumps({"podman":{"cdi_devices":["nvidia.com/gpu="+sys.argv[1]]}}))' "$gpu")
   printf 'Creating OpenShell sandbox %s at %s\n' "$ARC_OPENCLAW_SANDBOX" "$revision"
-  "${openshell[@]}" sandbox create --name "$ARC_OPENCLAW_SANDBOX" --from "$image" --provider arc-muse \
+  "${openshell[@]}" sandbox create --name "$ARC_OPENCLAW_SANDBOX" --from "$image" "${study_providers[@]}" \
     --policy "$job_dir/policy.json" --driver-config-json "$driver" --gpu 1 --no-tty --detach --no-auto-providers --restart-policy always \
     --env HOME=/sandbox --env OPENCLAW_STATE_DIR=/sandbox/.openclaw \
     --env OPENCLAW_CONFIG_PATH=/sandbox/.openclaw/openclaw.json \
@@ -470,7 +481,7 @@ create_openshell_sandbox() {
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$job_dir/paper-service/paper-download.token" /sandbox/.openclaw/research
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
-  if [[ "$search_provider" == tinyfish-free ]]; then
+  if [[ "$search_provider" == tinyfish-free || "$fetch_provider" == tinyfish ]]; then
     read -r _ plugin_archive plugin_sha < <(python3 "$submission_dir/deploy/openshell-job-config.py" tinyfish-asset)
     printf '%s  %s\n' "$plugin_sha" "$root/downloads/$plugin_archive" | sha256sum --check --status
     mkdir -m 700 "$job_dir/tinyfish-search"
@@ -479,12 +490,19 @@ create_openshell_sandbox() {
     rm -rf -- "$job_dir/tinyfish-search"
   fi
   "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
-    "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" "$search_provider" < "$submission_dir/deploy/openshell-job-config.py"
+    "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" "$search_provider" "$fetch_provider" \
+    < "$submission_dir/deploy/openshell-job-config.py"
   wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null \
     --cacert "$job_dir/muse-tls/ca.crt" "https://127.0.0.1:$model_port/health"
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
   wait_ready 60 openclaw_ready
   "${sandbox_exec[@]}" openclaw gateway call sessions.list --json >/dev/null
+  if [[ "$fetch_provider" == tinyfish ]]; then
+    "${sandbox_exec[@]}" openclaw infer web providers --json | python3 -c '
+import json, sys
+if not any(p["id"] == "tinyfish" and p["selected"] and p["available"] for p in json.load(sys.stdin)["fetch"]):
+    sys.exit("OpenClaw cannot resolve the TinyFetch provider or its credential.")'
+  fi
 }
 
 import_launch_pdf() {

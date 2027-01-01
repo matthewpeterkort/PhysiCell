@@ -29,6 +29,7 @@ openclaw:
   # Arrays use one local browser port per paper, starting here.
   browser_port: 18789
   search_provider: tinyfish-free
+  fetch_provider: builtin
   # Supported values are low, medium, high and xhigh.
   manager_thinking: high
   researcher_thinking: xhigh
