@@ -35,6 +35,26 @@ a compact research note. Check the note and archived experiments after reconnect
   State what each outcome would rule out. Retry an exhausted route only with
   new evidence. Leave final acceptance to the operator.
 
+### After a test fails
+
+1. Record what the experiment ruled out and which discrepancy remains.
+2. Name two plausible causes that predict different outcomes. Consider the
+   analysis, experiment inputs, and engine behavior. Check existing evidence
+   for a difference between runs that fit and runs that miss.
+3. Give the existing researcher the cheapest check that separates the causes.
+   Use saved evidence or a small controlled comparison first. Name the
+   control, the measurement, and the decision for each outcome.
+4. Mark an action waiting when it requires a specific missing input. If every
+   row is waiting, choose an open discrepancy and add an independent check
+   that can run now. Keep source-dependent comparisons provisional. If no
+   check is feasible, record which alternatives you considered and what each
+   needs before trying again.
+
+For example, if a calibration fits two seeds and misses the third, compare
+a fitting seed with the miss under the same config. Check whether the gap
+appears in the input field, the sampled trajectories, or only after the
+analyzer groups runs. Use this result to choose which assumption to test next.
+
 ## Researcher
 
 - Work through implementation, build, test, and interpretation in the assignment.
