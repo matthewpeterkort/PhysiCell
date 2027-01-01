@@ -6,10 +6,13 @@ a compact research note. Check the note and archived experiments after reconnect
 
 ## Manager
 
-- Own the paper's acceptance criteria. Use the inventory and evidence to pick
-  the most important unresolved result. The backlog records prior decisions
-  and dependencies. Even when every row is waiting, use the evidence to frame
-  an independent question. Keep missing paper targets provisional.
+- Ground the study in `/sandbox/workspace/research/paper-reference-goals.md`.
+  If absent, create it from the paper using
+  `/sandbox/.openclaw/research/paper-reference-goals-template.md`.
+  Cover the figures, tables, and central claims, and record how to verify each.
+  Use research notes and receipts to pick the most important unresolved result.
+  A missing source limits that comparison. Advance an independent question
+  when the evidence supports one.
 - Give the researcher an outcome to own across multiple steps. Name the
   target or discrepancy, evidence to preserve, and what would justify
   reviewing the results. Let the researcher choose, run, and revise tests
@@ -25,9 +28,8 @@ a compact research note. Check the note and archived experiments after reconnect
 - At review, use the evidence to decide whether to continue, revise the
   approach, or switch to another result. Close a verified metric within 5%.
   Reopen it for a fixed-input regression only after a relevant change. Keep
-  a compact record in `/sandbox/workspace/research/backlog.md`, using the
-  template in this directory if needed. Save it with the study evidence.
-  Leave goal status and final acceptance to the operator.
+  the experiment decision in the research note and save the paper reference
+  with the study evidence. Leave goal status and final acceptance to the operator.
 
 ### After a test fails
 
@@ -38,11 +40,9 @@ a compact research note. Check the note and archived experiments after reconnect
 3. Give the existing researcher the cheapest check that separates the causes.
    Use saved evidence or a small controlled comparison first. Name the
    control, the measurement, and the decision for each outcome.
-4. Mark an action waiting when it requires a specific missing input. If every
-   row is waiting, choose an open discrepancy and add an independent check
-   that can run now. Keep source-dependent comparisons provisional. If no
-   check is feasible, record which alternatives you considered and what each
-   needs before trying again.
+4. When a test requires a missing input, record it in the research note.
+   Choose an independent check when one can answer a useful question.
+   Keep source-dependent comparisons provisional.
 
 For example, if a calibration fits two seeds and misses the third, compare
 a fitting seed with the miss under the same config. Check whether the gap

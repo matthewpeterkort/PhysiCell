@@ -38,7 +38,7 @@ uses `/sandbox/workspace` for the checkout, and talks to Muse on the same node.
 
 The source directory `study-tools/` is deployed as `/sandbox/.openclaw/research`
 to preserve evidence and receipt paths. The [study guide](study-tools/study-guide.md)
-tells the manager how to maintain the [study backlog](study-tools/backlog-template.md)
+tells the manager how to define [paper reference goals](study-tools/paper-reference-goals-template.md)
 and the agents when to call the [experiment runner](study-tools/research-batch.py) and
 [paper lookup](study-tools/paper_sources.py). The runner calls the
 [CUDA build and simulation verifier](study-tools/verified_cuda.py) and writes

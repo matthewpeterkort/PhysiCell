@@ -582,7 +582,7 @@ message = (
     f"Reproduce {title} ({source}) in PhysiCell, starting from {revision}. "
     "Use /sandbox/.openclaw/research/study-guide.md. Pick an unresolved paper result from the evidence "
     "and give the existing researcher ownership through a meaningful checkpoint. "
-    "Use research/backlog.md to record decisions and frame new work even when its rows are waiting. "
+    "Ground the work in research/paper-reference-goals.md. Create it from the paper if missing. "
     "Only the operator changes goal status. "
     f"Stop scheduling experiments before UNIX time {stop_at} for the Slurm backup. "
     f"{next_step}"

@@ -57,8 +57,8 @@ def recover(key, deadline):
         return
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
                   goalId=goal["id"], action="resume",
-                  note="Choose an unresolved paper result from the evidence. "
-                       "If no backlog item is ready, frame an independent question. "
+                  note="Use research/paper-reference-goals.md and the experiment evidence "
+                       "to frame an independent question about an unresolved paper result. "
                        "Give the existing researcher a result to own through a meaningful checkpoint.",
                   operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
     print(f"Goal recovery from {goal['status']} returned {result.get('status')}")
