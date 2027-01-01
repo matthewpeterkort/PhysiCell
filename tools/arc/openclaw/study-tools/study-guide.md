@@ -38,7 +38,9 @@ a compact research note. Check the note and archived experiments after reconnect
 
 1. Verify the paper target and matched conditions, including units, controls,
    and how the measurement was made. Identify assumptions that can change the
-   comparison. Use the primary source, figure tool, and archived results first.
+   comparison. Use the primary source and archived results first. Render scanned
+   pages with `/usr/bin/python3.12 -I /sandbox/.openclaw/research/paper_figure.py PDF PAGE`.
+   The `public-research` skill shows how to crop and calibrate panels.
    Review paper-derived targets before using them to reject a model. Tie each
    plotted series to a printed label with a page and pixel anchor. Leave
    overlaps provisional and cross-check the ordering against the caption,
