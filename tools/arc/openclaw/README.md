@@ -94,6 +94,10 @@ leave it unset for upstream. A paper's explicit Git ref overrides `physicell.ref
 The study partition and QoS apply to GPU launches. Preparation uses the CPU
 partition and accepts extra `sbatch` options.
 
+`muse.output_tokens` caps one model response. The default is 81,920 tokens.
+Keep the cap below `muse.context_tokens_per_slot` so OpenClaw has room for
+instructions, history, and tool results.
+
 ## Prepare the runtime
 
 Prepare the runtime once from an ARC checkout of this branch. The CPU job

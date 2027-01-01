@@ -256,7 +256,8 @@ def assigned_gpu():
 
 
 def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, manager, researcher):
-    request_timeout = 1800
+    # Allow time for the full response at 20 tokens per second.
+    request_timeout = max(1800, (output_tokens + 19) // 20)
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
              "contextWindow": context_tokens, "maxTokens": output_tokens,
              "cost": dict(input=0, output=0, cacheRead=0, cacheWrite=0),
@@ -288,7 +289,7 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
                          "subagents": {"maxConcurrent": 1, "maxChildrenPerAgent": 1,
                                        "model": "muse-main/muse", "thinking": researcher},
                          "compaction": {"enabled": True, "keepRecentTokens": 12000,
-                                        "timeoutSeconds": request_timeout}},
+                                        "timeoutSeconds": 1800}},
         },
         "plugins": {"load": {"paths": [SEARCH_PLUGIN]},
                     "entries": {"searxng": {"enabled": True, "config": {
