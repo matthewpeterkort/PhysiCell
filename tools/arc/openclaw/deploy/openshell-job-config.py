@@ -14,6 +14,7 @@ from uuid import UUID
 
 SEARCH_HOST = "searxng.world"
 SEARCH_PLUGIN = "/usr/local/lib/node_modules/@openclaw/searxng-plugin"
+EFFORTS = ["low", "medium", "high", "xhigh"]
 
 
 def study_settings(default_path, override_path):
@@ -43,10 +44,24 @@ def study_settings(default_path, override_path):
         for key in keys:
             if type(section[key]) is not int or section[key] < 1:
                 raise ValueError(f"{key} must be a positive integer")
-    account = slurm["account"]
-    if account is not None and (not isinstance(account, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", account)):
-        raise ValueError("slurm.account must be an ARC account name or null")
-    for key in ("runtime_root", "ubuntu_sif"):
+    for key in ("account", "node", "partition", "qos"):
+        value = slurm[key]
+        if value is None and key in ("account", "node", "qos"):
+            continue
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value):
+            raise ValueError(f"slurm.{key} must be a Slurm name")
+    repository = settings["physicell"]["repository"]
+    if not isinstance(repository, str) or not re.fullmatch(r"https://github\.com/[\w-]+/[\w-][\w.-]*", repository):
+        raise ValueError("physicell.repository must be a public GitHub HTTPS repository URL")
+    openclaw = settings["openclaw"]
+    if type(openclaw["browser_port"]) is not int or not 1024 <= openclaw["browser_port"] <= 65535:
+        raise ValueError("openclaw.browser_port must be an integer between 1024 and 65535")
+    for key in ("manager_thinking", "researcher_thinking"):
+        if openclaw[key] not in EFFORTS:
+            raise ValueError(f"openclaw.{key} must be one of {', '.join(EFFORTS)}")
+    if type(storage["reuse_node_image"]) is not bool:
+        raise ValueError("storage.reuse_node_image must be true or false")
+    for key in ("runtime_root", "ubuntu_sif", "compiler_cache_dir", "podman_path"):
         value = storage[key]
         if value is not None and (not isinstance(value, str) or not value.startswith("/")
                                   or any(char in value for char in "\r\n\0")):
@@ -185,7 +200,7 @@ def prepare_slurm_submission(path):
         # once so sibling patches have the same base even when main advances.
         refs = sorted({paper["ref"] for paper in papers if paper["ref"].startswith("refs/")})
         if refs:
-            remote = "https://github.com/matthewpeterkort/PhysiCell.git"
+            remote = request["settings"]["physicell"]["repository"]
             lines = subprocess.check_output(["git", "ls-remote", remote, *refs], text=True,
                                             env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=60)
             revisions = {ref: sha for sha, ref in (line.split() for line in lines.splitlines())}
@@ -197,7 +212,8 @@ def prepare_slurm_submission(path):
             write_json(path, request)
     slurm = request["settings"]["slurm"]
     print(project, len(papers), request["parallel"], request["duration"],
-          slurm["cpus"], slurm["memory_gib"], slurm["account"] or "")
+          slurm["cpus"], slurm["memory_gib"], slurm["account"] or "-", slurm["node"] or "-",
+          slurm["partition"], slurm["qos"] or "-")
 
 
 def assigned_gpu():
@@ -227,24 +243,12 @@ def assigned_gpu():
     return f"GPU-{UUID(bytes=bytes(identifier))}"
 
 
-STUDY_AGENTS = {
-    "ownership": "explicit",
-    "entries": {
-        "main": {"name": "Researcher"},
-        "manager": {
-            "name": "Research manager", "workspace": "/sandbox/workspace",
-            "thinkingDefault": "high", "subagents": {"allowAgents": ["main"]},
-        },
-    },
-}
-
-
-def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens):
+def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, manager, researcher):
     request_timeout = 1800
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
              "contextWindow": context_tokens, "maxTokens": output_tokens,
              "cost": dict(input=0, output=0, cacheRead=0, cacheWrite=0),
-             "compat": {"supportedReasoningEfforts": ["low", "medium", "high", "xhigh"],
+             "compat": {"supportedReasoningEfforts": EFFORTS,
                         "reasoningEffortMap": {"ultra": "xhigh"}}}
     provider = {"baseUrl": f"http://host.openshell.internal:{model_port}/v1",
                 "api": "openai-completions", "apiKey": "${ARC_MUSE_API_KEY}", "models": [model],
@@ -258,13 +262,20 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
                     "auth": {"mode": "token", "token": secrets.token_urlsafe(32)},
                     "controlUi": {"allowedOrigins": [f"http://127.0.0.1:{browser_port}"]}},
         "models": {"mode": "merge", "providers": {"muse-main": provider}},
-        "agents": {**STUDY_AGENTS,
-                   "defaults": {"workspace": "/sandbox/workspace", "model": {"primary": "muse-main/muse"},
-                                "maxConcurrent": 2, "thinkingDefault": "xhigh",
-                                "subagents": {"maxConcurrent": 1, "maxChildrenPerAgent": 1,
-                                              "model": "muse-main/muse"},
-                                "compaction": {"enabled": True, "keepRecentTokens": 12000,
-                                               "timeoutSeconds": request_timeout}}},
+        "agents": {
+            "ownership": "explicit",
+            "entries": {
+                "main": {"name": "Researcher", "workspace": "/sandbox/workspace"},
+                "manager": {"name": "Research manager", "workspace": "/sandbox/workspace",
+                            "thinkingDefault": manager, "subagents": {"allowAgents": ["main"]}},
+            },
+            "defaults": {"skipBootstrap": True, "model": {"primary": "muse-main/muse"},
+                         "maxConcurrent": 2, "thinkingDefault": researcher,
+                         "subagents": {"maxConcurrent": 1, "maxChildrenPerAgent": 1,
+                                       "model": "muse-main/muse", "thinking": researcher},
+                         "compaction": {"enabled": True, "keepRecentTokens": 12000,
+                                        "timeoutSeconds": request_timeout}},
+        },
         "plugins": {"load": {"paths": [SEARCH_PLUGIN]},
                     "entries": {"searxng": {"enabled": True, "config": {
                         "webSearch": {"baseUrl": f"https://{SEARCH_HOST}"}}}}},
@@ -304,7 +315,7 @@ if __name__ == "__main__":
     elif command == "openshell-host":
         write_openshell_host_config(Path(args[0]), args[1])
     elif command == "openclaw":
-        write_openclaw_config(*map(int, args))
+        write_openclaw_config(*map(int, args[:4]), *args[4:])
     elif command == "dependency-pins":
         print(*(field for pin in dependency_pins(args[0]) for field in pin))
     else:

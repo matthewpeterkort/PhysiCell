@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-#SBATCH --partition=gpu
-#SBATCH --qos=normal
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:a40:1
-#SBATCH --time=2-00:00:00
 #SBATCH --signal=B:USR1@600
 set -Eeuo pipefail
 umask 077
 
 timed_startup() {
   local started=$SECONDS
+  printf '%s\n' "$1" > "$job_dir/startup.stage"
+  printf 'Starting %s\n' "$1" >&3
   "$@"
-  printf '%s took %ss\n' "$1" "$((SECONDS - started))"
+  printf '%s took %ss\n' "$1" "$((SECONDS - started))" >&3
 }
 
 run_study() {
@@ -26,11 +25,13 @@ run_study() {
     trap '' USR1
   fi
 
-  timed_startup start_openshell_gateway
   start_muse_server
+  timed_startup prepare_workload_image
+  timed_startup start_openshell_gateway
   timed_startup stage_physicell_inputs
   timed_startup create_openshell_sandbox
   timed_startup verify_openshell_sandbox
+  timed_startup restore_compiler_cache
   timed_startup verify_physicell_build
   timed_startup start_openclaw_study
 
@@ -103,11 +104,15 @@ import json, sys
 request = json.load(open(sys.argv[1]))
 paper = request["papers"][int(sys.argv[2])] if "papers" in request else request
 muse = request["settings"]["muse"]
+storage = request["settings"]["storage"]
+openclaw = request["settings"]["openclaw"]
 print(paper["project"], paper["title"], paper["source"], paper["ref"],
       request["mode"], paper["browser_port"], request.get("resume_job",""),
       request.get("muse_root",""), request.get("sif",""),
       muse["slots"], muse["total_context_tokens"], muse["context_tokens_per_slot"],
-      muse["output_tokens"], request["settings"]["storage"]["compiler_cache_gib"], sep="\n")
+      muse["output_tokens"], storage["compiler_cache_gib"], storage["compiler_cache_dir"] or "",
+      str(storage["reuse_node_image"]).lower(), request["settings"]["physicell"]["repository"],
+      openclaw["manager_thinking"], openclaw["researcher_thinking"], sep="\n")
 PY
 )
 project=${request[0]}
@@ -126,6 +131,12 @@ total_context=${request[10]}
 slot_context=${request[11]}
 output_tokens=${request[12]}
 compiler_cache_gib=${request[13]}
+compiler_cache_dir=${request[14]}
+reuse_node_image=${request[15]}
+repository=${request[16]}
+manager_thinking=${request[17]}
+researcher_thinking=${request[18]}
+compiler_archive=
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
 exec 3>&1
@@ -201,12 +212,16 @@ PY
   fi
   printf 'Slurm backup window started for job %s\n' "$SLURM_JOB_ID" >&3
   bash "$submission_dir/deploy/pack-repo-backup.sh" --from-openshell "$project" >&3
+  save_compiler_cache
   exit 0
 }
 
 configure_openshell_host() {
   printf 'Checking runtime bundle and Slurm GPU identity\n'
-  (cd "$assets" && sha256sum --check SHA256SUMS)
+  (cd "$assets" && grep -v '  physicell-image.tar.gz$' SHA256SUMS | sha256sum --check)
+  image=localhost/arc-physicell-openclaw:4
+  image_id=$(< "$assets/image.id")
+  [[ "$image_id" =~ ^[a-f0-9]{64}$ ]]
   install -m 700 "$assets/openshell" "$assets/openshelld" "$assets/openshell-sandbox" "$assets/podman" "$job_dir/bin/"
   cp -R "$assets/openshell-libs" "$job_dir/bin/"
   # The daemon re-executes itself for its supervisor, so use a native ELF interpreter.
@@ -217,7 +232,7 @@ configure_openshell_host() {
   nvidia-ctk cdi generate --format json --device-name-strategy uuid 2> "$job_dir/logs/cdi.log" \
     | python3 "$submission_dir/deploy/openshell-job-config.py" openshell-host "$job_dir" "$gpu"
   openshell=("$job_dir/bin/openshell" -g arc)
-  podman_local=("$job_dir/bin/podman" --tmpdir "$job_dir/podtmp" --root "$job_dir/graph" --runroot "$job_dir/runroot" --storage-driver vfs --cgroup-manager cgroupfs)
+  podman_local=("$job_dir/bin/podman" --tmpdir "$job_dir/podtmp" --storage-driver vfs --cgroup-manager cgroupfs)
   podman_remote=("$job_dir/bin/podman" --remote --url "unix://$job_dir/podman.sock")
   gateway_url="https://127.0.0.1:$(< "$job_dir/gateway.port")"
   model_port=$(< "$job_dir/model.port")
@@ -228,6 +243,34 @@ configure_openshell_host() {
   install -m 600 "$job_dir/tls/ca.crt" "$mtls/ca.crt"
   install -m 600 "$job_dir/tls/client/tls.crt" "$mtls/tls.crt"
   install -m 600 "$job_dir/tls/client/tls.key" "$mtls/tls.key"
+}
+
+prepare_workload_image() {
+  local cache="$job_dir" store stage
+  local -a importer=("${podman_local[@]}" --runroot "$job_dir/import-run")
+  if [[ "$reuse_node_image" == true ]]; then
+    cache="/tmp/arc-openshell-images-$UID"
+    mkdir -p -m 700 "$cache"
+    [[ ! -L "$cache" && -O "$cache" && $(stat -c %a "$cache") == 700 ]]
+  fi
+  store="$cache/$image_id"
+  # Only the immutable image is shared. Every job gets fresh writable layers.
+  (
+    flock 9
+    if [[ ! -d "$store" ]]; then
+      (cd "$assets" && grep '  physicell-image.tar.gz$' SHA256SUMS | sha256sum --check)
+      stage=$(mktemp -d "$cache/.import.XXXXXXXX")
+      importer+=(--root "$stage")
+      trap '"${importer[@]}" unshare rm -rf -- "$stage"' EXIT
+      "${importer[@]}" load --input "$assets/physicell-image.tar.gz"
+      [[ $("${importer[@]}" image inspect "$image" --format '{{.Id}}') == "$image_id" ]]
+      mv -T -- "$stage" "$store"
+      trap - EXIT
+    else
+      echo 'Reusing the verified node-local image' >&3
+    fi
+  ) 9>"$cache/load.lock"
+  podman_local+=(--root "$job_dir/graph" --runroot "$job_dir/runroot" --storage-opt "vfs.imagestore=$store")
 }
 
 start_openshell_gateway() {
@@ -246,13 +289,11 @@ start_openshell_gateway() {
 
 stage_physicell_inputs() {
   local previous file kokkos_tag kokkos_revision gtest_tag gtest_revision
-  printf 'Staging the PhysiCell image, checkout, and build dependencies\n'
-  image=localhost/arc-physicell-openclaw:4
-  "${podman_remote[@]}" load --input "$assets/physicell-image.tar.gz"
-  [[ $("${podman_remote[@]}" image inspect "$image" --format '{{.Id}}') == "$(< "$assets/image.id")" ]]
+  printf 'Staging the PhysiCell checkout and build dependencies\n'
+  [[ $("${podman_remote[@]}" image inspect "$image" --format '{{.Id}}') == "$image_id" ]]
   checkout="$job_dir/workspace"
   git init -q "$checkout"
-  git -C "$checkout" remote add origin https://github.com/matthewpeterkort/PhysiCell.git
+  git -C "$checkout" remote add origin "$repository"
   if [[ -n "$ARC_RESUME_JOB" ]]; then
     [[ "$ARC_RESUME_JOB" =~ ^[0-9]+$ ]]
     previous="$HOME/.local/share/arc-reproduction/backups/$project-$ARC_RESUME_JOB.tar.gz"
@@ -270,7 +311,9 @@ stage_physicell_inputs() {
     GIT_TERMINAL_PROMPT=0 git -C "$checkout" fetch --no-tags origin "$ref" refs/heads/main:refs/remotes/origin/main
     revision=$(git -C "$checkout" rev-parse 'FETCH_HEAD^{commit}')
   fi
-  git -C "$checkout" update-ref refs/reproduction/base "$revision"
+  if [[ -z "$ARC_RESUME_JOB" ]] || ! git -C "$checkout" show-ref --verify --quiet refs/reproduction/base; then
+    git -C "$checkout" update-ref refs/reproduction/base "$revision"
+  fi
   git -C "$checkout" checkout -b "repro/$project" "$revision"
   if [[ -n "$ARC_RESUME_JOB" ]]; then
     if [[ -s "$job_dir/restore/staged.patch" ]]; then git -C "$checkout" apply --index "$job_dir/restore/staged.patch"; fi
@@ -308,7 +351,7 @@ start_muse_server() {
 }
 
 create_openshell_sandbox() {
-  local driver
+  local driver paper_tools
   driver=$(python3 -c 'import json,sys; print(json.dumps({"podman":{"cdi_devices":["nvidia.com/gpu="+sys.argv[1]]}}))' "$gpu")
   printf 'Creating OpenShell sandbox %s at %s\n' "$ARC_OPENCLAW_SANDBOX" "$revision"
   "${openshell[@]}" sandbox create --name "$ARC_OPENCLAW_SANDBOX" --from "$image" --provider arc-muse \
@@ -319,6 +362,7 @@ create_openshell_sandbox() {
     --env TMPDIR=/tmp --env SQLITE_TMPDIR=/tmp \
     --env CCACHE_DIR=/sandbox/.cache/ccache --env CCACHE_BASEDIR=/sandbox/workspace \
     --env "CCACHE_MAXSIZE=${compiler_cache_gib}G" --env 'PHYSICELL_CPP=ccache g++' --env 'NVCC=ccache nvcc' \
+    --env 'CMAKE_CXX_COMPILER_LAUNCHER=ccache;compiler_check=content' \
     --env "CMAKE_BUILD_PARALLEL_LEVEL=$SLURM_CPUS_PER_TASK" \
     --env "MAKEFLAGS=-j$SLURM_CPUS_PER_TASK" -- \
     bash -c 'until test -s "$OPENCLAW_CONFIG_PATH"; do sleep 1; done; exec taskset -c "$1" openclaw gateway run --bind loopback' -- "$host_cpus"
@@ -329,14 +373,14 @@ create_openshell_sandbox() {
   [[ "$("${sandbox_exec[@]}" git rev-parse HEAD)" == "$revision" ]]
   rm -rf "$checkout"
   sandbox_workspace_ready=true
-  bash "$submission_dir/deploy/install-paper-tools.sh" "$job_dir/paper-runtime" > "$job_dir/logs/paper-runtime.log"
-  "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$job_dir/paper-runtime" /sandbox/.openclaw
+  paper_tools=$(bash "$submission_dir/deploy/install-paper-tools.sh" "$runtime" 2> "$job_dir/logs/paper-runtime.log")
+  "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$paper_tools" /sandbox/.openclaw
   "${sandbox_exec[@]}" /usr/bin/python3.12 -I -c 'import sys; sys.path.insert(0,"/sandbox/.openclaw/paper-runtime"); import pypdfium2, PIL, tesserocr; assert "eng" in tesserocr.get_languages("/sandbox/.openclaw/paper-runtime/tessdata")[1]'
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$submission_dir/research" /sandbox/.openclaw
   "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
     "$submission_dir/research/public-research-skill.md" /sandbox/.openclaw/skills/public-research/SKILL.md
   "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
-    "$slot_context" "$output_tokens" < "$submission_dir/deploy/openshell-job-config.py"
+    "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" < "$submission_dir/deploy/openshell-job-config.py"
   wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null "http://127.0.0.1:$model_port/health"
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
   wait_ready 60 openclaw_ready
@@ -390,6 +434,53 @@ fi
 SANDBOX_CHECK
 }
 
+restore_compiler_cache() {
+  [[ -n "$compiler_cache_dir" ]] || return 0
+  local dir="$compiler_cache_dir/$project"
+  if ! mkdir -p -m 700 "$dir" || [[ -L "$dir" || ! -O "$dir" || ! $(stat -c %a "$dir") =~ ^2?700$ ]]; then
+    echo 'Compiler cache directory unavailable or not private. Building locally.' >&3
+    return 0
+  fi
+  compiler_archive="$dir/$image_id.tar"
+  [[ -s "$compiler_archive" && ! -L "$compiler_archive" ]] || return 0
+  # OpenShell limits piped exec input to 4 MiB. Upload the archive as a file.
+  if timeout 90 "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" \
+        "$compiler_archive" /sandbox/arc-ccache-input.tar </dev/null &&
+    timeout 60 "${sandbox_exec[@]}" bash -ec '
+      tmp=$(mktemp -d /sandbox/ccache.XXXXXXXX)
+      trap "rm -rf -- $tmp /sandbox/arc-ccache-input.tar" EXIT
+      tar --no-same-owner -xf /sandbox/arc-ccache-input.tar -C "$tmp"
+      mkdir -p "$(dirname "$CCACHE_DIR")"
+      mv -T "$tmp" "$CCACHE_DIR"
+      ccache --cleanup
+    ' </dev/null; then
+    echo 'Restored the private compiler cache' >&3
+  else
+    echo 'Compiler cache restore failed. Building locally.' >&3
+  fi
+}
+
+save_compiler_cache() {
+  [[ -n "$compiler_archive" ]] || return 0
+  local pending
+  pending=$(mktemp "$compiler_archive.XXXXXXXX") || return 0
+  # Transfer only ccache manifests and results. Never unpack sandbox files on the host.
+  if timeout 90 "${sandbox_exec[@]}" bash -euo pipefail -c '
+      cd "$CCACHE_DIR"
+      entries=$(mktemp)
+      trap "rm -f -- $entries" EXIT
+      find . -regextype posix-extended -type f -regex "[.]/([a-f0-9]/)+[a-z0-9]+[MR]" -print0 > "$entries"
+      test -s "$entries"
+      tar --null --no-recursion -cf - -T "$entries"
+    ' </dev/null > "$pending" &&
+    mv -fT "$pending" "$compiler_archive"; then
+    echo 'Saved the private compiler cache' >&3
+  else
+    rm -f -- "$pending" || true
+    echo 'Skipped compiler cache update' >&3
+  fi
+}
+
 verify_physicell_build() {
   # Build and exercise the selected revision in the same image the agent uses.
   # Keep the smoke receipt separate from the paper's benchmark catalog.
@@ -406,6 +497,8 @@ sys.exit(run_cuda(Path.cwd(), "examples/cell_collision/model.yaml", record, reco
 PY
   then
     echo 'PhysiCell check-kokkos and example passed on the assigned A40'
+    "${sandbox_exec[@]}" ccache --show-stats </dev/null || true
+    save_compiler_cache
   elif [[ "$mode" == smoke ]]; then
     echo 'The selected PhysiCell revision failed its CUDA example' >&2
     exit 1

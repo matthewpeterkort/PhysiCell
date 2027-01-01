@@ -11,8 +11,8 @@ a compact research note. Check the note and archived experiments after reconnect
   interpretation. Revise the approach when it fails. Switch when the result is
   verified or independent work can advance faster than the current dependency.
 - Start one visible native child using `sessions_spawn` with agentId `main`,
-  label `Researcher`, `visible: true`, mode `run`, cleanup `keep`, thinking `xhigh` and
-  runTimeoutSeconds `0`. Give it
+  label `Researcher`, `visible: true`, mode `run`, cleanup `keep` and
+  runTimeoutSeconds `0`. Use the configured thinking level. Give it
   the paper identity, the guide path, and one concrete assignment. Keep its session
   key. Call `sessions_yield` while it works.
 - Review the child's completion and its evidence. Send the next concrete
@@ -48,7 +48,7 @@ a compact research note. Check the note and archived experiments after reconnect
   archived evidence, runnable inputs and the latest build cache.
 
 ```bash
-/usr/bin/python3.12 /sandbox/.openclaw/research/research-batch.py "$(cat experiment.json)"
+/opt/physicell-venv/bin/python /sandbox/.openclaw/research/research-batch.py "$(cat experiment.json)"
 ```
 
 Required fields are `id`, `batch`, `benchmark`, `output_gib`, and one to

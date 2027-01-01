@@ -5,11 +5,12 @@ native OpenClaw manager and researcher inside an OpenShell job. The manager pick
 a result and keeps the researcher working toward it. The researcher can extend
 the simulator, calibrate model inputs, and verify runs on the assigned GPU.
 
-Both agents use the local Muse Glimmer server with separate 500K contexts.
-The manager uses High reasoning and owns an OpenClaw Goal. It delegates to a
+Both agents share the PhysiCell checkout and use separate contexts on the
+local Muse Glimmer server. The default is 500K tokens per agent.
+The manager owns an OpenClaw Goal. It delegates to a
 visible researcher in OpenClaw, and OpenClaw returns the result to the manager.
-The researcher uses maximum supported effort and runs verified CUDA batches
-through exec.
+The default reasoning levels are `high` for the manager and `xhigh` for the
+researcher. The researcher runs verified CUDA batches through exec.
 
 ## Deployment flow
 
@@ -46,7 +47,8 @@ evidence.
 
 Use an ARC account with access to the GPU partition and one NVIDIA A40.
 [study-config.yaml](study-config.yaml) sets the defaults for Slurm resources,
-storage, Muse context, and the per-job compiler cache limit. Pass a YAML file
+storage, the PhysiCell repository, agent reasoning, browser port, Muse context,
+and caching. Pass a YAML file
 with just the settings you want to override to both `prepare` and `launch`.
 With a null Slurm account the job uses your ARC account default.
 
@@ -55,7 +57,16 @@ slurm:
   account: my-lab-account
 storage:
   runtime_root: /absolute/path/on/arc/muse-runtime
+  compiler_cache_dir: /absolute/private/path/on/arc/ccache
+openclaw:
+  browser_port: 18790
 ```
+
+Keep account names and personal paths in a private file outside the checkout.
+Set `physicell.repository` to a public GitHub fork with a `main` branch, or
+leave it unset for upstream. A paper's explicit Git ref overrides `physicell.ref`.
+The study partition and QoS apply to GPU launches. Preparation uses the CPU
+partition and accepts extra `sbatch` options.
 
 The launcher uses Python 3 with PyYAML. Install it with
 `python3 -m pip install PyYAML` in the environment used to submit jobs.
@@ -72,6 +83,8 @@ Wait for the preparation job to finish before launching a study. ARC must
 provide rootless user namespaces with subordinate UID/GID mappings, Podman host helpers, Apptainer, and the
 NVIDIA Container Toolkit on GPU nodes. The preparation job needs access to
 GitHub, Hugging Face, public package registries, and Docker Hub.
+On ARC, use a Podman build with `libsubid` support. The preparation job copies
+`/usr/bin/podman` unless you set `storage.podman_path` or `ARC_REPRODUCTION_PODMAN`.
 
 The default root is `~/.local/share/arc-reproduction/muse-runtime` on ARC.
 Set `storage.runtime_root` to an absolute path with room for the model and
@@ -109,6 +122,26 @@ if it is stored outside `runtime/ubuntu-24.04.sif` under the runtime root.
 Run `arc-openclaw prepare` to build the new image from a checkout of this branch.
 The preparation job reuses the existing model weights and SIF.
 
+## Startup and caching
+
+Slurm records the elapsed time of each startup stage. Model loading overlaps
+image setup and checkout restoration. On a cold node, Podman verifies and
+unpacks the CUDA archive once per user and image ID. Later jobs on that node
+use the same read-only image with private writable layers. The cache uses
+about 32 GiB per image under `/tmp/arc-openshell-images-$UID` until the node
+clears it. Set
+`storage.reuse_node_image: false` for a job-local image or set `slurm.node` to
+a specific A40 node for repeated launches. Leaving the node unset gives the
+scheduler more flexibility.
+
+Preparation caches the pinned PDF and OCR tools under the runtime root.
+Set `storage.compiler_cache_dir` to a private directory on ARC to reuse PhysiCell
+and Kokkos compiler results across nodes. A successful baseline build and the deadline backup
+publish a cache file for that project and image. Each allocation restores
+it into local storage. The cache contains ccache results and manifests only.
+The sandbox receives the archive through OpenShell and has no host directory
+mount. With the default `null`, the cache lasts for one allocation.
+
 ## Launch a study
 
 Run the following commands from the PhysiCell checkout root. Set
@@ -126,7 +159,8 @@ that builds the selected revision and runs the CUDA example before checking
 a Muse reply. For multiple papers use `--manifest PAPERS.json --parallel N`,
 with each entry carrying `project`, `title`, `source` and optionally `ref`.
 
-Connect with the returned job ID. The browser script opens the manager
+Connect from macOS or Linux with the returned job ID. Omit `--job` when
+you have one running study. The browser script opens the manager
 chat through a local SSH tunnel. Select **Researcher** in the same Control UI
 to follow implementation and experiments. Work continues on ARC when the browser closes.
 OpenClaw manages automatic compaction. Use `/compact` in the current chat to
@@ -137,7 +171,7 @@ tools/arc/openclaw/arc-openclaw attach --job JOB_ID
 tools/arc/openclaw/arc-openclaw status --job JOB_ID
 ```
 
-The checkout, session history, build cache, and raw results are node-local.
+The checkout, session history, and raw results are node-local.
 OpenShell exposes the allocated GPU directly and allows read-only public
 literature retrieval. Publisher restrictions can still prevent access to
 primary evidence. The [study guide](study-tools/study-guide.md) explains what qualifies
@@ -153,7 +187,7 @@ pass the previous job ID, the same project and paper, and the exact commit from
 the archive's `HEAD` entry.
 
 ```bash
-tools/arc/openclaw/arc-openclaw launch --resume JOB_ID --days 2 \
+tools/arc/openclaw/arc-openclaw launch --config my-study.yaml --resume JOB_ID --days 2 \
   paper-slug 'Paper title' '10.xxxx/your-doi' SAVED_COMMIT
 ```
 

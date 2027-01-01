@@ -27,7 +27,11 @@ if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then
 fi
 umask 077
 if [[ -z "$job" ]]; then
-  job=$("${connection[@]}" "$arc" 'read -r job _ < "$HOME/.local/share/arc-muse-openclaw/location"; printf "%s\n" "$job"')
+  job=$("${connection[@]}" "$arc" 'squeue -h -u "$USER" -t RUNNING -o "%i %j"' | awk '$2 ~ /^repro-/ {print $1}')
+  if [[ -z "$job" || "$job" == *$'\n'* ]]; then
+    echo "Expected one running ARC study. Supply --job JOB_ID to select one." >&2
+    exit 2
+  fi
 fi
 if [[ "$job" =~ ^[0-9]+_[0-9]+$ ]]; then
   job=$("${connection[@]}" "$arc" "scontrol show job -o $job" | awk 'NR==1 { sub(/^JobId=/, "", $1); print $1 }')
@@ -40,8 +44,8 @@ configure_openshell() {
   export XDG_STATE_HOME="$base/state" XDG_RUNTIME_DIR="$base/run"
   export OPENSHELL_TELEMETRY_ENABLED=false
   openshell=("$base/bin/openshell" -g arc)
-  sandbox=${1-pr76-live}
-  if [[ $# == 0 && -s "$base/sandbox.name" ]]; then read -r sandbox < "$base/sandbox.name"; fi
+  sandbox="repro-$SLURM_JOB_ID"
+  if [[ -s "$base/sandbox.name" ]]; then read -r sandbox < "$base/sandbox.name"; fi
   sandbox_exec=("${openshell[@]}" sandbox exec --name "$sandbox"
     --no-login-shell --no-tty --workdir /sandbox/workspace --)
 }
@@ -50,15 +54,12 @@ source /dev/stdin
 step="srun --jobid=$job --overlap --nodes=1 --ntasks=1 bash -ec '$node_setup'"
 if [[ "$status" == true ]]; then
   "${connection[@]}" "$arc" "$step" <<'REMOTE'
-set -u
-export ARC_OPENCLAW_BASE="$base"
-legacy_controller="$ARC_OPENCLAW_BASE/controller/gateway_loop.py"
-if [[ ! -f "$legacy_controller" ]]; then legacy_controller="$ARC_OPENCLAW_BASE/visible-work-loop.py"; fi
-export PYTHONPATH="$ARC_OPENCLAW_BASE/research"
-if [[ ! -s "$ARC_OPENCLAW_BASE/native-session.key" ]]; then
-  exec python3 "$legacy_controller" --status
+if [[ ! -s "$base/native-session.key" ]]; then
+  printf 'ARC job %s is starting. ' "$SLURM_JOB_ID"
+  if [[ -s "$base/startup.stage" ]]; then cat "$base/startup.stage"; else echo 'Waiting for startup.'; fi
+  exit 0
 fi
-configure_openshell "$(< "$base/sandbox.name")"
+configure_openshell
 exec "${sandbox_exec[@]}" openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null
 REMOTE
   exit
@@ -79,12 +80,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 "${connection[@]}" "$arc" "$step" > "$temp_dir/known_hosts" <<'REMOTE'
-if test -s "$base/sandbox.name" && ! test -s "$base/visible-work-state.json" && ! test -s "$base/native-session.key"; then
-  echo "ARC job $SLURM_JOB_ID is still starting. See $base/logs/bootstrap.log." >&2
+if ! test -s "$base/native-session.key"; then
+  echo "ARC job $SLURM_JOB_ID is starting. Check status --job $SLURM_JOB_ID." >&2
   exit 1
 fi
-if test -s "$base/browser.port"; then cat "$base/browser.port"; else echo 28789; fi
-if test -s "$base/browser.local-port"; then cat "$base/browser.local-port"; else echo 18789; fi
+cat "$base/browser.port" "$base/browser.local-port"
 printf '%s ' "$(hostname -s)"
 cut -d' ' -f1-2 /etc/ssh/ssh_host_ed25519_key.pub
 REMOTE
@@ -97,8 +97,7 @@ printf '%s %s %s\n' "$node" "$key_type" "$key" > "$temp_dir/known_hosts"
 
 "${connection[@]}" "$arc" "$step" > "$temp_dir/relay.log" 2>&1 <<'REMOTE' &
 configure_openshell
-port=28789
-if test -s "$base/browser.port"; then read -r port < "$base/browser.port"; fi
+read -r port < "$base/browser.port"
 exec "${openshell[@]}" forward service "$sandbox" \
   --target-port 18789 --local "127.0.0.1:$port"
 REMOTE
@@ -174,18 +173,16 @@ configure_openshell
   python3 -c '
 import json, pathlib, sys
 data = json.load(sys.stdin)
-base = pathlib.Path(sys.argv[1])
-native = base / "native-session.key"
-legacy = base / "visible-work-state.json"
-if native.is_file():
-    data["arcSession"] = native.read_text().strip()
-elif legacy.is_file():
-    data["arcSession"] = json.loads(legacy.read_text()).get("session_key", "")
+data["arcSession"] = (pathlib.Path(sys.argv[1]) / "native-session.key").read_text().strip()
 print(json.dumps(data))
 ' "$base"
 REMOTE
 )
-open "$browser_url"
+case $(uname -s) in
+  Darwin) open "$browser_url" ;;
+  Linux) xdg-open "$browser_url" ;;
+  *) echo 'Opening a browser requires macOS or Linux.' >&2; exit 1 ;;
+esac
 unset browser_url
 printf 'ARC OpenClaw is open in your browser. Keep this terminal open. Ctrl+C disconnects the browser tunnel.\n'
 wait "$tunnel_pid"

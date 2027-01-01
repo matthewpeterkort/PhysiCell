@@ -11,7 +11,8 @@ repo=$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)
 recipe="$repo/tools/arc/openclaw/deploy"
 mapfile -t storage < <(python3 -c 'import json,sys
 settings = json.loads(sys.argv[1] or "{}").get("storage", {})
-print(settings.get("runtime_root") or "", settings.get("ubuntu_sif") or "", sep="\n")' "${1:-}")
+for key in ("runtime_root", "ubuntu_sif", "podman_path"):
+    print(settings.get(key) or "")' "${1:-}")
 root="${ARC_REPRODUCTION_MUSE_ROOT:-${storage[0]:-$HOME/.local/share/arc-reproduction/muse-runtime}}"
 runtime="$root/runtime"
 assets="$runtime/reproduction-v6"
@@ -20,6 +21,7 @@ sif="${ARC_REPRODUCTION_SIF:-${storage[1]:-$runtime/ubuntu-24.04.sif}}"
 mkdir -p "$root"/{downloads,models} "$runtime" "$(dirname "$sif")"
 exec 9>"$runtime/.prepare.lock"
 flock 9
+bash "$recipe/install-paper-tools.sh" "$runtime"
 scratch=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/physicell-openclaw-prepare.XXXXXXXX")
 bundle=
 cleanup() {
@@ -109,10 +111,7 @@ mkdir "$libs"
 install_binary https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-x86_64.tar.gz \
     ce84f2447fb7a8679e58bc54a20dc2b01b37b5802e12c57eece772a6f14bf3f0 patchelf
 # ARC's subordinate IDs come from NSS. Use a Podman build with libsubid support.
-podman_source=${ARC_REPRODUCTION_PODMAN:-/usr/bin/podman}
-if [[ -z ${ARC_REPRODUCTION_PODMAN:-} && -x "$runtime/reproduction-v1/podman" ]]; then
-    podman_source="$runtime/reproduction-v1/podman"
-fi
+podman_source=${ARC_REPRODUCTION_PODMAN:-${storage[2]:-/usr/bin/podman}}
 install -m 700 "$podman_source" "$bundle/podman"
 
 context="$scratch/context"

@@ -42,15 +42,16 @@ fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 settings=$(python3 "$root/deploy/openshell-job-config.py" settings "$root/study-config.yaml" "$config")
-python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "${ARC_REPRODUCTION_BROWSER_PORT:-18789}" "$@" <<'PY'
+python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "$@" <<'PY'
 import json
 import os
 from pathlib import Path
 import re
 import sys
 
-path, settings, manifest, days, parallel, mode, resume, browser_port, *args = sys.argv[1:]
+path, settings, manifest, days, parallel, mode, resume, *args = sys.argv[1:]
 settings = json.loads(settings)
+browser_port = os.environ.get("ARC_REPRODUCTION_BROWSER_PORT") or str(settings["openclaw"]["browser_port"])
 days = days or str(settings["slurm"]["days"])
 if manifest:
     if args:
@@ -73,7 +74,7 @@ seen = set()
 for index, paper in enumerate(papers):
     if not isinstance(paper, dict) or set(paper) - {"project", "title", "source", "ref"}:
         sys.exit(f"Expected project, title, source and optional ref at index {index}.")
-    paper.setdefault("ref", "refs/heads/main")
+    paper.setdefault("ref", settings["physicell"]["ref"])
     if not all(isinstance(paper.get(k), str) for k in ("project", "title", "source", "ref")):
         sys.exit(f"Missing or invalid paper details at index {index}.")
     project, title, source, ref = (paper[k] for k in ("project", "title", "source", "ref"))
@@ -119,10 +120,12 @@ job=$("${connection[@]}" "$arc" '
   mkdir -p "$submissions" "$backups"
   chmod 700 "$HOME/.local/share/arc-reproduction" "$submissions" "$backups"
   input=$(mktemp -d "$submissions/launch.XXXXXXXX")
-  tar -xzf - -C "$input"
-  read -r project count parallel duration cpus memory account < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
-  args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G")
-  if [[ -n "$account" ]]; then args+=(--account="$account"); fi
+  tar --warning=no-unknown-keyword -xzf - -C "$input"
+  read -r project count parallel duration cpus memory account node partition qos < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
+  args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G" --partition="$partition")
+  if [[ "$qos" != - ]]; then args+=(--qos="$qos"); fi
+  if [[ "$account" != - ]]; then args+=(--account="$account"); fi
+  if [[ "$node" != - ]]; then args+=(--nodelist="$node"); fi
   if (( count > 1 )); then
     project=papers
     args+=(--array="0-$((count-1))%$parallel")
