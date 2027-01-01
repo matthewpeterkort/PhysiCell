@@ -30,8 +30,11 @@ files. `config_copy` locates the full captured YAML beside the run receipt.
 Read the full YAML for schedule values or factors outside the summary. On older
 runs, use the recorded config and input hashes. Treat missing context as unknown.
 Check which outputs remain before proposing a rescore. Rescoring changes the
-measurement on a saved run. Changing a simulation input requires a fresh run
-to measure its effect on the simulated trajectories.
+measurement on a saved run. Rescore only when a corrected source or measurement
+could change a decision. Changing a simulation input requires a fresh run to
+measure its effect on the simulated trajectories. If the runner reports
+`already-run`, use the receipt at `reused_result` and its archived measurements.
+Use `fresh_reason` only when a named decision requires the released raw data.
 
 For numerical scoring, add `target` with `value`, `unit`, `source`
 (a compact cited file under `research/` or `workspace/`),

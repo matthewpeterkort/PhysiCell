@@ -173,7 +173,8 @@ def run(request, directory, lock):
                 "reused_result": attempt.get("reused_result"),
             })
             if attempt["status"] not in ("passed", "reused"):
-                result.update(status=attempt["status"], detail=f"Inspect {name}/result.json and its logs")
+                result.update(status=attempt["status"],
+                              detail=attempt.get("detail") or f"Inspect {name}/result.json and its logs")
                 break
             if not attempt.get("binary_sha256") or (binary and binary != attempt["binary_sha256"]):
                 result.update(status="inconsistent-build", detail="The executable changed between runs")
@@ -370,4 +371,4 @@ if __name__ == "__main__":
     except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         reply = {"status": "invalid-request", "detail": str(exc)[:300]}
     print(json.dumps(reply))
-    sys.exit(0 if reply["status"] in {"completed", "released", "running"} else 1)
+    sys.exit(0 if reply["status"] in {"already-run", "completed", "released", "running"} else 1)

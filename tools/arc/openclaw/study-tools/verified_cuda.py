@@ -161,7 +161,7 @@ def output_inventory(directory):
     return digest(sorted(entries)) if entries else None
 
 
-def reusable_result(index, experiment_id):
+def completed_result(index, experiment_id):
     try:
         path = Path(json.loads(index.read_text())["result"])
         record = json.loads(path.read_text())
@@ -170,13 +170,14 @@ def reusable_result(index, experiment_id):
     if (not isinstance(record, dict) or record.get("experiment_id") != experiment_id
             or record.get("status") != "passed" or record.get("simulation_exit") != 0):
         return None
-    if record.get("output_dir"):
-        try:
-            if not record.get("output_inventory") or output_inventory(Path(record["output_dir"])) != record["output_inventory"]:
-                return None
-        except OSError:
-            return None
-    return path, record.get("output_dir")
+    output_dir = record.get("output_dir")
+    inventory = record.get("output_inventory")
+    try:
+        if output_dir and inventory and output_inventory(Path(output_dir)) == inventory:
+            return path, output_dir
+    except OSError:
+        pass
+    return path, None
 
 
 def experiment_key(identity, config):
@@ -272,12 +273,19 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
             index.parent.mkdir(exist_ok=True)
             existing = None
             if not fresh_reason and not regression_reason:
-                existing = reusable_result(index, experiment_id)
+                existing = completed_result(index, experiment_id)
                 if existing is None:
                     old_id = digest(identity)
-                    existing = reusable_result(index.with_name(f"{old_id}.json"), old_id)
+                    existing = completed_result(index.with_name(f"{old_id}.json"), old_id)
             if existing is not None:
                 original, output_dir = existing
+                if output_dir is None:
+                    record.update(status="already-run", reused_result=str(original), output_dir=None,
+                                  detail="Use the prior receipt and archived measurements. Repeat only for a new "
+                                  "decision that requires the missing snapshots, with an explicit fresh_reason.",
+                                  finished_at=now())
+                    save(record_path, record)
+                    return 0
                 record.update(status="reused", reused_result=str(original), output_dir=output_dir,
                               finished_at=now())
                 save(record_path, record)
@@ -309,6 +317,6 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
                 save(record_path, dict(record, status="inputs-changed", detail=str(exc)))
                 return 1
         save(record_path, record)
-        if code == 0 and index is not None and record.get("output_inventory"):
+        if code == 0 and index is not None:
             save(index, {"result": str(record_path)})
         return code

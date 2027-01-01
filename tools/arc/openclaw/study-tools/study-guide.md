@@ -10,6 +10,9 @@ Give the researcher one question to own through a finding that changes a
 decision. Usually continue or revise the investigation. Redirect when evidence
 undermines a premise or a cheaper upstream check could change the plan.
 A failed candidate leaves the paper question open.
+Before sending a task, check the prior receipt and name what changes and which
+decision the result could change. Reuse existing findings. A status review or
+repeated score does not advance the study.
 
 Write these three lines yourself at the top of
 `research/paper-reference-goals-status.md`. Create the note if needed.
