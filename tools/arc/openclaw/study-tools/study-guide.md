@@ -62,7 +62,12 @@ a compact research note. Check the note and archived experiments after reconnect
    bounded sensitivity test or another useful result while it is unavailable.
    On recovery, use the recorded next check or changed evidence to choose the
    assignment. Leave an unchanged dependency open and move to other useful
-   work when available.
+   work when available. Review each relevant recent research commit when
+   choosing the next test. A newer result on a different question leaves
+   earlier evidence actionable. An active goal with an idle researcher
+   calls for a new assignment. If the open comparisons all have missing
+   dependencies, assign a source-recovery check or a test of an assumption
+   that could reopen one of them.
 
 ## Researcher
 

@@ -34,6 +34,28 @@ def maintain_disk_reserve(workspace):
                     raise
 
 
+
+def continuation_note():
+    note = (
+        "The study is unfinished and the researcher is idle. Read /sandbox/.openclaw/research/study-guide.md. "
+        "A failed candidate leaves its paper result open. Review recent checkpoints separately, "
+        "including ones before HEAD. Choose an unresolved result and dispatch the cheapest "
+        "test that could change the conclusion to the existing researcher before ending this turn. "
+        "For a missing input, dispatch a bounded sensitivity test or work on another open result."
+    )
+    try:
+        log = subprocess.check_output(
+            ["git", "log", "-8", "--format=%h %s", "--", "research"],
+            text=True, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return note
+    checkpoints = [" ".join(line.split())[:112] for line in log.splitlines() if line.strip()]
+    if checkpoints:
+        note += "\nRecent research commits (inspect with git show):\n" + "\n".join(checkpoints)
+    return note
+
+
 def recover(key, deadline):
     now = time.time()
     if now >= deadline:
@@ -55,11 +77,11 @@ def recover(key, deadline):
     if (history.get("sessionId") != manager["sessionId"] or history.get("inFlightRun")
             or (history.get("pendingInputs") or {}).get("queuedCount") or time.time() >= deadline):
         return
+    note = continuation_note()
+    if time.time() >= deadline:
+        return
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
-                  goalId=goal["id"], action="resume",
-                  note="Read /sandbox/.openclaw/research/study-guide.md and the latest checkpoint. "
-                       "A rejected candidate leaves the paper result open. Dispatch the recorded next "
-                       "test or pursue another unresolved result while a specific dependency is missing.",
+                  goalId=goal["id"], action="resume", note=note,
                   operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
     print(f"Goal recovery from {goal['status']} returned {result.get('status')}")
 
