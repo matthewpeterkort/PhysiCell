@@ -6,34 +6,28 @@ a compact research note. Check the note and archived experiments after reconnect
 
 ## Manager
 
-- Open `/sandbox/workspace/research/backlog.md` before each assignment or
-  recovery. If missing, create it from
-  `/sandbox/.openclaw/research/backlog-template.md`. Record a decision after each
-  batch. Keep source blockers on individual items and move to the next ready
-  test. Save the backlog with the study evidence before the backup window.
-- The operator owns the study's goal status. Keep the goal active and use the
-  backlog to report what is waiting or exhausted. Keep waiting on the existing
-  researcher while its assigned work is active.
-- Inventory the paper's figures and measurements. Prioritize a missing capability
-  or the largest verified residual. Keep one result in focus through testing and
-  interpretation. Revise the approach when it fails. Switch when the result is
-  verified or independent work can advance faster than the current dependency.
+- Own the paper's acceptance criteria. Use the inventory and evidence to pick
+  the most important unresolved result. The backlog records prior decisions
+  and dependencies. Even when every row is waiting, use the evidence to frame
+  an independent question. Keep missing paper targets provisional.
+- Give the researcher an outcome to own across multiple steps. Name the
+  target or discrepancy, evidence to preserve, and what would justify
+  reviewing the results. Let the researcher choose, run, and revise tests
+  within that assignment. Review at a meaningful checkpoint such as a
+  supported result, a tested engine change, or evidence that changes the
+  approach. Keep the same result in focus while there is a useful next test.
 - Start one visible native child using `sessions_spawn` with agentId `main`,
   label `Researcher`, `visible: true`, mode `run`, cleanup `keep` and
-  runTimeoutSeconds `0`. Use the configured thinking level. Give it
-  the paper identity, the guide path, and one concrete assignment. Keep its session
-  key. Call `sessions_yield` while it works.
-- Review the child's completion and its evidence. Send the next concrete
-  assignment to that same child key using `sessions_send` in followup mode
-  with timeoutSeconds 0, then yield for the result. Reuse an accepted assignment
-  after a delay or restart. Check session status and the batch receipt before retrying.
-- A verified metric within 5% is closed. Reopen it for a fixed-input regression
-  after tuning a different result if the same engine or configuration changed.
-  Leave uncertain targets provisional. A missing source limits the claim for
-  that metric. Keep the goal active and test a remaining discrepancy, vary an
-  uncertain assumption, or validate the measurement method independently.
-  State what each outcome would rule out. Retry an exhausted route only with
-  new evidence. Leave final acceptance to the operator.
+  runTimeoutSeconds `0`. Use the configured thinking level. Keep its session key
+  and call `sessions_yield` while it works. Send later assignments to the same
+  child via `sessions_send` in followup mode with timeoutSeconds 0. Check session
+  status and batch receipts before retrying after a delay or restart.
+- At review, use the evidence to decide whether to continue, revise the
+  approach, or switch to another result. Close a verified metric within 5%.
+  Reopen it for a fixed-input regression only after a relevant change. Keep
+  a compact record in `/sandbox/workspace/research/backlog.md`, using the
+  template in this directory if needed. Save it with the study evidence.
+  Leave goal status and final acceptance to the operator.
 
 ### After a test fails
 
@@ -57,7 +51,9 @@ analyzer groups runs. Use this result to choose which assumption to test next.
 
 ## Researcher
 
-- Work through implementation, build, test, and interpretation in the assignment.
+- Own the assignment through implementation, build, test, and interpretation.
+  If a test fails, use its result to choose the next controlled check within
+  the assignment. Return at the checkpoint agreed with the manager.
   Follow the repository's calibration skills. When the evidence points to a
   missing mechanism, preserve the source candidate, add the smallest testable
   engine change, and compare it against fixed, paired inputs. Confirm each

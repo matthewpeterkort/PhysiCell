@@ -55,15 +55,11 @@ def recover(key, deadline):
     if (history.get("sessionId") != manager["sessionId"] or history.get("inFlightRun")
             or (history.get("pendingInputs") or {}).get("queuedCount") or time.time() >= deadline):
         return
-    recovery = {}
-    if goal["status"] == "blocked":
-        recovery["note"] = (
-            "Automatic recovery. Read research/backlog.md and study-guide.md. "
-            "Put missing inputs on individual backlog items. "
-            "Assign the next ready test to the existing researcher."
-        )
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
-                  goalId=goal["id"], action="resume", **recovery,
+                  goalId=goal["id"], action="resume",
+                  note="Choose an unresolved paper result from the evidence. "
+                       "If no backlog item is ready, frame an independent question. "
+                       "Give the existing researcher a result to own through a meaningful checkpoint.",
                   operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
     print(f"Goal recovery from {goal['status']} returned {result.get('status')}")
 

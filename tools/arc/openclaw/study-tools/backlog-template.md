@@ -1,8 +1,9 @@
 # Study backlog
 
 Keep this file to one screen. Start with the paper inventory and existing
-evidence. Keep one active assignment and rank the remaining ready items by
-which result would most change the next decision.
+evidence. Record the current assignment and the decisions needed to advance
+the paper. The manager can originate a new line of work when the list has
+no ready items.
 
 | Item and status | Target and current evidence | Next action or missing input |
 | --- | --- | --- |
