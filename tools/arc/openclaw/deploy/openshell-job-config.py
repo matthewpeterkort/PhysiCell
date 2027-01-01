@@ -89,12 +89,12 @@ def write_openshell_host_config(base, gpu):
     gpu_nodes = [node for node in nodes if re.fullmatch(r"/dev/nvidia[0-9]+", node)]
     if len(gpu_nodes) != 1:
         raise ValueError("Expected one physical GPU device in the allocated CDI entry")
-    with socket.socket() as gateway, socket.socket() as model, socket.socket() as browser:
-        for listener in (gateway, model, browser):
+    with socket.socket() as gateway, socket.socket() as model:
+        for listener in (gateway, model):
             listener.bind(("127.0.0.1", 0))
-        gateway_port, model_port, browser_port = (listener.getsockname()[1] for listener in (gateway, model, browser))
+        gateway_port, model_port = (listener.getsockname()[1] for listener in (gateway, model))
     for name, value in {"gateway.port": gateway_port, "model.port": model_port,
-                        "browser.port": browser_port, "gpu.uuid": gpu}.items():
+                        "gpu.uuid": gpu}.items():
         (base / name).write_text(f"{value}\n")
     (base / "model-api.key").write_text(secrets.token_urlsafe(32) + "\n")
     (base / "gateway.toml").write_text(f"""\

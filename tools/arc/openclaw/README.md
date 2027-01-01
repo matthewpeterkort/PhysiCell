@@ -46,37 +46,44 @@ evidence.
 ## Prerequisites
 
 Use an ARC account with access to the GPU partition and one NVIDIA A40.
-[study-config.yaml](study-config.yaml) sets the defaults for Slurm resources,
-storage, the PhysiCell repository, agent reasoning, browser port, Muse context,
-and caching. Pass a YAML file
-with just the settings you want to override to both `prepare` and `launch`.
-With a null Slurm account the job uses your ARC account default.
+The launcher uses Python 3 with PyYAML. Install it with
+`python3 -m pip install PyYAML` in the environment used to submit jobs.
 
-```yaml
-slurm:
-  account: my-lab-account
-storage:
-  runtime_root: /absolute/path/on/arc/muse-runtime
-  compiler_cache_dir: /absolute/private/path/on/arc/ccache
-openclaw:
-  browser_port: 18790
+## Set up your profile
+
+Copy [study-config.example.yaml](study-config.example.yaml) from the checkout
+root. The example uses a fictional user and lab. Replace the Slurm account
+and both storage paths with your own. Use absolute paths on ARC.
+
+```bash
+mkdir -p ~/.config/physicell
+profile="$HOME/.config/physicell/.env.arc-study.yaml"
+cp -n tools/arc/openclaw/study-config.example.yaml "$profile"
+chmod 600 "$profile"
+"${EDITOR:-vi}" "$profile"
 ```
 
-Keep account names and personal paths in a private file outside the checkout.
+This is YAML. Pass it with `--config` each time. The launcher merges it with
+[study-config.yaml](study-config.yaml) and rejects unknown fields. Remove
+settings you want to inherit. Use `account: null` for your default account.
+Keep private settings outside Git and leave credentials out of the file.
+If you launch from a laptop, keep the same profile on both machines.
+The only workstation setting most users need is the shell variable
+`ARC_SSH_TARGET=YOUR_USERNAME@arc.ohsu.edu`.
+
 Set `physicell.repository` to a public GitHub fork with a `main` branch, or
 leave it unset for upstream. A paper's explicit Git ref overrides `physicell.ref`.
 The study partition and QoS apply to GPU launches. Preparation uses the CPU
 partition and accepts extra `sbatch` options.
 
-The launcher uses Python 3 with PyYAML. Install it with
-`python3 -m pip install PyYAML` in the environment used to submit jobs.
+## Prepare the runtime
 
 Prepare the runtime once from an ARC checkout of this branch. The CPU job
 downloads the pinned OpenShell release, stages an ARC-compatible Podman binary, Muse, and llama.cpp,
 and builds the PhysiCell sandbox image.
 
 ```bash
-tools/arc/openclaw/arc-openclaw prepare --config my-study.yaml
+tools/arc/openclaw/arc-openclaw prepare --config ~/.config/physicell/.env.arc-study.yaml
 ```
 
 Wait for the preparation job to finish before launching a study. ARC must
@@ -145,13 +152,13 @@ mount. With the default `null`, the cache lasts for one allocation.
 ## Launch a study
 
 Run the following commands from the PhysiCell checkout root. Set
-`ARC_SSH_TARGET` if your local and ARC usernames differ. The final argument
-selects the engine version and defaults to `refs/heads/main`.
+`ARC_SSH_TARGET` if your local and ARC usernames differ. Replace the example
+paper with your own. Append a Git ref or commit to override `physicell.ref`.
 
 ```bash
 export ARC_SSH_TARGET=YOUR_USERNAME@arc.ohsu.edu
-tools/arc/openclaw/arc-openclaw launch --config my-study.yaml --dry-run \
-  paper-slug 'Paper title' '10.xxxx/your-doi' refs/heads/main
+tools/arc/openclaw/arc-openclaw launch --config ~/.config/physicell/.env.arc-study.yaml --dry-run \
+  paper-slug 'Paper title' '10.1234/your-doi'
 ```
 
 Remove `--dry-run` to submit the job. Add `--smoke` for a short startup check
@@ -162,7 +169,9 @@ with each entry carrying `project`, `title`, `source` and optionally `ref`.
 Connect from macOS or Linux with the returned job ID. Omit `--job` when
 you have one running study. The browser script opens the manager
 chat through a local SSH tunnel. Select **Researcher** in the same Control UI
-to follow implementation and experiments. Work continues on ARC when the browser closes.
+to follow implementation and experiments. Keep the tunnel terminal open while
+using the browser. Ctrl+C closes that tunnel and leaves the study running.
+Reconnect with the same `attach` command to get a fresh pairing link.
 OpenClaw manages automatic compaction. Use `/compact` in the current chat to
 compact on demand.
 
@@ -187,8 +196,8 @@ pass the previous job ID, the same project and paper, and the exact commit from
 the archive's `HEAD` entry.
 
 ```bash
-tools/arc/openclaw/arc-openclaw launch --config my-study.yaml --resume JOB_ID --days 2 \
-  paper-slug 'Paper title' '10.xxxx/your-doi' SAVED_COMMIT
+tools/arc/openclaw/arc-openclaw launch --config ~/.config/physicell/.env.arc-study.yaml --resume JOB_ID --days 2 \
+  paper-slug 'Paper title' '10.1234/your-doi' SAVED_COMMIT
 ```
 
 The new allocation starts fresh chats and restores the Git evidence.

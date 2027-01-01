@@ -69,9 +69,17 @@ temp_dir=$(mktemp -d)
 relay_pid=
 tunnel_pid=
 cleanup() {
+  local step_id
   for pid in "$tunnel_pid" "$relay_pid"; do
     if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
   done
+  # Closing the login SSH connection alone can leave the Slurm relay behind.
+  if [[ -f "$temp_dir/relay.log" ]]; then
+    step_id=$(sed -n 's/^relay-step=//p' "$temp_dir/relay.log")
+    if [[ "$step_id" =~ ^[0-9]+\.[0-9]+$ && "${step_id%%.*}" == "$job" ]]; then
+      "${connection[@]}" -o BatchMode=yes -o ConnectTimeout=5 "$arc" "scancel --quiet $step_id" </dev/null || true
+    fi
+  fi
   rm -f "$temp_dir/known_hosts" "$temp_dir/relay.log" "$temp_dir/ssh.log"
   rmdir "$temp_dir"
 }
@@ -79,29 +87,37 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-"${connection[@]}" "$arc" "$step" > "$temp_dir/known_hosts" <<'REMOTE'
+"${connection[@]}" "$arc" "$step" > "$temp_dir/relay.log" 2>&1 <<'REMOTE' &
+printf 'relay-step=%s.%s\n' "$SLURM_JOB_ID" "$SLURM_STEP_ID"
 if ! test -s "$base/native-session.key"; then
   echo "ARC job $SLURM_JOB_ID is starting. Check status --job $SLURM_JOB_ID." >&2
   exit 1
 fi
-cat "$base/browser.port" "$base/browser.local-port"
-printf '%s ' "$(hostname -s)"
-cut -d' ' -f1-2 /etc/ssh/ssh_host_ed25519_key.pub
+configure_openshell
+printf 'browser=%s %s %s\n' "$(< "$base/browser.local-port")" "$(hostname -s)" "$(cut -d' ' -f1-2 /etc/ssh/ssh_host_ed25519_key.pub)"
+exec "${openshell[@]}" forward service "$sandbox" --target-port 18789 --local 127.0.0.1:0 --color never
 REMOTE
-{ read -r node_port; read -r local_port; read -r node key_type key; } < "$temp_dir/known_hosts"
+relay_pid=$!
+# Let OpenShell allocate a fresh relay port for each attachment.
+for ((attempt=0; attempt<120; attempt++)); do
+  node_port=$(sed -n 's/.*Forwarding 127\.0\.0\.1:\([0-9]*\) -> .*/\1/p' "$temp_dir/relay.log")
+  if [[ -n "$node_port" ]] || ! kill -0 "$relay_pid" 2>/dev/null; then break; fi
+  sleep 0.25
+done
+if [[ -z "$node_port" ]]; then
+  tail -n 6 "$temp_dir/relay.log" >&2
+  exit 1
+fi
+read -r local_port node key_type key < <(sed -n 's/^browser=//p' "$temp_dir/relay.log")
 [[ "$node" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$key_type" == ssh-ed25519 && "$node_port" =~ ^[0-9]{4,5}$ && "$local_port" =~ ^[0-9]{4,5}$ ]] || {
   echo "Could not verify the ARC node's SSH host key" >&2
   exit 1
 }
 printf '%s %s %s\n' "$node" "$key_type" "$key" > "$temp_dir/known_hosts"
-
-"${connection[@]}" "$arc" "$step" > "$temp_dir/relay.log" 2>&1 <<'REMOTE' &
-configure_openshell
-read -r port < "$base/browser.port"
-exec "${openshell[@]}" forward service "$sandbox" \
-  --target-port 18789 --local "127.0.0.1:$port"
-REMOTE
-relay_pid=$!
+if python3 -c 'import socket, sys; socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=1).close()' "$local_port" 2>/dev/null; then
+  echo "Local port $local_port is in use. Close the previous browser tunnel with Ctrl+C before reconnecting." >&2
+  exit 1
+fi
 
 ssh -N "${jump[@]}" -o BatchMode=yes -o ExitOnForwardFailure=yes \
   -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
@@ -112,8 +128,8 @@ tunnel_pid=$!
 
 ready=false
 for ((attempt=0; attempt<20; attempt++)); do
-  if ! kill -0 "$relay_pid" "$tunnel_pid" 2>/dev/null; then break; fi
-  if curl -fsS --max-time 2 "http://127.0.0.1:$local_port/chat" >/dev/null 2>&1; then
+  if ! kill -0 "$relay_pid" 2>/dev/null || ! kill -0 "$tunnel_pid" 2>/dev/null; then break; fi
+  if curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$local_port/chat" >/dev/null 2>&1; then
     ready=true
     break
   fi
@@ -147,11 +163,6 @@ with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
         sys.exit("The OpenClaw WebSocket upgrade failed.")
 PY
 
-if [[ "$check" == true ]]; then
-  printf 'ARC Control UI HTTP and WebSocket verified on http://127.0.0.1:%s/chat\n' "$local_port"
-  exit 0
-fi
-
 browser_url=$("${connection[@]}" "$arc" "$step" <<'REMOTE' | python3 -c '
 import json, sys, urllib.parse
 data = json.load(sys.stdin)
@@ -166,7 +177,13 @@ if session.startswith(("agent:main:", "agent:manager:")):
              if k not in ("session", "face")]
     query.append(("session", session))
     parsed = parsed._replace(path="/chat", query=urllib.parse.urlencode(query))
-print(urllib.parse.urlunsplit(parsed._replace(netloc=f"127.0.0.1:{sys.argv[1]}")))
+# The browser bootstrap has its own WebSocket destination in the URL fragment.
+local = f"127.0.0.1:{sys.argv[1]}"
+fragment = urllib.parse.parse_qs(parsed.fragment, keep_blank_values=True)
+if not fragment.get("bootstrapToken", [""])[0]:
+    sys.exit("OpenClaw did not return a browser bootstrap token.")
+fragment["gatewayUrl"] = [f"ws://{local}"]
+print(parsed._replace(netloc=local, fragment=urllib.parse.urlencode(fragment, doseq=True)).geturl())
 ' "$local_port"
 configure_openshell
 "${sandbox_exec[@]}" openclaw dashboard --json --browser-only --no-open </dev/null | \
@@ -178,6 +195,10 @@ print(json.dumps(data))
 ' "$base"
 REMOTE
 )
+if [[ "$check" == true ]]; then
+  printf 'ARC Control UI HTTP, WebSocket and pairing URL verified on http://127.0.0.1:%s/chat\n' "$local_port"
+  exit 0
+fi
 case $(uname -s) in
   Darwin) open "$browser_url" ;;
   Linux) xdg-open "$browser_url" ;;
@@ -185,4 +206,4 @@ case $(uname -s) in
 esac
 unset browser_url
 printf 'ARC OpenClaw is open in your browser. Keep this terminal open. Ctrl+C disconnects the browser tunnel.\n'
-wait "$tunnel_pid"
+while kill -0 "$tunnel_pid" 2>/dev/null && kill -0 "$relay_pid" 2>/dev/null; do sleep 2; done
