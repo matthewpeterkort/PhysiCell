@@ -13,6 +13,9 @@ Glimmer server. The default is 500K tokens per session.
 The default reasoning levels are `high` for the manager and `xhigh` for the
 researcher. The researcher runs verified CUDA batches through exec.
 
+[Security on ARC](SECURITY.md) covers the OpenShell policy, operator access,
+and the risks that remain inside the sandbox.
+
 ## Deployment flow
 
 | Step | Code | What it owns |
