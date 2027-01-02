@@ -2,8 +2,9 @@
 
 ## Choose the next investigation
 
-Query the experiment ledger using the registered comparison ID and the
-archived observation for the adopted baseline.
+Query the experiment ledger using the benchmark ID from the experiment
+receipt and the archived observation for the adopted baseline. A study
+may use a different label on its progress scorecard.
 
 ```bash
 /usr/bin/python3.12 -I /sandbox/.openclaw/research/decision_evidence.py \
