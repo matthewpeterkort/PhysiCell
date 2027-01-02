@@ -6,9 +6,11 @@ usage() {
 OpenClaw paper reproduction on ARC
 
   arc-openclaw prepare [--config STUDY.yaml] [sbatch options]
-  arc-openclaw launch [--config STUDY.yaml] [options] PROJECT TITLE DOI_OR_URL [GIT_REF]
+  arc-openclaw launch [--config STUDY.yaml] [--temporal] [options] PROJECT TITLE DOI_OR_URL [GIT_REF]
   arc-openclaw attach [--job JOB_ID]       Open the two sessions in a browser
   arc-openclaw status [--job JOB_ID]       Read native session status
+  arc-openclaw temporal status STUDY      Read Temporal study status on ARC
+  arc-openclaw temporal answer STUDY ID REPLY
 USAGE
 }
 case "${1:-help}" in
@@ -28,6 +30,10 @@ case "${1:-help}" in
     launch) shift; exec bash "$root/deploy/launch-arc-reproduction.sh" "$@" ;;
     attach) shift; exec bash "$root/deploy/openclaw-arc-browser.sh" "$@" ;;
     status) shift; exec bash "$root/deploy/openclaw-arc-browser.sh" --status "$@" ;;
+    temporal)
+        shift
+        exec "$HOME/.local/share/arc-reproduction/temporal-venv/bin/python" "$root/temporal/arc_temporal.py" "$@"
+        ;;
     help|-h|--help) usage ;;
     *) usage >&2; exit 2 ;;
 esac

@@ -33,6 +33,13 @@ run_study() {
   timed_startup create_openshell_sandbox
   timed_startup verify_openshell_sandbox
   timed_startup restore_compiler_cache
+  if [[ "$temporal" == true ]]; then
+    local worker_exit=0
+    timed_startup start_temporal_study
+    wait "$temporal_pid" || worker_exit=$?
+    save_checkout_at_deadline "$worker_exit"
+    return
+  fi
   timed_startup verify_physicell_build
   timed_startup start_openclaw_study
 
@@ -118,7 +125,8 @@ print(paper["project"], paper["title"], paper["source"], paper["ref"],
       muse["output_tokens"], storage["compiler_cache_gib"], storage["compiler_cache_dir"] or "",
       str(storage["reuse_node_image"]).lower(), request["settings"]["physicell"]["repository"],
       openclaw["manager_thinking"], openclaw["researcher_thinking"],
-      openclaw["search_provider"], openclaw["fetch_provider"], sep="\n")
+      openclaw["search_provider"], openclaw["fetch_provider"],
+      str(bool(request.get("temporal"))).lower(), request.get("temporal", {}).get("budget_seconds", ""), sep="\n")
 PY
 )
 project=${request[0]}
@@ -144,6 +152,8 @@ manager_thinking=${request[17]}
 researcher_thinking=${request[18]}
 search_provider=${request[19]}
 fetch_provider=${request[20]}
+temporal=${request[21]}
+temporal_budget=${request[22]:-}
 compiler_archive=
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
@@ -173,7 +183,7 @@ wait_ready() {
   return 1
 }
 
-openshell_host_services_pid= model_pid= paper_container=
+openshell_host_services_pid= model_pid= paper_container= temporal_pid=
 sandbox_workspace_ready=false
 supervise_model_server() {
   local child=
@@ -195,7 +205,7 @@ stop_job_services() {
     timeout 60 "${podman_remote[@]}" system prune --all --volumes --force || true
   fi
   : > "$job_dir/gateway.stop" || true
-  for pid in "$model_pid" "$openshell_host_services_pid"; do
+  for pid in "$temporal_pid" "$model_pid" "$openshell_host_services_pid"; do
     if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
   done
 }
@@ -206,6 +216,10 @@ save_checkout_at_deadline() {
   if [[ "$mode" != research || "$sandbox_workspace_ready" != true ]]; then
     echo 'Backup signal arrived before the research checkout was ready' >&3
     exit 1
+  fi
+  if [[ -n "$temporal_pid" ]] && kill -0 "$temporal_pid" 2>/dev/null; then
+    kill -USR1 "$temporal_pid"
+    wait "$temporal_pid" || true
   fi
   if [[ -s "$job_dir/native-session.key" ]] &&
     pause_params=$(python3 - "$job_dir/native-goal.json" "$manager" "$project" <<'PY'
@@ -224,7 +238,7 @@ PY
   printf 'Slurm backup window started for job %s\n' "$SLURM_JOB_ID" >&3
   bash "$submission_dir/deploy/pack-repo-backup.sh" --from-openshell "$project" >&3
   save_compiler_cache
-  exit 0
+  exit "${1:-0}"
 }
 
 configure_muse_tls() {
@@ -626,6 +640,34 @@ PY
   else
     echo 'The research goal will start with diagnosis of the failed PhysiCell CUDA baseline'
   fi
+}
+
+start_temporal_study() {
+  local python="$HOME/.local/share/arc-reproduction/temporal-venv/bin/python"
+  [[ -x "$python" ]] || { echo 'Install the Temporal worker environment before submitting --temporal.' >&2; return 1; }
+  python3 - "$job_dir" "$source" "$title" "$revision" "$temporal_budget" "${sandbox_exec[@]}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+directory, source, title, revision, budget, *command = sys.argv[1:]
+directory = Path(directory)
+prefix = directory / "temporal-command.json"
+prefix.write_text(json.dumps(command))
+endpoint = {"command_file": str(prefix)}
+(directory / "temporal-profile.json").write_text(json.dumps(
+    {"research": [endpoint], "simulation": endpoint, "analysis": endpoint, "share_gpu": True}))
+(directory / "temporal-study.json").write_text(json.dumps(
+    {"source": source, "title": title, "revision": revision,
+     "budget_seconds": int(budget)}))
+PY
+  local -a resume=()
+  if [[ -n "$ARC_RESUME_JOB" ]]; then resume=(--resume); fi
+  "$python" "$submission_dir/temporal/arc_temporal.py" worker "$project" \
+    --allocation "arc-$SLURM_JOB_ID" --epoch "$SLURM_JOB_ID" \
+    --profile "$job_dir/temporal-profile.json" --request "$job_dir/temporal-study.json" "${resume[@]}" \
+    > "$job_dir/logs/temporal.log" 2>&1 &
+  temporal_pid=$!
 }
 
 start_openclaw_study() {

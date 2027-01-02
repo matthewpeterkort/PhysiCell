@@ -247,3 +247,47 @@ tools/arc/openclaw/arc-openclaw launch --config ~/.config/physicell/.env.arc-stu
 The new allocation starts fresh chats and restores the Git evidence.
 The manager checks which archived measurements apply to the current checkout.
 The backup carries no transcript, model file, compiler cache, or raw snapshots.
+## Temporal pilot
+
+`arc-openclaw launch --temporal PROJECT TITLE DOI_OR_URL GIT_REF` selects the
+Temporal-managed research path for one ARC study. Use a distinct study ID for a
+new investigation. Reuse the same study ID with `--resume JOB_ID` when
+attaching a replacement allocation to its saved workspace.
+Set `--study-hours` when the total study budget must extend past one
+allocation. Otherwise the budget is the requested allocation duration.
+
+The pilot expects a reachable Temporal namespace and a separate PostgreSQL
+study database. On ARC, install
+`tools/arc/openclaw/temporal/requirements.txt` into
+`~/.local/share/arc-reproduction/temporal-venv`. Set
+`~/.config/physicell/temporal-address` to the Temporal endpoint and
+`~/.config/physicell/paper-study-dsn` to the PostgreSQL connection string.
+Both files must be owned by the ARC user and have mode 0600. The database
+role needs permission to create the pilot's tables and index. The worker
+uses TLS for Temporal unless `TEMPORAL_TLS=0` is explicitly set for a
+private development endpoint. Use an allocation for compute workers.
+
+Use these commands on ARC from this checkout:
+
+```bash
+tools/arc/openclaw/arc-openclaw temporal status PROJECT
+tools/arc/openclaw/arc-openclaw temporal answer PROJECT QUESTION_ID 'Requested information'
+tools/arc/openclaw/arc-openclaw temporal stop PROJECT
+```
+
+The ARC launcher provisions the one-A40 pilot. The worker also accepts an
+operator-configured JSON profile with a list of `research` endpoints, optional
+`manager`, and one endpoint each for `simulation` and `analysis`. Each
+endpoint has a `command_file`, whose JSON array is the corresponding
+OpenShell exec command prefix, and may set `model` for a provisioned OpenClaw
+Muse provider. Keep those files on the allocation host. With a dedicated
+simulation GPU, each additional entry should route to its own Muse instance
+and research workspace.
+
+The pilot retrieves a primary source through the existing OpenShell adapter,
+runs bounded OpenClaw turns, admits pinned single-replica trials, and returns
+verified batch receipts for analysis and the next decision. Pending operator
+questions are visible in Temporal status. The existing CUDA batch code
+remains the adapter for the first comparison. Its receipts are provisional.
+Full-paper single-invocation acceptance and automatic multi-A40 deployment
+remain release gates for the migration.

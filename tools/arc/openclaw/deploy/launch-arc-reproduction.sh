@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: bash $0 [--config STUDY.yaml] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
+  echo "Usage: bash $0 [--config STUDY.yaml] [--temporal [--study-hours N]] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
   echo "       bash $0 [--dry-run] [--days N] [--parallel N] --manifest PAPERS.json"
 }
 
@@ -13,12 +13,16 @@ days=
 config=
 parallel=
 dry_run=false
+temporal=false
+study_hours=
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --help) usage; exit 0 ;;
     --structured) shift ;;
     --resume) resume=${2:?Supply a completed research job ID}; shift 2 ;;
     --smoke) mode=smoke; shift ;;
+    --temporal) temporal=true; shift ;;
+    --study-hours) study_hours=${2:?Supply the total study wall-clock budget in hours}; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --days) days=${2:?Supply the number of days}; shift 2 ;;
     --config) config=${2:?Supply a deployment YAML file}; shift 2 ;;
@@ -28,6 +32,14 @@ while [[ $# -gt 0 ]]; do
     *) break ;;
   esac
 done
+if [[ "$temporal" == true && ( "$mode" != research || -n "$manifest" ) ]]; then
+  echo 'The Temporal pilot accepts one research study per launch.' >&2
+  exit 2
+fi
+if [[ -n "$study_hours" && "$temporal" != true ]]; then
+  echo '--study-hours requires --temporal.' >&2
+  exit 2
+fi
 if [[ -n $resume && ( ! $resume =~ ^[0-9]+$ || -n $manifest || $mode != research || $# != 4 ) ]]; then
   echo 'Resume requires one paper, its saved Git revision and a numeric job ID.' >&2
   exit 2
@@ -43,14 +55,14 @@ umask 077
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 settings=$(python3 "$root/deploy/openshell-job-config.py" settings "$root/study-config.yaml" "$config")
-python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "$@" <<'PY'
+python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "$temporal" "$study_hours" "$@" <<'PY'
 import json
 import os
 from pathlib import Path
 import re
 import sys
 
-path, settings, manifest, days, parallel, mode, resume, *args = sys.argv[1:]
+path, settings, manifest, days, parallel, mode, resume, temporal, study_hours, *args = sys.argv[1:]
 settings = json.loads(settings)
 browser_port = os.environ.get("ARC_REPRODUCTION_BROWSER_PORT") or str(settings["openclaw"]["browser_port"])
 days = days or str(settings["slurm"]["days"])
@@ -91,6 +103,11 @@ for index, paper in enumerate(papers):
     paper["browser_port"] = int(browser_port) + index
 duration = "00:25:00" if mode == "smoke" else f"{days}-00:00:00"
 request = dict(papers=papers, mode=mode, duration=duration, parallel=int(parallel), settings=settings)
+if temporal == "true":
+    study_hours = study_hours or str(int(days) * 24)
+    if not re.fullmatch(r"[1-9][0-9]*", study_hours):
+        sys.exit("--study-hours must be a positive integer.")
+    request["temporal"] = {"budget_seconds": int(study_hours) * 3600}
 if resume:
     if not re.fullmatch("[0-9a-f]{40}",papers[0]["ref"]):
         sys.exit("Pin the saved commit when resuming.")
@@ -112,7 +129,7 @@ fi
 # Keep the sandbox path used by saved evidence and run receipts.
 cp -R "$root/study-tools" "$stage/research"
 COPYFILE_DISABLE=1 tar --format=pax --no-xattrs --exclude=__pycache__ -czf "$stage/payload.tgz" \
-  -C "$stage" request.json research -C "$root" deploy
+  -C "$stage" request.json research -C "$root" deploy temporal
 job=$("${connection[@]}" "$arc" '
   set -eu
   umask 077
@@ -150,7 +167,9 @@ PY
 fi
 project=$1
 printf 'ARC job %s queued for %s.\n' "$job" "$project"
-if [[ "$mode" == research ]]; then
+if [[ "$temporal" == true ]]; then
+  printf 'Temporal study ID: %s. Worker log: logs/temporal.log under the job bootstrap directory.\n' "$project"
+elif [[ "$mode" == research ]]; then
   printf 'Repository backup on ARC: ~/.local/share/arc-reproduction/backups/%s-%s.tar.gz\n' "$project" "$job"
   printf 'Connect when ready with:\n  '
   if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then printf 'ARC_SSH_ADDRESS=%q ' "$ARC_SSH_ADDRESS"; fi

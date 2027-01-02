@@ -156,7 +156,9 @@ def run(request, directory, lock):
                          check_engine=request.get("check_engine", False) and binary is None,
                          required_binary=binary,
                          regression_reason=request.get("regression_reason"),
-                         fresh_reason=request.get("fresh_reason"), batch_lock=lock)
+                         fresh_reason=request.get("fresh_reason"), batch_lock=lock,
+                         candidate_engine_sha256=request.get("candidate_engine_sha256"),
+                         input_digests=request.get("input_digests"))
             if not path.is_file():
                 if backup_due() and not record.exists():
                     result.update(status="allocation-ending")
@@ -284,6 +286,21 @@ def submit(request):
         return verify_result(receipt)
 
 
+def inspect_receipt(request):
+    """Recover an existing receipt without re-entering the batch runner."""
+    owner, name = request.get("id"), request.get("batch")
+    if not evidence.valid_label(owner) or not evidence.valid_label(name):
+        raise ValueError("Invalid owner or batch label")
+    directory = RESEARCH / "batches" / evidence.batch_directory(owner, name)
+    receipt = directory / "result.json"
+    if not receipt.is_file():
+        return {"status": "launch-unconfirmed"}
+    if json.loads((directory / "request.json").read_text()) != request:
+        raise ValueError("The receipt belongs to a different request")
+    request, result, fact = evidence.archive_receipt(str(receipt.relative_to(RESEARCH)))
+    return dict(result, path=str(receipt.relative_to(RESEARCH)), fact=fact)
+
+
 def release_outputs(request, *, receipt_data=None):
     """Release snapshots using a receipt already archived by finalization, or verify it from Git."""
     receipt = request["receipt"]
@@ -368,6 +385,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1] == "--release":
             reply = release_outputs(json.loads(sys.argv[2]))
+        elif sys.argv[1] == "--inspect":
+            reply = inspect_receipt(json.loads(sys.argv[2]))
         else:
             reply = submit(json.loads(sys.argv[1]))
     except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as exc:

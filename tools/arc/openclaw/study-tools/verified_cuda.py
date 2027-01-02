@@ -196,7 +196,8 @@ def backup_due():
 
 
 def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, check_engine=False,
-             fresh_reason=None, regression_reason=None, timeout=1200, batch_lock=None, required_binary=None):
+             fresh_reason=None, regression_reason=None, timeout=1200, batch_lock=None, required_binary=None,
+             candidate_engine_sha256=None, input_digests=None):
     record_path = record_dir / "result.json"
     queued_at = time.monotonic()
 
@@ -232,6 +233,16 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
                 save(record_path, dict(record, status="inputs-changed", detail=str(exc)[:240], finished_at=now()))
                 return 1
         save(record_dir / "attempt.json", record)
+        if candidate_engine_sha256 is not None:
+            if record["engine_source"] != candidate_engine_sha256:
+                save(record_path, dict(record, status="inputs-changed", detail="Candidate engine changed"))
+                return 1
+            try:
+                if experiment_inputs(root, selected)[0]["files"] != input_digests:
+                    raise ValueError("Scientific input digests changed")
+            except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                save(record_path, dict(record, status="inputs-changed", detail=str(exc)[:240]))
+                return 1
         build_start = time.monotonic()
         with (record_dir / "build.log").open("w+b") as log:
             code = build_cuda(root, binary, record, log, locks)
@@ -259,6 +270,9 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
             identity, record["configured_conditions"] = experiment_inputs(root, selected)
         except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             record["reuse_disabled"] = str(exc)
+        if input_digests is not None and (not identity or identity["files"] != input_digests):
+            save(record_path, dict(record, status="inputs-changed", detail="Scientific inputs changed during build"))
+            return 1
         if identity:
             copy = record.get("config_copy")
             if not copy or file_sha256(record_dir / copy) != identity["files"][str(config.absolute())]:
