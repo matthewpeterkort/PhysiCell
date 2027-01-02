@@ -151,7 +151,7 @@ for index, paper in enumerate(papers):
     job = sys.argv[2] if len(papers) == 1 else f"{sys.argv[2]}_{index}"
     print(job, paper["project"], "browser port", paper["browser_port"])
 PY
-  printf 'Use bash %q status --job JOB_ID for each entry.\n' "$root/arc-openclaw"
+  printf 'On ARC, use bash %q status STUDY_ID for each entry.\n' "$root/arc-openclaw"
   exit 0
 fi
 project=$1

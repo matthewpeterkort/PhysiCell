@@ -45,6 +45,8 @@ as its only prerequisite and provide an empty payload.
 A source work item names one paper object with title and source, and one route. Use
 {"method":"direct","url":"https://..."} for a primary source, or
 {"method":"discover","provider":"EuropePMC","query":"public DOI or title"} for a lookup.
+To replace a superseded primary source, include replacement_for in that payload with the
+superseded primary work ID. The replacement must return a verified article receipt.
 Use review or finding to submit a structured scientific decision to the Git evidence checker.
 List the archived simulation or analysis work in requires. The payload is the scoped review or
 finding document described in study-tool-reference.md. Review credit applies only to its named claim.
@@ -306,6 +308,59 @@ class Activities:
         result = await self.evidence_step("archive", {"receipt": data["receipt"]})
         if result["status"] == "operation-error":
             raise ApplicationError(result["detail"])
+        fact = result.get("fact") or {}
+        runs = fact.get("runs") or []
+        if result["status"] == "passed" and len(runs) == 1 and runs[0]["status"] == "passed" and runs[0]["experiment"]:
+            async with await AsyncConnection.connect(self.dsn) as conn:
+                await conn.execute(
+                    "SELECT allocation FROM paper_study_allocation WHERE study = %s FOR UPDATE",
+                    (data["study_id"],),
+                )
+                await conn.execute(
+                    """INSERT INTO paper_verified_run (study, experiment, evidence_entry)
+                       SELECT %s, %s, %s WHERE NOT EXISTS
+                           (SELECT 1 FROM paper_superseded_work WHERE study = %s AND work = %s)
+                       ON CONFLICT (study, experiment) DO UPDATE
+                       SET evidence_entry = EXCLUDED.evidence_entry, retired = false""",
+                    (data["study_id"], runs[0]["experiment"], fact["evidence_entry"],
+                     data["study_id"], data["work"]["id"]),
+                )
+        return result
+
+    @activity.defn
+    async def lookup_trial(self, data: dict) -> dict:
+        experiment = data["prepared"]["experiment"]
+        study = data["study_id"]
+        async with await AsyncConnection.connect(self.dsn) as conn:
+            found = await conn.execute(
+                "SELECT evidence_entry FROM paper_verified_run WHERE study = %s AND experiment = %s AND NOT retired",
+                (study, experiment),
+            )
+            row = await found.fetchone()
+            imported = await conn.execute("SELECT 1 FROM paper_run_import WHERE study = %s", (study,))
+            needs_import = row is None and await imported.fetchone() is None
+        if needs_import:
+            indexed = await self.step("index-archive", {})
+            if indexed["status"] != "indexed":
+                return {"status": "evidence-unavailable", "detail": indexed.get("detail", "Could not index saved receipts")}
+            async with await AsyncConnection.connect(self.dsn) as conn, conn.cursor() as cursor:
+                await cursor.executemany(
+                    """INSERT INTO paper_verified_run (study, experiment, evidence_entry)
+                       VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
+                    [(study, key, entry) for key, entry in indexed["entries"].items()],
+                )
+                await cursor.execute("INSERT INTO paper_run_import (study) VALUES (%s) ON CONFLICT DO NOTHING", (study,))
+                await cursor.execute(
+                    "SELECT evidence_entry FROM paper_verified_run WHERE study = %s AND experiment = %s AND NOT retired",
+                    (study, experiment),
+                )
+                row = await cursor.fetchone()
+        if not row:
+            return {"status": "cache-miss"}
+        result = await self.step("lookup", {"experiment": experiment, "evidence_entry": row[0]})
+        if result["status"] == "operation-error":
+            return {"status": "evidence-unavailable", "detail": result["detail"],
+                    "evidence_entry": row[0]}
         return result
 
     async def scientific_record(self, action, data):
@@ -324,6 +379,47 @@ class Activities:
     @activity.defn
     async def finding(self, data: dict) -> dict:
         return await self.scientific_record("finding", data)
+
+    async def uses_superseded_evidence(self, conn, data):
+        work = data["work"]["id"]
+        dependencies = list(data.get("evidence_keys", ()))
+        found = await conn.execute(
+            "SELECT 1 FROM paper_superseded_work WHERE study = %s AND work = ANY(%s) LIMIT 1",
+            (data["study_id"], [work, *dependencies]),
+        )
+        return await found.fetchone() is not None
+
+    @activity.defn
+    async def invalidate_evidence(self, data: dict) -> dict:
+        study = data["study_id"]
+        async with await AsyncConnection.connect(self.dsn) as conn:
+            fence = await conn.execute(
+                "SELECT allocation FROM paper_study_allocation WHERE study = %s FOR UPDATE", (study,),
+            )
+            owner = await fence.fetchone()
+            if not owner or owner[0] != self.allocation:
+                return {"status": "allocation-ended", "detail": "This worker no longer owns the study"}
+            accepted = await conn.execute("SELECT 1 FROM paper_acceptance WHERE study = %s", (study,))
+            if await accepted.fetchone():
+                return {"status": "already-accepted", "detail": "Start a new study to reopen a completed reproduction"}
+            async with conn.cursor() as cursor:
+                await cursor.executemany(
+                    """INSERT INTO paper_superseded_work (study, work, reason)
+                       VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
+                    [(study, work, data["reason"]) for work in data["affected"]],
+                )
+            await conn.execute(
+                "UPDATE paper_verified_run SET retired = true WHERE study = %s AND evidence_entry = ANY(%s)",
+                (study, data["runs"]),
+            )
+            found = await conn.execute("SELECT model FROM paper_adopted_candidate WHERE study = %s", (study,))
+            current = await found.fetchone()
+            adopted = current[0] if current else None
+            if adopted and set(adopted["reviews"].values()).intersection(data["reviews"]):
+                adopted = dict(adopted, requires_recheck=True)
+                await conn.execute("UPDATE paper_adopted_candidate SET model = %s WHERE study = %s",
+                                   (Jsonb(adopted), study))
+        return {"status": "invalidated", "affected": data["affected"], "adopted": adopted}
 
     @activity.defn
     async def promote(self, data: dict) -> dict:
@@ -354,6 +450,8 @@ class Activities:
             row = await fence.fetchone()
             if not row or row[0] != self.allocation:
                 return {"status": "allocation-ended", "detail": "This allocation no longer owns candidate adoption"}
+            if await self.uses_superseded_evidence(conn, data):
+                return {"status": "superseded", "detail": "A required review was corrected before promotion"}
             accepted = await conn.execute("SELECT 1 FROM paper_acceptance WHERE study = %s", (study,))
             if await accepted.fetchone():
                 return {"status": "already-accepted", "detail": "The study already has a frozen acceptance record"}
@@ -374,7 +472,7 @@ class Activities:
                 return {"status": "stale-parent", "detail": "Review the current adopted candidate and propose again"}
             if old and not set(old[0]["reviews"]) <= set(reviews):
                 return {"status": "missing-comparisons", "detail": "Repeat every protected check on the proposed model"}
-            if old and old[0]["id"] == candidate["id"]:
+            if old and old[0]["id"] == candidate["id"] and not old[0].get("requires_recheck"):
                 return {"status": "unchanged-candidate", "detail": "The reviews refer to the already adopted model"}
             candidate["generation"] = old[0]["generation"] + 1 if old else 1
             await conn.execute(
@@ -426,9 +524,11 @@ class Activities:
             row = await fence.fetchone()
             if not row or row[0] != self.allocation:
                 return {"status": "allocation-ended", "detail": "This allocation no longer owns acceptance"}
+            if await self.uses_superseded_evidence(conn, data):
+                return {"status": "superseded", "detail": "A required result was corrected before acceptance"}
             adopted = await conn.execute("SELECT model FROM paper_adopted_candidate WHERE study = %s", (study,))
             current = await adopted.fetchone()
-            if not current or current[0]["id"] != contract["candidate"]:
+            if not current or current[0]["id"] != contract["candidate"] or current[0].get("requires_recheck"):
                 return {"status": "stale-candidate", "detail": "The adopted model changed after freezing the contract"}
             await conn.execute("INSERT INTO paper_acceptance (study, report) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                                (study, Jsonb(report)))
@@ -452,6 +552,12 @@ class Activities:
         payload = data["work"]["payload"]
         checked = payload.get("check_engine") is True
         if checked:
+            async with await AsyncConnection.connect(self.dsn) as conn:
+                pending = await conn.execute(
+                    "SELECT 1 FROM paper_gpu_attempt WHERE study = %s AND result IS NULL", (data["study_id"],),
+                )
+                if await pending.fetchone() is not None:
+                    return {"status": "launch-unconfirmed", "detail": "Reconcile the prior GPU attempt before checked build"}
             await self.park_model()
         result = await self.step("prepare", payload)
         if checked:
@@ -465,14 +571,10 @@ class Activities:
             result["final_contract"] = frozen["contract"]
         return result
 
-    async def reconcile_prior_allocation(self, conn, study):
-        search = await conn.execute(
-            "SELECT allocation FROM paper_gpu_attempt WHERE study = %s AND result IS NULL", (study,),
-        )
-        row = await search.fetchone()
-        if not row or row[0] == self.allocation or not re.fullmatch(r"arc-[0-9]+", row[0]):
-            return
-        job = row[0].removeprefix("arc-")
+    async def slurm_terminal_state(self, allocation):
+        if not re.fullmatch(r"arc-[0-9]+", allocation):
+            return None
+        job = allocation.removeprefix("arc-")
         try:
             check = await asyncio.create_subprocess_exec(
                 "sacct", "-X", "-n", "-P", "-j", job, "-o", "JobIDRaw,State",
@@ -492,11 +594,49 @@ class Activities:
         states = [state.split()[0] for value in output.decode().splitlines()
                   for job_id, _, state in [value.partition("|")] if job_id == job and state.strip()]
         if check.returncode == 0 and len(states) == 1 and states[0] in TERMINAL_SLURM_STATES:
-            result = {"status": "allocation-ended", "detail": f"Slurm confirmed {row[0]} ended ({states[0]})"}
-            await conn.execute(
-                "UPDATE paper_gpu_attempt SET result = %s WHERE study = %s AND allocation = %s AND result IS NULL",
-                (Jsonb(result), study, row[0]),
+            return states[0]
+        return None
+
+    @activity.defn
+    async def reconcile_gpu(self, data: dict) -> dict:
+        study, work = data["study_id"], data["work"]["id"]
+        async with await AsyncConnection.connect(self.dsn) as conn:
+            fence = await conn.execute(
+                "SELECT allocation FROM paper_study_allocation WHERE study = %s FOR UPDATE", (study,),
             )
+            row = await fence.fetchone()
+            if not row or row[0] != self.allocation:
+                return {"status": "allocation-ended", "detail": "A different allocation now owns reconciliation"}
+            existing = await conn.execute(
+                """SELECT work, allocation, request, result FROM paper_gpu_attempt
+                   WHERE study = %s AND (work = %s OR result IS NULL)
+                   ORDER BY (work = %s) DESC LIMIT 1""", (study, work, work),
+            )
+            attempt = await existing.fetchone()
+            if not attempt:
+                self.resume_model()
+                return {"status": "ready"}
+            owner, allocation, request, result = attempt
+            if result is None:
+                if allocation == self.allocation and request is not None:
+                    inspected = await self.evidence_step("inspect", request)
+                    if inspected["receipt"]:
+                        result = inspected
+                elif allocation != self.allocation:
+                    terminal = await self.slurm_terminal_state(allocation)
+                    if terminal:
+                        result = {"status": "allocation-ended", "detail": f"Slurm confirmed {allocation}: {terminal}"}
+                if result is None:
+                    raise ApplicationError(f"No terminal receipt for {owner} on {allocation}")
+                await conn.execute(
+                    "UPDATE paper_gpu_attempt SET result = %s WHERE study = %s AND work = %s AND result IS NULL",
+                    (Jsonb(result), study, owner),
+                )
+                await conn.commit()
+                self.resume_model()
+            if owner == work:
+                return {"status": "reconciled", "result": result}
+            return {"status": "ready", "prior_attempt": owner}
 
     @activity.defn
     async def simulation(self, data: dict) -> dict:
@@ -526,7 +666,8 @@ class Activities:
             if final:
                 adopted = await conn.execute("SELECT model FROM paper_adopted_candidate WHERE study = %s", (study,))
                 current = await adopted.fetchone()
-                if not current or current[0]["id"] != final["candidate"]:
+                if (not current or current[0]["id"] != final["candidate"] or current[0].get("requires_recheck")
+                        or await self.uses_superseded_evidence(conn, data)):
                     return {"status": "stale-candidate", "detail": "The frozen candidate is no longer adopted"}
                 await conn.execute(
                     "INSERT INTO paper_final_contract (study, work, contract) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
@@ -537,27 +678,20 @@ class Activities:
                 )
                 if (await contract_cursor.fetchone())[0] != final:
                     return {"status": "invalid-request", "detail": "This work ID already names a different contract"}
-            await self.reconcile_prior_allocation(conn, study)
+            if prepared.get("experiment") and not (final or payload.get("fresh_reason") or payload.get("regression_reason")):
+                hit = await conn.execute(
+                    "SELECT 1 FROM paper_verified_run WHERE study = %s AND experiment = %s AND NOT retired",
+                    (study, prepared["experiment"]),
+                )
+                if await hit.fetchone():
+                    return {"status": "reuse-required"}
             insert = await conn.execute(
-                """INSERT INTO paper_gpu_attempt (study, work, allocation, request_digest)
-                   VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING work""",
-                (study, key, self.allocation, identity(payload)),
+                """INSERT INTO paper_gpu_attempt (study, work, allocation, request_digest, request)
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING work""",
+                (study, key, self.allocation, identity(payload), Jsonb(payload)),
             )
             if await insert.fetchone() is None:
-                select = await conn.execute(
-                    "SELECT request_digest, result, allocation FROM paper_gpu_attempt WHERE study = %s AND work = %s",
-                    (study, key),
-                )
-                row = await select.fetchone()
-                if not row or row[0] != identity(payload):
-                    return {"status": "launch-unconfirmed", "detail": "A previous attempt still owns GPU dispatch"}
-                if row[1] is not None:
-                    return row[1]
-                if row[2] != self.allocation:
-                    return {"status": "launch-unconfirmed", "detail": "The previous allocation has not been reconciled"}
-                result = await self.evidence_step("inspect", payload)
-                if result["receipt"] is None:
-                    return {"status": "launch-unconfirmed", "detail": "No verified terminal receipt for this launch"}
+                return {"status": "launch-unconfirmed", "detail": "A previous attempt must be reconciled"}
             else:
                 await self.park_model()
                 await conn.commit()
@@ -588,6 +722,15 @@ async def initialize(dsn):
             CREATE UNIQUE INDEX IF NOT EXISTS paper_gpu_attempt_open
             ON paper_gpu_attempt (study) WHERE result IS NULL
         """)
+        await conn.execute("ALTER TABLE paper_gpu_attempt ADD COLUMN IF NOT EXISTS request jsonb")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS paper_verified_run (
+                study text NOT NULL, experiment text NOT NULL, evidence_entry text NOT NULL,
+                PRIMARY KEY (study, experiment)
+            )
+        """)
+        await conn.execute("ALTER TABLE paper_verified_run ADD COLUMN IF NOT EXISTS retired boolean NOT NULL DEFAULT false")
+        await conn.execute("CREATE TABLE IF NOT EXISTS paper_run_import (study text PRIMARY KEY)")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS paper_adopted_candidate (
                 study text PRIMARY KEY, model jsonb NOT NULL
@@ -608,6 +751,12 @@ async def initialize(dsn):
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS paper_acceptance (
                 study text PRIMARY KEY, report jsonb NOT NULL
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS paper_superseded_work (
+                study text NOT NULL, work text NOT NULL, reason text NOT NULL,
+                PRIMARY KEY (study, work)
             )
         """)
 

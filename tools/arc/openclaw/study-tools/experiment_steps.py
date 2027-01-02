@@ -14,7 +14,9 @@ import time
 from pathlib import Path
 
 import decision_evidence as evidence
-from verified_cuda import backup_due, experiment_inputs, file_sha256, output_inventory, prepare_cuda, run_cuda, save
+from verified_cuda import (
+    backup_due, experiment_inputs, experiment_key, file_sha256, output_inventory, prepare_cuda, run_cuda, save,
+)
 
 RESEARCH = Path(__file__).resolve().parent
 WORKSPACE = Path.cwd().resolve()
@@ -110,14 +112,75 @@ def prepare(request):
     estimate = request.get("output_gib")
     if type(estimate) not in (int, float) or not math.isfinite(estimate) or estimate <= 0:
         raise ValueError("Provide a positive output size estimate in GiB")
-    if estimate * 1024 ** 3 > shutil.disk_usage(WORKSPACE).free:
-        return {"status": "needs-space", "detail": "Estimated output exceeds available disk space"}
     if request.get("measurement_spec"):
         evidence.measurement_spec(request["measurement_spec"])
     selected = model_path(configs[0])
-    if experiment_inputs(WORKSPACE, selected)[0]["files"] != request["input_digests"]:
+    identity, _ = experiment_inputs(WORKSPACE, selected)
+    if identity["files"] != request["input_digests"]:
         return {"status": "inputs-changed", "detail": "Scientific input digests changed before build"}
-    return prepare_cuda(WORKSPACE, request["candidate_engine_sha256"], check_engine=request.get("check_engine") is True)
+    prepared = prepare_cuda(WORKSPACE, request["candidate_engine_sha256"], check_engine=request.get("check_engine") is True)
+    if prepared["status"] == "prepared":
+        prepared["experiment"] = experiment_key(identity, WORKSPACE / selected.partition("#")[0], prepared)
+    return prepared
+
+
+def original_run(commit, entry, observation):
+    if observation.get("status") != "observed" or observation.get("result_kind") != "completed":
+        return None
+    plan, result = evidence.observation_details(commit, entry, observation)
+    if plan.get("records") or len(result["attempts"]) != 1:
+        return None
+    reference = result["attempts"][0]["record"]
+    archived = evidence.archived_artifact(commit, entry, observation, "research/" + reference)
+    run = json.loads(archived)
+    inputs = run.get("experiment_inputs") or {}
+    args = inputs.get("arguments") or []
+    if (run.get("status") != "passed" or run.get("simulation_exit") != 0 or not args
+            or any(not re.fullmatch(r"[a-f0-9]{64}", str(run.get(field)))
+                   for field in ("engine_source", "binary_sha256"))):
+        return None
+    config = Path(args[0].partition("#")[0])
+    if str(config.absolute()) not in (inputs.get("files") or {}):
+        return None
+    return experiment_key(inputs, config, run), reference, archived, run
+
+
+def index_archive():
+    head = evidence.git("for-each-ref", "--format=%(objectname)", evidence.REF).strip().decode()
+    entries = {}
+    if head:
+        for key in evidence.git("ls-tree", "-d", "--name-only", "-z", head).decode().split("\0"):
+            if not key:
+                continue
+            observation = evidence.read_entry(head, key)
+            indexed = original_run(head, key, observation)
+            if indexed:
+                entries.setdefault(indexed[0], key)
+    return {"status": "indexed", "entries": entries}
+
+
+def check_reuse(request):
+    entry = request["evidence_entry"]
+    commit = evidence.git("rev-parse", evidence.REF).strip().decode()
+    observation = evidence.verify_entry(commit, entry)
+    original = original_run(commit, entry, observation)
+    if not original or original[0] != request["experiment"]:
+        raise ValueError("Archived simulator receipt does not match the requested experiment")
+    _, reference, archived, run = original
+    reusable = {"status": "already-run", "records": [], "receipt": observation["batch_receipt"],
+                "fact": {"evidence_entry": entry, "experiment": request["experiment"]},
+                "detail": "Use the archived evidence, or give a fresh_reason if new raw output is required"}
+    try:
+        local = evidence.run_receipt_path(reference)
+        raw = retained_attempt(reference)
+        if (local.read_bytes() == archived and run.get("output_inventory")
+                and not (local.parent / "release-pending.json").exists()
+                and not (local.parent / "released.json").exists()
+                and output_inventory(Path(raw["output_dir"])) == run["output_inventory"]):
+            return dict(reusable, status="reused", records=[reference], detail=None)
+    except (OSError, ValueError, IndexError, KeyError):
+        pass
+    return reusable
 
 
 def pinned_file(reference):
@@ -344,6 +407,10 @@ if __name__ == "__main__":
             if not re.fullmatch(r"batches/batch-[0-9a-f]{24}/result\.json", relative):
                 raise ValueError("Expected a simulation receipt")
             result = receipt((RESEARCH / relative).parent)
+        elif action == "lookup":
+            result = check_reuse(request)
+        elif action == "index-archive":
+            result = index_archive()
         elif action == "review":
             result = evidence.archive_review(request)
         elif action == "finding":

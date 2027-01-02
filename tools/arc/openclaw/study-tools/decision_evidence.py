@@ -172,16 +172,6 @@ def verify_entry(commit, key):
     return record
 
 
-def verify_release(request):
-    record = verify_entry(REF, request.get("evidence_entry"))
-    observation = (record["status"] == "observed" and record.get("result_kind") == "completed"
-                   and request["analysis"] == str(Path(request["receipt"]).with_name("analysis-01.json")))
-    if (record["id"] != request["id"] or not (record["status"] == "decide" or observation)
-            or record.get("batch_receipt") != request["receipt"]
-            or record["artifacts"].get("research/" + request["analysis"]) != request["sha256"]):
-        raise ValueError("Git evidence must match this decision, completed batch and analysis")
-
-
 def archive_batch(item, artifacts):
     manifest = (json.dumps(item, sort_keys=True, indent=2) + "\n").encode()
     key = entry_key(item["id"], manifest)

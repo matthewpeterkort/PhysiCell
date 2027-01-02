@@ -206,7 +206,7 @@ compact on demand.
 
 ```bash
 tools/arc/openclaw/arc-openclaw attach --job JOB_ID
-tools/arc/openclaw/arc-openclaw status --job JOB_ID
+tools/arc/openclaw/arc-openclaw status STUDY_ID
 ```
 
 The checkout, session history, and raw results are node-local.
@@ -256,6 +256,7 @@ Use these commands on ARC from this checkout:
 ```bash
 tools/arc/openclaw/arc-openclaw temporal status PROJECT
 tools/arc/openclaw/arc-openclaw temporal answer PROJECT QUESTION_ID 'Requested information'
+tools/arc/openclaw/arc-openclaw temporal invalidate PROJECT WORK_ID 'What changed and why'
 tools/arc/openclaw/arc-openclaw temporal stop PROJECT
 ```
 
@@ -280,6 +281,22 @@ Activities to settle and retries a Git bundle and patch capture on the owning
 compute node. The Slurm wrapper waits for the checkpoint before shutting
 down the services. Resume uses `--resume JOB_ID` and the saved checkout
 revision.
+
+Before a development simulation, Temporal looks up its exact experiment
+identity in the durable study database. An archived receipt can be reused
+across allocations. A new reduction also needs the original raw outputs
+to remain available. An explicit fresh experiment or a final verification
+run launches a new process. If a GPU attempt has no terminal receipt,
+Temporal schedules a separate reconciliation Activity. That Activity can
+recover a terminal receipt or confirm through Slurm that its allocation
+ended. Independent work remains eligible while the GPU attempt is resolved.
+
+Use `temporal invalidate` when a recorded source, analysis, or review is
+superseded. Temporal retains the historical result, reopens downstream
+work through its recorded dependencies, and requires a new check of any
+adopted baseline backed by the affected reviews. A corrected article can be
+registered through a `source` proposal whose payload includes
+`replacement_for` naming the superseded primary source.
 
 The manager can propose conditional candidate adoption based on verified
 reviews. Temporal checks one binary and configuration across the protected

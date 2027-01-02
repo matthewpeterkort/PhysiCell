@@ -3,13 +3,11 @@ set -euo pipefail
 
 job=
 check=false
-status=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --check) check=true; shift ;;
-    --status) status=true; shift ;;
     --job) job=${2:?Supply an ARC job ID}; shift 2 ;;
-    *) echo "Usage: $0 [--job JOB_ID] [--check | --status]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--job JOB_ID] [--check]" >&2; exit 2 ;;
   esac
 done
 
@@ -52,19 +50,6 @@ configure_openshell() {
 source /dev/stdin
 '
 step="srun --jobid=$job --overlap --nodes=1 --ntasks=1 bash -ec '$node_setup'"
-if [[ "$status" == true ]]; then
-  "${connection[@]}" "$arc" "$step" <<'REMOTE'
-if [[ ! -s "$base/native-session.key" ]]; then
-  printf 'ARC job %s is starting. ' "$SLURM_JOB_ID"
-  if [[ -s "$base/startup.stage" ]]; then cat "$base/startup.stage"; else echo 'Waiting for startup.'; fi
-  exit 0
-fi
-configure_openshell
-exec "${sandbox_exec[@]}" openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null
-REMOTE
-  exit
-fi
-
 temp_dir=$(mktemp -d)
 relay_pid=
 tunnel_pid=
@@ -90,7 +75,7 @@ trap 'exit 143' TERM
 "${connection[@]}" "$arc" "$step" > "$temp_dir/relay.log" 2>&1 <<'REMOTE' &
 printf 'relay-step=%s.%s\n' "$SLURM_JOB_ID" "$SLURM_STEP_ID"
 if ! test -s "$base/native-session.key"; then
-  echo "ARC job $SLURM_JOB_ID is starting. Check status --job $SLURM_JOB_ID." >&2
+  echo "ARC job $SLURM_JOB_ID is starting. Use the study ID with arc-openclaw status." >&2
   exit 1
 fi
 configure_openshell

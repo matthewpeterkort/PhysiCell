@@ -13,8 +13,11 @@ LABEL = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
 DOI = re.compile(r"(?:https://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[-._;()/:a-z0-9]+)\Z", re.I)
 STUDY_FIELDS = ("allocation", "replies", "questions", "phase", "pending", "results",
                 "decisions", "manager_metrics", "dispositions", "last_error", "inventory", "checkpoints",
-                "adopted", "acceptance")
-ANALYSIS_ACTIVITIES = {"analysis", "archive", "release", "source", "review", "finding", "promote", "accept"}
+                "adopted", "acceptance", "requirements", "invalidated", "primary_evidence")
+ANALYSIS_ACTIVITIES = {
+    "analysis", "archive", "release", "source", "review", "finding", "promote", "accept", "lookup_trial",
+    "invalidate_evidence",
+}
 
 
 def identity(value):
@@ -23,6 +26,15 @@ def identity(value):
 
 def queue(allocation, role):
     return f"paper-{allocation}-{role}"
+
+
+def affected_work(root, prerequisites):
+    affected = {root}
+    while True:
+        added = {work for work, inputs in prerequisites.items() if affected.intersection(inputs)} - affected
+        if not added:
+            return affected
+        affected.update(added)
 
 
 def initial_source_routes(request):
@@ -62,6 +74,10 @@ class PaperStudy:
         self.checkpoints = {}
         self.adopted = None
         self.acceptance = None
+        self.requirements = {}
+        self.invalidated = {}
+        self.invalidating = set()
+        self.primary_evidence = "primary-source"
         checkpoint = request.get("checkpoint") or {}
         for field in STUDY_FIELDS:
             if field in checkpoint:
@@ -107,6 +123,45 @@ class PaperStudy:
         self.replies[key] = value
         return {"accepted": True, "id": key}
 
+    @workflow.update
+    async def invalidate(self, correction: dict) -> dict:
+        key, reason = correction.get("id"), correction.get("reason")
+        if (not isinstance(key, str) or key not in self.results or not isinstance(reason, str)
+                or not reason.strip() or len(reason) > 4000):
+            return {"status": "invalid-request", "detail": "Name a completed work item and explain the correction"}
+        if key in self.invalidated:
+            return {"status": "invalidated", "affected": sorted(affected_work(key, self.requirements))}
+        if not self.attached():
+            return {"status": "allocation-ended", "detail": "An attached worker must persist the correction"}
+        affected = affected_work(key, self.requirements)
+        if affected & self.invalidating:
+            return {"status": "correction-in-progress"}
+        self.invalidating.update(affected)
+        try:
+            entries = [self.results[item]["evidence_entry"] for item in sorted(affected)
+                       if item in self.results and self.results[item].get("evidence_entry")]
+            runs = [(self.results[item].get("fact") or {})["evidence_entry"] for item in sorted(affected)
+                    if self.results.get(item, {}).get("status") == "passed"
+                    and (self.results[item].get("fact") or {}).get("evidence_entry")]
+            result = await self.start(
+                "invalidate_evidence", {"study_id": workflow.info().workflow_id, "reason": reason,
+                                       "affected": sorted(affected), "reviews": entries, "runs": runs},
+                self.allocation, 90,
+            )
+            if result["status"] != "invalidated":
+                return result
+            for work_id in sorted(affected):
+                self.invalidated[work_id] = reason
+                prior = self.results.get(work_id, {})
+                self.results[work_id] = dict(prior, status="superseded", previous_status=prior.get("status"),
+                                            detail=reason)
+                self.dispositions.pop(work_id, None)
+            if result.get("adopted"):
+                self.adopted = result["adopted"]
+            return result
+        finally:
+            self.invalidating.difference_update(affected)
+
     @workflow.query
     def progress(self) -> dict:
         return {
@@ -124,6 +179,8 @@ class PaperStudy:
             "checkpoints": self.checkpoints,
             "adopted_candidate": self.adopted,
             "acceptance": self.acceptance,
+            "superseded": self.invalidated,
+            "primary_evidence": self.primary_evidence,
             "detail": self.last_error,
         }
 
@@ -131,10 +188,11 @@ class PaperStudy:
         return self.allocation is not None and self.allocation["id"] not in self.drained
 
     def ready(self, item):
-        return all(self.results.get(key, {}).get("status") in {
+        inputs = self.requirements.get(item["id"], item.get("requires", []))
+        return (item["id"] not in self.invalidated and item["id"] not in self.invalidating
+                and not self.invalidating.intersection(inputs) and all(self.results.get(key, {}).get("status") in {
                        "passed", "reused", "reported", "reviewed", "finding", "discovered", "promoted"}
-                   for key in item.get("requires", [])) and all(
-                       key in self.replies for key in item.get("needs_answers", []))
+                   for key in inputs) and all(key in self.replies for key in item.get("needs_answers", [])))
 
     def record_source(self, route, result, routes, attempts):
         if result["status"] == "reported":
@@ -168,9 +226,19 @@ class PaperStudy:
                 raise ValueError(f"Work ID {key} already exists")
             if not set(item["requires"]) <= known or not set(item["needs_answers"]) <= questions:
                 raise ValueError(f"Work {key} references an unknown or unordered prerequisite")
+            if set(item["requires"]).intersection(self.invalidated):
+                raise ValueError(f"Work {key} references superseded evidence")
+            if item["kind"] in {"review", "promote", "accept"} or "final" in item["payload"]:
+                if self.results.get(self.primary_evidence, {}).get("status") != "reported":
+                    raise ValueError(f"Work {key} needs a current verified primary source")
             known.add(key)
         for item in proposal["work"]:
-            self.pending[item["id"]] = item
+            key = item["id"]
+            self.pending[key] = item
+            inputs = list(item["requires"])
+            if item["kind"] in {"review", "promote", "accept"} or "final" in item["payload"]:
+                inputs = list(dict.fromkeys([*inputs, self.primary_evidence]))
+            self.requirements[key] = inputs
         for question in proposal["questions"]:
             self.questions.setdefault(question["id"], question)
         if proposal.get("inventory") is not None:
@@ -178,12 +246,14 @@ class PaperStudy:
 
     def start(self, kind, body, allocation, timeout, *, lane=None):
         role = "analysis" if kind in ANALYSIS_ACTIVITIES else "simulation" if kind == "prepare" else kind
+        recovery = kind == "reconcile_gpu"
         return workflow.start_activity(
             kind, body, task_queue=queue(allocation["id"], lane or role),
             start_to_close_timeout=timedelta(seconds=timeout),
-            schedule_to_close_timeout=timedelta(seconds=2 * timeout + 60),
+            schedule_to_close_timeout=timedelta(seconds=180 if recovery else 2 * timeout + 60),
             heartbeat_timeout=timedelta(seconds=45),
-            retry_policy=RetryPolicy(maximum_attempts=2),
+            retry_policy=RetryPolicy(initial_interval=timedelta(seconds=3 if recovery else 1),
+                                     maximum_attempts=4 if recovery else 2),
             cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
         )
 
@@ -205,6 +275,9 @@ class PaperStudy:
         work = {}
         prepared = checkpoint.get("prepared", {})
         unpublished = checkpoint.get("unpublished", {})
+        checked_reuse = set(checkpoint.get("checked_reuse", []))
+        recovering = set(checkpoint.get("recovering", []))
+        redispatched = set(checkpoint.get("redispatched", []))
         initial_source = None
         checkout_backup = None
         backup_epoch = None
@@ -246,6 +319,8 @@ class PaperStudy:
                     and not work and workflow.all_handlers_finished()):
                 state = {field: getattr(self, field) for field in STUDY_FIELDS}
                 state.update(drained=sorted(self.drained), prepared=prepared, unpublished=unpublished,
+                             checked_reuse=sorted(checked_reuse), recovering=sorted(recovering),
+                             redispatched=sorted(redispatched),
                              source_routes=source_routes, source_attempts=source_attempts, turns=decisions,
                              issued=sorted(issued), evidence_snapshot=snapshot, planning_retry=planning_retry,
                              deadline=deadline.isoformat())
@@ -289,17 +364,71 @@ class PaperStudy:
                             del work[key]
                             completed = True
                             continue
-                    if kind in {"prepare", "prepare-cpu"} and result["status"] == "prepared":
-                        prepared[key] = (active_epoch, result)
+                        if kind == "simulation":
+                            result["status"] = "launch-unconfirmed"
+                    if key in self.invalidated:
+                        if kind == "simulation" and result.get("receipt"):
+                            unpublished[key] = result["receipt"]
+                        else:
+                            self.pending.pop(key, None)
+                            prepared.pop(key, None)
+                            unpublished.pop(key, None)
+                            recovering.discard(key)
+                            checked_reuse.discard(key)
                         del work[key]
                         completed = True
                         continue
+                    if kind in {"prepare", "prepare-cpu"} and result["status"] == "prepared":
+                        prepared[key] = (active_epoch, result)
+                        checked_reuse.discard(key)
+                        del work[key]
+                        completed = True
+                        continue
+                    if kind == "lookup_trial" and result["status"] == "cache-miss":
+                        checked_reuse.add(key)
+                        del work[key]
+                        completed = True
+                        continue
+                    if kind == "simulation" and result["status"] == "reuse-required":
+                        checked_reuse.discard(key)
+                        del work[key]
+                        completed = True
+                        continue
+                    if kind in {"simulation", "prepare"} and result["status"] == "launch-unconfirmed":
+                        recovering.add(key)
+                        del work[key]
+                        completed = True
+                        continue
+                    if kind == "reconcile_gpu":
+                        recovering.discard(key)
+                        if result["status"] == "ready" and key not in redispatched:
+                            redispatched.add(key)
+                            del work[key]
+                            completed = True
+                            continue
+                        if result["status"] == "reconciled":
+                            result = result["result"]
+                            kind = "simulation"
+                        elif result["status"] == "ready":
+                            result = {"status": "execution-error", "detail": "No GPU launch after one safe redispatch"}
+                        else:
+                            question = "gpu-recovery-" + identity([self.allocation["id"], key])[:16]
+                            self.questions.setdefault(question, {
+                                "id": question, "question": "Can you confirm the previous GPU attempt ended or attach a replacement allocation?",
+                                "attempted": result.get("detail", "Temporal could not verify the terminal GPU receipt."),
+                                "affected": [key],
+                            })
+                            result["status"] = "launch-unconfirmed"
                     if kind == "simulation" and result.get("receipt"):
                         unpublished[key] = result["receipt"]
                         del work[key]
                         completed = True
                         continue
                     self.results[key] = result
+                    if (kind == "source" and result["status"] == "reported" and result.get("source_sha256")
+                            and self.pending[key]["payload"].get("replacement_for") == self.primary_evidence
+                            and self.primary_evidence in self.invalidated):
+                        self.primary_evidence = key
                     if kind == "promote" and result["status"] == "promoted":
                         candidate = result["candidate"]
                         if self.adopted is None or self.adopted["generation"] < candidate["generation"]:
@@ -307,10 +436,19 @@ class PaperStudy:
                     if kind == "accept" and result["status"] == "accepted":
                         self.acceptance = result
                     prepared.pop(key, None)
+                    checked_reuse.discard(key)
+                    redispatched.discard(key)
                     unpublished.pop(key, None)
                     self.pending.pop(key)
                     del work[key]
                     completed = True
+
+            for key in list(self.pending):
+                if key in self.invalidated and key not in work and key not in unpublished:
+                    self.pending.pop(key)
+                    prepared.pop(key, None)
+                    recovering.discard(key)
+                    checked_reuse.discard(key)
 
             if self.acceptance is not None:
                 break
@@ -323,7 +461,7 @@ class PaperStudy:
             if self.attached() and not rotating:
                 allocation = self.allocation
                 used = {role: sum(epoch == allocation["id"] and
-                                  (active_role == role or role == "simulation" and active_role == "prepare"
+                                  (active_role == role or role == "simulation" and active_role in {"prepare", "reconcile_gpu"}
                                    or role == "analysis" and active_role in ANALYSIS_ACTIVITIES | {"prepare-cpu"})
                                   for _, active_role, epoch in work.values())
                         for role in ("research", "shared-research", "simulation", "analysis")}
@@ -341,6 +479,7 @@ class PaperStudy:
                     fresh = {key: result for key, result in self.results.items() if key not in self.dispositions}
                     manager = self.start("manager", {"study": request, "study_id": study_id,
                         "inventory": self.inventory, "evidence": fresh, "prior_decisions": self.decisions[-6:],
+                        "primary_evidence": self.primary_evidence,
                         "adopted_candidate": self.adopted,
                         "question_answers": self.replies, "pending": list(self.pending),
                         "prior_work": list(self.results), "planning_feedback": self.last_error,
@@ -351,7 +490,7 @@ class PaperStudy:
                         used[decision_lane] += 1
                     decisions += 1
                     snapshot = evidence
-                ready_simulation = any(item["kind"] == "simulation" and key not in work and key not in unpublished
+                ready_simulation = bool(recovering) or any(item["kind"] == "simulation" and key not in work and key not in unpublished
                                        and (key in prepared or item["payload"].get("check_engine") is True)
                                        and self.ready(item) and (key in issued or len(issued) < request["work_limit"])
                                        for key, item in self.pending.items())
@@ -360,25 +499,43 @@ class PaperStudy:
                     publication = key in unpublished
                     saved_build = prepared.get(key)
                     built_here = saved_build is not None and saved_build[0] == allocation["id"]
-                    cpu_build = (kind == "simulation" and not publication and not built_here
+                    recover = key in recovering
+                    experiment = saved_build[1].get("experiment") if built_here else None
+                    reusable = bool(experiment) and not any(item["payload"].get(field)
+                                for field in ("fresh_reason", "regression_reason", "final"))
+                    lookup = kind == "simulation" and not publication and not recover and reusable and key not in checked_reuse
+                    cpu_build = (kind == "simulation" and not publication and not recover and not built_here
                                  and item["payload"].get("check_engine") is not True)
-                    capacity = "analysis" if publication or cpu_build or kind in ANALYSIS_ACTIVITIES else kind
+                    capacity = "analysis" if publication or lookup or cpu_build or kind in ANALYSIS_ACTIVITIES else kind
                     if (kind == "research" and used["research"] >= limits["research"]
                             and not ready_simulation and not used["simulation"]):
                         capacity = "shared-research"
                     if (key in work or key not in issued and len(issued) >= request["work_limit"]
                             or used[capacity] >= limits[capacity]
                             or capacity == "simulation" and used["shared-research"]
-                            or not self.ready(item)):
+                            or capacity == "simulation" and recovering and not recover
+                            or not publication and not self.ready(item)):
+                        continue
+                    if reusable and not lookup and not recover and not publication and any(
+                            other != key and other in prepared and prepared[other][1].get("experiment") == experiment
+                            and (active_kind in {"simulation", "archive", "reconcile_gpu"})
+                            for other, (_, active_kind, _) in work.items()):
                         continue
                     argument = {"study": request, "study_id": study_id, "allocation": allocation["id"],
                                 "work": item, "inputs": {dep: self.results[dep] for dep in item["requires"]},
+                                "evidence_keys": self.requirements.get(key, item["requires"]),
                                 "question_answers": {dep: self.replies[dep] for dep in item["needs_answers"]}}
                     duration = request["turn_timeout"] if kind == "research" else request["trial_timeout"]
                     step = kind
                     if publication:
                         argument["receipt"] = unpublished[key]
                         step = "archive"
+                    elif recover:
+                        step = "reconcile_gpu"
+                        duration = 45
+                    elif lookup:
+                        step = "lookup_trial"
+                        argument["prepared"] = saved_build[1]
                     elif kind == "simulation":
                         if built_here:
                             argument["prepared"] = saved_build[1]
@@ -386,7 +543,7 @@ class PaperStudy:
                             step = "prepare"
                             if "final" in item["payload"]:
                                 argument["adopted"] = self.adopted
-                                argument["source_sha256"] = self.results.get("primary-source", {}).get("source_sha256")
+                                argument["source_sha256"] = self.results.get(self.primary_evidence, {}).get("source_sha256")
                     elif kind == "source":
                         argument = item["payload"]
                     handle = self.start(step, argument, allocation, duration, lane=capacity)
@@ -396,13 +553,14 @@ class PaperStudy:
                     issued.add(key)
 
             outstanding = self.questions.keys() - self.replies.keys()
-            if (not work and manager is None and not outstanding and (len(issued) >= request["work_limit"]
+            if (not work and manager is None and not outstanding and not self.invalidating
+                    and (len(issued) >= request["work_limit"]
                     or decisions >= request["manager_turns"])):
                 self.last_error = "Study used its configured work or manager-turn budget"
                 break
             if (self.attached() and not work and manager is None
                     and snapshot == identity([self.results, self.replies])
-                    and not outstanding):
+                    and not outstanding and not self.invalidating):
                 self.last_error = self.last_error or "No eligible work or outstanding operator input was identified"
                 break
             if completed:
@@ -410,13 +568,17 @@ class PaperStudy:
             allocation = self.allocation
             attached = self.attached()
             replies = len(self.replies)
+            invalidation_count = len(self.invalidated)
+            in_progress_corrections = len(self.invalidating)
             wake_at = deadline
             if attached and allocation.get("expires_at"):
                 wake_at = min(deadline, datetime.fromtimestamp(allocation["expires_at"], timezone.utc))
             try:
                 await workflow.wait_condition(
                     lambda: self.cancelled or self.allocation != allocation or self.attached() != attached
-                    or len(self.replies) != replies or (manager is not None and manager.done())
+                    or len(self.replies) != replies or len(self.invalidated) != invalidation_count
+                    or len(self.invalidating) != in_progress_corrections
+                    or (manager is not None and manager.done())
                     or (initial_source is not None and initial_source.done())
                     or (checkout_backup is not None and checkout_backup.done())
                     or any(handle.done() for handle, _, _ in work.values()),

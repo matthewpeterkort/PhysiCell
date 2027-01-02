@@ -87,9 +87,10 @@ async def serve(client, args):
                          else [getattr(bridge, role)])
             if role == "analysis":
                 functions.extend([bridge.source, bridge.archive, bridge.release, bridge.review, bridge.finding,
-                                  bridge.prepare, bridge.promote, bridge.accept])
+                                  bridge.prepare, bridge.promote, bridge.accept, bridge.lookup_trial,
+                                  bridge.invalidate_evidence])
             if role == "simulation":
-                functions.append(bridge.prepare)
+                functions.extend([bridge.prepare, bridge.reconcile_gpu])
             await stack.enter_async_context(Worker(client, task_queue=queue(args.allocation, role),
                                                   activities=functions, max_concurrent_activities=slots,
                                                   graceful_shutdown_timeout=timedelta(seconds=30)))
@@ -143,13 +144,15 @@ async def main(args):
         result = await handle.query(PaperStudy.progress)
     elif args.action == "answer":
         result = await handle.execute_update(PaperStudy.answer, {"id": args.question, "answer": args.reply})
+    elif args.action == "invalidate":
+        result = await handle.execute_update(PaperStudy.invalidate, {"id": args.work, "reason": args.reason})
     elif args.action == "drain":
         result = await handle.execute_update(PaperStudy.drain_and_checkpoint, args.allocation)
     else:
         await handle.signal(PaperStudy.stop)
         result = {"stopping": args.study}
     print(json.dumps(result, indent=2))
-    if result.get("accepted") is False:
+    if result.get("accepted") is False or args.action == "invalidate" and result["status"] != "invalidated":
         raise SystemExit(2)
 
 
@@ -177,4 +180,8 @@ if __name__ == "__main__":
     answer.add_argument("study")
     answer.add_argument("question")
     answer.add_argument("reply")
+    invalidate = actions.add_parser("invalidate")
+    invalidate.add_argument("study")
+    invalidate.add_argument("work")
+    invalidate.add_argument("reason")
     asyncio.run(main(parser.parse_args()))

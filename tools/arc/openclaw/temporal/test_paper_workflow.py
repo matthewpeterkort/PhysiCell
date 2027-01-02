@@ -8,10 +8,15 @@ from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from paper_workflow import PaperStudy, queue
+from paper_workflow import PaperStudy, affected_work, queue
 
 
 class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
+    def test_measurement_correction_follows_evidence_dependencies(self):
+        prerequisites = {"measure": ["run"], "review": ["measure"], "promote": ["review"],
+                         "other-review": ["other-measure"]}
+        self.assertEqual(affected_work("measure", prerequisites), {"measure", "review", "promote"})
+
     async def test_operator_answer_releases_only_its_dependency(self):
         release = asyncio.Event()
         seen = []
@@ -37,13 +42,25 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
         async def prepare(data: dict) -> dict:
             seen.append("prepare")
             self.assertEqual(data["question_answers"], {"methods": "Supplement A"})
-            return {"status": "prepared", "identity": "checked-binary"}
+            return {"status": "prepared", "identity": "checked-binary", "experiment": "trial-key"}
+
+        @activity.defn(name="lookup_trial")
+        async def lookup_trial(data: dict) -> dict:
+            seen.append("lookup")
+            self.assertEqual(data["prepared"]["experiment"], "trial-key")
+            return {"status": "cache-miss"}
 
         @activity.defn(name="simulation")
         async def simulation(data: dict) -> dict:
             seen.append("simulation")
             self.assertEqual(data["prepared"]["identity"], "checked-binary")
-            return {"status": "passed", "receipt": "raw-run"}
+            return {"status": "launch-unconfirmed"}
+
+        @activity.defn(name="reconcile_gpu")
+        async def reconcile_gpu(data: dict) -> dict:
+            seen.append("reconcile")
+            self.assertEqual(data["work"]["id"], "dependent")
+            return {"status": "reconciled", "result": {"status": "passed", "receipt": "raw-run"}}
 
         @activity.defn(name="archive")
         async def archive(data: dict) -> dict:
@@ -73,9 +90,9 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "research"),
                                                    activities=[manager, research]))
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "analysis"),
-                                                   activities=[source, archive, prepare]))
+                                                   activities=[source, archive, prepare, lookup_trial]))
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "simulation"),
-                                                   activities=[simulation]))
+                                                   activities=[simulation, reconcile_gpu]))
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "checkpoint"),
                                                    activities=[checkpoint]))
             handle = await env.client.start_workflow(PaperStudy.run,
@@ -95,7 +112,7 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["results"],
                              {"primary-source": "reported", "independent": "reported", "dependent": "passed"})
             self.assertEqual(seen, ["imported", "provider", "provider", "independent",
-                                    "prepare", "simulation", "archive", "checkpoint"])
+                                    "prepare", "lookup", "simulation", "reconcile", "archive", "checkpoint"])
             self.assertFalse(result["questions"])
             self.assertEqual(result["checkpoints"]["arc-1"]["status"], "saved")
 

@@ -225,3 +225,17 @@ def test_acceptance_requires_same_frozen_invocation_and_measurement(ledger):
     changed, _ = scoped_review(ledger, "table", "run-1", analyzer="d")
     with pytest.raises(ValueError, match="changed its frozen criterion or method"):
         ledger["candidate_evidence"]({"figure": first, "table": changed}, contract=contract)
+
+
+def test_archived_run_without_local_snapshots_can_be_reused_as_evidence(ledger, monkeypatch):
+    reviewed, _ = scoped_review(ledger, "figure", "legacy-run")
+    observed = ledger["read_entry"](ledger["REF"], reviewed)["observation"]
+    monkeypatch.syspath_prepend(str(EVIDENCE.parent))
+    steps = runpy.run_path(str(EVIDENCE.with_name("experiment_steps.py")))
+    index = steps["index_archive"]()["entries"]
+    assert list(index.values()) == [observed]
+    key = next(iter(index))
+    result = steps["check_reuse"]({"evidence_entry": observed, "experiment": key})
+    assert result["status"] == "already-run"
+    assert result["fact"]["evidence_entry"] == observed
+    assert not result["records"]
