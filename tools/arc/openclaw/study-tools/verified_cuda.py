@@ -270,36 +270,7 @@ def run_cuda(root, selected, record_dir, output, *, work_id, prepared, benchmark
                       simulation_command=[str(binary), selected, "--run-dir", str(output)], output_dir=str(output))
         save(record_dir / "attempt.json", dict(record, status="launching"))
         if engine_source(root) != record["engine_source"]:
-                    raise ValueError("Engine changed during candidate capture")
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                save(record_path, dict(record, status="inputs-changed", detail=str(exc)[:240], finished_at=now()))
-                return 1
-        save(record_dir / "attempt.json", record)
-        if candidate_engine_sha256 is not None:
-            if record["engine_source"] != candidate_engine_sha256:
-                save(record_path, dict(record, status="inputs-changed", detail="Candidate engine changed"))
-                return 1
-            try:
-                if experiment_inputs(root, selected)[0]["files"] != input_digests:
-                    raise ValueError("Scientific input digests changed")
-            except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
-                save(record_path, dict(record, status="inputs-changed", detail=str(exc)[:240]))
-                return 1
-        build_start = time.monotonic()
-        with (record_dir / "build.log").open("w+b") as log:
-            code = build_cuda(root, binary, record, log, locks)
-        record["build_seconds"] = round(time.monotonic() - build_start, 3)
-        record["build_exit"] = code
-        if code:
-            record.update(status="build-failed", finished_at=now())
-            save(record_path, record)
-            return code
-
-        if required_binary is not None and record["binary_sha256"] != required_binary:
-            save(record_path, dict(record, status="inconsistent-build", finished_at=now()))
-            return 1
-        if engine_source(root) != record["engine_source"]:
-            save(record_path, dict(record, status="inputs-changed", detail="Engine changed during build",
+            save(record_path, dict(record, status="inputs-changed", detail="Engine changed after build preparation",
                                    finished_at=now()))
             return 1
 
@@ -313,7 +284,7 @@ def run_cuda(root, selected, record_dir, output, *, work_id, prepared, benchmark
         except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             record["reuse_disabled"] = str(exc)
         if input_digests is not None and (not identity or identity["files"] != input_digests):
-            save(record_path, dict(record, status="inputs-changed", detail="Scientific inputs changed during build"))
+            save(record_path, dict(record, status="inputs-changed", detail="Scientific inputs changed before launch"))
             return 1
         if identity:
             copy = record.get("config_copy")
