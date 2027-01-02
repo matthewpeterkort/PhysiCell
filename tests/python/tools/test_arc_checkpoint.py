@@ -98,7 +98,7 @@ def test_capillary_verifier_and_figure6_exhausted_tests_leave_replanning_open(su
     supervisor.archive[0] = "figure6-axis-closed"
     supervisor.tick()
     assert len(supervisor.requests) == 2
-    assert "investigate how to validate" in supervisor.requests[-1]["note"]
+    assert "Investigate verifier gaps" in supervisor.requests[-1]["note"]
     assert supervisor.goal["status"] == "active"
 
 
@@ -131,6 +131,17 @@ def test_live_figure6_checkpoint_citation_still_dispatches_paper_work(supervisor
     supervisor.tick()
     assert len(supervisor.requests) == 1
     assert "one calibrated parameter set" in supervisor.requests[0]["note"]
+
+
+def test_legacy_exhaustion_cannot_wait_on_an_invented_wake_file(supervisor):
+    checkpoint(supervisor.note, False, [{
+        "comparison": "figure6", "reason": "no-distinct-test",
+        "evidence": "research/obsolete-note.md", "wake": str(supervisor.note), "sha256": None,
+    }])
+    supervisor.tick()
+    assert len(supervisor.requests) == 1
+    assert "Reserve Recovery holds for specific external inputs" in supervisor.requests[0]["note"]
+    assert "Repair the current Recovery line" not in supervisor.requests[0]["note"]
 
 
 def test_invalid_recovery_field_requests_one_repair_instead_of_stopping(supervisor):

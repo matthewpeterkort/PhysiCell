@@ -12,7 +12,8 @@ from pathlib import Path
 
 CHECKPOINT = Path("research/paper-reference-goals-status.md")
 EVIDENCE_REF = "refs/reproduction/evidence"
-HOLD_REASONS = {"source-missing", "verification-unsupported", "no-distinct-test"}
+EXTERNAL_HOLDS = {"external-input", "source-missing"}
+LEGACY_FINDINGS = ("verification-unsupported", "no-distinct-test")
 
 
 def call(method, **params):
@@ -67,23 +68,25 @@ def read_recovery():
             or not record["runnable"] and not record["holds"]):
         raise ValueError("Recovery needs a runnable boolean and holds describing what can reopen the paper")
     comparisons = set()
+    external = []
     for hold in record["holds"]:
+        if isinstance(hold, dict) and hold.get("reason") in LEGACY_FINDINGS:
+            continue
         if (not isinstance(hold, dict)
                 or hold.keys() != {"comparison", "reason", "evidence", "wake", "sha256"}
                 or not all(isinstance(hold[k], str) and hold[k].strip()
                            for k in ("comparison", "reason", "evidence", "wake"))
-                or hold["comparison"] in comparisons or hold["reason"] not in HOLD_REASONS
+                or hold["comparison"] in comparisons or hold["reason"] not in EXTERNAL_HOLDS
                 or hold["sha256"] is not None and
                 (not isinstance(hold["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", hold["sha256"]))):
-            raise ValueError("Each Recovery hold needs a unique comparison, reason, evidence, wake and SHA-256")
+            raise ValueError("Use Recovery holds for a specific external input, with a comparison, evidence, wake and SHA-256")
         evidence = research_path(hold["evidence"])
         wake = research_path(hold["wake"], wake=True)
         if not evidence.is_file() or evidence.resolve() == wake.resolve():
             raise ValueError("Cite existing evidence and use a separate file for the wake condition")
         comparisons.add(hold["comparison"])
-    holds = record["holds"]
-    can_replan = any(hold["reason"] != "source-missing" for hold in holds)
-    return record["runnable"] or can_replan, holds
+        external.append(hold)
+    return record["runnable"] or len(external) < len(record["holds"]), external
 
 
 def recovery_note(key, session, goal):
@@ -117,7 +120,8 @@ def recovery_note(key, session, goal):
         "configurations as paper-level work, even when only one comparison remains open. "
         "Use decision_evidence.py --history to check prior findings before commissioning another batch. "
         "After repeated misses, compare remaining explanations using saved data. "
-        "If the verifier lacks a required evidence path, investigate how to validate it under the paper criterion."
+        "Investigate verifier gaps under the paper criterion. Record exhausted hypotheses and verifier gaps "
+        "as findings. Reserve Recovery holds for specific external inputs."
     )
     if checkpoint_error:
         note += f" Repair the current Recovery line ({checkpoint_error}) while continuing runnable work."

@@ -72,23 +72,17 @@ or record why you deferred it. Read the checkpoint and reconcile it with the
 existing researcher session and receipts after recovery. Check child history
 before retrying an uncertain send.
 
-Use one JSON line for `Recovery`. Set `runnable` to false only when every
-remaining route depends on an external source or input that the team cannot
-obtain. State the specific input and which decision it unlocks. A
-`verification-unsupported` or `no-distinct-test` hold applies to that
-comparison and calls for replanning at the paper level. List any held
-comparison with its `comparison` name,
-`reason` (`source-missing`, `verification-unsupported`, or `no-distinct-test`),
-existing workspace `evidence` path and a separate workspace `wake` path under
-`research/`. Set `sha256` to null for an expected new file or record the
-current digest when waiting for that file to change. Use a compact evidence
-file for the wake. Recovery runs once per new evidence snapshot while work is
-runnable. A legacy checkpoint gets one reconciliation turn to write its
-recovery state. When all work is on hold, recovery wakes only for the declared
-evidence.
-Report an unsupported verification method with the affected comparison and
-its original criterion. Record a test's result and the evidence that would
-justify reopening it when the current hypotheses are exhausted.
+Use one JSON line for `Recovery`. Keep `runnable` true while the team can
+advance the paper, including joint calibration, evidence analysis, and
+verification engineering. Record exhausted hypotheses and gaps in verification
+as findings with the original criterion and the next decision.
+
+Use a hold only for a concrete external input. Name the `comparison`, use
+`reason` of `source-missing` or `external-input`, and supply an existing
+`evidence` path and a separate `wake` path under `research/`. Set `sha256`
+to null for a new file or record its current digest when waiting for a change.
+Set `runnable` to false only when all paths forward require the declared
+external inputs. Recovery rechecks when one of those inputs changes.
 
 Dispatch the selected assignment when the researcher is idle. The operator
 accepts the completed reproduction.
