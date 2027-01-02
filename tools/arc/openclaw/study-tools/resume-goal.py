@@ -41,13 +41,13 @@ def maintain_disk_reserve(workspace):
 
 
 
-def research_path(value):
+def research_path(value, *, wake=False):
     path = Path(value)
     root = CHECKPOINT.parent.resolve()
     if not path.resolve().is_relative_to(root) or not path.parts or path.parts[0] != "research":
         raise ValueError("Use a workspace research/ path for recovery evidence")
-    if path == CHECKPOINT or ".." in path.parts:
-        raise ValueError("Use an evidence file outside the checkpoint itself")
+    if ".." in path.parts or wake and path.resolve() == CHECKPOINT.resolve():
+        raise ValueError("Use a wake file outside the current checkpoint")
     return path
 
 
@@ -77,7 +77,7 @@ def read_recovery():
                 (not isinstance(hold["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", hold["sha256"]))):
             raise ValueError("Each Recovery hold needs a unique comparison, reason, evidence, wake and SHA-256")
         evidence = research_path(hold["evidence"])
-        wake = research_path(hold["wake"])
+        wake = research_path(hold["wake"], wake=True)
         if not evidence.is_file() or evidence.resolve() == wake.resolve():
             raise ValueError("Cite existing evidence and use a separate file for the wake condition")
         comparisons.add(hold["comparison"])
@@ -87,11 +87,16 @@ def read_recovery():
 
 
 def recovery_note(key, session, goal):
-    recovery = read_recovery()
+    checkpoint_error = None
+    try:
+        recovery = read_recovery()
+    except ValueError as error:
+        recovery = None
+        checkpoint_error = str(error)
     runnable, holds = recovery if recovery is not None else (True, [])
     changed = []
     for hold in holds:
-        path = research_path(hold["wake"])
+        path = research_path(hold["wake"], wake=True)
         if path.is_file() and 0 < path.stat().st_size <= 4 * 1024**2:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if digest != hold["sha256"]:
@@ -103,16 +108,20 @@ def recovery_note(key, session, goal):
         archive = subprocess.check_output(
             ["git", "for-each-ref", "--format=%(objectname)", EVIDENCE_REF], text=True, timeout=15,
         ).strip()
-    basis = [key, session, goal, recovery is not None, archive, sorted(changed)]
+    basis = [key, session, goal, recovery is not None, archive, sorted(changed), checkpoint_error]
     operation = "idle-resume-" + hashlib.sha256(json.dumps(basis).encode()).hexdigest()[:32]
     note = (
         f"Read {CHECKPOINT} and /sandbox/.openclaw/research/study-guide.md. "
         "Reconcile the adopted model and archived results. Choose work that can change the paper decision. "
+        "Check whether the matched claims share one calibrated parameter set. Resolve incompatible passing "
+        "configurations as paper-level work, even when only one comparison remains open. "
         "Use decision_evidence.py --history to check prior findings before commissioning another batch. "
         "After repeated misses, compare remaining explanations using saved data. "
         "If the verifier lacks a required evidence path, investigate how to validate it under the paper criterion."
     )
-    if recovery is None:
+    if checkpoint_error:
+        note += f" Repair the current Recovery line ({checkpoint_error}) while continuing runnable work."
+    elif recovery is None:
         note += " Record the Recovery line for the current paper decision before yielding."
     if changed:
         note += " New evidence: " + ", ".join(f"{comparison} ({path})" for comparison, path, _ in changed) + "."

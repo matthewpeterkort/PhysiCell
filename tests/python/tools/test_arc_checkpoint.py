@@ -120,6 +120,33 @@ def test_external_source_hold_waits_for_named_evidence(supervisor):
     assert len(supervisor.requests) == 1
 
 
+def test_live_figure6_checkpoint_citation_still_dispatches_paper_work(supervisor):
+    checkpoint(supervisor.note, False, [{
+        "comparison": "figure6-run-duration-distributions",
+        "reason": "no-distinct-test",
+        "evidence": str(supervisor.note),
+        "wake": "research/fig6-mechanism-note.md",
+        "sha256": None,
+    }])
+    supervisor.tick()
+    assert len(supervisor.requests) == 1
+    assert "one calibrated parameter set" in supervisor.requests[0]["note"]
+
+
+def test_invalid_recovery_field_requests_one_repair_instead_of_stopping(supervisor):
+    checkpoint(supervisor.note, False, [{
+        "comparison": "figure6-run-duration-distributions",
+        "reason": "source-missing",
+        "evidence": str(supervisor.note),
+        "wake": str(supervisor.note),
+        "sha256": None,
+    }])
+    supervisor.tick()
+    supervisor.tick()
+    assert len(supervisor.requests) == 1
+    assert "Repair the current Recovery line" in supervisor.requests[0]["note"]
+
+
 @pytest.mark.parametrize("state", ["paused", "blocked", "completed"])
 def test_recovery_preserves_operator_state(supervisor, state):
     supervisor.goal["status"] = state

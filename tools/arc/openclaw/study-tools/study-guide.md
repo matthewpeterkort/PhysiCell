@@ -9,6 +9,11 @@ guide's directory. Choose work in the order that best resolves uncertainty.
 Own one candidate for the whole paper. Use its code, parameters, and evidence
 when deciding what to investigate next. The score describes where the study
 stands. Work on the uncertainty that can change the paper-level decision.
+Verify that the passing receipts can apply to one frozen parameter set with
+only paper protocol inputs varying. Shared engine identity is only one part
+of this check. When parameter sets disagree, reconcile them and validate the
+affected comparisons together. Treat this as runnable work even if each
+comparison already passed in isolation.
 
 Before dispatch, use the [investigation history](study-tool-reference.md#choose-the-next-investigation)
 for the affected comparison. Use the adopted baseline receipt and check the
@@ -32,8 +37,11 @@ Treat a verification capability gap as an engineering question. Locate the
 first unsupported step, inspect the required evidence and decide whether a
 general, tested verifier can handle that evidence under the paper criterion.
 Assign that work when it is within scope. When a source is missing, look for
-independent evidence and continue work that can use it. Goal status is handled
-by the operator and does not enter the research decision.
+independent evidence and continue work that can use it. Keep the session goal
+out of research reports. Request operator action only when a specific decision
+or genuinely unavailable input requires the operator and the study has no
+independent work that can change the paper decision. State the exact action
+and what it would unlock.
 
 A promising screen earns a bounded engine test. Recompute the reported shifts
 from the saved values and name any baseline mismatch. If the candidate still
@@ -57,7 +65,8 @@ Assignment: The next deliverable and the decision it informs.
 Recovery: {"runnable":true,"holds":[]}
 ```
 
-Update the checkpoint when a result changes the decision or before yielding
+Replace the fields under `## Current checkpoint` when a result changes the
+decision or before yielding
 with unfinished work. Keep consequential evidence linked until you act on it
 or record why you deferred it. Read the checkpoint and reconcile it with the
 existing researcher session and receipts after recovery. Check child history
