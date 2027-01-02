@@ -1,0 +1,22 @@
+# Fictional ARC user and lab. Replace the account and both paths.
+# Omitted settings inherit study-config.yaml. Use absolute paths on ARC.
+slurm:
+  account: example-lab
+  days: 2
+  cpus: 8
+  memory_gib: 64
+
+storage:
+  runtime_root: /home/groups/ExampleLab/alex/muse-runtime
+  compiler_cache_dir: /home/users/alex/.cache/arc-openclaw/ccache
+  reuse_node_image: true
+
+physicell:
+  ref: refs/heads/main
+
+openclaw:
+  browser_port: 18790
+  search_provider: tinyfish-free
+  fetch_provider: builtin  # Set to tinyfish with a private API key file on ARC.
+  manager_thinking: high
+  researcher_thinking: xhigh

@@ -18,3 +18,10 @@ Model authors decide the biological inputs and where they apply. Fit parameters 
 ## Fast iteration
 
 Reuse the built CLI or extension for input-only changes. For native changes, build incrementally with the existing backend, precision and caches. Run targeted checks on one backend, then check the second backend and broader regressions before review. Report verification gaps and input migrations that change older runs.
+
+## ARC study tooling
+
+| Rule | Enforcement |
+| --- | --- |
+| Wake the paper manager once per evidence snapshot. A paper-wide wait requires external evidence. Unsupported verification and exhausted hypotheses leave replanning open. | [Idle recovery](tools/arc/openclaw/study-tools/resume-goal.py) and [ARC recovery regressions](tests/python/tools/test_arc_checkpoint.py) |
+| Reject computation-only evidence at simulation admission and review. Keep its original paper criterion. | [Simulation spec gate](tools/arc/openclaw/study-tools/decision_evidence.py) and [Table 2 regression](tests/python/tools/test_arc_evidence.py) |

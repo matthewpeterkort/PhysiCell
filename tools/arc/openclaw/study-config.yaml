@@ -1,0 +1,41 @@
+slurm:
+  # Null uses your Slurm account and lets ARC choose an A40 node.
+  account: null
+  node: null
+  partition: gpu
+  qos: normal
+  cpus: 8
+  memory_gib: 64
+  days: 2
+
+storage:
+  # Paths refer to ARC. Null uses the runtime under ~/.local/share/arc-reproduction.
+  runtime_root: null
+  ubuntu_sif: null
+  # Override /usr/bin/podman on the preparation node with a libsubid-enabled build.
+  podman_path: null
+  # An absolute path on ARC enables private, per-study cache snapshots.
+  compiler_cache_dir: null
+  compiler_cache_gib: 12
+  # Share only the read-only CUDA image across this user's jobs on the same node.
+  reuse_node_image: true
+
+physicell:
+  # The optional GIT_REF argument or a paper's manifest entry takes precedence.
+  repository: https://github.com/matthewpeterkort/PhysiCell.git
+  ref: refs/heads/main
+
+openclaw:
+  # Arrays use one local browser port per paper, starting here.
+  browser_port: 18789
+  search_provider: tinyfish-free
+  fetch_provider: builtin
+  # Supported values are low, medium, high and xhigh.
+  manager_thinking: high
+  researcher_thinking: xhigh
+
+muse:
+  slots: 2
+  total_context_tokens: 1048576
+  context_tokens_per_slot: 500000
+  output_tokens: 81920

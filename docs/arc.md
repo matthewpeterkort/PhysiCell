@@ -2,6 +2,13 @@
 
 Submit from a checkout on the ARC login node. Slurm runs the simulation on a compute node. You need access to the `gpu` or `a100` partition and storage for the run. A simulation uses one host.
 
+## Reproduce a paper with OpenClaw
+
+The [OpenClaw paper reproduction executor](../tools/arc/openclaw/README.md) runs
+a manager and researcher in OpenShell on a single A40. Use it to translate
+paper measurements into simulator features, calibrated models, and verified
+runs.
+
 ## First job
 
 Connect with your ARC username. If you already have a checkout, use its root directory and skip the clone.
