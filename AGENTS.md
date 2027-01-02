@@ -24,3 +24,4 @@ Reuse the built CLI or extension for input-only changes. For native changes, bui
 | Rule | Enforcement |
 | --- | --- |
 | Accept wrapped Markdown checkpoint fields and stop at the next heading. | [Checkpoint recovery regression](tests/python/tools/test_arc_checkpoint.py) |
+| Reject computation-only evidence at simulation admission and review. Keep its original paper criterion. | [Simulation spec gate](tools/arc/openclaw/study-tools/decision_evidence.py) and [Table 2 regression](tests/python/tools/test_arc_evidence.py) |

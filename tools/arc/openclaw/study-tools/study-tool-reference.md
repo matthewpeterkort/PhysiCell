@@ -2,6 +2,12 @@
 
 ## Submit and recover an experiment
 
+Use `decision_evidence.py --check-spec PATH` to check a measurement spec
+before planning a batch. A spec may explicitly declare `"evidence_kind":
+"simulation"` (the default) or `"evidence_kind": "computation"`. A
+standalone equation evaluation stays provisional until there is a verifier
+for that evidence kind. A simulation batch cannot satisfy its review.
+
 ```bash
 /opt/physicell-venv/bin/python /sandbox/.openclaw/research/research-batch.py "$(cat experiment.json)"
 ```

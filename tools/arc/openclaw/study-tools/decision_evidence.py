@@ -93,7 +93,7 @@ def measurement_spec(reference):
     data = read_artifact(path)
     if sha(data) != reference["sha256"]:
         raise ValueError("Measurement spec changed. Cite the source-checked version and use a new batch name.")
-    parse_measurement_spec(data)
+    simulation_spec(data)
     return str(name), data
 
 
@@ -102,6 +102,8 @@ def parse_measurement_spec(data):
     if not isinstance(spec, dict) or any(not isinstance(spec.get(k), str) or not spec[k].strip()
                                         for k in ("scope", "locator")):
         raise ValueError("Measurement spec needs a scope and a primary-source locator")
+    if spec.get("evidence_kind", "simulation") not in ("simulation", "computation"):
+        raise ValueError("Measurement spec evidence_kind must be simulation or computation")
     if "required_seeds" in spec:
         seeds = spec["required_seeds"]
         if (not isinstance(seeds, list) or not 1 <= len(seeds) <= 8
@@ -114,6 +116,17 @@ def parse_measurement_spec(data):
                            and isinstance(c.get("locator"), str) and c["locator"].strip() for c in cases)
                 or len({c["name"] for c in cases}) != len(cases)):
             raise ValueError(f"Measurement spec {field} needs unique case names, source locators, and expected outputs")
+    return spec
+
+
+def simulation_spec(data):
+    spec = parse_measurement_spec(data)
+    if spec.get("evidence_kind") == "computation":
+        raise ValueError(
+            "verification-unsupported: this calculation has no simulation batch. "
+            "Retain the computation as provisional and wait for a computation verifier. "
+            "Keep the paper criterion; a simulation receipt cannot verify this calculation."
+        )
     return spec
 
 
@@ -333,7 +346,7 @@ def archive_review(review):
         spec_path = spec_ref["path"]
         if observation["artifacts"].get(spec_path) != spec_ref["sha256"]:
             raise ValueError("Archived batch is missing its measurement spec")
-        spec = parse_measurement_spec(git("show", f"{REF}:{entry}/{spec_path}"))
+        spec = simulation_spec(git("show", f"{REF}:{entry}/{spec_path}"))
         required_seeds = spec.get("required_seeds", [])
         source = dict(path=spec_path, sha256=spec_ref["sha256"], locator=spec["locator"])
         spec_matches = spec["scope"] == scope.strip()
@@ -395,9 +408,15 @@ def archive_review(review):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--review", type=Path, required=True, help="Manager's evidence review JSON")
+    command = parser.add_mutually_exclusive_group(required=True)
+    command.add_argument("--review", type=Path, help="Manager's evidence review JSON")
+    command.add_argument("--check-spec", type=Path, help="Check a measurement spec for simulation batch support")
     options = parser.parse_args()
     try:
-        print(json.dumps(archive_review(json.loads(options.review.read_text()))))
+        if options.check_spec is not None:
+            simulation_spec(read_artifact(options.check_spec))
+            print(json.dumps({"status": "supported", "evidence_kind": "simulation"}))
+        else:
+            print(json.dumps(archive_review(json.loads(options.review.read_text()))))
     except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
