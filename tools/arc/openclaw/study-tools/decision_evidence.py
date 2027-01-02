@@ -321,12 +321,19 @@ def check_investigation(request):
             or len(set(protect)) != len(protect)):
         raise ValueError("List the distinct benchmark IDs this decision must protect")
     commit = git("rev-parse", REF).strip().decode()
-    completed_observation(commit, plan["baseline"], request["benchmark"])
+    baseline = completed_observation(commit, plan["baseline"], request["benchmark"])
+    if not baseline.get("batch_receipt"):
+        raise ValueError("A simulation investigation needs a simulation batch as its baseline")
     if "prior_finding" in plan and verify_entry(commit, plan["prior_finding"])["status"] != "finding":
         raise ValueError("prior_finding must cite an archived investigation finding")
 
 
-def observation_batch(commit, entry, row):
+def observation_details(commit, entry, row):
+    if row.get("receipt_kind") == "computation":
+        receipt = json.loads(archived_artifact(commit, entry, row, row["computation_receipt"]))
+        return {}, {"attempts": [], "computation": {
+            name: receipt.get(name) for name in ("evaluator", "measurement_spec", "exit_code", "stdout_sha256")
+        }}
     receipt = Path(row["batch_receipt"])
     request = json.loads(archived_artifact(commit, entry, row, f"research/{receipt.parent}/request.json"))
     result = json.loads(archived_artifact(commit, entry, row, f"research/{receipt}"))
@@ -348,7 +355,7 @@ def archive_finding(finding):
     observation = verify_entry(head, entry)
     if observation["status"] != "observed":
         raise ValueError("Attach the finding to an archived batch observation")
-    request, _ = observation_batch(head, entry, observation)
+    request, _ = observation_details(head, entry, observation)
     plan = request.get("investigation")
     outcome, hypothesis = finding["outcome"], finding["hypothesis"]
     if observation.get("result_kind") != "completed":
@@ -425,7 +432,7 @@ def comparison_history(benchmark, baseline=None, limit=10):
     if baseline is not None and all(key != baseline for key, _ in selected):
         selected.append((baseline, read_entry(commit, baseline)))
     for key, row in selected:
-        request, result = observation_batch(commit, key, row)
+        request, result = observation_details(commit, key, row)
         plan = request.get("investigation")
         review_entry, review = reviews.get(key, (None, {}))
         finding_entry, finding = findings.get(key, (None, {}))
@@ -434,7 +441,8 @@ def comparison_history(benchmark, baseline=None, limit=10):
                 verify_entry(commit, entry)
         history["observations"].append(dict(
             evidence_entry=key, result_kind=row.get("result_kind"), result_detail=result.get("detail"),
-            batch_receipt=row["batch_receipt"],
+            batch_receipt=row.get("batch_receipt"), computation_receipt=row.get("computation_receipt"),
+            computation=result.get("computation"),
             investigation=plan, is_requested_baseline=baseline is not None and key == baseline,
             declares_requested_baseline=baseline is not None and plan is not None and plan["baseline"] == baseline,
             comparison=row.get("comparison"), reproduction=review.get("reproduction", "provisional"),

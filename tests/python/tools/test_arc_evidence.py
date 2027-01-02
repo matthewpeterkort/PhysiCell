@@ -150,3 +150,22 @@ def test_failed_analysis_informs_repair_without_supporting_a_hypothesis(ledger):
     assert result["outcome"] == "incompatible"
     assert result["next_decision"]["action"] == "reanalyze"
     assert result["reproduction"] == "provisional"
+
+
+def test_history_preserves_a_reviewed_computation_without_a_simulation_receipt(ledger):
+    receipt = json.dumps({"kind": "computation", "exit_code": 0}).encode()
+    entry = ledger["archive_batch"]({
+        "id": "capillary-equation", "benchmark": "capillary", "status": "observed",
+        "result_kind": "completed", "receipt_kind": "computation", "computation_receipt": "computation.json",
+        "artifacts": {"computation.json": ledger["sha"](receipt)},
+    }, {"computation.json": receipt})
+    ledger["archive_batch"]({
+        "id": "capillary-equation", "benchmark": "capillary", "status": "reviewed",
+        "observation": entry, "reproduction": "reproduced", "artifacts": {},
+    }, {})
+    result = ledger["comparison_history"]("capillary", baseline=entry)["observations"][0]
+    assert result["computation_receipt"] == "computation.json"
+    assert result["computation"]["exit_code"] == 0
+    assert result["batch_receipt"] is None
+    assert result["runs"] == []
+    assert result["reproduction"] == "reproduced"
