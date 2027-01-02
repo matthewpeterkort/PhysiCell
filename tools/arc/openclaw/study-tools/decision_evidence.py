@@ -145,16 +145,30 @@ def entry_key(work_id, manifest):
     return f"{prefix}-{sha(manifest)}"
 
 
-def verify_entry(commit, key):
+def read_entry(commit, key):
     if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}-[a-f0-9]{64}", key):
         raise ValueError("Missing or invalid Git evidence entry")
     manifest = git("show", f"{commit}:{key}/decision.json")
     record = json.loads(manifest)
     if entry_key(record["id"], manifest) != key:
         raise ValueError(f"Decision metadata changed for {key}")
-    for path, expected in record["artifacts"].items():
-        if sha(git("show", f"{commit}:{key}/{path}")) != expected:
-            raise ValueError(f"Archived evidence changed for {key}/{path}")
+    return record
+
+
+def archived_artifact(commit, key, record, path):
+    expected = record["artifacts"].get(path)
+    if expected is None:
+        raise ValueError(f"Evidence entry {key} has no archived {path}")
+    data = git("show", f"{commit}:{key}/{path}")
+    if sha(data) != expected:
+        raise ValueError(f"Archived evidence changed for {key}/{path}")
+    return data
+
+
+def verify_entry(commit, key):
+    record = read_entry(commit, key)
+    for path in record["artifacts"]:
+        archived_artifact(commit, key, record, path)
     return record
 
 
@@ -276,6 +290,161 @@ def archive_receipt(path):
         item["comparison"] = comparison
     summary["evidence_entry"] = archive_batch(item, artifacts)
     return request, result, summary
+
+
+def completed_observation(commit, entry, benchmark=None):
+    row = verify_entry(commit, entry)
+    if (row["status"] != "observed" or row.get("result_kind") != "completed"
+            or benchmark is not None and row["benchmark"] != benchmark):
+        raise ValueError("Use a completed observation for the same benchmark")
+    return row
+
+
+def nonempty_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_investigation(request):
+    plan = request["investigation"]
+    fields = {"question", "baseline", "predictions", "decision", "protect"}
+    if (not isinstance(plan, dict) or plan.keys() - (fields | {"prior_finding"})
+            or fields - plan.keys()
+            or not all(nonempty_text(plan[k]) for k in ("question", "baseline", "decision"))):
+        raise ValueError("An investigation needs a question, baseline, predictions, decision and protect")
+    predictions = plan["predictions"]
+    if (not isinstance(predictions, dict) or len(predictions) != 2
+            or not all(valid_label(name) and nonempty_text(result) for name, result in predictions.items())
+            or len({result.strip() for result in predictions.values()}) != 2):
+        raise ValueError("Give two named hypotheses with distinct predictions")
+    protect = plan["protect"]
+    if (not isinstance(protect, list) or not all(nonempty_text(name) for name in protect)
+            or len(set(protect)) != len(protect)):
+        raise ValueError("List the distinct benchmark IDs this decision must protect")
+    commit = git("rev-parse", REF).strip().decode()
+    completed_observation(commit, plan["baseline"], request["benchmark"])
+    if "prior_finding" in plan and verify_entry(commit, plan["prior_finding"])["status"] != "finding":
+        raise ValueError("prior_finding must cite an archived investigation finding")
+
+
+def observation_batch(commit, entry, row):
+    receipt = Path(row["batch_receipt"])
+    request = json.loads(archived_artifact(commit, entry, row, f"research/{receipt.parent}/request.json"))
+    result = json.loads(archived_artifact(commit, entry, row, f"research/{receipt}"))
+    return request, result
+
+
+def archive_finding(finding):
+    fields = {"observation", "outcome", "hypothesis", "finding", "next_decision", "evidence"}
+    if (not isinstance(finding, dict) or finding.keys() != fields
+            or not all(nonempty_text(finding[k]) for k in ("observation", "finding"))):
+        raise ValueError("A finding needs an observation, outcome, hypothesis, evidence and next decision")
+    decision = finding["next_decision"]
+    if (not isinstance(decision, dict) or decision.keys() != {"action", "reason", "reopen_when"}
+            or decision["action"] not in ("reuse", "reanalyze", "new-test", "revise-model", "verify", "find-source", "retry")
+            or not all(nonempty_text(decision[k]) for k in ("reason", "reopen_when"))):
+        raise ValueError("Give the next decision's action, reason and evidence that would reopen it")
+    head = git("rev-parse", REF).strip().decode()
+    entry = finding["observation"]
+    observation = verify_entry(head, entry)
+    if observation["status"] != "observed":
+        raise ValueError("Attach the finding to an archived batch observation")
+    request, _ = observation_batch(head, entry, observation)
+    plan = request.get("investigation")
+    outcome, hypothesis = finding["outcome"], finding["hypothesis"]
+    if observation.get("result_kind") != "completed":
+        if outcome != "incompatible" or hypothesis is not None:
+            raise ValueError("An incomplete batch can explain a failed procedure, not support a hypothesis")
+    elif plan is None:
+        if outcome != "retrospective" or hypothesis is not None:
+            raise ValueError("An observation without a pinned investigation can receive a retrospective finding")
+    elif outcome == "supports":
+        if not isinstance(hypothesis, str) or hypothesis not in plan["predictions"]:
+            raise ValueError("Name the supported hypothesis from the archived investigation")
+    elif outcome not in ("inconclusive", "incompatible") or hypothesis is not None:
+        raise ValueError("Use supports, inconclusive or incompatible, with a hypothesis only for supports")
+    citation = finding["evidence"]
+    if (not isinstance(citation, dict) or citation.keys() != {"path", "sha256"}
+            or not nonempty_text(citation["sha256"])):
+        raise ValueError("A finding needs the path and SHA-256 of the observed comparison evidence")
+    name, path = source_path(citation["path"])
+    data = read_artifact(path)
+    if sha(data) != citation["sha256"]:
+        raise ValueError("Finding evidence changed after it was cited")
+    record = {**finding, "id": observation["id"], "benchmark": observation["benchmark"],
+              "status": "finding", "evidence": {"path": str(name), "sha256": citation["sha256"]},
+              "artifacts": {str(name): citation["sha256"]}}
+    return {**record, "evidence_entry": archive_batch(record, {str(name): data})}
+
+
+def run_context(commit, entry, row, attempt):
+    path = "research/" + attempt["record"]
+    receipt = json.loads(archived_artifact(commit, entry, row, path))
+    inputs = receipt.get("experiment_inputs") or {}
+    conditions = receipt.get("configured_conditions") or {}
+    analysis = attempt.get("analysis") or {}
+    analysis_path = f"research/{analysis['path']}" if analysis.get("path") else None
+    return dict(receipt=path, experiment_id=receipt.get("experiment_id"), revision=receipt.get("revision"),
+                engine_source=receipt.get("engine_source"), binary_sha256=receipt.get("binary_sha256"),
+                selected_config=attempt.get("config") or inputs.get("arguments"), input_hashes=inputs.get("files"),
+                seed=conditions.get("seed"), analyzer_sha256=analysis.get("script_sha256"),
+                analysis=analysis_path, analysis_sha256=row["artifacts"].get(analysis_path),
+                status=attempt.get("status"))
+
+
+def comparison_history(benchmark, baseline=None, limit=10):
+    if not nonempty_text(benchmark) or not 1 <= limit <= 50:
+        raise ValueError("Supply a benchmark ID and use a history limit between 1 and 50")
+    commit = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
+    if baseline is not None:
+        if not commit:
+            raise ValueError("There is no evidence archive for the requested baseline")
+        completed_observation(commit, baseline, benchmark)
+    history = dict(benchmark=benchmark, archive=commit or None, baseline=baseline, observations=[], truncated=False)
+    if not commit:
+        return history
+
+    findings, reviews, observations = {}, {}, []
+    paths = git("log", "--first-parent", "--format=", "--name-only", "-z", "--diff-filter=A",
+                commit, "--", "*/decision.json")
+    for path in dict.fromkeys(os.fsdecode(path).strip() for path in paths.split(b"\0") if path):
+        key, _, filename = path.partition("/")
+        if filename != "decision.json":
+            continue
+        row = read_entry(commit, key)
+        if row.get("benchmark") != benchmark:
+            continue
+        if row["status"] == "finding":
+            findings.setdefault(row["observation"], (key, row))
+        elif row["status"] == "reviewed":
+            reviews.setdefault(row["observation"], (key, row))
+        elif row["status"] == "observed":
+            observations.append((key, row))
+
+    history["truncated"] = len(observations) > limit
+    selected = observations[:limit]
+    if baseline is not None and all(key != baseline for key, _ in selected):
+        selected.append((baseline, read_entry(commit, baseline)))
+    for key, row in selected:
+        request, result = observation_batch(commit, key, row)
+        plan = request.get("investigation")
+        review_entry, review = reviews.get(key, (None, {}))
+        finding_entry, finding = findings.get(key, (None, {}))
+        for entry in (review_entry, finding_entry):
+            if entry is not None:
+                verify_entry(commit, entry)
+        history["observations"].append(dict(
+            evidence_entry=key, result_kind=row.get("result_kind"), result_detail=result.get("detail"),
+            batch_receipt=row["batch_receipt"],
+            investigation=plan, is_requested_baseline=baseline is not None and key == baseline,
+            declares_requested_baseline=baseline is not None and plan is not None and plan["baseline"] == baseline,
+            comparison=row.get("comparison"), reproduction=review.get("reproduction", "provisional"),
+            review_entry=review_entry, finding_entry=finding_entry, outcome=finding.get("outcome"),
+            hypothesis=finding.get("hypothesis"), finding=finding.get("finding"),
+            next_decision=finding.get("next_decision"),
+            needs_finding=finding_entry is None,
+            runs=[run_context(commit, key, row, attempt) for attempt in result["attempts"]],
+        ))
+    return history
 
 
 def archive_review(review):
@@ -411,11 +580,21 @@ if __name__ == "__main__":
     command = parser.add_mutually_exclusive_group(required=True)
     command.add_argument("--review", type=Path, help="Manager's evidence review JSON")
     command.add_argument("--check-spec", type=Path, help="Check a measurement spec for simulation batch support")
+    command.add_argument("--history", metavar="BENCHMARK", help="Read prior observations and decisions")
+    command.add_argument("--record-finding", type=Path, help="Attach the next decision to an archived observation")
+    parser.add_argument("--baseline", help="Archived observation for the currently adopted benchmark baseline")
+    parser.add_argument("--limit", type=int, default=10, help="Number of recent observations returned by --history")
     options = parser.parse_args()
+    if options.history is None and (options.baseline is not None or options.limit != 10):
+        parser.error("--baseline and --limit require --history")
     try:
         if options.check_spec is not None:
             simulation_spec(read_artifact(options.check_spec))
             print(json.dumps({"status": "supported", "evidence_kind": "simulation"}))
+        elif options.history is not None:
+            print(json.dumps(comparison_history(options.history, options.baseline, options.limit)))
+        elif options.record_finding is not None:
+            print(json.dumps(archive_finding(json.loads(read_artifact(options.record_finding)))))
         else:
             print(json.dumps(archive_review(json.loads(options.review.read_text()))))
     except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as error:

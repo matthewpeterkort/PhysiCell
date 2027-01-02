@@ -1,5 +1,57 @@
 # Study tool reference
 
+## Choose the next investigation
+
+Query the experiment ledger using the registered comparison ID and the
+archived observation for the adopted baseline.
+
+```bash
+/usr/bin/python3.12 -I /sandbox/.openclaw/research/decision_evidence.py \
+  --history figure6-run-duration-distributions --baseline "$ADOPTED_BASELINE"
+```
+
+Read the prior predictions, findings, and next decisions before commissioning
+another test. The adopted baseline is always included. Each observation lists
+its run and analysis receipts, revision, engine and binary identity, input
+hashes, seed and analyzer when recorded. A declared baseline is the manager's
+reference for the comparison. Check the identities and controls before
+combining results. An earlier observation with no plan is still visible and
+can be interpreted retrospectively. A result that lacks a finding has
+`needs_finding` set.
+
+Add `investigation` to a new hypothesis-testing batch plan. The batch pins it
+before starting; retries keep the same plan. After a prior result informs the
+assignment, include its archived `prior_finding` ID. It can come from another
+comparison in the same study.
+
+```json
+{
+  "question": "Does observation-window censoring explain the long-duration deficit?",
+  "baseline": "<archived Figure 6 observation ID>",
+  "predictions": {
+    "censoring": "A longer window reduces the long-duration residual across paired seeds.",
+    "model-response": "A longer window leaves the long-duration residual substantially unchanged."
+  },
+  "decision": "Use paired seed residuals to decide whether to revise the measurement window.",
+  "protect": ["table3-run-duration-means"]
+}
+```
+
+After the batch, run `decision_evidence.py --record-finding finding.json`.
+Pin the archived `observation`, the observed `evidence` (`path` and
+`sha256`), and a `finding` that states the result and its scope. Use
+`outcome` of `supports`, `inconclusive`, or `incompatible`. Supply the
+matching named `hypothesis` for `supports` and null otherwise. Use
+`retrospective` for a completed result with no pinned prediction. Use
+`incompatible` for an incomplete batch: record what failed and the repair
+needed before retrying. Set `next_decision`
+to an object with `action` (`reuse`, `reanalyze`, `new-test`, `revise-model`,
+`verify`, `find-source`, or `retry`), `reason` and `reopen_when`. For example, a
+longer window can confirm censoring while worsening a protected point. Record
+that trade-off, retain the baseline, and name the evidence that would justify
+testing the window again. The finding preserves that decision in the ledger;
+the scoped reproduction review still decides which targets pass.
+
 ## Submit and recover an experiment
 
 Use `decision_evidence.py --check-spec PATH` to check a measurement spec

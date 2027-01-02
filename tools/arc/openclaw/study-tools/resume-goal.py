@@ -108,6 +108,7 @@ def recovery_note(key, session, goal):
     note = (
         f"Read {CHECKPOINT} and /sandbox/.openclaw/research/study-guide.md. "
         "Reconcile the adopted model and archived results. Choose work that can change the paper decision. "
+        "Use decision_evidence.py --history to check prior findings before commissioning another batch. "
         "After repeated misses, compare remaining explanations using saved data. "
         "If the verifier lacks a required evidence path, investigate how to validate it under the paper criterion."
     )

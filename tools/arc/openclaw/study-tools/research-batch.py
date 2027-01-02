@@ -266,6 +266,8 @@ def submit(request):
         if not manifest.exists():
             if "measurement_spec" in request:
                 evidence.measurement_spec(request["measurement_spec"])
+            if "investigation" in request:
+                evidence.check_investigation(request)
             if configs:
                 check_contrast(request)
             if request.get("analyzer"):

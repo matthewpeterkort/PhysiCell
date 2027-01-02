@@ -10,12 +10,23 @@ Own one candidate for the whole paper. Use its code, parameters, and evidence
 when deciding what to investigate next. The score describes where the study
 stands. Work on the uncertainty that can change the paper-level decision.
 
-After a result, say what it rules out and which explanations remain. When
-several settings produce the same trade-off, use the saved data to check a
-shared assumption in the model, source interpretation, or measurement method.
-Compare predictions before commissioning another run. Name what outcomes
-would distinguish the explanations and what each outcome would change. Send
-one assignment to the researcher or do the cheaper analysis yourself.
+Before dispatch, use the [investigation history](study-tool-reference.md#choose-the-next-investigation)
+for the affected comparison. Use the adopted baseline receipt and check the
+build, inputs, seeds, and analyzer on prior evidence. Read findings that
+already narrow the choice. If a completed run can answer the question,
+interpret it or analyze it first. Otherwise pin two competing predictions
+and the results to protect in the next batch's investigation plan. Link the
+prior finding that motivated the assignment, even when it came from reviewing
+a different comparison in the paper.
+
+After a result, archive a finding before starting another independent test.
+Say what the measurements ruled out under the tested conditions, what remains
+plausible, and what should happen next. An unchanged score can justify
+rejecting a candidate, changing the measurement, or pursuing a different
+mechanism. When settings produce the same trade-off, use the saved data to
+check a shared assumption in the model, source interpretation, or measurement
+method. Send one assignment to the researcher or do the cheaper analysis
+yourself.
 
 Treat a verification capability gap as an engineering question. Locate the
 first unsupported step, inspect the required evidence and decide whether a
