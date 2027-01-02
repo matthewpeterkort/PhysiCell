@@ -21,7 +21,7 @@ from temporalio.exceptions import ApplicationError
 from paper_workflow import LABEL, identity
 
 MAX_REPLY = 1024 * 1024
-ALLOWED_WORK = {"research", "simulation", "analysis", "release", "source", "review", "finding"}
+ALLOWED_WORK = {"research", "simulation", "analysis", "release", "source", "review", "finding", "promote", "accept"}
 TERMINAL_SLURM_STATES = {"BOOT_FAIL", "CANCELLED", "COMPLETED", "DEADLINE", "FAILED", "NODE_FAIL",
                          "OUT_OF_MEMORY", "PREEMPTED", "TIMEOUT"}
 
@@ -48,6 +48,18 @@ A source work item names one paper object with title and source, and one route. 
 Use review or finding to submit a structured scientific decision to the Git evidence checker.
 List the archived simulation or analysis work in requires. The payload is the scoped review or
 finding document described in study-tool-reference.md. Review credit applies only to its named claim.
+Use promote to adopt one candidate. Supply expected_parent (the current adopted candidate ID, or
+null for initial adoption) and a nonempty rationale. List the successful review work IDs in requires,
+including every scope protected by the current candidate. All checks must use the same engine,
+binary, and selected config. Promotion is a baseline decision and grants no full-paper credit.
+For the final simulation include final: {candidate, inventory, coverage_review}. Pin inventory
+and coverage_review as path and sha256 references. Both documents name source_sha256. Inventory
+maps each required scope in claims to measurement_spec, analyzer, and method_tested references
+and the optional scalar target from the analysis contract. Coverage review independently
+enumerates required_scopes and records inventory_sha256. For results without a scalar target, the frozen analyzer must
+emit a JSON object with passed=true. After the final run, review every required scope from
+that run and propose accept with payload {"run":"FINAL-WORK-ID"} and prerequisites for the run
+and those reviews.
 A question has id, question, attempted,
 and affected (work or claim IDs). Ask only for an input genuinely requiring the operator.
 Return JSON only. Never claim full paper reproduction from these exploratory experiments."""
@@ -97,7 +109,7 @@ def validate_decision(value, evidence):
 
 class Activities:
     def __init__(self, sandbox, dsn, allocation, *, model=None, agent="main",
-                 health_url=None, ca_file=None, park_file=None, gpu_uuid=None):
+                 health_url=None, ca_file=None, park_file=None, gpu_uuid=None, backup_script=None):
         self.sandbox = tuple(sandbox)
         self.dsn = dsn
         self.allocation = allocation
@@ -107,6 +119,7 @@ class Activities:
         self.ca_file = ca_file
         self.park_file = Path(park_file) if park_file else None
         self.gpu_uuid = gpu_uuid
+        self.backup_script = Path(backup_script) if backup_script else None
         if park_file and not re.fullmatch(r"GPU-[a-fA-F0-9-]{36}", gpu_uuid or ""):
             raise ValueError("The shared-device guard needs the allocation's verified GPU UUID")
         if health_url:
@@ -157,8 +170,9 @@ class Activities:
         if self.park_file is not None:
             self.park_file.unlink(missing_ok=True)
 
-    async def command(self, args, input_data=None):
-        proc = await asyncio.create_subprocess_exec(*self.sandbox, *args, start_new_session=True,
+    async def command(self, args, input_data=None, *, host=False):
+        prefix = () if host else self.sandbox
+        proc = await asyncio.create_subprocess_exec(*prefix, *args, start_new_session=True,
                                                     stdin=asyncio.subprocess.PIPE if input_data is not None
                                                     else asyncio.subprocess.DEVNULL,
                                                     stdout=asyncio.subprocess.PIPE,
@@ -232,6 +246,23 @@ class Activities:
                 "detail": result.get("detail", "The source adapter returned no receipt")}
 
     @activity.defn
+    async def checkpoint(self, data: dict) -> dict:
+        study = data["study_id"]
+        job = os.environ.get("SLURM_JOB_ID", "")
+        if (not self.backup_script or not LABEL.fullmatch(study) or len(study) > 32
+                or not job.isascii() or not job.isdecimal() or data["allocation"] != f"arc-{job}"):
+            raise ApplicationError("Backup Activity must run on its owning ARC allocation", non_retryable=True)
+        await self.step("reserve", {"release": True})
+        code, output, _ = await self.command(
+            ["/bin/bash", str(self.backup_script), "--from-openshell", study], host=True,
+        )
+        archive = Path.home() / ".local/share/arc-reproduction/backups" / f"{study}-{job}.tar.gz"
+        if code or output.decode().strip() != str(archive) or not archive.is_file():
+            raise ApplicationError("ARC checkout backup failed or changed during capture")
+        return {"status": "saved", "allocation": data["allocation"], "job": job,
+                "archive": str(archive), "bytes": archive.stat().st_size}
+
+    @activity.defn
     async def research(self, data: dict) -> dict:
         assignment = data["work"]["payload"].get("assignment")
         if not isinstance(assignment, str) or not assignment.strip():
@@ -295,6 +326,119 @@ class Activities:
         return await self.scientific_record("finding", data)
 
     @activity.defn
+    async def promote(self, data: dict) -> dict:
+        item = data["work"]
+        payload = item["payload"]
+        parent, reason = payload.get("expected_parent"), payload.get("rationale")
+        if ("expected_parent" not in payload or parent is not None and not isinstance(parent, str)
+                or not isinstance(reason, str) or not reason.strip()):
+            return {"status": "invalid-request", "detail": "Name the expected parent and a promotion rationale"}
+        reviews = {}
+        for result in data["inputs"].values():
+            if (result.get("status") != "reviewed" or result.get("reproduction") != "reproduced"
+                    or not result.get("evidence_entry") or result.get("scope") in reviews):
+                return {"status": "invalid-request", "detail": "Promotion requires one verified review per scope"}
+            reviews[result["scope"]] = result["evidence_entry"]
+        study = data["study_id"]
+        proposal = identity([parent, reason, reviews])
+        verified = await self.step("candidate-evidence", {"reviews": reviews})
+        if verified["status"] != "verified":
+            return verified
+        model = verified["model"]
+        candidate = {"id": identity(model), **model, "parent": parent, "rationale": reason,
+                     "reviews": reviews}
+        async with await AsyncConnection.connect(self.dsn) as conn:
+            fence = await conn.execute(
+                "SELECT allocation FROM paper_study_allocation WHERE study = %s FOR UPDATE", (study,),
+            )
+            row = await fence.fetchone()
+            if not row or row[0] != self.allocation:
+                return {"status": "allocation-ended", "detail": "This allocation no longer owns candidate adoption"}
+            accepted = await conn.execute("SELECT 1 FROM paper_acceptance WHERE study = %s", (study,))
+            if await accepted.fetchone():
+                return {"status": "already-accepted", "detail": "The study already has a frozen acceptance record"}
+            replay = await conn.execute(
+                "SELECT request_digest, model FROM paper_promotion WHERE study = %s AND work = %s",
+                (study, item["id"]),
+            )
+            stored = await replay.fetchone()
+            if stored:
+                if stored[0] != proposal:
+                    return {"status": "invalid-request", "detail": "This promotion ID already names another proposal"}
+                return {"status": "promoted", "candidate": stored[1]}
+            current = await conn.execute(
+                "SELECT model FROM paper_adopted_candidate WHERE study = %s", (study,),
+            )
+            old = await current.fetchone()
+            if (old[0]["id"] if old else None) != parent:
+                return {"status": "stale-parent", "detail": "Review the current adopted candidate and propose again"}
+            if old and not set(old[0]["reviews"]) <= set(reviews):
+                return {"status": "missing-comparisons", "detail": "Repeat every protected check on the proposed model"}
+            if old and old[0]["id"] == candidate["id"]:
+                return {"status": "unchanged-candidate", "detail": "The reviews refer to the already adopted model"}
+            candidate["generation"] = old[0]["generation"] + 1 if old else 1
+            await conn.execute(
+                """INSERT INTO paper_adopted_candidate (study, model) VALUES (%s, %s)
+                   ON CONFLICT (study) DO UPDATE SET model = EXCLUDED.model""",
+                (study, Jsonb(candidate)),
+            )
+            await conn.execute(
+                "INSERT INTO paper_promotion (study, work, request_digest, model) VALUES (%s, %s, %s, %s)",
+                (study, item["id"], proposal, Jsonb(candidate)),
+            )
+        return {"status": "promoted", "candidate": candidate}
+
+    @activity.defn
+    async def accept(self, data: dict) -> dict:
+        run = data["work"]["payload"].get("run")
+        inputs = data["inputs"]
+        if not isinstance(run, str) or inputs.get(run, {}).get("status") != "passed":
+            return {"status": "invalid-request", "detail": "Acceptance needs the completed final simulation"}
+        reviews = {}
+        for key, result in inputs.items():
+            if key == run:
+                continue
+            if (result.get("status") != "reviewed" or not result.get("evidence_entry")
+                    or result.get("scope") in reviews):
+                return {"status": "invalid-request", "detail": "Acceptance needs one archived review for each claim"}
+            reviews[result["scope"]] = result["evidence_entry"]
+        study = data["study_id"]
+        async with await AsyncConnection.connect(self.dsn) as conn:
+            found = await conn.execute("SELECT contract FROM paper_final_contract WHERE study = %s AND work = %s",
+                                       (study, run))
+            row = await found.fetchone()
+            if not row:
+                return {"status": "invalid-request", "detail": "This simulation has no frozen final contract"}
+            contract = row[0]
+        verified = await self.step("candidate-evidence", {"reviews": reviews, "contract": contract})
+        if verified["status"] != "verified":
+            return verified
+        recorded = inputs[run].get("records", [])
+        invocation = next(iter(verified["invocations"].values()))
+        if len(recorded) != 1 or invocation["receipt"] != "research/" + recorded[0]:
+            return {"status": "wrong-invocation", "detail": "The reviews did not evaluate this final run receipt"}
+        report = {"status": "accepted", "contract": contract["id"], "candidate": contract["candidate"],
+                  "run": run, "reviews": reviews, "invocations": verified["invocations"]}
+        async with await AsyncConnection.connect(self.dsn) as conn:
+            fence = await conn.execute(
+                "SELECT allocation FROM paper_study_allocation WHERE study = %s FOR UPDATE", (study,),
+            )
+            row = await fence.fetchone()
+            if not row or row[0] != self.allocation:
+                return {"status": "allocation-ended", "detail": "This allocation no longer owns acceptance"}
+            adopted = await conn.execute("SELECT model FROM paper_adopted_candidate WHERE study = %s", (study,))
+            current = await adopted.fetchone()
+            if not current or current[0]["id"] != contract["candidate"]:
+                return {"status": "stale-candidate", "detail": "The adopted model changed after freezing the contract"}
+            await conn.execute("INSERT INTO paper_acceptance (study, report) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                               (study, Jsonb(report)))
+            stored = await conn.execute("SELECT report FROM paper_acceptance WHERE study = %s", (study,))
+            report = (await stored.fetchone())[0]
+        publication = await self.step("archive-acceptance", report)
+        if publication["status"] != "archived":
+            raise ApplicationError(publication.get("detail", "Could not archive the full-paper acceptance report"))
+        return dict(report, evidence_entry=publication["evidence_entry"])
+    @activity.defn
     async def release(self, data: dict) -> dict:
         inputs = list(data["inputs"].values())
         fact = (inputs[0].get("fact") or {}) if len(inputs) == 1 else {}
@@ -312,6 +456,13 @@ class Activities:
         result = await self.step("prepare", payload)
         if checked:
             self.resume_model()
+        if result["status"] == "prepared" and "final" in payload:
+            frozen = await self.step("freeze", {"proposal": payload["final"], "prepared": result,
+                "adopted": data.get("adopted"), "source_sha256": data.get("source_sha256"),
+                "input_digests": payload["input_digests"], "config": payload["configs"][0]})
+            if frozen["status"] != "frozen":
+                return frozen
+            result["final_contract"] = frozen["contract"]
         return result
 
     async def reconcile_prior_allocation(self, conn, study):
@@ -359,7 +510,11 @@ class Activities:
                 or not re.fullmatch(sha256, str(payload.get("candidate_engine_sha256")))
                 or "analyzer" in payload or "records" in payload):
             return {"status": "invalid-request", "detail": "Pin one config, its files, and the candidate engine"}
-        payload = dict(payload, prepared=data["prepared"])
+        prepared = dict(data["prepared"])
+        final = prepared.pop("final_contract", None)
+        if ("final" in payload) != (final is not None):
+            return {"status": "invalid-request", "detail": "Final launches require a frozen contract"}
+        payload = dict(payload, prepared=prepared, final_contract=final["id"] if final else None)
         study, key = data["study_id"], data["work"]["id"]
         async with await AsyncConnection.connect(self.dsn) as conn:
             fence = await conn.execute(
@@ -368,6 +523,20 @@ class Activities:
             row = await fence.fetchone()
             if not row or row[0] != self.allocation:
                 return {"status": "allocation-ended", "detail": "The allocation no longer owns this study"}
+            if final:
+                adopted = await conn.execute("SELECT model FROM paper_adopted_candidate WHERE study = %s", (study,))
+                current = await adopted.fetchone()
+                if not current or current[0]["id"] != final["candidate"]:
+                    return {"status": "stale-candidate", "detail": "The frozen candidate is no longer adopted"}
+                await conn.execute(
+                    "INSERT INTO paper_final_contract (study, work, contract) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                    (study, key, Jsonb(final)),
+                )
+                contract_cursor = await conn.execute(
+                    "SELECT contract FROM paper_final_contract WHERE study = %s AND work = %s", (study, key),
+                )
+                if (await contract_cursor.fetchone())[0] != final:
+                    return {"status": "invalid-request", "detail": "This work ID already names a different contract"}
             await self.reconcile_prior_allocation(conn, study)
             insert = await conn.execute(
                 """INSERT INTO paper_gpu_attempt (study, work, allocation, request_digest)
@@ -418,6 +587,28 @@ async def initialize(dsn):
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS paper_gpu_attempt_open
             ON paper_gpu_attempt (study) WHERE result IS NULL
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS paper_adopted_candidate (
+                study text PRIMARY KEY, model jsonb NOT NULL
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS paper_promotion (
+                study text NOT NULL, work text NOT NULL, request_digest text NOT NULL,
+                model jsonb NOT NULL, PRIMARY KEY (study, work)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS paper_final_contract (
+                study text NOT NULL, work text NOT NULL, contract jsonb NOT NULL,
+                PRIMARY KEY (study, work)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS paper_acceptance (
+                study text PRIMARY KEY, report jsonb NOT NULL
+            )
         """)
 
 

@@ -590,6 +590,75 @@ def archive_review(review):
     return {**result, "evidence_entry": archive_batch(result, artifacts)}
 
 
+def candidate_evidence(entries, contract=None):
+    """Resolve scoped reviews to the actual model used by every archived run."""
+    if not isinstance(entries, dict) or not entries:
+        raise ValueError("Name at least one comparison and its archived review")
+    if contract is not None and set(entries) != set(contract["claims"]):
+        raise ValueError("Final review scopes do not match the frozen required claims")
+    commit = git("rev-parse", REF).decode().strip()
+    models = set()
+    invocations = {}
+    for scope, key in sorted(entries.items()):
+        review = verify_entry(commit, key)
+        if (review.get("status") != "reviewed" or review.get("scope") != scope
+                or review.get("reproduction") != "reproduced"):
+            raise ValueError(f"The archived review for {scope} has no matching reproduction verdict")
+        observation_key = review["observation"]
+        observation = verify_entry(commit, observation_key)
+        if observation.get("status") != "observed" or observation.get("result_kind") != "completed":
+            raise ValueError(f"The review for {scope} has no completed observation")
+        request, result = observation_details(commit, observation_key, observation)
+        if not result.get("attempts"):
+            raise ValueError(f"The review for {scope} provides no archived simulator run")
+        for attempt in result["attempts"]:
+            path = "research/" + attempt["record"]
+            record_bytes = archived_artifact(commit, observation_key, observation, path)
+            run = json.loads(record_bytes)
+            inputs = run.get("experiment_inputs") or {}
+            selected = (inputs.get("arguments") or [""])[0]
+            config_path, _, selector = selected.partition("#")
+            files = inputs.get("files") or {}
+            config = files.get(config_path)
+            file_digest = sha(json.dumps(files, sort_keys=True).encode())
+            model = (run.get("engine_source"), run.get("binary_sha256"), config, file_digest, selector)
+            if (run.get("status") not in {"passed", "reused"}
+                    or run.get("status") == "passed" and run.get("simulation_exit") != 0
+                    or any(not re.fullmatch(r"[a-f0-9]{64}", str(part)) for part in model[:3])):
+                raise ValueError(f"The review for {scope} lacks verified engine, binary or config identity")
+            models.add(model)
+            invocations[sha(record_bytes)] = {"receipt": path, "experiment": run.get("experiment_id"),
+                                               "status": run["status"], "contract": run.get("final_contract")}
+            if contract is not None:
+                claim = contract["claims"][scope]
+                method = review.get("method_tested") or {}
+                analysis = attempt.get("analysis") or {}
+                if (request.get("measurement_spec") != claim["measurement_spec"]
+                        or request.get("target") != claim.get("target")
+                        or analysis.get("script_sha256") != claim["analyzer"]["sha256"]
+                        or method.get("sha256") != claim["method_tested"]["sha256"]):
+                    raise ValueError(f"The review for {scope} changed its frozen criterion or method")
+                if claim.get("target") is None:
+                    measured = json.loads(archived_artifact(
+                        commit, observation_key, observation, "research/" + analysis["path"],
+                    ))
+                    if not isinstance(measured, dict) or measured.get("passed") is not True:
+                        raise ValueError(f"The frozen analyzer for {scope} did not emit a passing verdict")
+    if len(models) != 1:
+        raise ValueError("The selected reviews use different engine builds or configurations")
+    engine, binary, config, file_digest, selector = models.pop()
+    model = {"engine_source": engine, "binary_sha256": binary, "config_sha256": config,
+             "input_sha256": file_digest, "selector": selector}
+    if contract is not None:
+        if model != contract["model"] or len(invocations) != 1:
+            raise ValueError("Full-paper acceptance requires one invocation under the frozen model")
+        invocation = next(iter(invocations.values()))
+        if (invocation["status"] != "passed" or not invocation["experiment"]
+                or invocation["contract"] != contract["id"]):
+            raise ValueError("The archived invocation was not launched under the frozen contract")
+    return {"status": "verified", "model": model, "reviews": entries, "invocations": invocations}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     command = parser.add_mutually_exclusive_group(required=True)

@@ -169,3 +169,59 @@ def test_history_preserves_a_reviewed_computation_without_a_simulation_receipt(l
     assert result["batch_receipt"] is None
     assert result["runs"] == []
     assert result["reproduction"] == "reproduced"
+
+
+def scoped_review(ledger, scope, invocation, *, config="c", contract="final", analyzer="a"):
+    def digest(char):
+        return char * 64
+
+    run_path = f"research/{invocation}/result.json"
+    folder = f"research/batches/{scope}-{invocation}"
+    analyzed = f"{folder}/analysis-01.json"
+    spec = {"path": f"research/{scope}.json", "sha256": digest("e")}
+    run = {"status": "passed", "simulation_exit": 0, "experiment_id": invocation, "final_contract": contract,
+           "engine_source": digest("e"), "binary_sha256": digest("b"),
+           "experiment_inputs": {"arguments": ["/sandbox/workspace/model.yaml"],
+                                 "files": {"/sandbox/workspace/model.yaml": digest(config)}}}
+    artifacts = {
+        run_path: run,
+        f"{folder}/request.json": {"measurement_spec": spec},
+        f"{folder}/result.json": {"attempts": [{"record": run_path.removeprefix("research/"),
+                                                "analysis": {"path": analyzed.removeprefix("research/"),
+                                                             "script_sha256": digest(analyzer)}}]},
+        analyzed: {"passed": True},
+    }
+    data = {path: json.dumps(body).encode() for path, body in artifacts.items()}
+    observed = ledger["archive_batch"]({"id": scope, "status": "observed", "result_kind": "completed",
+        "batch_receipt": f"{folder}/result.json".removeprefix("research/"),
+        "artifacts": {path: ledger["sha"](body) for path, body in data.items()}}, data)
+    review = ledger["archive_batch"]({"id": scope, "status": "reviewed", "observation": observed,
+        "scope": scope, "reproduction": "reproduced", "method_tested": {"sha256": digest("f")},
+        "artifacts": {}}, {})
+    return review, {"measurement_spec": spec, "analyzer": {"sha256": digest("a")},
+                    "method_tested": {"sha256": digest("f")}}
+
+
+def test_candidate_adoption_rejects_mixed_configurations(ledger):
+    first, _ = scoped_review(ledger, "figure", "trial-1")
+    incompatible, _ = scoped_review(ledger, "table", "trial-2", config="d")
+    with pytest.raises(ValueError, match="different engine builds or configurations"):
+        ledger["candidate_evidence"]({"figure": first, "table": incompatible})
+
+
+def test_acceptance_requires_same_frozen_invocation_and_measurement(ledger):
+    first, figure = scoped_review(ledger, "figure", "run-1")
+    second, table = scoped_review(ledger, "table", "run-1")
+    entries = {"figure": first, "table": second}
+    contract = {"id": "final", "model": ledger["candidate_evidence"](entries)["model"],
+                "claims": {"figure": figure, "table": table}}
+    verified = ledger["candidate_evidence"](entries, contract=contract)
+    assert len(verified["invocations"]) == 1
+
+    separate, _ = scoped_review(ledger, "table", "run-2")
+    with pytest.raises(ValueError, match="requires one invocation"):
+        ledger["candidate_evidence"]({"figure": first, "table": separate}, contract=contract)
+
+    changed, _ = scoped_review(ledger, "table", "run-1", analyzer="d")
+    with pytest.raises(ValueError, match="changed its frozen criterion or method"):
+        ledger["candidate_evidence"]({"figure": first, "table": changed}, contract=contract)

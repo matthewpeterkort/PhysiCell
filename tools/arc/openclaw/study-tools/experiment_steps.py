@@ -120,6 +120,58 @@ def prepare(request):
     return prepare_cuda(WORKSPACE, request["candidate_engine_sha256"], check_engine=request.get("check_engine") is True)
 
 
+def pinned_file(reference):
+    if not isinstance(reference, dict) or not {"path", "sha256"} <= reference.keys():
+        raise ValueError("Supply a source or method file with its SHA-256")
+    _, path = evidence.source_path(reference["path"])
+    data = evidence.read_artifact(path)
+    if evidence.sha(data) != reference["sha256"]:
+        raise ValueError(f"Frozen artifact changed: {reference['path']}")
+    return data
+
+
+def freeze_contract(request):
+    candidate = request["adopted"]
+    proposed = request["proposal"]
+    source_sha = request["source_sha256"]
+    if not candidate or proposed["candidate"] != candidate["id"] or not source_sha:
+        raise ValueError("Pin the current adopted candidate and a verified article source")
+    inventory = json.loads(pinned_file(proposed["inventory"]))
+    coverage = json.loads(pinned_file(proposed["coverage_review"]))
+    claims = inventory["claims"]
+    scopes = coverage["required_scopes"]
+    if (not isinstance(claims, dict) or not claims or inventory["source_sha256"] != source_sha
+            or coverage["source_sha256"] != source_sha or not isinstance(scopes, list)
+            or coverage["inventory_sha256"] != proposed["inventory"]["sha256"]
+            or len(scopes) != len(claims) or set(scopes) != set(claims)
+            or not set(candidate["reviews"]) <= set(claims)):
+        raise ValueError("The primary article, reviewed inventory, and protected comparisons disagree")
+    for scope, claim in claims.items():
+        spec = evidence.simulation_spec(pinned_file(claim["measurement_spec"]))
+        if spec["scope"] != scope:
+            raise ValueError(f"The frozen measurement spec names a different scope: {scope}")
+        pinned_file(claim["analyzer"])
+        tested = json.loads(pinned_file(claim["method_tested"]))
+        cases = tested.get("cases") or []
+        if (not tested.get("command") or not cases
+                or any("actual" not in case or case["actual"] != case.get("expected") for case in cases)):
+            raise ValueError(f"The frozen analyzer has no passing method fixture: {scope}")
+        if "target" in claim:
+            pinned_file({"path": claim["target"]["source"], "sha256": claim["target"]["sha256"]})
+    prepared = request["prepared"]
+    files = request["input_digests"]
+    selected = model_path(request["config"])
+    path, _, selector = selected.partition("#")
+    model = {"engine_source": prepared["engine_source"], "binary_sha256": prepared["binary_sha256"],
+             "config_sha256": files[path], "input_sha256": evidence.sha(json.dumps(files, sort_keys=True).encode()),
+             "selector": selector}
+    if any(candidate[key] != value for key, value in model.items()):
+        raise ValueError("The final invocation would run a different model from the adopted candidate")
+    contract = {"model": model, "candidate": candidate["id"], "claims": claims, "source_sha256": source_sha,
+                "inventory": proposed["inventory"], "coverage_review": proposed["coverage_review"]}
+    return {"status": "frozen", "contract": dict(contract, id=evidence.sha(json.dumps(contract, sort_keys=True).encode()))}
+
+
 def simulate(request, *, inspect=False):
     if (not isinstance(request.get("configs"), list) or len(request["configs"]) != 1
             or "analyzer" in request or "records" in request):
@@ -151,7 +203,7 @@ def simulate(request, *, inspect=False):
         run_cuda(WORKSPACE, model_path(request["configs"][0]), record, WORKSPACE / "build/runs" / name,
                  work_id=request["id"], benchmark=request["benchmark"], prepared=request["prepared"],
                  fresh_reason=request.get("fresh_reason"), regression_reason=request.get("regression_reason"),
-                 input_digests=request["input_digests"])
+                 input_digests=request["input_digests"], final_contract=request.get("final_contract"))
         if not path.is_file():
             return {"status": "launch-unconfirmed" if record.exists() else "allocation-ending"}
     attempt = json.loads(path.read_text())
@@ -296,6 +348,20 @@ if __name__ == "__main__":
             result = evidence.archive_review(request)
         elif action == "finding":
             result = evidence.archive_finding(request)
+        elif action == "candidate-evidence":
+            result = evidence.candidate_evidence(request["reviews"], request.get("contract"))
+        elif action == "freeze":
+            result = freeze_contract(request)
+        elif action == "archive-acceptance":
+            if request.get("status") != "accepted" or not evidence.valid_label(request.get("run")):
+                raise ValueError("Expected a verified acceptance record")
+            name = "research/acceptance.json"
+            data = json.dumps(request, sort_keys=True, indent=2).encode()
+            entry = evidence.archive_batch(
+                {"id": request["run"], "status": "accepted", "artifacts": {name: evidence.sha(data)}},
+                {name: data},
+            )
+            result = {"status": "archived", "evidence_entry": entry}
         elif action == "release":
             result = release_outputs(request)
         elif action == "reserve":

@@ -62,6 +62,11 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
                 return {"status": "no-candidate"}
             return {"status": "reported"}
 
+        @activity.defn(name="checkpoint")
+        async def checkpoint(data: dict) -> dict:
+            seen.append("checkpoint")
+            return {"status": "saved", "allocation": data["allocation"]}
+
         async with await WorkflowEnvironment.start_local() as env, AsyncExitStack() as stack:
             await stack.enter_async_context(Worker(env.client, task_queue=queue("example", "workflow"),
                                                    workflows=[PaperStudy]))
@@ -71,12 +76,14 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
                                                    activities=[source, archive, prepare]))
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "simulation"),
                                                    activities=[simulation]))
+            await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "checkpoint"),
+                                                   activities=[checkpoint]))
             handle = await env.client.start_workflow(PaperStudy.run,
                 {"budget_seconds": 120, "manager_turns": 8, "work_limit": 8,
                  "turn_timeout": 60, "trial_timeout": 60, "source": "10.1234/example", "title": "Example paper"},
                 id="example", task_queue=queue("example", "workflow"))
             await handle.signal(PaperStudy.attach, {"id": "arc-1", "epoch": 1, "reserved_manager": False,
-                                                   "research": 2, "analysis": 1, "simulation": 1})
+                                                   "research": 2, "analysis": 1, "simulation": 1, "checkpoint": True})
             async with asyncio.timeout(20):
                 while not (await handle.query(PaperStudy.progress))["questions"] or "independent" not in seen:
                     await asyncio.sleep(.05)
@@ -88,8 +95,9 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["results"],
                              {"primary-source": "reported", "independent": "reported", "dependent": "passed"})
             self.assertEqual(seen, ["imported", "provider", "provider", "independent",
-                                    "prepare", "simulation", "archive"])
+                                    "prepare", "simulation", "archive", "checkpoint"])
             self.assertFalse(result["questions"])
+            self.assertEqual(result["checkpoints"]["arc-1"]["status"], "saved")
 
     async def test_simulation_preserves_dedicated_inference_capacity(self):
         dedicated = asyncio.Event()

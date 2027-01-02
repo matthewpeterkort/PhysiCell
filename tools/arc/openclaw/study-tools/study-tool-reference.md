@@ -121,3 +121,26 @@ The review earns `reproduced` when the checks pass for the named scope.
 A batch without a pinned spec is provisional. Use retained inputs for a
 new analysis-only batch when possible. Missing checks stay `provisional`
 and appear in `missing`.
+
+## Adopt a candidate and verify the full paper
+
+Propose `promote` with a rationale, the current adopted candidate ID as
+`expected_parent` (null for the first adoption), and the reviewed work IDs
+in `requires`. Include every protected comparison from the current
+candidate. Temporal checks the archived verdicts against one binary,
+selected config and set of scientific inputs before advancing the candidate
+pointer.
+
+For a canonical simulation, include a `final` payload with the adopted
+candidate ID and digest-pinned `inventory` and `coverage_review` files.
+The inventory lists all required claims by scope, their measurement specs,
+analyzer files, passing method fixtures and any scalar targets. The coverage
+review independently enumerates the required scopes against the same
+article hash and cites the exact inventory digest. The worker verifies the prepared binary and scientific inputs
+against the adopted candidate and pins the contract before launch.
+
+Analyze and review each required scope using that run's outputs. A frozen
+analyzer without a scalar target must produce a passing verdict in its JSON
+output. Propose `accept` with the canonical run ID and the run and review
+work IDs as prerequisites. Temporal checks the archived receipt and frozen
+contract again and records the acceptance report in the Git evidence ledger.

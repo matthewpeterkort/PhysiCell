@@ -53,6 +53,8 @@ async def serve(client, args):
                   "analysis": profile["analysis"].get("slots", 1)}
     if args.expires_at is not None:
         allocation["expires_at"] = args.expires_at
+    if profile.get("checkpoint"):
+        allocation["checkpoint"] = True
     if (not allocation["research"] and not allocation["shared_research"]
             or type(allocation["analysis"]) is not int or allocation["analysis"] < 1):
         raise ValueError("Provide at least one Muse researcher instance and one CPU analysis slot")
@@ -73,16 +75,19 @@ async def serve(client, args):
             entries.append(("manager", profile["manager"], 1))
         entries.extend([("simulation", profile["simulation"], 1),
                         ("analysis", profile["analysis"], allocation["analysis"])])
+        if profile.get("checkpoint"):
+            entries.append(("checkpoint", profile["checkpoint"], 1))
         for role, endpoint, slots in entries:
             bridge = Activities(command_prefix(endpoint["command_file"]), dsn, args.allocation,
                                 model=endpoint.get("model"), agent=endpoint.get("agent", "main"),
                                 health_url=endpoint.get("health_url"), ca_file=endpoint.get("ca_file"),
-                                park_file=endpoint.get("park_file"), gpu_uuid=endpoint.get("gpu_uuid"))
+                                park_file=endpoint.get("park_file"), gpu_uuid=endpoint.get("gpu_uuid"),
+                                backup_script=endpoint.get("backup_script"))
             functions = ([bridge.manager, bridge.research] if role in ("research", "shared-research")
                          else [getattr(bridge, role)])
             if role == "analysis":
                 functions.extend([bridge.source, bridge.archive, bridge.release, bridge.review, bridge.finding,
-                                  bridge.prepare])
+                                  bridge.prepare, bridge.promote, bridge.accept])
             if role == "simulation":
                 functions.append(bridge.prepare)
             await stack.enter_async_context(Worker(client, task_queue=queue(args.allocation, role),
@@ -104,9 +109,17 @@ async def serve(client, args):
         try:
             done, _ = await asyncio.wait({result, shutdown}, return_when=asyncio.FIRST_COMPLETED)
             if result in done:
-                print(json.dumps(result.result()), flush=True)
+                status = result.result()
+                print(json.dumps(status), flush=True)
+                if allocation.get("checkpoint") and status.get("checkpoints", {}).get(args.allocation, {}).get("status") != "saved":
+                    raise RuntimeError("The study closed without a verified checkout backup")
             else:
-                await handle.signal(PaperStudy.drain, args.allocation)
+                status = await asyncio.wait_for(
+                    handle.execute_update(PaperStudy.drain_and_checkpoint, args.allocation), timeout=540,
+                )
+                print(json.dumps(status), flush=True)
+                if allocation.get("checkpoint") and status["status"] != "saved":
+                    raise RuntimeError("The allocation did not publish a verified checkout backup")
         finally:
             for task in (result, shutdown):
                 if not task.done():
@@ -131,8 +144,7 @@ async def main(args):
     elif args.action == "answer":
         result = await handle.execute_update(PaperStudy.answer, {"id": args.question, "answer": args.reply})
     elif args.action == "drain":
-        await handle.signal(PaperStudy.drain, args.allocation)
-        result = {"draining": args.allocation}
+        result = await handle.execute_update(PaperStudy.drain_and_checkpoint, args.allocation)
     else:
         await handle.signal(PaperStudy.stop)
         result = {"stopping": args.study}

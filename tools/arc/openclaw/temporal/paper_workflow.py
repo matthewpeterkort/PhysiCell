@@ -12,8 +12,9 @@ from temporalio.common import RetryPolicy
 LABEL = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
 DOI = re.compile(r"(?:https://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[-._;()/:a-z0-9]+)\Z", re.I)
 STUDY_FIELDS = ("allocation", "replies", "questions", "phase", "pending", "results",
-                "decisions", "manager_metrics", "dispositions", "last_error", "inventory")
-ANALYSIS_ACTIVITIES = {"analysis", "archive", "release", "source", "review", "finding"}
+                "decisions", "manager_metrics", "dispositions", "last_error", "inventory", "checkpoints",
+                "adopted", "acceptance")
+ANALYSIS_ACTIVITIES = {"analysis", "archive", "release", "source", "review", "finding", "promote", "accept"}
 
 
 def identity(value):
@@ -58,6 +59,9 @@ class PaperStudy:
         self.dispositions = {}
         self.last_error = None
         self.inventory = None
+        self.checkpoints = {}
+        self.adopted = None
+        self.acceptance = None
         checkpoint = request.get("checkpoint") or {}
         for field in STUDY_FIELDS:
             if field in checkpoint:
@@ -74,6 +78,18 @@ class PaperStudy:
     @workflow.signal
     def drain(self, allocation_id: str):
         self.drained.add(allocation_id)
+
+    @workflow.update
+    async def drain_and_checkpoint(self, allocation_id: str) -> dict:
+        if allocation_id in self.checkpoints:
+            return self.checkpoints[allocation_id]
+        if self.allocation is None or self.allocation["id"] != allocation_id:
+            return {"status": "allocation-ended", "allocation": allocation_id}
+        self.drained.add(allocation_id)
+        if not self.allocation.get("checkpoint"):
+            return {"status": "drained", "allocation": allocation_id}
+        await workflow.wait_condition(lambda: allocation_id in self.checkpoints or self.allocation["id"] != allocation_id)
+        return self.checkpoints.get(allocation_id, {"status": "allocation-ended", "allocation": allocation_id})
 
     @workflow.signal
     def stop(self):
@@ -105,6 +121,9 @@ class PaperStudy:
             "timing": {"manager": self.manager_metrics, "work": {
                 key: item["metrics"] for key, item in self.results.items() if "metrics" in item}},
             "claim_inventory": self.inventory,
+            "checkpoints": self.checkpoints,
+            "adopted_candidate": self.adopted,
+            "acceptance": self.acceptance,
             "detail": self.last_error,
         }
 
@@ -113,7 +132,7 @@ class PaperStudy:
 
     def ready(self, item):
         return all(self.results.get(key, {}).get("status") in {
-                       "passed", "reused", "reported", "reviewed", "finding", "discovered"}
+                       "passed", "reused", "reported", "reviewed", "finding", "discovered", "promoted"}
                    for key in item.get("requires", [])) and all(
                        key in self.replies for key in item.get("needs_answers", []))
 
@@ -168,6 +187,17 @@ class PaperStudy:
             cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
         )
 
+    def start_checkpoint(self, study_id, allocation):
+        return self.start("checkpoint", {"study_id": study_id, "allocation": allocation["id"]}, allocation, 210)
+
+    def record_checkpoint(self, allocation_id, handle):
+        try:
+            result = handle.result()
+        except (Exception, asyncio.CancelledError) as error:
+            cause = getattr(error, "cause", None) or error
+            result = {"status": "checkpoint-failed", "allocation": allocation_id, "detail": str(cause)}
+        self.checkpoints[allocation_id] = result
+
     @workflow.run
     async def run(self, request: dict) -> dict:
         checkpoint = request.get("checkpoint") or {}
@@ -176,6 +206,8 @@ class PaperStudy:
         prepared = checkpoint.get("prepared", {})
         unpublished = checkpoint.get("unpublished", {})
         initial_source = None
+        checkout_backup = None
+        backup_epoch = None
         source_epoch = None
         source_routes = checkpoint.get("source_routes", initial_source_routes(request))
         source_attempts = checkpoint.get("source_attempts", [])
@@ -195,6 +227,9 @@ class PaperStudy:
             if self.attached() and self.allocation.get("expires_at", float("inf")) <= workflow.now().timestamp():
                 self.drained.add(self.allocation["id"])
             epoch = self.allocation["id"] if self.attached() else None
+            if checkout_backup is not None and checkout_backup.done():
+                self.record_checkpoint(backup_epoch, checkout_backup)
+                checkout_backup = None
             if initial_source is not None and not initial_source.done() and source_epoch != epoch:
                 initial_source.cancel()
             if initial_source is not None and initial_source.done():
@@ -207,7 +242,8 @@ class PaperStudy:
                 else:
                     self.record_source(source_routes.pop(0), result, source_routes, source_attempts)
                 initial_source = None
-            if rotating and initial_source is None and manager is None and not work and workflow.all_handlers_finished():
+            if (rotating and checkout_backup is None and initial_source is None and manager is None
+                    and not work and workflow.all_handlers_finished()):
                 state = {field: getattr(self, field) for field in STUDY_FIELDS}
                 state.update(drained=sorted(self.drained), prepared=prepared, unpublished=unpublished,
                              source_routes=source_routes, source_attempts=source_attempts, turns=decisions,
@@ -264,11 +300,25 @@ class PaperStudy:
                         completed = True
                         continue
                     self.results[key] = result
+                    if kind == "promote" and result["status"] == "promoted":
+                        candidate = result["candidate"]
+                        if self.adopted is None or self.adopted["generation"] < candidate["generation"]:
+                            self.adopted = candidate
+                    if kind == "accept" and result["status"] == "accepted":
+                        self.acceptance = result
                     prepared.pop(key, None)
                     unpublished.pop(key, None)
                     self.pending.pop(key)
                     del work[key]
                     completed = True
+
+            if self.acceptance is not None:
+                break
+            if (checkout_backup is None and not self.attached() and initial_source is None and manager is None
+                    and not work and self.allocation and self.allocation.get("checkpoint")
+                    and self.allocation["id"] not in self.checkpoints):
+                backup_epoch = self.allocation["id"]
+                checkout_backup = self.start_checkpoint(study_id, self.allocation)
 
             if self.attached() and not rotating:
                 allocation = self.allocation
@@ -291,6 +341,7 @@ class PaperStudy:
                     fresh = {key: result for key, result in self.results.items() if key not in self.dispositions}
                     manager = self.start("manager", {"study": request, "study_id": study_id,
                         "inventory": self.inventory, "evidence": fresh, "prior_decisions": self.decisions[-6:],
+                        "adopted_candidate": self.adopted,
                         "question_answers": self.replies, "pending": list(self.pending),
                         "prior_work": list(self.results), "planning_feedback": self.last_error,
                         "turn": decisions}, allocation, request["turn_timeout"], lane=decision_lane)
@@ -333,6 +384,9 @@ class PaperStudy:
                             argument["prepared"] = saved_build[1]
                         else:
                             step = "prepare"
+                            if "final" in item["payload"]:
+                                argument["adopted"] = self.adopted
+                                argument["source_sha256"] = self.results.get("primary-source", {}).get("source_sha256")
                     elif kind == "source":
                         argument = item["payload"]
                     handle = self.start(step, argument, allocation, duration, lane=capacity)
@@ -364,6 +418,7 @@ class PaperStudy:
                     lambda: self.cancelled or self.allocation != allocation or self.attached() != attached
                     or len(self.replies) != replies or (manager is not None and manager.done())
                     or (initial_source is not None and initial_source.done())
+                    or (checkout_backup is not None and checkout_backup.done())
                     or any(handle.done() for handle, _, _ in work.values()),
                     timeout=wake_at - workflow.now(),
                 )
@@ -381,5 +436,15 @@ class PaperStudy:
             handle.cancel()
         if active:
             await workflow.wait_condition(lambda: all(handle.done() for handle in active))
-        self.phase = "stopped" if self.cancelled else "incomplete"
+        if checkout_backup is not None:
+            await workflow.wait_condition(checkout_backup.done)
+            self.record_checkpoint(backup_epoch, checkout_backup)
+        closing_allocation = self.allocation
+        if (closing_allocation and closing_allocation.get("checkpoint")
+                and closing_allocation["id"] not in self.checkpoints):
+            checkout_backup = self.start_checkpoint(study_id, closing_allocation)
+            await workflow.wait_condition(checkout_backup.done)
+            self.record_checkpoint(closing_allocation["id"], checkout_backup)
+        await workflow.wait_condition(workflow.all_handlers_finished)
+        self.phase = "complete" if self.acceptance is not None else "stopped" if self.cancelled else "incomplete"
         return self.progress()

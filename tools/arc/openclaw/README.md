@@ -275,8 +275,18 @@ or candidate. It dispatches agent turns and separate build, simulator launch,
 receipt publication, reduction, scoped review, finding, and snapshot release
 Activities. Pending operator questions are visible in Temporal status.
 Allocation expiry and Workflow history rotation preserve study state and
-the original budget deadline. The Git ledger retains the existing receipt
-format for past evidence.
+the original budget deadline. At allocation drain, Temporal waits for its
+Activities to settle and retries a Git bundle and patch capture on the owning
+compute node. The Slurm wrapper waits for the checkpoint before shutting
+down the services. Resume uses `--resume JOB_ID` and the saved checkout
+revision.
 
-The multi-A40 launch paths need ARC validation. Full-paper single-invocation
-verification and the performance comparison against PR 77 remain release gates.
+The manager can propose conditional candidate adoption based on verified
+reviews. Temporal checks one binary and configuration across the protected
+comparisons. Full-paper acceptance additionally requires all frozen claims
+to cite one new invocation and its pinned measurements. The acceptance
+record is available in Temporal status and the Git evidence archive. The
+engine must support producing all required data within that invocation.
+
+The full-paper path, multi-A40 launch, and performance comparison against
+PR 77 still need ARC validation.

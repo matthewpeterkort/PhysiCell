@@ -20,7 +20,7 @@ run_study() {
   trap 'exit 143' TERM
   trap 'exit 130' INT
   if [[ "$mode" == research ]]; then
-    trap save_checkout_at_deadline USR1
+    trap drain_at_deadline USR1
   else
     trap '' USR1
   fi
@@ -41,7 +41,8 @@ run_study() {
   local worker_exit=0
   timed_startup start_temporal_study
   wait "$temporal_pid" || worker_exit=$?
-  save_checkout_at_deadline "$worker_exit"
+  if (( worker_exit == 0 )); then save_compiler_cache; fi
+  return "$worker_exit"
 }
 
 # Podman and the OpenShell gateway share the private mounts for this allocation.
@@ -226,22 +227,22 @@ stop_job_services() {
   done
 }
 
-save_checkout_at_deadline() {
+drain_at_deadline() {
   trap '' USR1
   if [[ "$mode" != research || "$sandbox_workspace_ready" != true ]]; then
     echo 'Backup signal arrived before the research checkout was ready' >&3
     exit 1
   fi
-  if [[ -n "$temporal_pid" ]] && kill -0 "$temporal_pid" 2>/dev/null; then
-    kill -USR1 "$temporal_pid"
-    wait "$temporal_pid" || true
+  if [[ -z "$temporal_pid" ]] || ! kill -0 "$temporal_pid" 2>/dev/null; then
+    echo 'No study worker is available to publish the allocation checkpoint.' >&3
+    exit 1
   fi
-  "${sandbox_exec[@]}" /opt/physicell-venv/bin/python /sandbox/.openclaw/research/experiment_steps.py \
-    reserve '{"release": true}' </dev/null || true
-  printf 'Slurm backup window started for job %s\n' "$SLURM_JOB_ID" >&3
-  bash "$submission_dir/deploy/pack-repo-backup.sh" --from-openshell "$project" >&3
-  save_compiler_cache
-  exit "${1:-0}"
+  printf 'Requesting Temporal drain for job %s\n' "$SLURM_JOB_ID" >&3
+  local worker_exit=0
+  kill -USR1 "$temporal_pid"
+  wait "$temporal_pid" || worker_exit=$?
+  if (( worker_exit == 0 )); then save_compiler_cache; fi
+  exit "$worker_exit"
 }
 
 configure_muse_tls() {
@@ -676,18 +677,19 @@ start_temporal_study() {
   local python="$HOME/.local/share/arc-reproduction/temporal-venv/bin/python"
   [[ -x "$python" ]] || { echo 'Install the Temporal worker environment before submitting a paper study.' >&2; return 1; }
   python3 - "$job_dir" "$source" "$title" "$revision" "$temporal_budget" \
-    "$simulation_gpu" "$reserve_manager" "$gpu" "${sandbox_exec[@]}" <<'PY'
+    "$simulation_gpu" "$reserve_manager" "$gpu" "$submission_dir/deploy/pack-repo-backup.sh" "${sandbox_exec[@]}" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-directory, source, title, revision, budget, simulation_gpu, reserve_manager, gpu, *command = sys.argv[1:]
+directory, source, title, revision, budget, simulation_gpu, reserve_manager, gpu, backup, *command = sys.argv[1:]
 directory = Path(directory)
 prefix = directory / "temporal-command.json"
 prefix.write_text(json.dumps(command))
 endpoint = {"command_file": str(prefix)}
 ports = (directory / "model.ports").read_text().split()
-profile = {"research": [], "simulation": dict(endpoint), "analysis": endpoint}
+profile = {"research": [], "simulation": dict(endpoint), "analysis": endpoint,
+           "checkpoint": dict(endpoint, backup_script=backup)}
 for index, port in enumerate(ports):
     model = dict(endpoint, agent="main" if index == 0 else f"research-{index}", model=f"muse-{index}/muse",
                  health_url=f"https://127.0.0.1:{port}/health",

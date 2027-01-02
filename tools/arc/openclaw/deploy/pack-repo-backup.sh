@@ -30,13 +30,6 @@ esac
 [[ "$1" == --from-openshell && "$2" =~ ^[a-z0-9][a-z0-9-]{0,31}$ && "$SLURM_JOB_ID" =~ ^[0-9]+$ ]]
 sandbox_exec=("$ARC_OPENCLAW_BASE/bin/openshell" -g arc sandbox exec --name "$ARC_OPENCLAW_SANDBOX"
     --no-login-shell --no-tty --workdir /sandbox/workspace --)
-for ((attempt=0; attempt<6; attempt++)); do
-    if timeout 8 "${sandbox_exec[@]}" openclaw gateway call sessions.list --json --params '{"includeGlobal":true}' </dev/null \
-      | python3 -c 'import json,sys; sys.exit(any(s.get("hasActiveRun") is not False for s in json.load(sys.stdin)["sessions"]))'; then
-        break
-    fi
-    sleep 5
-done
 destination="$HOME/.local/share/arc-reproduction/backups"
 mkdir -p "$destination"
 chmod 700 "$destination"
@@ -66,11 +59,8 @@ snapshot() {
     mv -- "$stage/repository.tar.gz" "$archive"
 }
 
-for ((attempt=0; attempt<2; attempt++)); do
-    if snapshot; then
-        printf 'Repository backup saved to %s\n' "$archive"
-        exit 0
-    fi
-done
-echo 'Repository backup failed. See the node-local bootstrap log.' >&2
-exit 1
+if ! snapshot; then
+    echo 'Repository backup failed or Git changed during capture.' >&2
+    exit 1
+fi
+printf '%s\n' "$archive"

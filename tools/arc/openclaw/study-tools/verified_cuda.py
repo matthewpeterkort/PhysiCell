@@ -242,7 +242,7 @@ def prepare_cuda(root, candidate_engine_sha256, *, check_engine=False):
 
 
 def run_cuda(root, selected, record_dir, output, *, work_id, prepared, benchmark=None,
-             fresh_reason=None, regression_reason=None, timeout=1200, input_digests=None):
+             fresh_reason=None, regression_reason=None, timeout=1200, input_digests=None, final_contract=None):
     """Run one pinned CUDA simulation. Build preparation and scheduling belong to Temporal."""
     record_path = record_dir / "result.json"
     queued_at = time.monotonic()
@@ -256,6 +256,8 @@ def run_cuda(root, selected, record_dir, output, *, work_id, prepared, benchmark
         record = dict(prepared, started_at=now(), metrics=[benchmark] if benchmark else [], work_id=work_id,
                       queue_seconds=round(time.monotonic() - queued_at, 3), fresh_reason=fresh_reason,
                       regression_reason=regression_reason)
+        if final_contract is not None:
+            record["final_contract"] = final_contract
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=root)
         digest_hex = prepared.get("binary_sha256", "")
@@ -299,7 +301,7 @@ def run_cuda(root, selected, record_dir, output, *, work_id, prepared, benchmark
             index = root / "build" / ".verified-cuda-results" / f"{experiment_id}.json"
             index.parent.mkdir(exist_ok=True)
             existing = None
-            if not fresh_reason and not regression_reason:
+            if not fresh_reason and not regression_reason and final_contract is None:
                 existing = completed_result(index, experiment_id)
                 if existing is None:
                     old_id = digest(identity)
