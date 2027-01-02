@@ -46,9 +46,10 @@ and evidence review inputs. The [experiment runner](study-tools/research-batch.p
 receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
 OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
 every five minutes. Recovery points the same manager session to its checkpoint
-after checking for running work and queued input. When evidence for a claim is
-unavailable, the manager can follow citations or continue a comparison that
-can proceed with the evidence at hand. OpenClaw's manager tool policy
+after checking for running work and queued input. It dispatches once per
+evidence snapshot. When the manager records that no independent comparison is
+runnable, recovery waits for the specific evidence named in the checkpoint.
+OpenClaw's manager tool policy
 disables the model's goal mutation tools. Use the operator controls to pause or
 complete the goal. Completed goals and the backup window also stop recovery.
 OpenClaw uses TinyFish's keyless tier for public keyword searches. It shares

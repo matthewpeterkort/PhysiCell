@@ -1,7 +1,9 @@
 """Resume idle research without overriding a pause, completed goal or deadline."""
 import errno
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -9,6 +11,8 @@ import time
 from pathlib import Path
 
 CHECKPOINT = Path("research/paper-reference-goals-status.md")
+EVIDENCE_REF = "refs/reproduction/evidence"
+HOLD_REASONS = {"source-missing", "verification-unsupported", "no-distinct-test"}
 
 
 def call(method, **params):
@@ -37,42 +41,119 @@ def maintain_disk_reserve(workspace):
 
 
 
-def continuation_note():
-    return (
+def research_path(value):
+    path = Path(value)
+    root = CHECKPOINT.parent.resolve()
+    if not path.resolve().is_relative_to(root) or not path.parts or path.parts[0] != "research":
+        raise ValueError("Use a workspace research/ path for recovery evidence")
+    if path == CHECKPOINT or ".." in path.parts:
+        raise ValueError("Use an evidence file outside the checkpoint itself")
+    return path
+
+
+def read_recovery():
+    if not CHECKPOINT.is_file():
+        return None
+    text = CHECKPOINT.read_text()
+    _, heading, body = text.partition("## Current checkpoint\n")
+    fields = re.findall(r"^Recovery:[ \t]*([^\n]*)", re.split(r"^#{1,2}[ \t]+", body, 1, flags=re.M)[0], re.M)
+    if not heading or not fields:
+        return None
+    if len(fields) != 1:
+        raise ValueError("Supply one Recovery line in the current checkpoint")
+    record = json.loads(fields[0])
+    if (not isinstance(record, dict) or record.keys() != {"runnable", "holds"}
+            or type(record["runnable"]) is not bool or not isinstance(record["holds"], list)
+            or not record["runnable"] and not record["holds"]):
+        raise ValueError("Recovery needs a runnable boolean and holds describing what can reopen the paper")
+    comparisons = set()
+    for hold in record["holds"]:
+        if (not isinstance(hold, dict)
+                or hold.keys() != {"comparison", "reason", "evidence", "wake", "sha256"}
+                or not all(isinstance(hold[k], str) and hold[k].strip()
+                           for k in ("comparison", "reason", "evidence", "wake"))
+                or hold["comparison"] in comparisons or hold["reason"] not in HOLD_REASONS
+                or hold["sha256"] is not None and
+                (not isinstance(hold["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", hold["sha256"]))):
+            raise ValueError("Each Recovery hold needs a unique comparison, reason, evidence, wake and SHA-256")
+        evidence = research_path(hold["evidence"])
+        wake = research_path(hold["wake"])
+        if not evidence.is_file() or evidence.resolve() == wake.resolve():
+            raise ValueError("Cite existing evidence and use a separate file for the wake condition")
+        comparisons.add(hold["comparison"])
+    return record["runnable"], record["holds"]
+
+
+def recovery_note(key, session, goal):
+    recovery = read_recovery()
+    runnable, holds = recovery if recovery is not None else (True, [])
+    changed = []
+    for hold in holds:
+        path = research_path(hold["wake"])
+        if path.is_file() and 0 < path.stat().st_size <= 4 * 1024**2:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest != hold["sha256"]:
+                changed.append((hold["comparison"], hold["wake"], digest))
+    if not runnable and not changed:
+        return None
+    archive = None
+    if recovery is not None and runnable:
+        archive = subprocess.check_output(
+            ["git", "for-each-ref", "--format=%(objectname)", EVIDENCE_REF], text=True, timeout=15,
+        ).strip()
+    basis = [key, session, goal, recovery is not None, archive, sorted(changed)]
+    operation = "idle-resume-" + hashlib.sha256(json.dumps(basis).encode()).hexdigest()[:32]
+    note = (
         f"Read {CHECKPOINT} and /sandbox/.openclaw/research/study-guide.md. "
-        "Reconcile the checkpoint with the researcher session and receipts. "
-        "If a source is missing, follow a new public route or send an assignment that can proceed now."
+        "Reconcile the adopted model and archived results. Choose a distinct test that could change "
+        "the paper decision, or record what would make the remaining comparisons runnable."
     )
+    if recovery is None:
+        note += " Record the Recovery line for the current paper decision before yielding."
+    if changed:
+        note += " New evidence: " + ", ".join(f"{comparison} ({path})" for comparison, path, _ in changed) + "."
+    note += f" Recovery basis: {operation}."
+    return operation, note
+
+
+def team(key):
+    return {row["key"]: row for row in call("sessions.list", includeGlobal=True)["sessions"]
+            if row["key"] == key or key in (row.get("parentSessionKey"), row.get("spawnedBy"))}
 
 
 def recover(key, deadline):
     now = time.time()
     if now >= deadline:
         return
-    rows = call("sessions.list", includeGlobal=True)["sessions"]
-    manager = next((row for row in rows if row["key"] == key), None)
+    rows = team(key)
+    manager = rows.get(key)
     if manager is None:
         return
     goal = manager.get("goal") or {}
-    if goal.get("status") not in ("active", "blocked"):
+    if goal.get("status") != "active":
         return
     if any(row.get("hasActiveRun") is not False or row.get("hasActiveSubagentRun")
            or row.get("backgroundProcessCount")
            or row.get("waitingForBackgroundProcess") or row.get("yieldWaitReasons")
-           for row in rows if row is manager or key in (row.get("parentSessionKey"), row.get("spawnedBy"))):
+           for row in rows.values()):
         return
-    if goal["status"] == "active" and now * 1000 - manager["updatedAt"] < 120_000:
+    if now * 1000 - manager["updatedAt"] < 120_000:
         return
     history = call("chat.history", sessionKey=key, limit=1)
     if (history.get("sessionId") != manager["sessionId"] or history.get("inFlightRun")
             or (history.get("pendingInputs") or {}).get("queuedCount") or time.time() >= deadline):
         return
-    note = continuation_note()
-    if time.time() >= deadline:
+    recovery = recovery_note(key, manager["sessionId"], goal["id"])
+    if recovery is None or time.time() >= deadline:
+        return
+    operation, note = recovery
+    if goal.get("lastStatusNote") == note:
+        return
+    if team(key) != rows or time.time() >= deadline:
         return
     result = call("sessions.goal.update", sessionKey=key, sessionId=manager["sessionId"],
                   goalId=goal["id"], action="resume", note=note,
-                  operationId=f"idle-resume-{manager['updatedAt']}", issuedAtMs=int(time.time() * 1000))
+                  operationId=operation, issuedAtMs=int(time.time() * 1000))
     print(f"Goal recovery from {goal['status']} returned {result.get('status')}")
 
 

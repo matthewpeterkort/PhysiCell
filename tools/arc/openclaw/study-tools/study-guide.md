@@ -22,7 +22,7 @@ runs on their own. Pin the seeds and guard metrics before running, then use the
 receipt to adopt or reject the candidate.
 Use a cheaper source check first if it could invalidate the experiment.
 
-Write these three lines yourself at the top of
+Write the current decision yourself at the top of
 `research/paper-reference-goals-status.md`. Create the note if needed.
 Preserve the historical entries below the checkpoint. Save the note in Git so
 it survives a new allocation.
@@ -33,6 +33,7 @@ it survives a new allocation.
 Question: The uncertainty that matters most right now.
 Evidence: What changed, which conditions it applies to, and the receipt or note that supports it.
 Assignment: The next deliverable and the decision it informs.
+Recovery: {"runnable":true,"holds":[]}
 ```
 
 Update the checkpoint when a result changes the decision or before yielding
@@ -40,6 +41,21 @@ with unfinished work. Keep consequential evidence linked until you act on it
 or record why you deferred it. Read the checkpoint and reconcile it with the
 existing researcher session and receipts after recovery. Check child history
 before retrying an uncertain send.
+
+Use one JSON line for `Recovery`. Set `runnable` to false only when the whole
+paper has no executable assignment. Keep the paper-level calibration and
+decision together. List any held comparison with its `comparison` name,
+`reason` (`source-missing`, `verification-unsupported`, or `no-distinct-test`),
+existing workspace `evidence` path and a separate workspace `wake` path under
+`research/`. Set `sha256` to null for an expected new file or record the
+current digest when waiting for that file to change. Use a compact evidence
+file for the wake. Recovery runs once per new evidence snapshot while work is
+runnable. A legacy checkpoint gets one reconciliation turn to write its
+recovery state. When all work is on hold, recovery wakes only for the declared
+evidence.
+Report an unsupported verification method with the affected comparison and
+its original criterion. Record a test's result and the evidence that would
+justify reopening it when the current hypotheses are exhausted.
 
 Dispatch useful work when the researcher is idle. When a primary source is
 unavailable, record which claim depends on it. Follow citations for an

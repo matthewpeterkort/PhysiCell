@@ -23,5 +23,5 @@ Reuse the built CLI or extension for input-only changes. For native changes, bui
 
 | Rule | Enforcement |
 | --- | --- |
-| Accept wrapped Markdown checkpoint fields and stop at the next heading. | [Checkpoint recovery regression](tests/python/tools/test_arc_checkpoint.py) |
+| Wake the existing paper manager once per evidence snapshot. When the manager has no runnable comparison, wait for evidence named in the current checkpoint. | [Idle recovery](tools/arc/openclaw/study-tools/resume-goal.py) and [ARC recovery regressions](tests/python/tools/test_arc_checkpoint.py) |
 | Reject computation-only evidence at simulation admission and review. Keep its original paper criterion. | [Simulation spec gate](tools/arc/openclaw/study-tools/decision_evidence.py) and [Table 2 regression](tests/python/tools/test_arc_evidence.py) |

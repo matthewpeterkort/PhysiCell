@@ -1,59 +1,114 @@
+import json
 import runpy
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
 
 RECOVERY = Path(__file__).resolve().parents[3] / "tools/arc/openclaw/study-tools/resume-goal.py"
+KEY = "agent:manager:berg-brown-pilot"
 
 
-def test_wrapped_checkpoint_preserves_wake_condition(tmp_path, monkeypatch):
+@pytest.fixture
+def supervisor(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    recovery = runpy.run_path(str(RECOVERY))
-    note = recovery["CHECKPOINT"]
+    module = runpy.run_path(str(RECOVERY))
+    recover = module["recover"]
+    clock = [1_000]
+    archive = ["old"]
+    requests = []
+    goal = {"id": "paper", "status": "active"}
+    manager = {"key": KEY, "sessionId": "session", "hasActiveRun": False, "updatedAt": 0, "goal": goal}
+
+    def call(method, **params):
+        if method == "sessions.list":
+            return {"sessions": [manager]}
+        if method == "chat.history":
+            return {"sessionId": "session"}
+        assert method == "sessions.goal.update"
+        requests.append(params)
+        goal["lastStatusNote"] = params["note"]
+        return {"status": "active"}
+
+    monkeypatch.setitem(recover.__globals__, "call", call)
+    monkeypatch.setitem(recover.__globals__, "time", SimpleNamespace(time=lambda: clock[0]))
+    monkeypatch.setitem(recover.__globals__, "subprocess",
+                        SimpleNamespace(check_output=lambda *args, **kwargs: archive[0]))
+    note = module["CHECKPOINT"]
     note.parent.mkdir()
+
+    def tick():
+        recover(KEY, 10_000)
+        manager["updatedAt"] = clock[0] * 1000
+        clock[0] += 180
+
+    return SimpleNamespace(tick=tick, note=note, archive=archive, requests=requests, goal=goal)
+
+
+def checkpoint(note, runnable, holds):
     note.write_text(
-        "# Study status\n\n"
-        "## Current checkpoint\n\n"
-        "Question: What anchors the concentration\n"
-        "level for the joint calibration?\n"
-        "Evidence: The proxy reproduces steepness\n"
-        "but leaves the absolute level unresolved.\n"
-        "Assignment: Wait for\n"
-        "`research/source.pdf` before reopening the comparison.\n\n"
-        "## Earlier results\n\n"
-        "Assignment: Launch the original sweep.\n"
+        "# Paper status\n\n## Current checkpoint\n"
+        "Question: Which comparison can change the paper decision?\n"
+        "Assignment: Keep the joint calibration.\n"
+        f"Recovery: {json.dumps(dict(runnable=runnable, holds=holds))}\n\n"
+        "## Previous results\nRecovery: malformed old record\n"
     )
 
-    checkpoint = recovery["read_checkpoint"]()
-    assert checkpoint is not None
-    assignment, modified = checkpoint
-    assert assignment == "Wait for `research/source.pdf` before reopening the comparison."
-    assert recovery["waiting_for_dependency"](checkpoint, modified * 1000, modified + 60)
-    Path("research/source.pdf").touch()
-    assert not recovery["waiting_for_dependency"](checkpoint, modified * 1000, modified + 60)
+
+def test_chat_activity_cannot_requeue_unchanged_figure6_evidence(supervisor):
+    # The ARC manager was repeatedly prompted at 6/8 after the field and K
+    # scans. A newer chat timestamp did not supply another experiment.
+    checkpoint(supervisor.note, True, [])
+    supervisor.tick()
+    supervisor.tick()
+    assert len(supervisor.requests) == 1
+
+    supervisor.archive[0] = "paired-twiddle-test"
+    supervisor.tick()
+    assert len(supervisor.requests) == 2
+    assert supervisor.requests[0]["operationId"] != supervisor.requests[1]["operationId"]
 
 
-def test_historical_assignment_cannot_complete_an_incomplete_checkpoint(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    recovery = runpy.run_path(str(RECOVERY))
-    note = recovery["CHECKPOINT"]
-    note.parent.mkdir()
-    note.write_text(
-        "## Current checkpoint\n\nQuestion: Current question.\nEvidence: Current evidence.\n\n"
-        "## Earlier results\n\nAssignment: Wait for an old source.\n"
-    )
-    assert recovery["read_checkpoint"]() is None
+def test_legacy_checkpoint_gets_one_reconciliation(supervisor):
+    supervisor.note.write_text("## Current checkpoint\nAssignment: Check prior Figure 6 tests.\n")
+    supervisor.tick()
+    supervisor.archive[0] = "new-screen-receipt"
+    supervisor.tick()
+    assert len(supervisor.requests) == 1
+    assert "Record the Recovery line" in supervisor.requests[0]["note"]
 
 
-def test_prose_source_wait_keeps_independent_work_eligible(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    recovery = runpy.run_path(str(RECOVERY))
-    note = recovery["CHECKPOINT"]
-    note.parent.mkdir()
-    note.write_text(
-        "## Current checkpoint\n\nQuestion: What explains a mismatch?\n"
-        "Evidence: The other comparison needs a missing source.\n"
-        "Assignment: Wait for a paper from the operator.\n"
-    )
-    checkpoint = recovery["read_checkpoint"]()
-    assert checkpoint is not None
-    _, modified = checkpoint
-    assert not recovery["waiting_for_dependency"](checkpoint, modified * 1000, modified + 180)
+def test_capillary_hold_keeps_figure6_runnable_then_waits_for_named_evidence(supervisor):
+    Path("research/capillary-review-package-note.md").write_text("Equation (4) requires computation review.")
+    Path("research/figure6-level-response.md").write_text("Residuals trade off; no distinct next test.")
+    holds = [
+        {"comparison": "capillary", "reason": "verification-unsupported",
+         "evidence": "research/capillary-review-package-note.md",
+         "wake": "research/capillary-computation-review.json", "sha256": None},
+        {"comparison": "figure6", "reason": "no-distinct-test",
+         "evidence": "research/figure6-level-response.md",
+         "wake": "research/figure6-new-evidence.md", "sha256": None},
+    ]
+    checkpoint(supervisor.note, True, holds[:1])
+    supervisor.tick()
+    assert len(supervisor.requests) == 1
+
+    checkpoint(supervisor.note, False, holds)
+    supervisor.archive[0] = "unrelated-evidence"
+    supervisor.tick()
+    assert len(supervisor.requests) == 1
+    assert supervisor.goal["status"] == "active"
+
+    Path(holds[0]["wake"]).write_text('{"review": "available"}')
+    supervisor.tick()
+    assert "New evidence: capillary" in supervisor.requests[-1]["note"]
+    supervisor.tick()
+    assert len(supervisor.requests) == 2
+
+
+@pytest.mark.parametrize("state", ["paused", "blocked", "completed"])
+def test_recovery_preserves_operator_state(supervisor, state):
+    supervisor.goal["status"] = state
+    supervisor.tick()
+    assert not supervisor.requests
