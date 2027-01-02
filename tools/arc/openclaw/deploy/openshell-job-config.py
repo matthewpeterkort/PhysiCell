@@ -9,6 +9,7 @@ import socket
 import stat
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from uuid import UUID
 
@@ -49,7 +50,9 @@ def study_settings(default_path, override_path):
             settings[name].update(values)
     slurm, storage, muse = (settings[key] for key in ("slurm", "storage", "muse"))
     for section, keys in ((slurm, ("cpus", "memory_gib", "days")),
-                          (storage, ("compiler_cache_gib",)), (muse, muse.keys())):
+                          (storage, ("compiler_cache_gib",)),
+                          (muse, ("replicas", "slots", "total_context_tokens", "context_tokens_per_slot",
+                                  "output_tokens"))):
         for key in keys:
             if type(section[key]) is not int or section[key] < 1:
                 raise ValueError(f"{key} must be a positive integer")
@@ -79,9 +82,11 @@ def study_settings(default_path, override_path):
         if value is not None and (not isinstance(value, str) or not value.startswith("/")
                                   or any(char in value for char in "\r\n\0")):
             raise ValueError(f"storage.{key} must be an absolute ARC path or null")
-    if (muse["slots"] < 2 or muse["slots"] * muse["context_tokens_per_slot"] > muse["total_context_tokens"]
+    if muse["simulation_gpu"] not in {"shared", "dedicated"} or type(muse["reserve_manager"]) is not bool:
+        raise ValueError("Use muse.simulation_gpu shared or dedicated and a Boolean reserve_manager")
+    if (muse["slots"] * muse["context_tokens_per_slot"] > muse["total_context_tokens"]
             or muse["output_tokens"] >= muse["context_tokens_per_slot"]):
-        raise ValueError("Muse requires at least two slots, enough total context for all slots, and output below per-slot context")
+        raise ValueError("Muse needs enough context for all slots and output below per-slot context")
     return settings
 
 
@@ -92,7 +97,7 @@ def write_json(path, value):
     tmp.replace(path)
 
 
-def write_openshell_host_config(base, gpu, search_provider):
+def write_openshell_host_config(base, gpu, search_provider, replicas=1):
     spec = json.load(sys.stdin)
     spec["devices"] = [device for device in spec["devices"] if device["name"] == gpu]
     if len(spec["devices"]) != 1:
@@ -102,13 +107,13 @@ def write_openshell_host_config(base, gpu, search_provider):
     gpu_nodes = [node for node in nodes if re.fullmatch(r"/dev/nvidia[0-9]+", node)]
     if len(gpu_nodes) != 1:
         raise ValueError("Expected one physical GPU device in the allocated CDI entry")
-    with socket.socket() as gateway, socket.socket() as model, socket.socket() as papers:
-        for listener in (gateway, model, papers):
+    with ExitStack() as stack:
+        listeners = [stack.enter_context(socket.socket()) for _ in range(2 + replicas)]
+        for listener in listeners:
             listener.bind(("127.0.0.1", 0))
-        gateway_port, model_port, paper_port = (
-            listener.getsockname()[1] for listener in (gateway, model, papers)
-        )
-    for name, value in {"gateway.port": gateway_port, "model.port": model_port,
+        gateway_port, paper_port, *model_ports = (listener.getsockname()[1] for listener in listeners)
+    (base / "model.ports").write_text("".join(f"{port}\n" for port in model_ports))
+    for name, value in {"gateway.port": gateway_port, "model.port": model_ports[0],
                         "paper.port": paper_port, "gpu.uuid": gpu}.items():
         (base / name).write_text(f"{value}\n")
     (base / "model-api.key").write_text(secrets.token_urlsafe(32) + "\n")
@@ -206,10 +211,10 @@ cgroupns="host"
         "credentials": [{"name": "api_key", "env_vars": ["ARC_MUSE_API_KEY"], "required": True,
                          "auth_style": "bearer", "header_name": "authorization"}],
         # Muse uses a job-local CA and listens on compute-node loopback.
-        "endpoints": [{"host": "host.openshell.internal", "port": model_port, "protocol": "rest",
+        "endpoints": [{"host": "host.openshell.internal", "port": port, "protocol": "rest",
                        "enforcement": "enforce",
                        "rules": [{"allow": {"method": "POST", "path": "/v1/chat/completions"}},
-                                 {"allow": {"method": "GET", "path": "/v1/models"}}]}],
+                                 {"allow": {"method": "GET", "path": "/v1/models"}}]} for port in model_ports],
         "binaries": [node],
     })
 
@@ -274,15 +279,17 @@ def prepare_slurm_submission(path):
                 paper["ref"] = revisions.get(paper["ref"], paper["ref"])
             write_json(path, request)
     slurm = request["settings"]["slurm"]
+    muse = request["settings"]["muse"]
+    gpus = 1 if request["mode"] == "smoke" else muse["replicas"] + (muse["simulation_gpu"] == "dedicated")
     print(project, len(papers), request["parallel"], request["duration"],
           slurm["cpus"], slurm["memory_gib"], slurm["account"] or "-", slurm["node"] or "-",
-          slurm["partition"], slurm["qos"] or "-")
+          slurm["partition"], slurm["qos"] or "-", gpus)
 
 
-def assigned_gpu():
+def assigned_gpus(expected):
     visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
-    if not visible or "," in visible:
-        raise ValueError("The Slurm step must expose exactly one CUDA device")
+    if len([item for item in visible.split(",") if item]) != expected:
+        raise ValueError(f"The Slurm step must expose {expected} CUDA devices")
     cuda = ctypes.CDLL("libcuda.so.1")
 
     def check(operation, *args):
@@ -293,21 +300,23 @@ def assigned_gpu():
     count = ctypes.c_int()
     check("cuInit", 0)
     check("cuDeviceGetCount", ctypes.byref(count))
-    if count.value != 1:
-        raise ValueError(f"Slurm exposed {count.value} CUDA devices, expected one")
-    device = ctypes.c_int()
-    check("cuDeviceGet", ctypes.byref(device), 0)
-    name = ctypes.create_string_buffer(128)
-    check("cuDeviceGetName", name, len(name), device)
-    if name.value != b"NVIDIA A40":
-        raise ValueError(f"Expected NVIDIA A40, got {name.value.decode()}")
-    identifier = (ctypes.c_ubyte * 16)()
-    check("cuDeviceGetUuid", ctypes.byref(identifier), device)
-    return f"GPU-{UUID(bytes=bytes(identifier))}"
+    if count.value != expected:
+        raise ValueError(f"Slurm exposed {count.value} CUDA devices, expected {expected}")
+    for slot in range(expected):
+        device = ctypes.c_int()
+        check("cuDeviceGet", ctypes.byref(device), slot)
+        name = ctypes.create_string_buffer(128)
+        check("cuDeviceGetName", name, len(name), device)
+        if name.value != b"NVIDIA A40":
+            raise ValueError(f"Expected NVIDIA A40, got {name.value.decode()}")
+        identifier = (ctypes.c_ubyte * 16)()
+        check("cuDeviceGetUuid", ctypes.byref(identifier), device)
+        yield f"GPU-{UUID(bytes=bytes(identifier))}"
 
 
-def write_openclaw_config(model_port, browser_port, context_tokens, output_tokens, manager, researcher,
+def write_openclaw_config(model_ports, browser_port, context_tokens, output_tokens, manager, researcher,
                          search_provider, fetch_provider):
+    ports = [int(port) for port in model_ports.split(",")]
     # Allow time for the full response at 20 tokens per second.
     request_timeout = max(1800, (output_tokens + 19) // 20)
     model = {"id": "muse", "name": "Muse Glimmer 1.5", "reasoning": True, "input": ["text"],
@@ -315,9 +324,21 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
              "cost": dict(input=0, output=0, cacheRead=0, cacheWrite=0),
              "compat": {"supportedReasoningEfforts": EFFORTS,
                         "reasoningEffortMap": {"ultra": "xhigh"}}}
-    provider = {"baseUrl": f"https://host.openshell.internal:{model_port}/v1",
-                "api": "openai-completions", "apiKey": "${ARC_MUSE_API_KEY}", "models": [model],
-                "timeoutSeconds": request_timeout}
+    providers = {
+        f"muse-{index}": {"baseUrl": f"https://host.openshell.internal:{port}/v1",
+                          "api": "openai-completions", "apiKey": "${ARC_MUSE_API_KEY}", "models": [model],
+                          "timeoutSeconds": request_timeout}
+        for index, port in enumerate(ports)
+    }
+    managed_tools = {"deny": ["create_goal", "update_goal", "sessions_spawn"]}
+    agents = {"manager": {"name": "Research manager", "workspace": "/sandbox/workspace",
+                          "thinkingDefault": manager, "tools": managed_tools,
+                          "model": "muse-0/muse"}}
+    for index in range(len(ports)):
+        agent = "main" if index == 0 else f"research-{index}"
+        workspace = "/sandbox/workspace" if len(ports) == 1 else f"/sandbox/agent-workspaces/agent-{index}"
+        agents[agent] = {"name": f"Researcher {index + 1}", "workspace": workspace,
+                         "thinkingDefault": researcher, "tools": managed_tools, "model": f"muse-{index}/muse"}
     root = Path("/sandbox/.openclaw")
     path = root / "openclaw.json"
     if path.exists():
@@ -337,20 +358,14 @@ def write_openclaw_config(model_port, browser_port, context_tokens, output_token
         "gateway": {"mode": "local", "bind": "loopback", "port": 18789,
                     "auth": {"mode": "token", "token": secrets.token_urlsafe(32)},
                     "controlUi": {"allowedOrigins": [f"http://127.0.0.1:{browser_port}"]}},
-        "models": {"mode": "merge", "providers": {"muse-main": provider}},
+        "models": {"mode": "merge", "providers": providers},
         "agents": {
             "ownership": "explicit",
-            "entries": {
-                "main": {"name": "Researcher", "workspace": "/sandbox/workspace"},
-                "manager": {"name": "Research manager", "workspace": "/sandbox/workspace",
-                            "thinkingDefault": manager,
-                            "tools": {"deny": ["create_goal", "update_goal"]},
-                            "subagents": {"allowAgents": ["main"]}},
-            },
-            "defaults": {"skipBootstrap": True, "model": {"primary": "muse-main/muse"},
-                         "maxConcurrent": 2, "thinkingDefault": researcher,
+            "entries": agents,
+            "defaults": {"skipBootstrap": True, "model": {"primary": "muse-0/muse"},
+                         "maxConcurrent": len(ports) + 1, "thinkingDefault": researcher,
                          "subagents": {"maxConcurrent": 1, "maxChildrenPerAgent": 1,
-                                       "model": "muse-main/muse", "thinking": researcher},
+                                       "model": "muse-0/muse", "thinking": researcher},
                          "compaction": {"enabled": True, "keepRecentTokens": 12000,
                                         "timeoutSeconds": 1800}},
         },
@@ -388,11 +403,11 @@ if __name__ == "__main__":
         except (OSError, ValueError) as error:
             sys.exit(f"Study configuration: {error}")
     elif command == "gpu":
-        print(assigned_gpu())
+        print(*assigned_gpus(int(args[0]) if args else 1), sep="\n")
     elif command == "openshell-host":
-        write_openshell_host_config(Path(args[0]), *args[1:])
+        write_openshell_host_config(Path(args[0]), args[1], args[2], int(args[3]) if len(args) > 3 else 1)
     elif command == "openclaw":
-        write_openclaw_config(*map(int, args[:4]), *args[4:])
+        write_openclaw_config(args[0], *map(int, args[1:4]), *args[4:])
     elif command == "dependency-pins":
         print(*(field for pin in dependency_pins(args[0]) for field in pin))
     elif command == "tinyfish-asset":

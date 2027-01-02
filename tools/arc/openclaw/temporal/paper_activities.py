@@ -6,8 +6,12 @@ import json
 import os
 import re
 import signal
+import ssl
 import time
 from pathlib import Path
+from urllib.error import URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
@@ -17,7 +21,7 @@ from temporalio.exceptions import ApplicationError
 from paper_workflow import LABEL, identity
 
 MAX_REPLY = 1024 * 1024
-ALLOWED_WORK = {"research", "simulation", "analysis", "release"}
+ALLOWED_WORK = {"research", "simulation", "analysis", "release", "source", "review", "finding"}
 TERMINAL_SLURM_STATES = {"BOOT_FAIL", "CANCELLED", "COMPLETED", "DEADLINE", "FAILED", "NODE_FAIL",
                          "OUT_OF_MEMORY", "PREEMPTED", "TIMEOUT"}
 
@@ -38,6 +42,12 @@ request shape with analyzer, analyzer_sha256 and no configs or records. List the
 the worker supplies their verified receipt references.
 Use release only when raw snapshots are no longer needed. List the verified analysis work ID
 as its only prerequisite and provide an empty payload.
+A source work item names one paper object with title and source, and one route. Use
+{"method":"direct","url":"https://..."} for a primary source, or
+{"method":"discover","provider":"EuropePMC","query":"public DOI or title"} for a lookup.
+Use review or finding to submit a structured scientific decision to the Git evidence checker.
+List the archived simulation or analysis work in requires. The payload is the scoped review or
+finding document described in study-tool-reference.md. Review credit applies only to its named claim.
 A question has id, question, attempted,
 and affected (work or claim IDs). Ask only for an input genuinely requiring the operator.
 Return JSON only. Never claim full paper reproduction from these exploratory experiments."""
@@ -86,11 +96,66 @@ def validate_decision(value, evidence):
 
 
 class Activities:
-    def __init__(self, sandbox, dsn, allocation, model=None):
+    def __init__(self, sandbox, dsn, allocation, *, model=None, agent="main",
+                 health_url=None, ca_file=None, park_file=None, gpu_uuid=None):
         self.sandbox = tuple(sandbox)
         self.dsn = dsn
         self.allocation = allocation
         self.model = model
+        self.agent = agent
+        self.health_url = health_url
+        self.ca_file = ca_file
+        self.park_file = Path(park_file) if park_file else None
+        self.gpu_uuid = gpu_uuid
+        if park_file and not re.fullmatch(r"GPU-[a-fA-F0-9-]{36}", gpu_uuid or ""):
+            raise ValueError("The shared-device guard needs the allocation's verified GPU UUID")
+        if health_url:
+            endpoint = urlsplit(health_url)
+            if endpoint.scheme != "https" or endpoint.hostname != "127.0.0.1" or endpoint.path != "/health":
+                raise ValueError("Pinned Muse health endpoint must use local HTTPS")
+
+    async def wait_for_model(self):
+        if not self.health_url:
+            return
+        tls = ssl.create_default_context(cafile=self.ca_file)
+        opener = build_opener(ProxyHandler({}), HTTPSHandler(context=tls))
+
+        def ready():
+            try:
+                with opener.open(self.health_url, timeout=2) as response:
+                    return response.status == 200
+            except (OSError, URLError):
+                return False
+
+        while not await asyncio.to_thread(ready):
+            activity.heartbeat("waiting-for-muse", self.allocation)
+            await asyncio.sleep(1)
+
+    async def park_model(self):
+        if self.park_file is None:
+            return
+        self.park_file.touch()
+        parked = self.park_file.with_suffix(".parked")
+        while not parked.is_file():
+            activity.heartbeat("waiting-for-gpu-release", self.allocation)
+            await asyncio.sleep(.25)
+        device = await asyncio.create_subprocess_exec(
+            "nvidia-smi", "--id", self.gpu_uuid, "--query-compute-apps=pid", "--format=csv,noheader,nounits",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            output, _ = await asyncio.wait_for(device.communicate(), timeout=10)
+        except (TimeoutError, asyncio.CancelledError):
+            with contextlib.suppress(ProcessLookupError):
+                device.kill()
+            await device.wait()
+            raise
+        if device.returncode or output.strip():
+            raise ApplicationError("The assigned shared GPU still has a compute process")
+
+    def resume_model(self):
+        if self.park_file is not None:
+            self.park_file.unlink(missing_ok=True)
 
     async def command(self, args, input_data=None):
         proc = await asyncio.create_subprocess_exec(*self.sandbox, *args, start_new_session=True,
@@ -117,6 +182,7 @@ class Activities:
         return proc.returncode, stdout, stderr
 
     async def turn(self, agent, session, timeout, prompt):
+        await self.wait_for_model()
         selector = "--session-key" if session.startswith("agent:") else "--session-id"
         args = ["openclaw", "agent", "--agent", agent, selector, session,
                 "--timeout", str(max(1, timeout - 15)), "--json", "--message-file", "-"]
@@ -145,10 +211,16 @@ class Activities:
 
     @activity.defn
     async def source(self, data: dict) -> dict:
-        bibliographic = {key: data[key] for key in ("title", "source")}
+        route = data["route"]
+        if route["method"] == "discover":
+            action, request = "discover", {"provider": route["provider"], "query": route["query"]}
+        else:
+            action, request = "retrieve", {"paper": data["paper"], "route": route}
         _, stdout, _ = await self.command(["/usr/bin/python3.12",
-            "/sandbox/.openclaw/research/paper_sources.py", "recover", json.dumps(bibliographic)])
+            "/sandbox/.openclaw/research/paper_sources.py", action, json.dumps(request)])
         result = decode(stdout)
+        if action == "discover" and "records" in result:
+            return {"status": "discovered", "records": result["records"]}
         receipt = result.get("receipt")
         if isinstance(receipt, dict) and receipt.get("sha256"):
             sha = receipt["sha256"]
@@ -156,8 +228,8 @@ class Activities:
                     "identity": receipt.get("identity"),
                     "manifest": result.get("manifest") or f"research/source-{sha[:20]}.json",
                     "pages": len(receipt.get("pages", []))}
-        return {"status": "source-unavailable", "attempts": result.get("attempts", [])[:8],
-                "detail": result.get("error", "The primary source adapter returned no receipt")}
+        return {"status": result.get("status", "unavailable"),
+                "detail": result.get("detail", "The source adapter returned no receipt")}
 
     @activity.defn
     async def research(self, data: dict) -> dict:
@@ -167,10 +239,13 @@ class Activities:
         session = identity([data["study_id"], "research", data["work"]["id"]])[:32]
         prompt = ("Investigate this paper as one contributor. Do not run GPU work. Return a concise finding "
                   "with source locators, durable workspace paths or candidate inputs, and what you would test next. "
+                  "If this is a separate worktree, commit deliverables on its branch and report the commit "
+                  "so the manager can integrate them into the study checkout. "
                   "Report a specific missing prerequisite and what you tried when needed.\n"
                   + json.dumps(data, ensure_ascii=False))
-        text, metrics = await self.turn("main", session, data["study"]["turn_timeout"], prompt)
-        return {"status": "reported" if text else "empty-result", "finding": text[:16000], "metrics": metrics}
+        text, metrics = await self.turn(self.agent, session, data["study"]["turn_timeout"], prompt)
+        return {"status": "reported" if text else "empty-result", "finding": text[:16000],
+                "agent": self.agent, "metrics": metrics}
 
     async def step(self, action, payload):
         _, stdout, _ = await self.command(["/opt/physicell-venv/bin/python",
@@ -202,6 +277,23 @@ class Activities:
             raise ApplicationError(result["detail"])
         return result
 
+    async def scientific_record(self, action, data):
+        inputs = [result.get("fact") or {} for result in data["inputs"].values()]
+        entries = {item.get("evidence_entry") for item in inputs if item.get("evidence_entry")}
+        field = "evidence_entry" if action == "review" else "observation"
+        payload = data["work"]["payload"]
+        if payload.get(field) not in entries:
+            return {"status": "invalid-request", "detail": "Cite an archived observation in this work's prerequisites"}
+        return await self.step(action, payload)
+
+    @activity.defn
+    async def review(self, data: dict) -> dict:
+        return await self.scientific_record("review", data)
+
+    @activity.defn
+    async def finding(self, data: dict) -> dict:
+        return await self.scientific_record("finding", data)
+
     @activity.defn
     async def release(self, data: dict) -> dict:
         inputs = list(data["inputs"].values())
@@ -214,7 +306,13 @@ class Activities:
     @activity.defn
     async def prepare(self, data: dict) -> dict:
         payload = data["work"]["payload"]
-        return await self.step("prepare", payload)
+        checked = payload.get("check_engine") is True
+        if checked:
+            await self.park_model()
+        result = await self.step("prepare", payload)
+        if checked:
+            self.resume_model()
+        return result
 
     async def reconcile_prior_allocation(self, conn, study):
         search = await conn.execute(
@@ -292,12 +390,14 @@ class Activities:
                 if result["receipt"] is None:
                     return {"status": "launch-unconfirmed", "detail": "No verified terminal receipt for this launch"}
             else:
+                await self.park_model()
                 await conn.commit()
                 result = await self.evidence_step("simulate", payload)
             if result["status"] in {"running", "interrupted", "launch-unconfirmed"}:
                 return result
             await conn.execute("UPDATE paper_gpu_attempt SET result = %s WHERE study = %s AND work = %s",
                                (Jsonb(result), study, key))
+            self.resume_model()
             return result
 
 

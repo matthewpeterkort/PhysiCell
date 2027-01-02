@@ -259,19 +259,24 @@ tools/arc/openclaw/arc-openclaw temporal answer PROJECT QUESTION_ID 'Requested i
 tools/arc/openclaw/arc-openclaw temporal stop PROJECT
 ```
 
-The ARC launcher provisions the one-A40 pilot. The worker also accepts an
-operator-configured JSON profile with a list of `research` endpoints, optional
-`manager`, and one endpoint each for `simulation` and `analysis`. Each
-endpoint has a `command_file`, whose JSON array is the corresponding
-OpenShell exec command prefix, and may set `model` for a provisioned OpenClaw
-Muse provider. Keep those files on the allocation host. With a dedicated
-simulation GPU, each additional entry should route to its own Muse instance
-and research workspace.
+Set `muse.replicas` to the number of independent Muse llama.cpp instances.
+The launcher requests one A40 per replica and verifies their device UUIDs.
+Set `muse.simulation_gpu: dedicated` to request one extra A40 for simulation,
+or `shared` to put simulation on the last Muse device. With eight A40s,
+seven replicas plus dedicated simulation and eight replicas plus shared
+simulation are both expressible. The allocator can reserve the first Muse
+replica for management using `muse.reserve_manager` when there is another
+replica for research. The one-replica profile shares manager and researcher
+turns. A shared simulation GPU releases its resident model before CUDA work.
+Other replicas can keep working during the run.
 
-The executor retrieves a primary source through the existing OpenShell adapter,
-runs bounded OpenClaw turns, admits pinned single-replica trials, and returns
-verified batch receipts for analysis and the next decision. Pending operator
-questions are visible in Temporal status. Build preparation, simulator launch, analysis, and snapshot release run
-under separate Temporal Activities. The Git ledger retains the existing
-receipt format so prior evidence can still be reviewed. Automatic multi-A40
-provisioning and full-paper single-invocation verification remain release gates.
+Temporal records each source retrieval attempt and selects the next provider
+or candidate. It dispatches agent turns and separate build, simulator launch,
+receipt publication, reduction, scoped review, finding, and snapshot release
+Activities. Pending operator questions are visible in Temporal status.
+Allocation expiry and Workflow history rotation preserve study state and
+the original budget deadline. The Git ledger retains the existing receipt
+format for past evidence.
+
+The multi-A40 launch paths need ARC validation. Full-paper single-invocation
+verification and the performance comparison against PR 77 remain release gates.

@@ -4,12 +4,16 @@ import asyncio
 import hashlib
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 LABEL = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
+DOI = re.compile(r"(?:https://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[-._;()/:a-z0-9]+)\Z", re.I)
+STUDY_FIELDS = ("allocation", "replies", "questions", "phase", "pending", "results",
+                "decisions", "manager_metrics", "dispositions", "last_error", "inventory")
+ANALYSIS_ACTIVITIES = {"analysis", "archive", "release", "source", "review", "finding"}
 
 
 def identity(value):
@@ -20,9 +24,27 @@ def queue(allocation, role):
     return f"paper-{allocation}-{role}"
 
 
+def initial_source_routes(request):
+    source = request["source"]
+    match = DOI.fullmatch(source)
+    doi = match[1].lower() if match else None
+    routes = []
+    if doi:
+        routes.append({"method": "imported", "doi": doi})
+        routes.extend({"method": "provider", "provider": provider, "index": index, "doi": doi}
+                      for index in range(3) for provider in ("openalex", "crossref"))
+    else:
+        routes.append({"method": "direct", "url": source})
+    routes.extend({"method": "discover", "provider": provider, "query": doi or request["title"], "doi": doi}
+                  for provider in ("EuropePMC", "Crossref", "OpenAlex", "SemanticScholar") if doi or
+                  provider != "SemanticScholar")
+    return routes
+
+
 @workflow.defn
 class PaperStudy:
-    def __init__(self):
+    @workflow.init
+    def __init__(self, request: dict):
         self.allocation = None
         self.drained = set()
         self.replies = {}
@@ -36,6 +58,11 @@ class PaperStudy:
         self.dispositions = {}
         self.last_error = None
         self.inventory = None
+        checkpoint = request.get("checkpoint") or {}
+        for field in STUDY_FIELDS:
+            if field in checkpoint:
+                setattr(self, field, checkpoint[field])
+        self.drained = set(checkpoint.get("drained", []))
 
     @workflow.signal
     def attach(self, allocation: dict):
@@ -72,6 +99,7 @@ class PaperStudy:
             "waiting_for_allocation": not self.attached(),
             "pending": {key: item["kind"] for key, item in self.pending.items()},
             "results": {key: item["status"] for key, item in self.results.items()},
+            "errors": {key: item["detail"] for key, item in self.results.items() if item.get("detail")},
             "questions": {key: question for key, question in self.questions.items() if key not in self.replies},
             "decisions": len(self.decisions),
             "timing": {"manager": self.manager_metrics, "work": {
@@ -84,9 +112,33 @@ class PaperStudy:
         return self.allocation is not None and self.allocation["id"] not in self.drained
 
     def ready(self, item):
-        return all(self.results.get(key, {}).get("status") in {"passed", "reused", "reported"}
+        return all(self.results.get(key, {}).get("status") in {
+                       "passed", "reused", "reported", "reviewed", "finding", "discovered"}
                    for key in item.get("requires", [])) and all(
                        key in self.replies for key in item.get("needs_answers", []))
+
+    def record_source(self, route, result, routes, attempts):
+        if result["status"] == "reported":
+            self.results["primary-source"] = dict(result, attempts=attempts)
+            return
+        attempts.append({"route": route, "status": result["status"], "detail": result.get("detail")})
+        if result["status"] == "no-candidate":
+            routes[:] = [entry for entry in routes if not (
+                entry["method"] == "provider" and entry.get("provider") == route.get("provider"))]
+        if result["status"] == "discovered":
+            urls = {entry["url"] for entry in routes if "url" in entry} | {
+                entry["route"]["url"] for entry in attempts if "url" in entry["route"]}
+            links = []
+            for record in result["records"]:
+                if not route.get("doi") and record["score"] < 0.9:
+                    continue
+                for url in record["fulltext"]:
+                    if url not in urls:
+                        links.append({"method": "direct", "url": url, "doi": record.get("doi")})
+                        urls.add(url)
+            routes[:0] = links[:3]
+        if not routes:
+            self.results["primary-source"] = {"status": "source-unavailable", "attempts": attempts}
 
     def admit(self, proposal):
         known = set(self.pending) | set(self.results)
@@ -105,13 +157,10 @@ class PaperStudy:
         if proposal.get("inventory") is not None:
             self.inventory = proposal["inventory"]
 
-    def start(self, kind, body, allocation, timeout):
-        role = {"source": "analysis", "prepare": "simulation", "archive": "analysis",
-                "release": "analysis"}.get(kind, kind)
-        if kind == "manager" and not allocation["reserved_manager"]:
-            role = "research"
+    def start(self, kind, body, allocation, timeout, *, lane=None):
+        role = "analysis" if kind in ANALYSIS_ACTIVITIES else "simulation" if kind == "prepare" else kind
         return workflow.start_activity(
-            kind, body, task_queue=queue(allocation["id"], role),
+            kind, body, task_queue=queue(allocation["id"], lane or role),
             start_to_close_timeout=timedelta(seconds=timeout),
             schedule_to_close_timeout=timedelta(seconds=2 * timeout + 60),
             heartbeat_timeout=timedelta(seconds=45),
@@ -121,29 +170,56 @@ class PaperStudy:
 
     @workflow.run
     async def run(self, request: dict) -> dict:
+        checkpoint = request.get("checkpoint") or {}
+        request = {key: value for key, value in request.items() if key != "checkpoint"}
         work = {}
-        prepared = {}
-        unpublished = {}
+        prepared = checkpoint.get("prepared", {})
+        unpublished = checkpoint.get("unpublished", {})
         initial_source = None
+        source_epoch = None
+        source_routes = checkpoint.get("source_routes", initial_source_routes(request))
+        source_attempts = checkpoint.get("source_attempts", [])
         manager = None
         manager_epoch = None
-        decisions = 0
-        issued = set()
-        snapshot = None
-        planning_retry = False
-        deadline = workflow.now() + timedelta(seconds=request["budget_seconds"])
+        manager_lane = None
+        decisions = checkpoint.get("turns", len(self.decisions))
+        issued = set(checkpoint.get("issued", []))
+        snapshot = checkpoint.get("evidence_snapshot")
+        planning_retry = checkpoint.get("planning_retry", False)
+        deadline = (datetime.fromisoformat(checkpoint["deadline"]) if checkpoint.get("deadline")
+                    else workflow.now() + timedelta(seconds=request["budget_seconds"]))
         study_id = workflow.info().workflow_id
         while not self.cancelled and workflow.now() < deadline:
             completed = False
+            rotating = workflow.info().is_continue_as_new_suggested()
+            if self.attached() and self.allocation.get("expires_at", float("inf")) <= workflow.now().timestamp():
+                self.drained.add(self.allocation["id"])
             epoch = self.allocation["id"] if self.attached() else None
+            if initial_source is not None and not initial_source.done() and source_epoch != epoch:
+                initial_source.cancel()
             if initial_source is not None and initial_source.done():
                 try:
-                    self.results["primary-source"] = initial_source.result()
+                    result = initial_source.result()
                 except (Exception, asyncio.CancelledError) as error:
-                    self.results["primary-source"] = {"status": "source-unavailable", "detail": str(error)}
+                    if source_epoch == epoch:
+                        self.record_source(source_routes.pop(0), {"status": "unavailable", "detail": str(error)},
+                                           source_routes, source_attempts)
+                else:
+                    self.record_source(source_routes.pop(0), result, source_routes, source_attempts)
                 initial_source = None
-            if self.attached() and "primary-source" not in self.results and initial_source is None:
-                initial_source = self.start("source", request, self.allocation, min(request["turn_timeout"], 300))
+            if rotating and initial_source is None and manager is None and not work and workflow.all_handlers_finished():
+                state = {field: getattr(self, field) for field in STUDY_FIELDS}
+                state.update(drained=sorted(self.drained), prepared=prepared, unpublished=unpublished,
+                             source_routes=source_routes, source_attempts=source_attempts, turns=decisions,
+                             issued=sorted(issued), evidence_snapshot=snapshot, planning_retry=planning_retry,
+                             deadline=deadline.isoformat())
+                workflow.continue_as_new(dict(request, checkpoint=state))
+            if (not rotating and self.attached() and "primary-source" not in self.results
+                    and initial_source is None and source_routes):
+                bibliographic = {key: request[key] for key in ("title", "source")}
+                initial_source = self.start("source", {"paper": bibliographic, "route": source_routes[0]},
+                                            self.allocation, min(request["turn_timeout"], 180))
+                source_epoch = epoch
             if manager is not None and not manager.done() and manager_epoch != epoch:
                 manager.cancel()
             for handle, _, active_epoch in work.values():
@@ -177,7 +253,7 @@ class PaperStudy:
                             del work[key]
                             completed = True
                             continue
-                    if kind == "prepare" and result["status"] == "prepared":
+                    if kind in {"prepare", "prepare-cpu"} and result["status"] == "prepared":
                         prepared[key] = (active_epoch, result)
                         del work[key]
                         completed = True
@@ -194,40 +270,54 @@ class PaperStudy:
                     del work[key]
                     completed = True
 
-            if self.attached():
+            if self.attached() and not rotating:
                 allocation = self.allocation
                 used = {role: sum(epoch == allocation["id"] and
                                   (active_role == role or role == "simulation" and active_role == "prepare"
-                                   or role == "analysis" and active_role in {"release", "archive"})
+                                   or role == "analysis" and active_role in ANALYSIS_ACTIVITIES | {"prepare-cpu"})
                                   for _, active_role, epoch in work.values())
-                        for role in ("research", "simulation", "analysis")}
+                        for role in ("research", "shared-research", "simulation", "analysis")}
+                limits = {"research": allocation["research"], "shared-research": allocation.get("shared_research", 0),
+                          "simulation": allocation["simulation"], "analysis": allocation["analysis"]}
+                if manager is not None and manager_epoch == allocation["id"] and manager_lane in used:
+                    used[manager_lane] += 1
                 evidence = identity([self.results, self.replies])
-                shared = allocation.get("share_gpu", False)
-                if (initial_source is None and manager is None and decisions < request["manager_turns"] and snapshot != evidence
-                        and not (shared and used["simulation"])
-                        and (allocation["reserved_manager"] or used["research"] < allocation["research"])):
+                decision_lane = ("manager" if allocation["reserved_manager"] else
+                                 "research" if limits["research"] else "shared-research")
+                if ("primary-source" in self.results and manager is None
+                        and decisions < request["manager_turns"] and snapshot != evidence
+                        and not (decision_lane == "shared-research" and used["simulation"])
+                        and (decision_lane == "manager" or used[decision_lane] < limits[decision_lane])):
                     fresh = {key: result for key, result in self.results.items() if key not in self.dispositions}
                     manager = self.start("manager", {"study": request, "study_id": study_id,
                         "inventory": self.inventory, "evidence": fresh, "prior_decisions": self.decisions[-6:],
                         "question_answers": self.replies, "pending": list(self.pending),
                         "prior_work": list(self.results), "planning_feedback": self.last_error,
-                        "turn": decisions}, allocation, request["turn_timeout"])
+                        "turn": decisions}, allocation, request["turn_timeout"], lane=decision_lane)
                     manager_epoch = allocation["id"]
+                    manager_lane = decision_lane
+                    if decision_lane in used:
+                        used[decision_lane] += 1
                     decisions += 1
                     snapshot = evidence
-                if manager is not None and not allocation["reserved_manager"]:
-                    used["research"] += 1
-
+                ready_simulation = any(item["kind"] == "simulation" and key not in work and key not in unpublished
+                                       and (key in prepared or item["payload"].get("check_engine") is True)
+                                       and self.ready(item) and (key in issued or len(issued) < request["work_limit"])
+                                       for key, item in self.pending.items())
                 for key, item in self.pending.items():
                     kind = item["kind"]
                     publication = key in unpublished
-                    capacity = "analysis" if publication or kind == "release" else kind
                     saved_build = prepared.get(key)
-                    continuation = publication or saved_build is not None and saved_build[0] == allocation["id"]
+                    built_here = saved_build is not None and saved_build[0] == allocation["id"]
+                    cpu_build = (kind == "simulation" and not publication and not built_here
+                                 and item["payload"].get("check_engine") is not True)
+                    capacity = "analysis" if publication or cpu_build or kind in ANALYSIS_ACTIVITIES else kind
+                    if (kind == "research" and used["research"] >= limits["research"]
+                            and not ready_simulation and not used["simulation"]):
+                        capacity = "shared-research"
                     if (key in work or key not in issued and len(issued) >= request["work_limit"]
-                            or used[capacity] >= allocation[capacity]
-                            or shared and kind == "research" and used["simulation"]
-                            or shared and capacity == "simulation" and used["research"]
+                            or used[capacity] >= limits[capacity]
+                            or capacity == "simulation" and used["shared-research"]
                             or not self.ready(item)):
                         continue
                     argument = {"study": request, "study_id": study_id, "allocation": allocation["id"],
@@ -239,22 +329,26 @@ class PaperStudy:
                         argument["receipt"] = unpublished[key]
                         step = "archive"
                     elif kind == "simulation":
-                        if continuation:
+                        if built_here:
                             argument["prepared"] = saved_build[1]
                         else:
                             step = "prepare"
-                    handle = self.start(step, argument, allocation, duration)
-                    work[key] = (handle, step, allocation["id"])
+                    elif kind == "source":
+                        argument = item["payload"]
+                    handle = self.start(step, argument, allocation, duration, lane=capacity)
+                    active_kind = "prepare-cpu" if cpu_build else capacity if capacity == "shared-research" else step
+                    work[key] = (handle, active_kind, allocation["id"])
                     used[capacity] += 1
                     issued.add(key)
 
-            if (not work and manager is None and (len(issued) >= request["work_limit"]
+            outstanding = self.questions.keys() - self.replies.keys()
+            if (not work and manager is None and not outstanding and (len(issued) >= request["work_limit"]
                     or decisions >= request["manager_turns"])):
                 self.last_error = "Study used its configured work or manager-turn budget"
                 break
             if (self.attached() and not work and manager is None
                     and snapshot == identity([self.results, self.replies])
-                    and not (self.questions.keys() - self.replies.keys())):
+                    and not outstanding):
                 self.last_error = self.last_error or "No eligible work or outstanding operator input was identified"
                 break
             if completed:
@@ -262,17 +356,21 @@ class PaperStudy:
             allocation = self.allocation
             attached = self.attached()
             replies = len(self.replies)
+            wake_at = deadline
+            if attached and allocation.get("expires_at"):
+                wake_at = min(deadline, datetime.fromtimestamp(allocation["expires_at"], timezone.utc))
             try:
                 await workflow.wait_condition(
                     lambda: self.cancelled or self.allocation != allocation or self.attached() != attached
                     or len(self.replies) != replies or (manager is not None and manager.done())
                     or (initial_source is not None and initial_source.done())
                     or any(handle.done() for handle, _, _ in work.values()),
-                    timeout=deadline - workflow.now(),
+                    timeout=wake_at - workflow.now(),
                 )
             except TimeoutError:
-                self.last_error = "Study wall-clock budget expired"
-                break
+                if workflow.now() >= deadline:
+                    self.last_error = "Study wall-clock budget expired"
+                    break
 
         active = [handle for handle, _, _ in work.values()]
         if manager is not None:

@@ -38,7 +38,8 @@ comparison in the same study.
 }
 ```
 
-After the batch, run `decision_evidence.py --record-finding finding.json`.
+After the experiment is archived, propose a `finding` Activity with that work
+ID in `requires`.
 Pin the archived `observation`, the observed `evidence` (`path` and
 `sha256`), and a `finding` that states the result and its scope. Use
 `outcome` of `supports`, `inconclusive`, or `incompatible`. Supply the
@@ -96,11 +97,7 @@ Pin the resulting spec in the batch plan with `measurement_spec` containing
 }
 ```
 
-The manager reviews a scoped result through the existing evidence ledger:
-
-```bash
-/usr/bin/python3.12 -I /sandbox/.openclaw/research/decision_evidence.py --review review.json
-```
+Propose a `review` Activity with the archived analysis work ID in `requires`.
 
 Set `evidence_entry` to the batch's archived entry and `scope` to the exact
 paper claim. Record `matched_conditions` for that scope. The review reads

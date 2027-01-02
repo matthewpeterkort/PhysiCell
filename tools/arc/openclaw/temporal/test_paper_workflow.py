@@ -54,6 +54,12 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
 
         @activity.defn(name="source")
         async def source(data: dict) -> dict:
+            route = data["route"]
+            seen.append(route["method"])
+            if route["method"] == "imported":
+                return {"status": "unavailable"}
+            if route["provider"] == "openalex":
+                return {"status": "no-candidate"}
             return {"status": "reported"}
 
         async with await WorkflowEnvironment.start_local() as env, AsyncExitStack() as stack:
@@ -62,26 +68,85 @@ class TestPaperStudy(unittest.IsolatedAsyncioTestCase):
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "research"),
                                                    activities=[manager, research]))
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "analysis"),
-                                                   activities=[source, archive]))
+                                                   activities=[source, archive, prepare]))
             await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", "simulation"),
-                                                   activities=[prepare, simulation]))
+                                                   activities=[simulation]))
             handle = await env.client.start_workflow(PaperStudy.run,
                 {"budget_seconds": 120, "manager_turns": 8, "work_limit": 8,
-                 "turn_timeout": 60, "trial_timeout": 60}, id="example", task_queue=queue("example", "workflow"))
+                 "turn_timeout": 60, "trial_timeout": 60, "source": "10.1234/example", "title": "Example paper"},
+                id="example", task_queue=queue("example", "workflow"))
             await handle.signal(PaperStudy.attach, {"id": "arc-1", "epoch": 1, "reserved_manager": False,
                                                    "research": 2, "analysis": 1, "simulation": 1})
             async with asyncio.timeout(20):
-                while not (await handle.query(PaperStudy.progress))["questions"] or not seen:
+                while not (await handle.query(PaperStudy.progress))["questions"] or "independent" not in seen:
                     await asyncio.sleep(.05)
-                self.assertEqual(seen, ["independent"])
+                self.assertEqual(seen, ["imported", "provider", "provider", "independent"])
                 self.assertEqual(await handle.execute_update(PaperStudy.answer,
                     {"id": "methods", "answer": "Supplement A"}), {"accepted": True, "id": "methods"})
                 await release.wait()
                 result = await handle.result()
             self.assertEqual(result["results"],
                              {"primary-source": "reported", "independent": "reported", "dependent": "passed"})
-            self.assertEqual(seen, ["independent", "prepare", "simulation", "archive"])
+            self.assertEqual(seen, ["imported", "provider", "provider", "independent",
+                                    "prepare", "simulation", "archive"])
             self.assertFalse(result["questions"])
+
+    async def test_simulation_preserves_dedicated_inference_capacity(self):
+        dedicated = asyncio.Event()
+        shared = asyncio.Event()
+        seen = []
+
+        @activity.defn(name="manager")
+        async def manager(data: dict) -> dict:
+            work = [{"id": key, "kind": kind, "payload": payload, "requires": [], "needs_answers": []}
+                    for key, kind, payload in (("gpu", "simulation", {"check_engine": True}),
+                                                ("dedicated", "research", {}), ("shared", "research", {}))]
+            return {"summary": "One simulation and two investigations",
+                    "dispositions": {key: "used" for key in data["evidence"]},
+                    "questions": [], "work": work if data["turn"] == 0 else []}
+
+        @activity.defn(name="research")
+        async def research(data: dict) -> dict:
+            if data["work"]["id"] == "dedicated":
+                dedicated.set()
+                await shared.wait()
+            else:
+                seen.append("shared")
+                shared.set()
+            return {"status": "reported"}
+
+        @activity.defn(name="prepare")
+        async def prepare(_: dict) -> dict:
+            return {"status": "prepared"}
+
+        @activity.defn(name="simulation")
+        async def simulation(_: dict) -> dict:
+            await dedicated.wait()
+            seen.append("simulation")
+            return {"status": "passed"}
+
+        @activity.defn(name="source")
+        async def source(_: dict) -> dict:
+            return {"status": "reported"}
+
+        async with await WorkflowEnvironment.start_local() as env, AsyncExitStack() as stack:
+            await stack.enter_async_context(Worker(env.client, task_queue=queue("example", "workflow"),
+                                                   workflows=[PaperStudy]))
+            for role, activities in (("manager", [manager]), ("research", [research]),
+                                     ("shared-research", [research]), ("analysis", [source]),
+                                     ("simulation", [prepare, simulation])):
+                await stack.enter_async_context(Worker(env.client, task_queue=queue("arc-1", role),
+                                                       activities=activities))
+            handle = await env.client.start_workflow(PaperStudy.run,
+                {"budget_seconds": 120, "manager_turns": 8, "work_limit": 8, "turn_timeout": 60,
+                 "trial_timeout": 60, "source": "10.1234/example", "title": "Example paper"},
+                id="example", task_queue=queue("example", "workflow"))
+            await handle.signal(PaperStudy.attach, {"id": "arc-1", "epoch": 1, "reserved_manager": True,
+                                                   "research": 1, "shared_research": 1, "analysis": 1,
+                                                   "simulation": 1})
+            async with asyncio.timeout(20):
+                await handle.result()
+            self.assertEqual(seen, ["simulation", "shared"])
 
 
 if __name__ == "__main__":

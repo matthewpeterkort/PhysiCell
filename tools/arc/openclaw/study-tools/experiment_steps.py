@@ -292,6 +292,10 @@ if __name__ == "__main__":
             if not re.fullmatch(r"batches/batch-[0-9a-f]{24}/result\.json", relative):
                 raise ValueError("Expected a simulation receipt")
             result = receipt((RESEARCH / relative).parent)
+        elif action == "review":
+            result = evidence.archive_review(request)
+        elif action == "finding":
+            result = evidence.archive_finding(request)
         elif action == "release":
             result = release_outputs(request)
         elif action == "reserve":

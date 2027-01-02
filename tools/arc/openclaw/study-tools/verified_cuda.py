@@ -199,7 +199,7 @@ def prepare_cuda(root, candidate_engine_sha256, *, check_engine=False):
     """Build and stage an immutable executable for a pinned engine candidate."""
     directory = root / "build" / "temporal-builds"
     directory.mkdir(parents=True, exist_ok=True)
-    with (root / "build" / ".verified-cuda.lock").open("a") as lock:
+    with (root / "build" / ".temporal-build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if backup_due():
             return {"status": "allocation-ending"}

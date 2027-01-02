@@ -49,12 +49,15 @@ async def serve(client, args):
     await initialize(dsn)
     allocation = {"id": args.allocation, "epoch": args.epoch, "research": len(profile["research"]),
                   "reserved_manager": bool(profile.get("manager")), "simulation": 1,
-                  "share_gpu": bool(profile.get("share_gpu")),
+                  "shared_research": int(bool(profile.get("shared_research"))),
                   "analysis": profile["analysis"].get("slots", 1)}
-    if not allocation["research"] or type(allocation["analysis"]) is not int or allocation["analysis"] < 1:
+    if args.expires_at is not None:
+        allocation["expires_at"] = args.expires_at
+    if (not allocation["research"] and not allocation["shared_research"]
+            or type(allocation["analysis"]) is not int or allocation["analysis"] < 1):
         raise ValueError("Provide at least one Muse researcher instance and one CPU analysis slot")
-    if allocation["share_gpu"] and (allocation["research"] != 1 or allocation["reserved_manager"]):
-        raise ValueError("Shared-device pilot supports one Muse instance with a shared manager")
+    if allocation["shared_research"] != int(bool(profile["simulation"].get("park_file"))):
+        raise ValueError("Shared simulation and inference require a model parking path")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGUSR1):
@@ -64,15 +67,22 @@ async def serve(client, args):
         await stack.enter_async_context(Worker(client, task_queue=queue(args.study, "workflow"),
                                               workflows=[PaperStudy]))
         entries = [("research", endpoint, 1) for endpoint in profile["research"]]
+        if profile.get("shared_research"):
+            entries.append(("shared-research", profile["shared_research"], 1))
         if profile.get("manager"):
             entries.append(("manager", profile["manager"], 1))
         entries.extend([("simulation", profile["simulation"], 1),
                         ("analysis", profile["analysis"], allocation["analysis"])])
         for role, endpoint, slots in entries:
-            bridge = Activities(command_prefix(endpoint["command_file"]), dsn, args.allocation, endpoint.get("model"))
-            functions = [bridge.manager, bridge.research] if role == "research" else [getattr(bridge, role)]
+            bridge = Activities(command_prefix(endpoint["command_file"]), dsn, args.allocation,
+                                model=endpoint.get("model"), agent=endpoint.get("agent", "main"),
+                                health_url=endpoint.get("health_url"), ca_file=endpoint.get("ca_file"),
+                                park_file=endpoint.get("park_file"), gpu_uuid=endpoint.get("gpu_uuid"))
+            functions = ([bridge.manager, bridge.research] if role in ("research", "shared-research")
+                         else [getattr(bridge, role)])
             if role == "analysis":
-                functions.extend([bridge.source, bridge.archive, bridge.release])
+                functions.extend([bridge.source, bridge.archive, bridge.release, bridge.review, bridge.finding,
+                                  bridge.prepare])
             if role == "simulation":
                 functions.append(bridge.prepare)
             await stack.enter_async_context(Worker(client, task_queue=queue(args.allocation, role),
@@ -141,6 +151,7 @@ if __name__ == "__main__":
     worker.add_argument("study")
     worker.add_argument("--allocation", required=True)
     worker.add_argument("--epoch", type=int, required=True)
+    worker.add_argument("--expires-at", type=int)
     worker.add_argument("--profile", required=True)
     worker.add_argument("--dsn-file", default=config / "paper-study-dsn")
     worker.add_argument("--request")

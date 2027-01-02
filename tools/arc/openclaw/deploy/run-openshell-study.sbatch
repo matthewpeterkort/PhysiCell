@@ -120,7 +120,8 @@ print(paper["project"], paper["title"], paper["source"], paper["ref"],
       str(storage["reuse_node_image"]).lower(), request["settings"]["physicell"]["repository"],
       openclaw["manager_thinking"], openclaw["researcher_thinking"],
       openclaw["search_provider"], openclaw["fetch_provider"],
-      request.get("budget_seconds", ""), sep="\n")
+      request.get("budget_seconds", ""), muse.get("replicas", 1),
+      muse.get("simulation_gpu", "shared"), str(muse.get("reserve_manager", True)).lower(), sep="\n")
 PY
 )
 project=${request[0]}
@@ -147,6 +148,13 @@ researcher_thinking=${request[18]}
 search_provider=${request[19]}
 fetch_provider=${request[20]}
 temporal_budget=${request[21]:-}
+muse_replicas=${request[22]}
+simulation_gpu=${request[23]}
+reserve_manager=${request[24]}
+if [[ "$mode" == smoke ]]; then
+  muse_replicas=1
+  simulation_gpu=shared
+fi
 compiler_archive=
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
@@ -176,17 +184,32 @@ wait_ready() {
   return 1
 }
 
-openshell_host_services_pid= model_pid= paper_container= temporal_pid=
+openshell_host_services_pid= paper_container= temporal_pid=
+model_pids=()
 sandbox_workspace_ready=false
 supervise_model_server() {
-  local child=
+  local marker=$1 child=
+  shift
   trap 'if [[ -n "$child" ]]; then kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; fi; exit 0' TERM INT
   while true; do
-    "${model_command[@]}" &
+    if [[ -e "$marker.park" ]]; then
+      : > "$marker.parked"
+      sleep .25
+      continue
+    fi
+    rm -f "$marker.parked"
+    "$@" &
     child=$!
-    if wait "$child"; then echo 'Model process exited'; else echo "Model process exited with status $?"; fi
+    while kill -0 "$child" 2>/dev/null; do
+      if [[ -e "$marker.park" ]]; then
+        kill "$child" 2>/dev/null || true
+        break
+      fi
+      sleep .25
+    done
+    wait "$child" || true
     child=
-    sleep 10
+    if [[ ! -e "$marker.park" ]]; then sleep 2; fi
   done
 }
 stop_job_services() {
@@ -198,7 +221,7 @@ stop_job_services() {
     timeout 60 "${podman_remote[@]}" system prune --all --volumes --force || true
   fi
   : > "$job_dir/gateway.stop" || true
-  for pid in "$temporal_pid" "$model_pid" "$openshell_host_services_pid"; do
+  for pid in "$temporal_pid" "${model_pids[@]}" "$openshell_host_services_pid"; do
     if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
   done
 }
@@ -271,15 +294,19 @@ configure_openshell_host() {
   # The daemon re-executes itself for its supervisor, so use a native ELF interpreter.
   "$assets/patchelf" --set-interpreter "$job_dir/bin/openshell-libs/ld-linux-x86-64.so.2" \
     --set-rpath '$ORIGIN/openshell-libs' "$job_dir/bin/openshelld"
-  gpu=$(python3 "$submission_dir/deploy/openshell-job-config.py" gpu)
+  local allocated="$muse_replicas" devices
+  if [[ "$simulation_gpu" == dedicated ]]; then allocated=$((allocated+1)); fi
+  devices=$(python3 "$submission_dir/deploy/openshell-job-config.py" gpu "$allocated")
+  mapfile -t assigned_gpus <<< "$devices"
+  gpu=${assigned_gpus[allocated-1]}
   host_cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0)))))')
   nvidia-ctk cdi generate --format json --device-name-strategy uuid 2> "$job_dir/logs/cdi.log" \
-    | python3 "$submission_dir/deploy/openshell-job-config.py" openshell-host "$job_dir" "$gpu" "$search_provider"
+    | python3 "$submission_dir/deploy/openshell-job-config.py" openshell-host "$job_dir" "$gpu" "$search_provider" "$muse_replicas"
   openshell=("$job_dir/bin/openshell" -g arc)
   podman_local=("$job_dir/bin/podman" --tmpdir "$job_dir/podtmp" --storage-driver vfs --cgroup-manager cgroupfs)
   podman_remote=("$job_dir/bin/podman" --remote --url "unix://$job_dir/podman.sock")
   gateway_url="https://127.0.0.1:$(< "$job_dir/gateway.port")"
-  model_port=$(< "$job_dir/model.port")
+  mapfile -t model_ports < "$job_dir/model.ports"
   paper_port=$(< "$job_dir/paper.port")
   export OPENSHELL_LOCAL_TLS_DIR="$job_dir/tls"
   "$job_dir/bin/openshelld" generate-certs --output-dir "$job_dir/tls" --server-san 127.0.0.1 > "$job_dir/logs/certs.log" 2>&1
@@ -427,16 +454,23 @@ start_muse_server() {
     echo 'The staged llama.cpp runtime, CUDA libraries, or Muse/DFlash weights are missing' >&2
     exit 1
   fi
-  export APPTAINERENV_CUDA_VISIBLE_DEVICES="$gpu"
-  export APPTAINERENV_LD_LIBRARY_PATH="$(dirname "$server"):$(dirname "$cudart"):$runtime/compat:/.singularity.d/libs"
-  model_command=(/opt/apptainer/current/bin/apptainer exec --nv --bind "$root:$root:ro" --bind "$job_dir:$job_dir:ro"
-    "$sif" "$server" -m "$weights" -md "$draft" --alias muse --host 127.0.0.1 --port "$model_port"
-    --api-key-file "$job_dir/model-api.key" --ssl-key-file "$job_dir/muse-tls/server.key"
-    --ssl-cert-file "$job_dir/muse-tls/server.crt" --ctx-size "$total_context" --parallel "$model_slots" --kv-unified --kv-unified-per-slot "$slot_context"
-    -ctk q4_0 -ctv q4_0 --fit off --n-gpu-layers 999 -ngld 999 -fa on --jinja
-    --spec-type draft-dflash2 --spec-draft-n-max 15 --threads "$SLURM_CPUS_PER_TASK")
-  supervise_model_server >> "$job_dir/logs/model.log" 2>&1 &
-  model_pid=$!
+  local index port contexts="$total_context" slots="$model_slots"
+  local libs="$(dirname "$server"):$(dirname "$cudart"):$runtime/compat:/.singularity.d/libs"
+  if [[ "$mode" != smoke ]]; then contexts="$slot_context"; slots=1; fi
+  for ((index=0; index<muse_replicas; index++)); do
+    port=${model_ports[index]}
+    supervise_model_server "$job_dir/muse-$index" env \
+      "APPTAINERENV_CUDA_VISIBLE_DEVICES=${assigned_gpus[index]}" "APPTAINERENV_LD_LIBRARY_PATH=$libs" \
+      /opt/apptainer/current/bin/apptainer exec --nv --bind "$root:$root:ro" --bind "$job_dir:$job_dir:ro" \
+      "$sif" "$server" -m "$weights" -md "$draft" --alias muse --host 127.0.0.1 --port "$port" \
+      --api-key-file "$job_dir/model-api.key" --ssl-key-file "$job_dir/muse-tls/server.key" \
+      --ssl-cert-file "$job_dir/muse-tls/server.crt" --ctx-size "$contexts" --parallel "$slots" \
+      --kv-unified --kv-unified-per-slot "$slot_context" -ctk q4_0 -ctv q4_0 --fit off \
+      --n-gpu-layers 999 -ngld 999 -fa on --jinja --spec-type draft-dflash2 --spec-draft-n-max 15 \
+      --threads "$((SLURM_CPUS_PER_TASK / muse_replicas > 0 ? SLURM_CPUS_PER_TASK / muse_replicas : 1))" \
+      >> "$job_dir/logs/model-$index.log" 2>&1 &
+    model_pids+=("$!")
+  done
 }
 
 create_openshell_sandbox() {
@@ -479,11 +513,25 @@ create_openshell_sandbox() {
     "${openshell[@]}" sandbox upload --no-git-ignore "$ARC_OPENCLAW_SANDBOX" "$job_dir/tinyfish-search" /sandbox/.openclaw
     rm -rf -- "$job_dir/tinyfish-search"
   fi
-  "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$model_port" "$browser_port" \
+  local index port models
+  if (( muse_replicas > 1 )); then
+    "${sandbox_exec[@]}" mkdir -p /sandbox/agent-workspaces
+    for ((index=0; index<muse_replicas; index++)); do
+      if "${sandbox_exec[@]}" git show-ref --quiet --verify "refs/heads/temporal/agent-$index"; then
+        "${sandbox_exec[@]}" git worktree add "/sandbox/agent-workspaces/agent-$index" "temporal/agent-$index"
+      else
+        "${sandbox_exec[@]}" git worktree add -b "temporal/agent-$index" "/sandbox/agent-workspaces/agent-$index" "$revision"
+      fi
+    done
+  fi
+  models=$(paste -sd, "$job_dir/model.ports")
+  "${sandbox_exec[@]}" /usr/bin/python3.12 - openclaw "$models" "$browser_port" \
     "$slot_context" "$output_tokens" "$manager_thinking" "$researcher_thinking" "$search_provider" "$fetch_provider" \
     < "$submission_dir/deploy/openshell-job-config.py"
-  wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null \
-    --cacert "$job_dir/muse-tls/ca.crt" "https://127.0.0.1:$model_port/health"
+  for port in "${model_ports[@]}"; do
+    wait_ready 180 curl --silent --fail --max-time 2 --output /dev/null \
+      --cacert "$job_dir/muse-tls/ca.crt" "https://127.0.0.1:$port/health"
+  done
   openclaw_ready() { "${sandbox_exec[@]}" curl -fsS --max-time 2 http://127.0.0.1:18789/ >/dev/null 2>&1; }
   wait_ready 60 openclaw_ready
   "${sandbox_exec[@]}" openclaw gateway call sessions.list --json >/dev/null
@@ -627,18 +675,32 @@ PY
 start_temporal_study() {
   local python="$HOME/.local/share/arc-reproduction/temporal-venv/bin/python"
   [[ -x "$python" ]] || { echo 'Install the Temporal worker environment before submitting a paper study.' >&2; return 1; }
-  python3 - "$job_dir" "$source" "$title" "$revision" "$temporal_budget" "${sandbox_exec[@]}" <<'PY'
+  python3 - "$job_dir" "$source" "$title" "$revision" "$temporal_budget" \
+    "$simulation_gpu" "$reserve_manager" "$gpu" "${sandbox_exec[@]}" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-directory, source, title, revision, budget, *command = sys.argv[1:]
+directory, source, title, revision, budget, simulation_gpu, reserve_manager, gpu, *command = sys.argv[1:]
 directory = Path(directory)
 prefix = directory / "temporal-command.json"
 prefix.write_text(json.dumps(command))
 endpoint = {"command_file": str(prefix)}
-(directory / "temporal-profile.json").write_text(json.dumps(
-    {"research": [endpoint], "simulation": endpoint, "analysis": endpoint, "share_gpu": True}))
+ports = (directory / "model.ports").read_text().split()
+profile = {"research": [], "simulation": dict(endpoint), "analysis": endpoint}
+for index, port in enumerate(ports):
+    model = dict(endpoint, agent="main" if index == 0 else f"research-{index}", model=f"muse-{index}/muse",
+                 health_url=f"https://127.0.0.1:{port}/health",
+                 ca_file=str(directory / "muse-tls/ca.crt"))
+    if index == 0 and len(ports) > 1 and reserve_manager == "true":
+        profile["manager"] = model
+    elif simulation_gpu == "shared" and index == len(ports) - 1:
+        profile["shared_research"] = model
+        profile["simulation"]["park_file"] = str(directory / f"muse-{index}.park")
+        profile["simulation"]["gpu_uuid"] = gpu
+    else:
+        profile["research"].append(model)
+(directory / "temporal-profile.json").write_text(json.dumps(profile))
 (directory / "temporal-study.json").write_text(json.dumps(
     {"source": source, "title": title, "revision": revision,
      "budget_seconds": int(budget)}))
@@ -647,7 +709,7 @@ PY
   local -a resume=()
   if [[ -n "$ARC_RESUME_JOB" ]]; then resume=(--resume); fi
   "$python" "$submission_dir/temporal/arc_temporal.py" worker "$project" \
-    --allocation "arc-$SLURM_JOB_ID" --epoch "$SLURM_JOB_ID" \
+    --allocation "arc-$SLURM_JOB_ID" --epoch "$SLURM_JOB_ID" --expires-at "$backup_at" \
     --profile "$job_dir/temporal-profile.json" --request "$job_dir/temporal-study.json" "${resume[@]}" \
     > "$job_dir/logs/temporal.log" 2>&1 &
   temporal_pid=$!

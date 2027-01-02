@@ -593,10 +593,8 @@ def archive_review(review):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     command = parser.add_mutually_exclusive_group(required=True)
-    command.add_argument("--review", type=Path, help="Manager's evidence review JSON")
     command.add_argument("--check-spec", type=Path, help="Check a measurement spec for simulation batch support")
     command.add_argument("--history", metavar="BENCHMARK", help="Read prior observations and decisions")
-    command.add_argument("--record-finding", type=Path, help="Attach the next decision to an archived observation")
     parser.add_argument("--baseline", help="Archived observation for the currently adopted benchmark baseline")
     parser.add_argument("--limit", type=int, default=10, help="Number of recent observations returned by --history")
     options = parser.parse_args()
@@ -606,11 +604,7 @@ if __name__ == "__main__":
         if options.check_spec is not None:
             simulation_spec(read_artifact(options.check_spec))
             print(json.dumps({"status": "supported", "evidence_kind": "simulation"}))
-        elif options.history is not None:
-            print(json.dumps(comparison_history(options.history, options.baseline, options.limit)))
-        elif options.record_finding is not None:
-            print(json.dumps(archive_finding(json.loads(read_artifact(options.record_finding)))))
         else:
-            print(json.dumps(archive_review(json.loads(options.review.read_text()))))
+            print(json.dumps(comparison_history(options.history, options.baseline, options.limit)))
     except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

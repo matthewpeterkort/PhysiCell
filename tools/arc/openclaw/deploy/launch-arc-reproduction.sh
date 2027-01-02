@@ -128,8 +128,8 @@ job=$("${connection[@]}" "$arc" '
   chmod 700 "$HOME/.local/share/arc-reproduction" "$submissions" "$backups"
   input=$(mktemp -d "$submissions/launch.XXXXXXXX")
   tar --warning=no-unknown-keyword -xzf - -C "$input"
-  read -r project count parallel duration cpus memory account node partition qos < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
-  args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G" --partition="$partition")
+  read -r project count parallel duration cpus memory account node partition qos gpus < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
+  args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G" --partition="$partition" --gres="gpu:a40:$gpus")
   if [[ "$qos" != - ]]; then args+=(--qos="$qos"); fi
   if [[ "$account" != - ]]; then args+=(--account="$account"); fi
   if [[ "$node" != - ]]; then args+=(--nodelist="$node"); fi
