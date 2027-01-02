@@ -72,7 +72,9 @@ async def serve(client, args):
             bridge = Activities(command_prefix(endpoint["command_file"]), dsn, args.allocation, endpoint.get("model"))
             functions = [bridge.manager, bridge.research] if role == "research" else [getattr(bridge, role)]
             if role == "analysis":
-                functions.append(bridge.source)
+                functions.extend([bridge.source, bridge.archive, bridge.release])
+            if role == "simulation":
+                functions.append(bridge.prepare)
             await stack.enter_async_context(Worker(client, task_queue=queue(args.allocation, role),
                                                   activities=functions, max_concurrent_activities=slots,
                                                   graceful_shutdown_timeout=timedelta(seconds=30)))

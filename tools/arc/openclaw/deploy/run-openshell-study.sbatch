@@ -33,21 +33,15 @@ run_study() {
   timed_startup create_openshell_sandbox
   timed_startup verify_openshell_sandbox
   timed_startup restore_compiler_cache
-  if [[ "$temporal" == true ]]; then
-    local worker_exit=0
-    timed_startup start_temporal_study
-    wait "$temporal_pid" || worker_exit=$?
-    save_checkout_at_deadline "$worker_exit"
+  if [[ "$mode" == smoke ]]; then
+    timed_startup verify_physicell_build
+    timed_startup verify_model_response
     return
   fi
-  timed_startup verify_physicell_build
-  timed_startup start_openclaw_study
-
-  while kill -0 "$openshell_host_services_pid" && kill -0 "$model_pid"; do
-    sleep 10
-  done
-  echo 'OpenShell host services or the Muse server stopped. See the job-local logs.' >&2
-  exit 1
+  local worker_exit=0
+  timed_startup start_temporal_study
+  wait "$temporal_pid" || worker_exit=$?
+  save_checkout_at_deadline "$worker_exit"
 }
 
 # Podman and the OpenShell gateway share the private mounts for this allocation.
@@ -126,7 +120,7 @@ print(paper["project"], paper["title"], paper["source"], paper["ref"],
       str(storage["reuse_node_image"]).lower(), request["settings"]["physicell"]["repository"],
       openclaw["manager_thinking"], openclaw["researcher_thinking"],
       openclaw["search_provider"], openclaw["fetch_provider"],
-      str(bool(request.get("temporal"))).lower(), request.get("temporal", {}).get("budget_seconds", ""), sep="\n")
+      request.get("budget_seconds", ""), sep="\n")
 PY
 )
 project=${request[0]}
@@ -152,8 +146,7 @@ manager_thinking=${request[17]}
 researcher_thinking=${request[18]}
 search_provider=${request[19]}
 fetch_provider=${request[20]}
-temporal=${request[21]}
-temporal_budget=${request[22]:-}
+temporal_budget=${request[21]:-}
 compiler_archive=
 allocation_end=$(squeue -h -j "$SLURM_JOB_ID" -o '%e')
 backup_at=$(( $(date --date="$allocation_end" +%s) - 600 ))
@@ -211,7 +204,6 @@ stop_job_services() {
 }
 
 save_checkout_at_deadline() {
-  local pause_params
   trap '' USR1
   if [[ "$mode" != research || "$sandbox_workspace_ready" != true ]]; then
     echo 'Backup signal arrived before the research checkout was ready' >&3
@@ -221,20 +213,8 @@ save_checkout_at_deadline() {
     kill -USR1 "$temporal_pid"
     wait "$temporal_pid" || true
   fi
-  if [[ -s "$job_dir/native-session.key" ]] &&
-    pause_params=$(python3 - "$job_dir/native-goal.json" "$manager" "$project" <<'PY'
-import json, sys, time
-path, key, project = sys.argv[1:]
-with open(path) as stream:
-    goal = json.load(stream)
-print(json.dumps(dict(sessionKey=key, sessionId=goal["sessionId"], goalId=goal["goalId"],
-                      action="pause", note="Slurm repository backup",
-                      operationId=project + "-backup", issuedAtMs=int(time.time()*1000))))
-PY
-); then
-    timeout 15 "${sandbox_exec[@]}" openclaw gateway call sessions.goal.update --json --params "$pause_params" \
-      >/dev/null || true
-  fi
+  "${sandbox_exec[@]}" /opt/physicell-venv/bin/python /sandbox/.openclaw/research/experiment_steps.py \
+    reserve '{"release": true}' </dev/null || true
   printf 'Slurm backup window started for job %s\n' "$SLURM_JOB_ID" >&3
   bash "$submission_dir/deploy/pack-repo-backup.sh" --from-openshell "$project" >&3
   save_compiler_cache
@@ -624,27 +604,29 @@ verify_physicell_build() {
       /opt/physicell-venv/bin/python - "$engine_probe/baseline" <<'PY'
 from pathlib import Path
 import sys
-from verified_cuda import run_cuda
+from verified_cuda import engine_source, prepare_cuda, run_cuda
 
 record = Path(sys.argv[1])
-sys.exit(run_cuda(Path.cwd(), "examples/cell_collision/model.yaml", record, record / "output",
-                  work_id="engine-check", check_engine=True, timeout=90))
+root = Path.cwd()
+prepared = prepare_cuda(root, engine_source(root), check_engine=True)
+if prepared["status"] != "prepared":
+    sys.exit(f"Unable to prepare GPU smoke build: {prepared}")
+sys.exit(run_cuda(root, "examples/cell_collision/model.yaml", record, record / "output",
+                  work_id="engine-check", prepared=prepared, timeout=90))
 PY
   then
     echo 'PhysiCell check-kokkos and example passed on the assigned A40'
     "${sandbox_exec[@]}" ccache --show-stats </dev/null || true
     save_compiler_cache
-  elif [[ "$mode" == smoke ]]; then
-    echo 'The selected PhysiCell revision failed its CUDA example' >&2
-    exit 1
   else
-    echo 'The research goal will start with diagnosis of the failed PhysiCell CUDA baseline'
+    echo 'The selected PhysiCell revision failed its CUDA example' >&2
+    return 1
   fi
 }
 
 start_temporal_study() {
   local python="$HOME/.local/share/arc-reproduction/temporal-venv/bin/python"
-  [[ -x "$python" ]] || { echo 'Install the Temporal worker environment before submitting --temporal.' >&2; return 1; }
+  [[ -x "$python" ]] || { echo 'Install the Temporal worker environment before submitting a paper study.' >&2; return 1; }
   python3 - "$job_dir" "$source" "$title" "$revision" "$temporal_budget" "${sandbox_exec[@]}" <<'PY'
 import json
 import sys
@@ -661,6 +643,7 @@ endpoint = {"command_file": str(prefix)}
     {"source": source, "title": title, "revision": revision,
      "budget_seconds": int(budget)}))
 PY
+  printf 'agent:manager:%s\n' "$project" > "$job_dir/native-session.key"
   local -a resume=()
   if [[ -n "$ARC_RESUME_JOB" ]]; then resume=(--resume); fi
   "$python" "$submission_dir/temporal/arc_temporal.py" worker "$project" \
@@ -670,55 +653,12 @@ PY
   temporal_pid=$!
 }
 
-start_openclaw_study() {
-  local session_params goal_params action name argv
-  manager="agent:manager:$project"
-  session_params=$(python3 - "$manager" "$title" "$project" <<'PY'
-import json, sys
-key, title, project = sys.argv[1:]
-print(json.dumps(dict(key=key, agentId="manager", displayName=title, idempotencyKey=project + "-manager")))
-PY
-  )
-  "${sandbox_exec[@]}" openclaw gateway call sessions.create --json --params "$session_params" >/dev/null
-  if [[ "$mode" == smoke ]]; then
-    "${sandbox_exec[@]}" openclaw agent --session-key "$manager" --timeout 120 --json \
-      --message 'Reply with exactly ARC_MODEL_OK.' | python3 -c '
+verify_model_response() {
+  "${sandbox_exec[@]}" openclaw agent --agent manager --timeout 120 --json \
+    --message 'Reply with exactly ARC_MODEL_OK.' | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
 assert any(p.get("text", "").strip() == "ARC_MODEL_OK" for p in data.get("result", data).get("payloads", [])), data'
-    exit
-  fi
-
-  goal_params=$(python3 - "$manager" "$project" "$title" "$source" "$revision" "$backup_at" "$ARC_RESUME_JOB" <<'PY'
-import json, sys, time
-key, project, title, source, revision, stop_at, resume_job = sys.argv[1:]
-next_step = (
-    "Resume from research/paper-reference-goals-status.md and refs/reproduction/evidence."
-    if resume_job else "Start the first research task now."
-)
-message = (
-    f"Reproduce {title} ({source}) in PhysiCell, starting from {revision}. "
-    "Own the joint reproduction and choose the next decision using /sandbox/.openclaw/research/study-guide.md. "
-    f"Stop scheduling experiments before UNIX time {stop_at} for the Slurm backup. "
-    f"{next_step}"
-)
-print(json.dumps(dict(sessionKey=key, message=message, idempotencyKey=project + "-goal",
-                      intent=dict(kind="session-goal-start", version=1, issuedAtMs=int(time.time()*1000)))))
-PY
-  )
-  "${sandbox_exec[@]}" openclaw gateway call chat.send --json --params "$goal_params" > "$job_dir/native-goal.json"
-  python3 -c 'import json,sys; assert json.load(sys.stdin).get("runId"), "Goal start did not return a run ID"' < "$job_dir/native-goal.json"
-  for action in "$manager" --disk-reserve; do
-    name="Recover idle research goal"
-    [[ "$action" != --disk-reserve ]] || name="Maintain workspace disk reserve"
-    argv=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' \
-      /usr/bin/python3.12 /sandbox/.openclaw/research/resume-goal.py "$action" "$backup_at")
-    "${sandbox_exec[@]}" openclaw automations add --name "$name" --every 5m \
-      --command-argv "$argv" --command-cwd /sandbox/workspace \
-      --timeout-seconds 75 --no-deliver --json >/dev/null
-  done
-  printf '%s\n' "$manager" > "$job_dir/native-session.key"
-  printf 'Running native OpenClaw research for %s on %s\n' "$project" "$gpu" >&3
 }
 
 run_study

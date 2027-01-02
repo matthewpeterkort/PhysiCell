@@ -17,7 +17,7 @@ from temporalio.exceptions import ApplicationError
 from paper_workflow import LABEL, identity
 
 MAX_REPLY = 1024 * 1024
-ALLOWED_WORK = {"research", "simulation", "analysis"}
+ALLOWED_WORK = {"research", "simulation", "analysis", "release"}
 TERMINAL_SLURM_STATES = {"BOOT_FAIL", "CANCELLED", "COMPLETED", "DEADLINE", "FAILED", "NODE_FAIL",
                          "OUT_OF_MEMORY", "PREEMPTED", "TIMEOUT"}
 
@@ -30,12 +30,15 @@ Inventory, if supplied, lists source-backed claims, protocols and unresolved cov
 Work is an ordered list. Each item has id (unique lowercase letters, digits or hyphens), kind,
 requires (work IDs with usable results), needs_answers (question IDs), and payload. IDs cannot
 be reused with revised inputs. A research payload is {"assignment":"..."}. Give one concrete
-question with a deliverable. A simulation payload uses one existing research-batch input: id,
+question with a deliverable. A simulation payload specifies id,
 batch, benchmark, configs (exactly one YAML input), output_gib and optionally measurement_spec.
 Include candidate_engine_sha256 (verified_cuda.engine_source digest) and input_digests (the
 files mapping from verified_cuda.experiment_inputs). A CPU analysis payload uses the same
-request shape with analyzer and no configs or records. List the simulation work IDs in requires;
-the worker supplies their verified receipt references. A question has id, question, attempted,
+request shape with analyzer, analyzer_sha256 and no configs or records. List the simulation work IDs in requires;
+the worker supplies their verified receipt references.
+Use release only when raw snapshots are no longer needed. List the verified analysis work ID
+as its only prerequisite and provide an empty payload.
+A question has id, question, attempted,
 and affected (work or claim IDs). Ask only for an input genuinely requiring the operator.
 Return JSON only. Never claim full paper reproduction from these exploratory experiments."""
 
@@ -114,7 +117,8 @@ class Activities:
         return proc.returncode, stdout, stderr
 
     async def turn(self, agent, session, timeout, prompt):
-        args = ["openclaw", "agent", "--agent", agent, "--session-id", session,
+        selector = "--session-key" if session.startswith("agent:") else "--session-id"
+        args = ["openclaw", "agent", "--agent", agent, selector, session,
                 "--timeout", str(max(1, timeout - 15)), "--json", "--message-file", "-"]
         if self.model:
             args.extend(["--model", self.model])
@@ -133,7 +137,7 @@ class Activities:
 
     @activity.defn
     async def manager(self, data: dict) -> dict:
-        session = identity([data["study_id"], "manager", data["turn"]])[:32]
+        session = f"agent:manager:{data['study_id']}"
         prompt = MANAGER_CONTRACT + "\n\nStudy and evidence:\n" + json.dumps(data, ensure_ascii=False)
         answer, metrics = await self.turn("manager", session, data["study"]["turn_timeout"], prompt)
         text = re.sub(r"\A\s*```(?:json)?\s*|\s*```\s*\Z", "", answer)
@@ -168,13 +172,16 @@ class Activities:
         text, metrics = await self.turn("main", session, data["study"]["turn_timeout"], prompt)
         return {"status": "reported" if text else "empty-result", "finding": text[:16000], "metrics": metrics}
 
-    async def batch(self, payload, *, inspect=False):
-        arguments = ["--inspect"] if inspect else []
+    async def step(self, action, payload):
         _, stdout, _ = await self.command(["/opt/physicell-venv/bin/python",
-            "/sandbox/.openclaw/research/research-batch.py", *arguments, json.dumps(payload, allow_nan=False)])
+            "/sandbox/.openclaw/research/experiment_steps.py", action, json.dumps(payload, allow_nan=False)])
         result = decode(stdout)
         if not isinstance(result, dict) or not isinstance(result.get("status"), str):
-            raise ValueError("The sandbox did not return a batch receipt")
+            raise ValueError("The sandbox did not return an Activity result")
+        return result
+
+    async def evidence_step(self, action, payload):
+        result = await self.step(action, payload)
         attempts = result.get("attempts", [])
         return {"status": "passed" if result["status"] == "completed" else result["status"],
                 "receipt": result.get("path"), "fact": result.get("fact"), "detail": result.get("detail"),
@@ -186,7 +193,28 @@ class Activities:
         records = [record for result in data["inputs"].values() for record in result.get("records", [])]
         if not records or not isinstance(payload.get("analyzer"), str) or "configs" in payload:
             return {"status": "invalid-request", "detail": "Use a verified run dependency and a CPU analyzer"}
-        return await self.batch(dict(payload, records=records))
+        return await self.evidence_step("reduce", dict(payload, records=records))
+
+    @activity.defn
+    async def archive(self, data: dict) -> dict:
+        result = await self.evidence_step("archive", {"receipt": data["receipt"]})
+        if result["status"] == "operation-error":
+            raise ApplicationError(result["detail"])
+        return result
+
+    @activity.defn
+    async def release(self, data: dict) -> dict:
+        inputs = list(data["inputs"].values())
+        fact = (inputs[0].get("fact") or {}) if len(inputs) == 1 else {}
+        if not fact.get("evidence_entry") or not inputs[0].get("receipt"):
+            return {"status": "invalid-request", "detail": "Snapshot release requires a single archived analysis"}
+        return await self.step("release", {"receipt": inputs[0]["receipt"],
+                                           "evidence_entry": fact["evidence_entry"]})
+
+    @activity.defn
+    async def prepare(self, data: dict) -> dict:
+        payload = data["work"]["payload"]
+        return await self.step("prepare", payload)
 
     async def reconcile_prior_allocation(self, conn, study):
         search = await conn.execute(
@@ -233,6 +261,7 @@ class Activities:
                 or not re.fullmatch(sha256, str(payload.get("candidate_engine_sha256")))
                 or "analyzer" in payload or "records" in payload):
             return {"status": "invalid-request", "detail": "Pin one config, its files, and the candidate engine"}
+        payload = dict(payload, prepared=data["prepared"])
         study, key = data["study_id"], data["work"]["id"]
         async with await AsyncConnection.connect(self.dsn) as conn:
             fence = await conn.execute(
@@ -259,12 +288,12 @@ class Activities:
                     return row[1]
                 if row[2] != self.allocation:
                     return {"status": "launch-unconfirmed", "detail": "The previous allocation has not been reconciled"}
-                result = await self.batch(payload, inspect=True)
+                result = await self.evidence_step("inspect", payload)
                 if result["receipt"] is None:
                     return {"status": "launch-unconfirmed", "detail": "No verified terminal receipt for this launch"}
             else:
                 await conn.commit()
-                result = await self.batch(payload)
+                result = await self.evidence_step("simulate", payload)
             if result["status"] in {"running", "interrupted", "launch-unconfirmed"}:
                 return result
             await conn.execute("UPDATE paper_gpu_attempt SET result = %s WHERE study = %s AND work = %s",

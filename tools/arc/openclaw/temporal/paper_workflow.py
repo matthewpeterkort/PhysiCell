@@ -106,7 +106,8 @@ class PaperStudy:
             self.inventory = proposal["inventory"]
 
     def start(self, kind, body, allocation, timeout):
-        role = "analysis" if kind == "source" else kind
+        role = {"source": "analysis", "prepare": "simulation", "archive": "analysis",
+                "release": "analysis"}.get(kind, kind)
         if kind == "manager" and not allocation["reserved_manager"]:
             role = "research"
         return workflow.start_activity(
@@ -121,11 +122,13 @@ class PaperStudy:
     @workflow.run
     async def run(self, request: dict) -> dict:
         work = {}
+        prepared = {}
+        unpublished = {}
         initial_source = None
         manager = None
         manager_epoch = None
         decisions = 0
-        issued = 0
+        issued = set()
         snapshot = None
         planning_retry = False
         deadline = workflow.now() + timedelta(seconds=request["budget_seconds"])
@@ -172,17 +175,30 @@ class PaperStudy:
                         result = {"status": "execution-error", "detail": str(error)}
                         if kind != "simulation" and active_epoch != epoch:
                             del work[key]
-                            issued -= 1
                             completed = True
                             continue
+                    if kind == "prepare" and result["status"] == "prepared":
+                        prepared[key] = (active_epoch, result)
+                        del work[key]
+                        completed = True
+                        continue
+                    if kind == "simulation" and result.get("receipt"):
+                        unpublished[key] = result["receipt"]
+                        del work[key]
+                        completed = True
+                        continue
                     self.results[key] = result
+                    prepared.pop(key, None)
+                    unpublished.pop(key, None)
                     self.pending.pop(key)
                     del work[key]
                     completed = True
 
             if self.attached():
                 allocation = self.allocation
-                used = {role: sum(epoch == allocation["id"] and active_role == role
+                used = {role: sum(epoch == allocation["id"] and
+                                  (active_role == role or role == "simulation" and active_role == "prepare"
+                                   or role == "analysis" and active_role in {"release", "archive"})
                                   for _, active_role, epoch in work.values())
                         for role in ("research", "simulation", "analysis")}
                 evidence = identity([self.results, self.replies])
@@ -204,21 +220,35 @@ class PaperStudy:
 
                 for key, item in self.pending.items():
                     kind = item["kind"]
-                    if (key in work or issued >= request["work_limit"] or used[kind] >= allocation[kind]
+                    publication = key in unpublished
+                    capacity = "analysis" if publication or kind == "release" else kind
+                    saved_build = prepared.get(key)
+                    continuation = publication or saved_build is not None and saved_build[0] == allocation["id"]
+                    if (key in work or key not in issued and len(issued) >= request["work_limit"]
+                            or used[capacity] >= allocation[capacity]
                             or shared and kind == "research" and used["simulation"]
-                            or shared and kind == "simulation" and used["research"]
+                            or shared and capacity == "simulation" and used["research"]
                             or not self.ready(item)):
                         continue
                     argument = {"study": request, "study_id": study_id, "allocation": allocation["id"],
                                 "work": item, "inputs": {dep: self.results[dep] for dep in item["requires"]},
                                 "question_answers": {dep: self.replies[dep] for dep in item["needs_answers"]}}
                     duration = request["turn_timeout"] if kind == "research" else request["trial_timeout"]
-                    handle = self.start(kind, argument, allocation, duration)
-                    work[key] = (handle, kind, allocation["id"])
-                    used[kind] += 1
-                    issued += 1
+                    step = kind
+                    if publication:
+                        argument["receipt"] = unpublished[key]
+                        step = "archive"
+                    elif kind == "simulation":
+                        if continuation:
+                            argument["prepared"] = saved_build[1]
+                        else:
+                            step = "prepare"
+                    handle = self.start(step, argument, allocation, duration)
+                    work[key] = (handle, step, allocation["id"])
+                    used[capacity] += 1
+                    issued.add(key)
 
-            if (not work and manager is None and (issued >= request["work_limit"]
+            if (not work and manager is None and (len(issued) >= request["work_limit"]
                     or decisions >= request["manager_turns"])):
                 self.last_error = "Study used its configured work or manager-turn budget"
                 break

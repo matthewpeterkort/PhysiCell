@@ -1,17 +1,9 @@
 # OpenClaw paper reproduction on OHSU ARC
 
-Use this executor to reproduce figures and experiments with PhysiCell. It runs a
-native OpenClaw manager and researcher inside an OpenShell job. The manager picks
-a result and keeps the researcher working toward it. The researcher can extend
-the simulator, calibrate model inputs, and verify runs on the assigned GPU.
-
-OpenClaw registers two agents. **Research manager** owns the paper goal
-and delegates to **Researcher**. The manager reviews each result and sends
-the next assignment to the same researcher session. Both agents
-share the PhysiCell checkout and use separate contexts on the local Muse
-Glimmer server. The default is 500K tokens per session.
-The default reasoning levels are `high` for the manager and `xhigh` for the
-researcher. The researcher runs verified CUDA batches through exec.
+Run a paper study on an ARC allocation with Temporal scheduling, OpenShell
+isolation, and OpenClaw research tools. The manager integrates evidence and
+proposes work. Temporal schedules the build, simulation, analysis, and
+follow-up decision and records dependencies that need new evidence.
 
 [Security on ARC](SECURITY.md) covers the OpenShell policy, operator access,
 and the risks that remain inside the sandbox.
@@ -23,7 +15,7 @@ and the risks that remain inside the sandbox.
 | `prepare` | [prepare-runtime.sbatch](deploy/prepare-runtime.sbatch), [Containerfile.physicell](deploy/Containerfile.physicell) | Stage the pinned OpenShell binaries and model files, then build the CUDA workload image. |
 | `launch` | [launch-arc-reproduction.sh](deploy/launch-arc-reproduction.sh) | Validate the paper request and submit a Slurm job or job array. |
 | Configure OpenShell | [openshell-job-config.py](deploy/openshell-job-config.py) | Write the Podman-backed gateway TOML, sandbox policy, model provider, and CDI entry for the allocated A40. |
-| Run the job | [run-openshell-study.sbatch](deploy/run-openshell-study.sbatch) | Start Podman and OpenShell, launch Muse, create the sandbox, and start the OpenClaw goal. The `run_study` function shows the launch order. |
+| Run the job | [run-openshell-study.sbatch](deploy/run-openshell-study.sbatch) | Start Podman and OpenShell, launch Muse, create the sandbox, and attach the Temporal worker to the paper study. The `run_study` function shows the launch order. |
 | `attach` or `status` | [openclaw-arc-browser.sh](deploy/openclaw-arc-browser.sh) | Reach the existing job through SSH and OpenShell. |
 | Save at the deadline | [pack-repo-backup.sh](deploy/pack-repo-backup.sh) | Copy the Git bundle and tracked patches from the sandbox to ARC storage. |
 
@@ -38,20 +30,13 @@ uses `/sandbox/workspace` for the checkout, and talks to Muse on the same node.
 
 The source directory `study-tools/` is deployed as `/sandbox/.openclaw/research`
 to preserve evidence and receipt paths. The [study guide](study-tools/study-guide.md)
-tells the manager how to use [paper reference goals](study-tools/paper-reference-goals-template.md)
-and maintain the checkpoint in `research/paper-reference-goals-status.md`.
-The [study tool reference](study-tools/study-tool-reference.md) lists the batch
-and evidence review inputs. The [experiment runner](study-tools/research-batch.py) calls the
-[CUDA build and simulation verifier](study-tools/verified_cuda.py) and writes
-receipts through the [Git evidence ledger](study-tools/decision_evidence.py).
-OpenClaw schedules separate [goal recovery and disk reserve checks](study-tools/resume-goal.py)
-every five minutes. Recovery points the same manager session to its checkpoint
-after checking for running work and queued input. It dispatches once per
-evidence snapshot. When the manager records that no independent comparison is
-runnable, recovery waits for the specific evidence named in the checkpoint.
-OpenClaw's manager tool policy
-disables the model's goal mutation tools. Use the operator controls to pause or
-complete the goal. Completed goals and the backup window also stop recovery.
+describes how the manager proposes work and uses new evidence. The
+[study tool reference](study-tools/study-tool-reference.md) describes proposal
+fields and archived evidence. Temporal owns research state and dispatch.
+The Git evidence ledger retains source, run, reduction, and decision receipts
+for scientific review. Use `arc-openclaw temporal status PROJECT` to see
+study progress and outstanding operator questions.
+
 OpenClaw uses TinyFish's keyless tier for public keyword searches. It shares
 a rate limit with other keyless users. Set `openclaw.search_provider: searxng`
 to use `searxng.world` instead. Use `openclaw.fetch_provider: tinyfish` to add
@@ -247,16 +232,15 @@ tools/arc/openclaw/arc-openclaw launch --config ~/.config/physicell/.env.arc-stu
 The new allocation starts fresh chats and restores the Git evidence.
 The manager checks which archived measurements apply to the current checkout.
 The backup carries no transcript, model file, compiler cache, or raw snapshots.
-## Temporal pilot
+## Temporal setup
 
-`arc-openclaw launch --temporal PROJECT TITLE DOI_OR_URL GIT_REF` selects the
-Temporal-managed research path for one ARC study. Use a distinct study ID for a
-new investigation. Reuse the same study ID with `--resume JOB_ID` when
+`arc-openclaw launch PROJECT TITLE DOI_OR_URL GIT_REF` starts a
+Temporal-managed study. Use a distinct study ID for a new investigation. Reuse the same study ID with `--resume JOB_ID` when
 attaching a replacement allocation to its saved workspace.
 Set `--study-hours` when the total study budget must extend past one
 allocation. Otherwise the budget is the requested allocation duration.
 
-The pilot expects a reachable Temporal namespace and a separate PostgreSQL
+The worker expects a reachable Temporal namespace and a separate PostgreSQL
 study database. On ARC, install
 `tools/arc/openclaw/temporal/requirements.txt` into
 `~/.local/share/arc-reproduction/temporal-venv`. Set
@@ -284,10 +268,10 @@ Muse provider. Keep those files on the allocation host. With a dedicated
 simulation GPU, each additional entry should route to its own Muse instance
 and research workspace.
 
-The pilot retrieves a primary source through the existing OpenShell adapter,
+The executor retrieves a primary source through the existing OpenShell adapter,
 runs bounded OpenClaw turns, admits pinned single-replica trials, and returns
 verified batch receipts for analysis and the next decision. Pending operator
-questions are visible in Temporal status. The existing CUDA batch code
-remains the adapter for the first comparison. Its receipts are provisional.
-Full-paper single-invocation acceptance and automatic multi-A40 deployment
-remain release gates for the migration.
+questions are visible in Temporal status. Build preparation, simulator launch, analysis, and snapshot release run
+under separate Temporal Activities. The Git ledger retains the existing
+receipt format so prior evidence can still be reviewed. Automatic multi-A40
+provisioning and full-paper single-invocation verification remain release gates.

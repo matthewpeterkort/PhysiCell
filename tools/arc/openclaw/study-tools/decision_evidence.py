@@ -185,25 +185,32 @@ def verify_release(request):
 def archive_batch(item, artifacts):
     manifest = (json.dumps(item, sort_keys=True, indent=2) + "\n").encode()
     key = entry_key(item["id"], manifest)
-    head = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
-    if head and git("ls-tree", "-z", head, "--", key):
-        verify_entry(head, key)
-        return key
+    for _ in range(4):
+        head = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
+        if head and git("ls-tree", "-z", head, "--", key):
+            verify_entry(head, key)
+            return key
 
-    with git_index(WORKSPACE) as index:
-        index("read-tree", head or "--empty")
-        files = {"decision.json": manifest, **artifacts}
-        entries = [
-            b"100644 " + git("hash-object", "-w", "--stdin", data=data).strip()
-            + b"\t" + os.fsencode(f"{key}/{name}") + b"\0"
-            for name, data in files.items()
-        ]
-        index("update-index", "-z", "--index-info", data=b"".join(entries))
-        root = index("write-tree").strip().decode()
-    parents = ["-p", head] if head else []
-    commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
-    git("update-ref", REF, commit, head or "0" * len(commit))
-    return key
+        with git_index(WORKSPACE) as index:
+            index("read-tree", head or "--empty")
+            files = {"decision.json": manifest, **artifacts}
+            entries = [
+                b"100644 " + git("hash-object", "-w", "--stdin", data=data).strip()
+                + b"\t" + os.fsencode(f"{key}/{name}") + b"\0"
+                for name, data in files.items()
+            ]
+            index("update-index", "-z", "--index-info", data=b"".join(entries))
+            root = index("write-tree").strip().decode()
+        parents = ["-p", head] if head else []
+        commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
+        try:
+            git("update-ref", REF, commit, head or "0" * len(commit))
+        except subprocess.CalledProcessError:
+            if git("for-each-ref", "--format=%(objectname)", REF).strip().decode() == head:
+                raise
+            continue
+        return key
+    raise ValueError("The evidence ref changed during publication. Retry the same receipt.")
 
 
 def archive_receipt(path):
