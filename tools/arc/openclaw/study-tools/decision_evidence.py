@@ -124,7 +124,7 @@ def simulation_spec(data):
     if spec.get("evidence_kind") == "computation":
         raise ValueError(
             "verification-unsupported: this calculation has no simulation batch. "
-            "Retain the computation as provisional and wait for a computation verifier. "
+            "Retain the computation as provisional and investigate or implement a computation verifier. "
             "Keep the paper criterion; a simulation receipt cannot verify this calculation."
         )
     return spec

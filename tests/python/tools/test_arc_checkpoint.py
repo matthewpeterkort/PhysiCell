@@ -79,7 +79,7 @@ def test_legacy_checkpoint_gets_one_reconciliation(supervisor):
     assert "Record the Recovery line" in supervisor.requests[0]["note"]
 
 
-def test_capillary_hold_keeps_figure6_runnable_then_waits_for_named_evidence(supervisor):
+def test_capillary_verifier_and_figure6_exhausted_tests_leave_replanning_open(supervisor):
     Path("research/capillary-review-package-note.md").write_text("Equation (4) requires computation review.")
     Path("research/figure6-level-response.md").write_text("Residuals trade off; no distinct next test.")
     holds = [
@@ -95,16 +95,29 @@ def test_capillary_hold_keeps_figure6_runnable_then_waits_for_named_evidence(sup
     assert len(supervisor.requests) == 1
 
     checkpoint(supervisor.note, False, holds)
-    supervisor.archive[0] = "unrelated-evidence"
+    supervisor.archive[0] = "figure6-axis-closed"
     supervisor.tick()
-    assert len(supervisor.requests) == 1
+    assert len(supervisor.requests) == 2
+    assert "investigate how to validate" in supervisor.requests[-1]["note"]
     assert supervisor.goal["status"] == "active"
 
-    Path(holds[0]["wake"]).write_text('{"review": "available"}')
+
+def test_external_source_hold_waits_for_named_evidence(supervisor):
+    Path("research/source-attempts.md").write_text("An original methods appendix is unavailable.")
+    hold = {"comparison": "capillary", "reason": "source-missing", "evidence": "research/source-attempts.md",
+            "wake": "research/capillary-source.md", "sha256": None}
+    checkpoint(supervisor.note, False, [hold])
+    supervisor.tick()
+    assert not supervisor.requests
+    supervisor.archive[0] = "unrelated-evidence"
+    supervisor.tick()
+    assert not supervisor.requests
+
+    Path(hold["wake"]).write_text("Source retrieved.")
     supervisor.tick()
     assert "New evidence: capillary" in supervisor.requests[-1]["note"]
     supervisor.tick()
-    assert len(supervisor.requests) == 2
+    assert len(supervisor.requests) == 1
 
 
 @pytest.mark.parametrize("state", ["paused", "blocked", "completed"])

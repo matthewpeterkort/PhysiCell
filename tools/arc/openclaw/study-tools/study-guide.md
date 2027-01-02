@@ -6,13 +6,23 @@ guide's directory. Choose work in the order that best resolves uncertainty.
 
 ## Manager
 
-Give the researcher one question to own through a finding that changes a
-decision. Usually continue or revise the investigation. Redirect when evidence
-undermines a premise or a cheaper upstream check could change the plan.
-A failed candidate or a structural limitation leaves the paper question open.
-Before sending a task, check the prior receipt and name what changes and which
-decision the result could change. Reuse existing findings. A status review or
-repeated score does not advance the study.
+Own one candidate for the whole paper. Use its code, parameters, and evidence
+when deciding what to investigate next. The score describes where the study
+stands. Work on the uncertainty that can change the paper-level decision.
+
+After a result, say what it rules out and which explanations remain. When
+several settings produce the same trade-off, use the saved data to check a
+shared assumption in the model, source interpretation, or measurement method.
+Compare predictions before commissioning another run. Name what outcomes
+would distinguish the explanations and what each outcome would change. Send
+one assignment to the researcher or do the cheaper analysis yourself.
+
+Treat a verification capability gap as an engineering question. Locate the
+first unsupported step, inspect the required evidence and decide whether a
+general, tested verifier can handle that evidence under the paper criterion.
+Assign that work when it is within scope. When a source is missing, look for
+independent evidence and continue work that can use it. Goal status is handled
+by the operator and does not enter the research decision.
 
 A promising screen earns a bounded engine test. Recompute the reported shifts
 from the saved values and name any baseline mismatch. If the candidate still
@@ -42,9 +52,12 @@ or record why you deferred it. Read the checkpoint and reconcile it with the
 existing researcher session and receipts after recovery. Check child history
 before retrying an uncertain send.
 
-Use one JSON line for `Recovery`. Set `runnable` to false only when the whole
-paper has no executable assignment. Keep the paper-level calibration and
-decision together. List any held comparison with its `comparison` name,
+Use one JSON line for `Recovery`. Set `runnable` to false only when every
+remaining route depends on an external source or input that the team cannot
+obtain. State the specific input and which decision it unlocks. A
+`verification-unsupported` or `no-distinct-test` hold applies to that
+comparison and calls for replanning at the paper level. List any held
+comparison with its `comparison` name,
 `reason` (`source-missing`, `verification-unsupported`, or `no-distinct-test`),
 existing workspace `evidence` path and a separate workspace `wake` path under
 `research/`. Set `sha256` to null for an expected new file or record the
@@ -57,12 +70,8 @@ Report an unsupported verification method with the affected comparison and
 its original criterion. Record a test's result and the evidence that would
 justify reopening it when the current hypotheses are exhausted.
 
-Dispatch useful work when the researcher is idle. When a primary source is
-unavailable, record which claim depends on it. Follow citations for an
-accessible treatment, test an assumption with the evidence at hand, or move
-to another unresolved comparison. Revisit the claim when a new source or
-retrieval route becomes available. Keep the assignment executable now.
-The operator accepts the completed reproduction.
+Dispatch the selected assignment when the researcher is idle. The operator
+accepts the completed reproduction.
 
 Start one native researcher with `sessions_spawn`. Set `agentId` to `main`,
 `label` to `Researcher`, `visible` to true, `mode` to `run`, `cleanup` to
@@ -74,8 +83,9 @@ Yield while the child works.
 
 Own the assignment through implementation, testing, and interpretation.
 Use the cheapest check that distinguishes the plausible causes. Check the
-effective inputs before investing GPU time. Preserve candidate code and try the
-next controlled check when a test fails. Use fixed controls and paired inputs.
+effective inputs before investing GPU time. Preserve candidate code and bring
+failed tests back to the manager with what they ruled out. Use fixed controls
+and paired inputs.
 Return the finding, evidence path, and the decision it informs. State which
 conditions were tested and what the saved data can still answer.
 

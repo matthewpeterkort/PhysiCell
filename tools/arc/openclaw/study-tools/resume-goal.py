@@ -81,7 +81,9 @@ def read_recovery():
         if not evidence.is_file() or evidence.resolve() == wake.resolve():
             raise ValueError("Cite existing evidence and use a separate file for the wake condition")
         comparisons.add(hold["comparison"])
-    return record["runnable"], record["holds"]
+    holds = record["holds"]
+    can_replan = any(hold["reason"] != "source-missing" for hold in holds)
+    return record["runnable"] or can_replan, holds
 
 
 def recovery_note(key, session, goal):
@@ -105,8 +107,9 @@ def recovery_note(key, session, goal):
     operation = "idle-resume-" + hashlib.sha256(json.dumps(basis).encode()).hexdigest()[:32]
     note = (
         f"Read {CHECKPOINT} and /sandbox/.openclaw/research/study-guide.md. "
-        "Reconcile the adopted model and archived results. Choose a distinct test that could change "
-        "the paper decision, or record what would make the remaining comparisons runnable."
+        "Reconcile the adopted model and archived results. Choose work that can change the paper decision. "
+        "After repeated misses, compare remaining explanations using saved data. "
+        "If the verifier lacks a required evidence path, investigate how to validate it under the paper criterion."
     )
     if recovery is None:
         note += " Record the Recovery line for the current paper decision before yielding."

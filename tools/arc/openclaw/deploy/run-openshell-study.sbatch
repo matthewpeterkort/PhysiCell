@@ -656,7 +656,7 @@ next_step = (
 )
 message = (
     f"Reproduce {title} ({source}) in PhysiCell, starting from {revision}. "
-    "Use /sandbox/.openclaw/research/study-guide.md. "
+    "Own the joint reproduction and choose the next decision using /sandbox/.openclaw/research/study-guide.md. "
     f"Stop scheduling experiments before UNIX time {stop_at} for the Slurm backup. "
     f"{next_step}"
 )
