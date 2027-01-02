@@ -161,33 +161,15 @@ def output_inventory(directory):
     return digest(sorted(entries)) if entries else None
 
 
-def completed_result(index, experiment_id):
-    try:
-        path = Path(json.loads(index.read_text())["result"])
-        record = json.loads(path.read_text())
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    if (not isinstance(record, dict) or record.get("experiment_id") != experiment_id
-            or record.get("status") != "passed" or record.get("simulation_exit") != 0):
-        return None
-    output_dir = record.get("output_dir")
-    inventory = record.get("output_inventory")
-    try:
-        if output_dir and inventory and output_inventory(Path(output_dir)) == inventory:
-            return path, output_dir
-    except OSError:
-        pass
-    return path, None
-
-
-def experiment_key(identity, config):
+def experiment_key(identity, config, prepared):
     # Copying the YAML under a retry name does not change the model. The
     # resolved external files still distinguish different relative inputs.
     files = identity["files"].copy()
     config_hash = files.pop(str(config.absolute()))
     filename = identity["arguments"][0]
-    return digest(dict(identity, files=files, yaml_sha256=config_hash,
-                       selector=filename.partition("#")[2], arguments=[]))
+    return digest({"files": files, "yaml_sha256": config_hash, "selector": filename.partition("#")[2],
+                   "engine_source": prepared["engine_source"], "binary_sha256": prepared["binary_sha256"],
+                   "device_class": "NVIDIA A40"})
 
 
 def backup_due():
@@ -195,58 +177,84 @@ def backup_due():
     return bool(deadline and time.time() >= int(deadline))
 
 
-def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, check_engine=False,
-             fresh_reason=None, regression_reason=None, timeout=1200, batch_lock=None, required_binary=None):
+def prepare_cuda(root, candidate_engine_sha256, *, check_engine=False):
+    """Build and stage an immutable executable for a pinned engine candidate."""
+    directory = root / "build" / "temporal-builds"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (root / "build" / ".temporal-build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if backup_due():
+            return {"status": "allocation-ending"}
+        source = engine_source(root)
+        if source != candidate_engine_sha256:
+            return {"status": "inputs-changed", "detail": "Candidate engine changed before build"}
+        candidate = candidate_snapshot(root)
+        profile = BUILD[:-1] + ["check-kokkos" if check_engine else BUILD[-1]]
+        key = digest([candidate, source, profile])
+        receipt = directory / f"{key}.json"
+        if receipt.is_file():
+            cached = json.loads(receipt.read_text())
+            binary = directory / cached["binary_sha256"]
+            if binary.is_file() and not binary.is_symlink() and file_sha256(binary) == cached["binary_sha256"]:
+                return cached
+        command = ["make", f"-j{len(os.sched_getaffinity(0))}", *profile]
+        prepared = {"status": "prepared", "engine_source": source, "candidate_commit": candidate,
+                    "build_command": command}
+        started = time.monotonic()
+        with (directory / f"{key}.log").open("w+b") as log:
+            code = build_cuda(root, root / "project_gpu", prepared, log, (lock.fileno(),))
+        prepared.update(build_exit=code, build_seconds=round(time.monotonic() - started, 3))
+        if code:
+            return dict(prepared, status="build-failed")
+        if engine_source(root) != source or candidate_snapshot(root) != candidate:
+            return dict(prepared, status="inputs-changed", detail="Candidate engine changed during build")
+        dest = directory / prepared["binary_sha256"]
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
+            pending = Path(stream.name)
+        try:
+            shutil.copyfile(root / "project_gpu", pending)
+            if file_sha256(pending) != prepared["binary_sha256"]:
+                return dict(prepared, status="inputs-changed", detail="Executable changed during staging")
+            pending.chmod(0o500)
+            pending.replace(dest)
+        finally:
+            pending.unlink(missing_ok=True)
+        save(receipt, prepared)
+        return prepared
+
+
+def run_cuda(root, selected, record_dir, output, *, work_id, prepared, benchmark=None,
+             fresh_reason=None, regression_reason=None, timeout=1200, input_digests=None, final_contract=None):
+    """Run one pinned CUDA simulation. Build preparation and scheduling belong to Temporal."""
     record_path = record_dir / "result.json"
     queued_at = time.monotonic()
-
     (root / "build").mkdir(exist_ok=True)
     with (root / "build" / ".verified-cuda.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if backup_due():
             return 1
-        locks = (lock.fileno(),) if batch_lock is None else (lock.fileno(), batch_lock)
+        locks = (lock.fileno(),)
         record_dir.mkdir(parents=True, exist_ok=False)
-        record = {"started_at": now(), "metrics": [benchmark] if benchmark else [], "work_id": work_id,
-                  "queue_seconds": round(time.monotonic() - queued_at, 3),
-                  "fresh_reason": fresh_reason,
-                  "regression_reason": regression_reason}
+        record = dict(prepared, started_at=now(), metrics=[benchmark] if benchmark else [], work_id=work_id,
+                      queue_seconds=round(time.monotonic() - queued_at, 3), fresh_reason=fresh_reason,
+                      regression_reason=regression_reason)
+        if final_contract is not None:
+            record["final_contract"] = final_contract
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=root)
-        binary = root / "project_gpu"
-        record.update({
-            "revision": revision,
-            "engine_source": engine_source(root),
-            "tracked_diff_sha256": hashlib.sha256(diff).hexdigest(),
-            "build_command": ["make", f"-j{len(os.sched_getaffinity(0))}", *BUILD[:-1],
-                              "check-kokkos" if check_engine else BUILD[-1]],
-            "simulation_command": [str(binary), selected, "--run-dir", str(output)],
-            "output_dir": str(output),
-        })
-        if check_engine:
-            try:
-                record["candidate_commit"] = candidate_snapshot(root)
-                if engine_source(root) != record["engine_source"]:
-                    raise ValueError("Engine changed during candidate capture")
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                save(record_path, dict(record, status="inputs-changed", detail=str(exc)[:240], finished_at=now()))
-                return 1
-        save(record_dir / "attempt.json", record)
-        build_start = time.monotonic()
-        with (record_dir / "build.log").open("w+b") as log:
-            code = build_cuda(root, binary, record, log, locks)
-        record["build_seconds"] = round(time.monotonic() - build_start, 3)
-        record["build_exit"] = code
-        if code:
-            record.update(status="build-failed", finished_at=now())
-            save(record_path, record)
-            return code
-
-        if required_binary is not None and record["binary_sha256"] != required_binary:
+        digest_hex = prepared.get("binary_sha256", "")
+        if len(digest_hex) != 64 or any(char not in "0123456789abcdef" for char in digest_hex):
             save(record_path, dict(record, status="inconsistent-build", finished_at=now()))
             return 1
+        binary = root / "build" / "temporal-builds" / digest_hex
+        if binary.is_symlink() or not binary.is_file() or file_sha256(binary) != digest_hex:
+            save(record_path, dict(record, status="inconsistent-build", finished_at=now()))
+            return 1
+        record.update(revision=revision, tracked_diff_sha256=hashlib.sha256(diff).hexdigest(),
+                      simulation_command=[str(binary), selected, "--run-dir", str(output)], output_dir=str(output))
+        save(record_dir / "attempt.json", dict(record, status="launching"))
         if engine_source(root) != record["engine_source"]:
-            save(record_path, dict(record, status="inputs-changed", detail="Engine changed during build",
+            save(record_path, dict(record, status="inputs-changed", detail="Engine changed after build preparation",
                                    finished_at=now()))
             return 1
 
@@ -254,42 +262,26 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
         if config.is_file():
             shutil.copyfile(config, record_dir / config.name)
             record["config_copy"] = config.name
-        index = identity = None
+        identity = None
         try:
             identity, record["configured_conditions"] = experiment_inputs(root, selected)
         except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             record["reuse_disabled"] = str(exc)
+        if input_digests is not None and (not identity or identity["files"] != input_digests):
+            save(record_path, dict(record, status="inputs-changed", detail="Scientific inputs changed before launch"))
+            return 1
         if identity:
             copy = record.get("config_copy")
             if not copy or file_sha256(record_dir / copy) != identity["files"][str(config.absolute())]:
                 save(record_path, dict(record, status="inputs-changed", detail="Config changed during capture",
                                        finished_at=now()))
                 return 1
-            identity.update(binary_sha256=record["binary_sha256"],
-                            cuda_visible_devices=os.environ.get("CUDA_VISIBLE_DEVICES"))
-            experiment_id = experiment_key(identity, config)
+            experiment_id = experiment_key(identity, config, prepared)
+            if prepared.get("experiment", experiment_id) != experiment_id:
+                save(record_path, dict(record, status="inputs-changed", detail="Experiment identity changed"))
+                return 1
+            identity["cuda_visible_devices"] = os.environ.get("CUDA_VISIBLE_DEVICES")
             record.update(experiment_id=experiment_id, experiment_inputs=identity)
-            index = root / "build" / ".verified-cuda-results" / f"{experiment_id}.json"
-            index.parent.mkdir(exist_ok=True)
-            existing = None
-            if not fresh_reason and not regression_reason:
-                existing = completed_result(index, experiment_id)
-                if existing is None:
-                    old_id = digest(identity)
-                    existing = completed_result(index.with_name(f"{old_id}.json"), old_id)
-            if existing is not None:
-                original, output_dir = existing
-                if output_dir is None:
-                    record.update(status="already-run", reused_result=str(original), output_dir=None,
-                                  detail="Use the prior receipt and archived measurements. Repeat only for a new "
-                                  "decision that requires the missing snapshots, with an explicit fresh_reason.",
-                                  finished_at=now())
-                    save(record_path, record)
-                    return 0
-                record.update(status="reused", reused_result=str(original), output_dir=output_dir,
-                              finished_at=now())
-                save(record_path, record)
-                return 0
         if backup_due():
             save(record_path, dict(record, status="allocation-ending", finished_at=now()))
             return 1
@@ -307,7 +299,7 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
         if code == 0 and record["engine_source"] != engine_source(root):
             save(record_path, dict(record, status="inputs-changed", detail="Engine changed during build or run"))
             return 1
-        if code == 0 and index is not None:
+        if code == 0 and identity is not None:
             try:
                 if (any(file_sha256(Path(path)) != expected for path, expected in identity["files"].items())
                         or file_sha256(binary) != record["binary_sha256"]):
@@ -317,6 +309,4 @@ def run_cuda(root, selected, record_dir, output, *, work_id, benchmark=None, che
                 save(record_path, dict(record, status="inputs-changed", detail=str(exc)))
                 return 1
         save(record_path, record)
-        if code == 0 and index is not None:
-            save(index, {"result": str(record_path)})
         return code

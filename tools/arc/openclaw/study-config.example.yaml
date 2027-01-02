@@ -20,3 +20,9 @@ openclaw:
   fetch_provider: builtin  # Set to tinyfish with a private API key file on ARC.
   manager_thinking: high
   researcher_thinking: xhigh
+
+# Optional eight-A40 profile.
+# muse:
+#   replicas: 7
+#   simulation_gpu: dedicated
+#   reserve_manager: true

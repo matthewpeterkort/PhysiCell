@@ -69,50 +69,27 @@ def download(url, limit, deadline, *, metadata_host=None):
     raise ValueError("Too many redirects")
 
 
-def pdf_candidates(key, deadline):
+def pdf_candidates(key, provider, deadline):
     escaped = quote(key, safe="/")
-    for host, path in (
-        ("api.openalex.org", f"/works/https://doi.org/{escaped}?select=doi,locations"),
-        ("api.crossref.org", f"/works/{escaped}"),
-    ):
-        try:
-            data = json.loads(download(f"https://{host}{path}", METADATA_LIMIT, deadline,
-                                       metadata_host=host)[0])
-            if host == "api.openalex.org":
-                if data["doi"].lower() != f"https://doi.org/{key}":
-                    continue
-                for link in data["locations"]:
-                    if link.get("is_oa") and isinstance(link.get("pdf_url"), str):
-                        yield link["pdf_url"]
-            else:
-                work = data["message"]
-                if work["DOI"].lower() != key:
-                    continue
-                if re.fullmatch(r"10\.1371/journal\.pone\.\d+", key):
-                    yield f"https://journals.plos.org/plosone/article/file?id={escaped}&type=printable"
-                for link in work.get("link", []):
-                    if link.get("content-type") == "application/pdf" and isinstance(link.get("URL"), str):
-                        yield link["URL"]
-        except METADATA_ERRORS:
-            continue
-
-
-def fetch_pdf(key):
-    deadline = monotonic() + 28
-    tried = set()
-    for url in pdf_candidates(key, deadline):
-        if url in tried:
-            continue
-        if len(tried) >= 5 or monotonic() >= deadline:
-            break
-        tried.add(url)
-        try:
-            data, source = download(url, PDF_LIMIT, deadline)
-            if data.startswith(b"%PDF-"):
-                return data, source
-        except DOWNLOAD_ERRORS:
-            continue
-    return None
+    if provider == "openalex":
+        host, path = "api.openalex.org", f"/works/https://doi.org/{escaped}?select=doi,locations"
+    else:
+        host, path = "api.crossref.org", f"/works/{escaped}"
+    data = json.loads(download(f"https://{host}{path}", METADATA_LIMIT, deadline, metadata_host=host)[0])
+    if provider == "openalex":
+        if data["doi"].lower() != f"https://doi.org/{key}":
+            return []
+        links = [entry["pdf_url"] for entry in data["locations"]
+                 if entry.get("is_oa") and isinstance(entry.get("pdf_url"), str)]
+    else:
+        work = data["message"]
+        if work["DOI"].lower() != key:
+            return []
+        links = [entry["URL"] for entry in work.get("link", [])
+                 if entry.get("content-type") == "application/pdf" and isinstance(entry.get("URL"), str)]
+        if re.fullmatch(r"10\.1371/journal\.pone\.\d+", key):
+            links.insert(0, f"https://journals.plos.org/plosone/article/file?id={escaped}&type=printable")
+    return list(dict.fromkeys(links))[:5]
 
 
 class PaperRequest(BaseHTTPRequestHandler):
@@ -131,15 +108,31 @@ class PaperRequest(BaseHTTPRequestHandler):
         if not secrets.compare_digest(authorization.encode(), self.server.authorization):
             self.send_error(401)
             return
-        key = unquote(self.path.removeprefix("/v1/papers/")).lower()
-        if not DOI.fullmatch(key):
-            self.send_error(400, "Expected a paper DOI")
+        route = self.path.removeprefix("/v1/papers/").split("/", 2)
+        if (len(route) != 3 or route[0] not in {"openalex", "crossref"}
+                or route[1] not in {"0", "1", "2", "3", "4"} or not DOI.fullmatch(unquote(route[2]).lower())):
+            self.send_error(400, "Expected a provider, candidate index, and DOI")
             return
-        result = fetch_pdf(key)
-        if result is None:
-            self.send_error(404, "No public PDF found")
+        provider, index, escaped = route
+        key = unquote(escaped).lower()
+        deadline = monotonic() + 28
+        cache_key = (provider, key)
+        try:
+            links = self.server.candidates.get(cache_key)
+            if links is None:
+                links = pdf_candidates(key, provider, deadline)
+                if len(self.server.candidates) < 64:
+                    self.server.candidates[cache_key] = links
+            number = int(index)
+            if number >= len(links):
+                self.send_error(410, "Provider has no candidate at this index")
+                return
+            data, source = download(links[number], PDF_LIMIT, deadline)
+            if not data.startswith(b"%PDF-"):
+                raise ValueError("Candidate did not yield a PDF")
+        except METADATA_ERRORS:
+            self.send_error(404, "This provider candidate did not yield a public PDF")
             return
-        data, source = result
         self.send_response(200)
         self.send_header("Content-Type", "application/pdf")
         self.send_header("Content-Length", str(len(data)))
@@ -166,4 +159,5 @@ if __name__ == "__main__":
         if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", token):
             raise ValueError("Missing or invalid paper download token")
         server.authorization = b"Bearer " + token
+        server.candidates = {}
         server.serve_forever()

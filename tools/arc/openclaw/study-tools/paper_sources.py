@@ -100,53 +100,29 @@ def metadata(provider, query):
         yield r["title"],r["externalIds"]["DOI"],r.get("url"),[(r.get("openAccessPdf") or {}).get("url")]
 
 
-def search(query):
-    if not isinstance(query, str) or not 0 < len(query.strip()) <= 320:
-        raise ValueError("Expected a public query up to 320 characters")
-    query=query.strip()
-    embedded=re.search(r"\b10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+",query)
-    if embedded:
-        query=embedded[0].rstrip(".,;")
-    key=doi(query)
-    items={}
-    alternate=None
-    providers={}
-    routes=["Crossref","EuropePMC","OpenAlex"]
-    if key:
-        routes.append("SemanticScholar")
-    for provider in routes:
-        hits=0
-        try:
-            for title, identifier, url, links in metadata(provider, query):
-                identifier=doi(identifier)
-                if not title or (key and key!=identifier):
-                    continue
-                score=1 if key else relevant(query,title)
-                if not key and identifier:
-                    terms=words(query)-{"download","abstract","paper","research"}
-                    matches=terms & words(title)
-                    if len(matches)>=1 and identifier.split("/")[-1] in terms:
-                        score=max(score,0.9)
-                if score < 0.4:
-                    if not alternate and identifier and score>=0.3 and len(words(query)&words(title))>=2:
-                        alternate=identifier
-                    continue
-                row=items.setdefault(identifier or url,dict(title=title[:400],doi=identifier,url=(url or "")[:500],
-                                     score=round(score,3),via=[],fulltext=[]))
-                row["via"].append(provider)
-                for link in links:
-                    if link and link.startswith("http://"):
-                        link="https://"+link[7:]
-                    if link and allowed(link,PUBLISHERS) and link not in row["fulltext"]:
-                        row["fulltext"].append(link)
-                hits+=1
-            providers[provider]=hits
-        except ERRORS as e:
-            providers[provider]=str(e)[:90]
-    ranked=sorted(items.values(),key=lambda r:(-r["score"],-len(r["via"]),not r["fulltext"]))
-    if not ranked and alternate:
-        return search(alternate)
-    return dict(records=ranked[:6],providers=providers,kind="discovery-only")
+SOURCE_PROVIDERS = ("Crossref", "EuropePMC", "OpenAlex", "SemanticScholar")
+
+
+def discover(provider, query):
+    if provider not in SOURCE_PROVIDERS or not isinstance(query, str) or not 0 < len(query.strip()) <= 320:
+        raise ValueError("Supply a supported provider and a short public query")
+    query = query.strip()
+    key = doi(query)
+    rows = []
+    for title, identifier, url, links in metadata(provider, query):
+        identifier = doi(identifier)
+        if not title or (key and key != identifier):
+            continue
+        score = 1 if key else relevant(query, title)
+        if score < 0.4:
+            continue
+        public = [link.replace("http://", "https://", 1) if link.startswith("http://") else link
+                  for link in links if isinstance(link, str)]
+        rows.append({"title": title[:400], "doi": identifier, "url": (url or "")[:500],
+                     "score": round(score, 3), "via": [provider],
+                     "fulltext": list(dict.fromkeys(link for link in public if allowed(link, PUBLISHERS)))[:6]})
+    return {"records": sorted(rows, key=lambda row: (-row["score"], not row["fulltext"]))[:6],
+            "kind": "discovery-only"}
 
 
 def pdf_pages(data):
@@ -232,7 +208,7 @@ def extract(data, url, project, root=ROOT):
     return receipt
 
 
-def download_by_doi(key):
+def download_by_doi(key, provider, index):
     port = os.environ.get("ARC_PAPER_DOWNLOAD_PORT", "")
     if not port.isascii() or not port.isdecimal() or not 1024 <= int(port) <= 65535:
         raise ValueError("paper download service is unavailable")
@@ -242,49 +218,46 @@ def download_by_doi(key):
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "body"
         result = subprocess.run(
-            ["/usr/bin/curl", "-q", "-fsS", "--config", "-", "--proto", "=https", "--max-time", "32",
+            ["/usr/bin/curl", "-q", "-sS", "--config", "-", "--proto", "=https", "--max-time", "32",
              "--max-filesize", str(32 * 1024**2), "--output", str(target),
-             "--write-out", "%{header_json}",
-             f"https://host.openshell.internal:{port}/v1/papers/{quote(key, safe='/')}"],
+             "--write-out", "%{http_code}\n%{header_json}",
+             f"https://host.openshell.internal:{port}/v1/papers/{provider}/{index}/{quote(key, safe='/')}"],
             input=b'header = "Authorization: Bearer ' + token + b'"\n',
             capture_output=True, check=True, timeout=34,
         )
-        headers = json.loads(result.stdout)
+        status, _, header_data = result.stdout.partition(b"\n")
+        if status == b"410":
+            return None
+        if status != b"200":
+            raise ValueError("Paper downloader returned HTTP " + status.decode("ascii", errors="replace"))
+        headers = json.loads(header_data)
         data = target.read_bytes()
         if not data.startswith(b"%PDF-") or hashlib.sha256(data).hexdigest() != headers["x-paper-sha256"][0]:
             raise ValueError("paper download response did not match its PDF digest")
         return data, headers["x-paper-source"][0]
 
 
-def recover(project, root=ROOT, result=None):
-    source=project["source"]
-    key=doi(source)
-    imported = imported_pdf(key, root) if key else None
-    if imported is not None:
-        return dict(receipt=json.loads(Path(imported["manifest"]).read_text()),
-                    manifest=imported["manifest"], providers={}, attempts=[])
-    urls=[]
-    if allowed(source,PUBLISHERS):
-        urls.append(source)
-    if result is None:
-        result=search(key or project["title"])
-    for row in result["records"]:
-        if key or relevant(project["title"],row["title"])>=0.9:
-            urls.extend(row["fulltext"])
-    attempts=[]
-    if key and os.environ.get("ARC_PAPER_DOWNLOAD_PORT"):
-        try:
-            data, final = download_by_doi(key)
-            return dict(receipt=extract(data,final,project,root),providers=result["providers"],attempts=attempts)
-        except ERRORS as e:
-            attempts.append(dict(host="paper-download",reason=f"{type(e).__name__}: {str(e)[:95]}"))
-    for url in list(dict.fromkeys(urls))[:3]:
-        try:
-            data,final=get(url,document=True)
-            return dict(receipt=extract(data,final,project,root),providers=result["providers"],attempts=attempts)
-        except Exception as e:
-            attempts.append(dict(host=urlsplit(url).hostname,reason=str(e)[:140]))
-    return dict(receipt=None,providers=result["providers"],attempts=attempts)
+def retrieve(request):
+    project, route = request["paper"], request["route"]
+    key = doi(project["source"]) or doi(route.get("doi") or "")
+    method = route["method"]
+    if method == "imported":
+        imported = imported_pdf(key) if key else None
+        if imported is None:
+            return {"status": "unavailable"}
+        receipt = json.loads(Path(imported["manifest"]).read_text())
+        return {"status": "reported", "manifest": imported["manifest"], "receipt": receipt}
+    if method == "direct":
+        payload, final = get(route.get("url", project["source"]), document=True)
+    elif method == "provider" and key:
+        fetched = download_by_doi(key, route["provider"], route["index"])
+        if fetched is None:
+            return {"status": "no-candidate"}
+        payload, final = fetched
+    else:
+        return {"status": "unavailable"}
+    receipt = extract(payload, final, dict(project, source=key) if key else project)
+    return {"status": "reported", "receipt": receipt, "manifest": str(ROOT / f"source-{receipt['sha256'][:20]}.json")}
 
 
 def imported_pdf(key, root=ROOT):
@@ -306,38 +279,16 @@ def imported_pdf(key, root=ROOT):
     return None
 
 
-def fetch_article(query):
-    key=doi(query)
-    if not key:
-        raise ValueError("Supply one DOI for public full text")
-    imported = imported_pdf(key)
-    if imported is not None:
-        return imported
-    results=search(key)
-    if not results["records"]:
-        return results
-    article=recover(dict(title=results["records"][0]["title"],source=key),result=results)
-    receipt=article.pop("receipt")
-    if receipt:
-        article["manifest"]=str(ROOT / ("source-"+receipt["sha256"][:20]+".json"))
-        article["pages"]=len(receipt["pages"])
-        article["identity"]=receipt.get("identity")
-    else:
-        article["unavailable"]=True
-    return article
-
-
-if __name__=="__main__":
+if __name__ == "__main__":
     try:
-        mode,query=sys.argv[1:]
-        if mode=="recover":
-            answer=recover(json.loads(query))
-        elif mode=="fulltext":
-            answer=fetch_article(query)
-        elif mode == "papers":
-            answer = search(query)
+        mode, argument = sys.argv[1:]
+        request = json.loads(argument)
+        if mode == "retrieve":
+            answer = retrieve(request)
+        elif mode == "discover":
+            answer = discover(request["provider"], request["query"])
         else:
-            raise ValueError("Use papers, recover or fulltext. Use OpenClaw web_search for general search.")
-        print(json.dumps(answer,ensure_ascii=True))
-    except Exception as exc:
-        print(json.dumps(dict(error=str(exc)[:180])))
+            raise ValueError("Use a single discover or retrieve operation")
+        print(json.dumps(answer, ensure_ascii=True))
+    except ERRORS as error:
+        print(json.dumps({"status": "unavailable", "detail": str(error)[:180]}))

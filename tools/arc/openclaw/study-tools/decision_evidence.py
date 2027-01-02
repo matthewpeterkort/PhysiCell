@@ -172,38 +172,35 @@ def verify_entry(commit, key):
     return record
 
 
-def verify_release(request):
-    record = verify_entry(REF, request.get("evidence_entry"))
-    observation = (record["status"] == "observed" and record.get("result_kind") == "completed"
-                   and request["analysis"] == str(Path(request["receipt"]).with_name("analysis-01.json")))
-    if (record["id"] != request["id"] or not (record["status"] == "decide" or observation)
-            or record.get("batch_receipt") != request["receipt"]
-            or record["artifacts"].get("research/" + request["analysis"]) != request["sha256"]):
-        raise ValueError("Git evidence must match this decision, completed batch and analysis")
-
-
 def archive_batch(item, artifacts):
     manifest = (json.dumps(item, sort_keys=True, indent=2) + "\n").encode()
     key = entry_key(item["id"], manifest)
-    head = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
-    if head and git("ls-tree", "-z", head, "--", key):
-        verify_entry(head, key)
-        return key
+    for _ in range(4):
+        head = git("for-each-ref", "--format=%(objectname)", REF).strip().decode()
+        if head and git("ls-tree", "-z", head, "--", key):
+            verify_entry(head, key)
+            return key
 
-    with git_index(WORKSPACE) as index:
-        index("read-tree", head or "--empty")
-        files = {"decision.json": manifest, **artifacts}
-        entries = [
-            b"100644 " + git("hash-object", "-w", "--stdin", data=data).strip()
-            + b"\t" + os.fsencode(f"{key}/{name}") + b"\0"
-            for name, data in files.items()
-        ]
-        index("update-index", "-z", "--index-info", data=b"".join(entries))
-        root = index("write-tree").strip().decode()
-    parents = ["-p", head] if head else []
-    commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
-    git("update-ref", REF, commit, head or "0" * len(commit))
-    return key
+        with git_index(WORKSPACE) as index:
+            index("read-tree", head or "--empty")
+            files = {"decision.json": manifest, **artifacts}
+            entries = [
+                b"100644 " + git("hash-object", "-w", "--stdin", data=data).strip()
+                + b"\t" + os.fsencode(f"{key}/{name}") + b"\0"
+                for name, data in files.items()
+            ]
+            index("update-index", "-z", "--index-info", data=b"".join(entries))
+            root = index("write-tree").strip().decode()
+        parents = ["-p", head] if head else []
+        commit = git("commit-tree", root, *parents, "-m", "Record " + item["id"]).strip().decode()
+        try:
+            git("update-ref", REF, commit, head or "0" * len(commit))
+        except subprocess.CalledProcessError:
+            if git("for-each-ref", "--format=%(objectname)", REF).strip().decode() == head:
+                raise
+            continue
+        return key
+    raise ValueError("The evidence ref changed during publication. Retry the same receipt.")
 
 
 def archive_receipt(path):
@@ -583,13 +580,80 @@ def archive_review(review):
     return {**result, "evidence_entry": archive_batch(result, artifacts)}
 
 
+def candidate_evidence(entries, contract=None):
+    """Resolve scoped reviews to the actual model used by every archived run."""
+    if not isinstance(entries, dict) or not entries:
+        raise ValueError("Name at least one comparison and its archived review")
+    if contract is not None and set(entries) != set(contract["claims"]):
+        raise ValueError("Final review scopes do not match the frozen required claims")
+    commit = git("rev-parse", REF).decode().strip()
+    models = set()
+    invocations = {}
+    for scope, key in sorted(entries.items()):
+        review = verify_entry(commit, key)
+        if (review.get("status") != "reviewed" or review.get("scope") != scope
+                or review.get("reproduction") != "reproduced"):
+            raise ValueError(f"The archived review for {scope} has no matching reproduction verdict")
+        observation_key = review["observation"]
+        observation = verify_entry(commit, observation_key)
+        if observation.get("status") != "observed" or observation.get("result_kind") != "completed":
+            raise ValueError(f"The review for {scope} has no completed observation")
+        request, result = observation_details(commit, observation_key, observation)
+        if not result.get("attempts"):
+            raise ValueError(f"The review for {scope} provides no archived simulator run")
+        for attempt in result["attempts"]:
+            path = "research/" + attempt["record"]
+            record_bytes = archived_artifact(commit, observation_key, observation, path)
+            run = json.loads(record_bytes)
+            inputs = run.get("experiment_inputs") or {}
+            selected = (inputs.get("arguments") or [""])[0]
+            config_path, _, selector = selected.partition("#")
+            files = inputs.get("files") or {}
+            config = files.get(config_path)
+            file_digest = sha(json.dumps(files, sort_keys=True).encode())
+            model = (run.get("engine_source"), run.get("binary_sha256"), config, file_digest, selector)
+            if (run.get("status") not in {"passed", "reused"}
+                    or run.get("status") == "passed" and run.get("simulation_exit") != 0
+                    or any(not re.fullmatch(r"[a-f0-9]{64}", str(part)) for part in model[:3])):
+                raise ValueError(f"The review for {scope} lacks verified engine, binary or config identity")
+            models.add(model)
+            invocations[sha(record_bytes)] = {"receipt": path, "experiment": run.get("experiment_id"),
+                                               "status": run["status"], "contract": run.get("final_contract")}
+            if contract is not None:
+                claim = contract["claims"][scope]
+                method = review.get("method_tested") or {}
+                analysis = attempt.get("analysis") or {}
+                if (request.get("measurement_spec") != claim["measurement_spec"]
+                        or request.get("target") != claim.get("target")
+                        or analysis.get("script_sha256") != claim["analyzer"]["sha256"]
+                        or method.get("sha256") != claim["method_tested"]["sha256"]):
+                    raise ValueError(f"The review for {scope} changed its frozen criterion or method")
+                if claim.get("target") is None:
+                    measured = json.loads(archived_artifact(
+                        commit, observation_key, observation, "research/" + analysis["path"],
+                    ))
+                    if not isinstance(measured, dict) or measured.get("passed") is not True:
+                        raise ValueError(f"The frozen analyzer for {scope} did not emit a passing verdict")
+    if len(models) != 1:
+        raise ValueError("The selected reviews use different engine builds or configurations")
+    engine, binary, config, file_digest, selector = models.pop()
+    model = {"engine_source": engine, "binary_sha256": binary, "config_sha256": config,
+             "input_sha256": file_digest, "selector": selector}
+    if contract is not None:
+        if model != contract["model"] or len(invocations) != 1:
+            raise ValueError("Full-paper acceptance requires one invocation under the frozen model")
+        invocation = next(iter(invocations.values()))
+        if (invocation["status"] != "passed" or not invocation["experiment"]
+                or invocation["contract"] != contract["id"]):
+            raise ValueError("The archived invocation was not launched under the frozen contract")
+    return {"status": "verified", "model": model, "reviews": entries, "invocations": invocations}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     command = parser.add_mutually_exclusive_group(required=True)
-    command.add_argument("--review", type=Path, help="Manager's evidence review JSON")
     command.add_argument("--check-spec", type=Path, help="Check a measurement spec for simulation batch support")
     command.add_argument("--history", metavar="BENCHMARK", help="Read prior observations and decisions")
-    command.add_argument("--record-finding", type=Path, help="Attach the next decision to an archived observation")
     parser.add_argument("--baseline", help="Archived observation for the currently adopted benchmark baseline")
     parser.add_argument("--limit", type=int, default=10, help="Number of recent observations returned by --history")
     options = parser.parse_args()
@@ -599,11 +663,7 @@ if __name__ == "__main__":
         if options.check_spec is not None:
             simulation_spec(read_artifact(options.check_spec))
             print(json.dumps({"status": "supported", "evidence_kind": "simulation"}))
-        elif options.history is not None:
-            print(json.dumps(comparison_history(options.history, options.baseline, options.limit)))
-        elif options.record_finding is not None:
-            print(json.dumps(archive_finding(json.loads(read_artifact(options.record_finding)))))
         else:
-            print(json.dumps(archive_review(json.loads(options.review.read_text()))))
+            print(json.dumps(comparison_history(options.history, options.baseline, options.limit)))
     except (ValueError, TypeError, OSError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

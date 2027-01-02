@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: bash $0 [--config STUDY.yaml] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
+  echo "Usage: bash $0 [--config STUDY.yaml] [--study-hours N] [--resume JOB_ID] [--smoke] [--dry-run] [--days N] PROJECT_ID 'Paper title' DOI_OR_URL [GIT_REF]"
   echo "       bash $0 [--dry-run] [--days N] [--parallel N] --manifest PAPERS.json"
 }
 
@@ -13,12 +13,13 @@ days=
 config=
 parallel=
 dry_run=false
+study_hours=
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --help) usage; exit 0 ;;
-    --structured) shift ;;
     --resume) resume=${2:?Supply a completed research job ID}; shift 2 ;;
     --smoke) mode=smoke; shift ;;
+    --study-hours) study_hours=${2:?Supply the total study wall-clock budget in hours}; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --days) days=${2:?Supply the number of days}; shift 2 ;;
     --config) config=${2:?Supply a deployment YAML file}; shift 2 ;;
@@ -43,14 +44,14 @@ umask 077
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 settings=$(python3 "$root/deploy/openshell-job-config.py" settings "$root/study-config.yaml" "$config")
-python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "$@" <<'PY'
+python3 - "$stage/request.json" "$settings" "$manifest" "$days" "$parallel" "$mode" "$resume" "$study_hours" "$@" <<'PY'
 import json
 import os
 from pathlib import Path
 import re
 import sys
 
-path, settings, manifest, days, parallel, mode, resume, *args = sys.argv[1:]
+path, settings, manifest, days, parallel, mode, resume, study_hours, *args = sys.argv[1:]
 settings = json.loads(settings)
 browser_port = os.environ.get("ARC_REPRODUCTION_BROWSER_PORT") or str(settings["openclaw"]["browser_port"])
 days = days or str(settings["slurm"]["days"])
@@ -91,6 +92,11 @@ for index, paper in enumerate(papers):
     paper["browser_port"] = int(browser_port) + index
 duration = "00:25:00" if mode == "smoke" else f"{days}-00:00:00"
 request = dict(papers=papers, mode=mode, duration=duration, parallel=int(parallel), settings=settings)
+if mode == "research":
+    study_hours = study_hours or str(int(days) * 24)
+    if not re.fullmatch(r"[1-9][0-9]*", study_hours):
+        sys.exit("--study-hours must be a positive integer.")
+    request["budget_seconds"] = int(study_hours) * 3600
 if resume:
     if not re.fullmatch("[0-9a-f]{40}",papers[0]["ref"]):
         sys.exit("Pin the saved commit when resuming.")
@@ -112,7 +118,7 @@ fi
 # Keep the sandbox path used by saved evidence and run receipts.
 cp -R "$root/study-tools" "$stage/research"
 COPYFILE_DISABLE=1 tar --format=pax --no-xattrs --exclude=__pycache__ -czf "$stage/payload.tgz" \
-  -C "$stage" request.json research -C "$root" deploy
+  -C "$stage" request.json research -C "$root" deploy temporal
 job=$("${connection[@]}" "$arc" '
   set -eu
   umask 077
@@ -122,8 +128,8 @@ job=$("${connection[@]}" "$arc" '
   chmod 700 "$HOME/.local/share/arc-reproduction" "$submissions" "$backups"
   input=$(mktemp -d "$submissions/launch.XXXXXXXX")
   tar --warning=no-unknown-keyword -xzf - -C "$input"
-  read -r project count parallel duration cpus memory account node partition qos < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
-  args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G" --partition="$partition")
+  read -r project count parallel duration cpus memory account node partition qos gpus < <(python3 "$input/deploy/openshell-job-config.py" submission "$input/request.json")
+  args=(--time="$duration" --cpus-per-task="$cpus" --mem="${memory}G" --partition="$partition" --gres="gpu:a40:$gpus")
   if [[ "$qos" != - ]]; then args+=(--qos="$qos"); fi
   if [[ "$account" != - ]]; then args+=(--account="$account"); fi
   if [[ "$node" != - ]]; then args+=(--nodelist="$node"); fi
@@ -145,12 +151,13 @@ for index, paper in enumerate(papers):
     job = sys.argv[2] if len(papers) == 1 else f"{sys.argv[2]}_{index}"
     print(job, paper["project"], "browser port", paper["browser_port"])
 PY
-  printf 'Use bash %q status --job JOB_ID for each entry.\n' "$root/arc-openclaw"
+  printf 'On ARC, use bash %q status STUDY_ID for each entry.\n' "$root/arc-openclaw"
   exit 0
 fi
 project=$1
 printf 'ARC job %s queued for %s.\n' "$job" "$project"
 if [[ "$mode" == research ]]; then
+  printf 'Temporal study ID: %s. Worker log: logs/temporal.log under the job bootstrap directory.\n' "$project"
   printf 'Repository backup on ARC: ~/.local/share/arc-reproduction/backups/%s-%s.tar.gz\n' "$project" "$job"
   printf 'Connect when ready with:\n  '
   if [[ -n ${ARC_SSH_ADDRESS:-} ]]; then printf 'ARC_SSH_ADDRESS=%q ' "$ARC_SSH_ADDRESS"; fi
